@@ -4015,7 +4015,11 @@ void BG_PlayerStateToEntityStateExtraPolate( playerState_t *ps, entityState_t *s
 	// set the time for linear prediction
 	s->pos.trTime = time;
 	// set maximum extra polation time
-	s->pos.trDuration = 50; // 1000 / sv_fps (default = 20)
+	// not the server frame time: cgame evaluates each snapshot's
+	// trajectory at that snapshot's time, so players are drawn up to this
+	// far ahead of the origin sent, and when the next snapshot is missing
+	// it caps how long a player keeps moving; it stays 50 ms at any sv_fps
+	s->pos.trDuration = 50;
 
 	s->apos.trType = TR_INTERPOLATE;
 	VectorCopy( ps->viewangles, s->apos.trBase );
