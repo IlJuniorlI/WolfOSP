@@ -1761,21 +1761,23 @@ void mg42_fire( gentity_t *other ) {
 }
 
 void mg42_track( gentity_t *self, gentity_t *other ) {
-	int i;
+	int i, dt;
 
 	if ( !self->active ) {
 		return;
 	}
 
 	if ( other->active ) {
-		// move to the position over the next frame
+		// move to the position by the next think, which is 50 ms away at
+		// 20 Hz but rounds up to whole frames at other ticks (56 ms at 125)
+		dt = G_ThinkRunTime( 50 ) - level.time;
 		VectorSubtract( other->client->ps.viewangles, self->s.apos.trBase, self->s.apos.trDelta );
 		for ( i = 0; i < 3; i++ ) {
 			self->s.apos.trDelta[i] = AngleNormalize180( self->s.apos.trDelta[i] );
 		}
-		VectorScale( self->s.apos.trDelta, 1000 / 50, self->s.apos.trDelta );
+		VectorScale( self->s.apos.trDelta, 1000.f / dt, self->s.apos.trDelta );
 		self->s.apos.trTime = level.time;
-		self->s.apos.trDuration = 50;
+		self->s.apos.trDuration = dt;
 
 		SnapVector( self->s.apos.trDelta );
 	}
@@ -1838,16 +1840,18 @@ void mg42_think( gentity_t *self ) {
 	self->s.otherEntityNum = self->s.number;
 
 	if ( self->timestamp > level.time ) {
+		int dt = G_ThinkRunTime( 50 ) - level.time;
+
 		// slowly rotate back to position
 		clamp_hweapontofirearc( self, vec );
-		// move to the position over the next frame
+		// move to the position by the next think
 		VectorSubtract( vec, self->s.apos.trBase, self->s.apos.trDelta );
 		for ( i = 0; i < 3; i++ ) {
 			self->s.apos.trDelta[i] = AngleNormalize180( self->s.apos.trDelta[i] );
 		}
-		VectorScale( self->s.apos.trDelta, 1000 / 50, self->s.apos.trDelta );
+		VectorScale( self->s.apos.trDelta, 1000.f / dt, self->s.apos.trDelta );
 		self->s.apos.trTime = level.time;
-		self->s.apos.trDuration = 50;
+		self->s.apos.trDuration = dt;
 	}
 	self->nextthink = level.time + 50;
 
@@ -2327,10 +2331,15 @@ void miscGunnerThink( gentity_t *ent ) {
 	vec3_t fwd, r, u;
 	qboolean fire = qfalse;
 	float yawspeed, diff;
+	double turnStep;
 	vec3_t dang;
-	int i;
+	int i, dt;
 	vec3_t muzzle;
 	vec3_t forward, up;
+
+	// this think runs every 50 ms at 20 Hz; at other ticks it rounds up to
+	// whole frames, so turn and move by the real interval
+	dt = G_ThinkRunTime( 50 ) - level.time;
 
 	// find the entities
 	gun = &g_entities[ent->mg42BaseEnt];
@@ -2408,14 +2417,16 @@ void miscGunnerThink( gentity_t *ent ) {
 
 		// dang is now the ideal angles, restrict movement by speed
 		yawspeed = 60;
+		// the turn step was tuned per 50 ms think
+		turnStep = yawspeed * ( (float)FRAMETIME / 1000.0 ) * ( dt / 50.0 );
 		for ( i = 0; i < 3; i++ ) {
 			BG_EvaluateTrajectory( &gun->s.apos, level.time, gun->r.currentAngles );
 			diff = AngleDifference( dang[i], gun->r.currentAngles[i] );
-			if ( fabs( diff ) > ( yawspeed * ( (float)FRAMETIME / 1000.0 ) ) ) {
+			if ( fabs( diff ) > turnStep ) {
 				if ( diff > 0 ) {
-					dang[i] = AngleMod( gun->r.currentAngles[i] + ( yawspeed * ( (float)FRAMETIME / 1000.0 ) ) );
+					dang[i] = AngleMod( gun->r.currentAngles[i] + turnStep );
 				} else {
-					dang[i] = AngleMod( gun->r.currentAngles[i] - ( yawspeed * ( (float)FRAMETIME / 1000.0 ) ) );
+					dang[i] = AngleMod( gun->r.currentAngles[i] - turnStep );
 				}
 			}
 		}
@@ -2426,10 +2437,10 @@ void miscGunnerThink( gentity_t *ent ) {
 			gun->s.apos.trDelta[i] = AngleNormalize180( gun->s.apos.trDelta[i] );
 		}
 		VectorCopy( gun->r.currentAngles, gun->s.apos.trBase );
-		VectorScale( gun->s.apos.trDelta, 1000 / 50, gun->s.apos.trDelta );
+		VectorScale( gun->s.apos.trDelta, 1000.f / dt, gun->s.apos.trDelta );
 		gun->s.apos.trTime = level.time;
 		gun->s.apos.trType = TR_LINEAR_STOP;
-		gun->s.apos.trDuration = 50;
+		gun->s.apos.trDuration = dt;
 
 		// if we are facing them, fire
 		if ( fabs( AngleNormalize180( gun->r.currentAngles[YAW] - gun->TargetAngles[YAW] ) ) < 10 ) {
