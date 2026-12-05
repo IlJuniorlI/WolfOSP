@@ -994,40 +994,75 @@ void G_RunFlamechunk( gentity_t *ent ) {
 	vec3_t neworg;
 	trace_t tr;
 	float speed, dot;
+	int age, from, to, grow;
 
-	// Adust the current speed of the chunk
-	if ( level.time - ent->timestamp > 50 ) {
+	// Fly the chunk along its 20 Hz path at any tick. A 20 Hz frame took
+	// 50 ms of friction off its speed once it was over 50 ms old, then
+	// moved it 50 ms, or up to what it hit, where it bounced and stayed
+	// for the rest of the frame. So each 50 ms of its age is flown at the
+	// speed it had in that frame, a tick is split where one ends, and a
+	// chunk that hit something rests until the next one begins. (Under
+	// g_synchronousClients a chunk also runs in the frame it was fired,
+	// at age 0: that tick starts at a negative age.)
+	age = level.time - ent->timestamp;
+	if ( age > 50 ) {
 		VectorCopy( ent->s.pos.trDelta, vel );
 		speed = VectorNormalize( vel );
-		speed -= ( 50.f / 1000.f ) * FLAME_FRICTION_PER_SEC;
-
-		if ( speed < FLAME_MIN_SPEED ) {
-			speed = FLAME_MIN_SPEED;
-		}
-
-		VectorScale( vel, speed, ent->s.pos.trDelta );
 	} else {
 		speed = FLAME_START_SPEED;
 	}
 
-	// Move the chunk
-	VectorScale( ent->s.pos.trDelta, 50.f / 1000.f, add );
-	VectorAdd( ent->r.currentOrigin, add, neworg );
+	grow = 0;
+	for ( from = age - level.tickMsec; from < age; from = to ) {
+		to = MIN( ( from / 50 + 1 ) * 50, age );
+		if ( to >= 0 && to % 50 == 0 ) {
+			grow++;     // the end of a 20 Hz frame, which grew the chunk
+		}
 
-	trap_Trace( &tr, ent->r.currentOrigin, ent->r.mins, ent->r.maxs, neworg, ent->r.ownerNum, MASK_SHOT | MASK_WATER ); // JPW NERVE
+		if ( from % 50 == 0 ) {
+			ent->flameResting = qfalse;
 
-	if ( tr.startsolid ) {
-		VectorCopy( vec3_origin, ent->s.pos.trDelta );
-	} else if ( tr.fraction != 1.0f && !( tr.surfaceFlags & SURF_NOIMPACT ) ) {
-		VectorCopy( tr.endpos, ent->r.currentOrigin );
+			// Adust the current speed of the chunk
+			if ( from >= 50 ) {
+				speed -= ( 50.f / 1000.f ) * FLAME_FRICTION_PER_SEC;
 
-		dot = DotProduct( vel, tr.plane.normal );
-		VectorMA( vel, -2 * dot, tr.plane.normal, vel );
-		VectorNormalize( vel );
-		speed *= 0.5 * ( 0.25 + 0.75 * ( ( dot + 1.0 ) * 0.5 ) );
-		VectorScale( vel, speed, ent->s.pos.trDelta );
-	} else {
-		VectorCopy( neworg, ent->r.currentOrigin );
+				if ( speed < FLAME_MIN_SPEED ) {
+					speed = FLAME_MIN_SPEED;
+				}
+
+				VectorScale( vel, speed, ent->s.pos.trDelta );
+			}
+		} else if ( ent->flameResting ) {
+			continue;
+		}
+
+		// Move the chunk: this piece's share of a 20 Hz frame's move
+		VectorScale( ent->s.pos.trDelta, 50.f / 1000.f, add );
+		VectorScale( add, ( to - from ) / 50.f, add );
+		VectorAdd( ent->r.currentOrigin, add, neworg );
+
+		trap_Trace( &tr, ent->r.currentOrigin, ent->r.mins, ent->r.maxs, neworg, ent->r.ownerNum, MASK_SHOT | MASK_WATER ); // JPW NERVE
+
+		if ( tr.startsolid ) {
+			VectorCopy( vec3_origin, ent->s.pos.trDelta );
+			VectorClear( vel );     // stopped for good, as the next frame saw
+		} else if ( tr.fraction != 1.0f && !( tr.surfaceFlags & SURF_NOIMPACT ) ) {
+			VectorCopy( tr.endpos, ent->r.currentOrigin );
+
+			// the first 50 ms bounce at the start speed, as at 20 Hz
+			if ( from < 50 ) {
+				speed = FLAME_START_SPEED;
+			}
+
+			dot = DotProduct( vel, tr.plane.normal );
+			VectorMA( vel, -2 * dot, tr.plane.normal, vel );
+			VectorNormalize( vel );
+			speed *= 0.5 * ( 0.25 + 0.75 * ( ( dot + 1.0 ) * 0.5 ) );
+			VectorScale( vel, speed, ent->s.pos.trDelta );
+			ent->flameResting = qtrue;
+		} else {
+			VectorCopy( neworg, ent->r.currentOrigin );
+		}
 	}
 
 	// Do damage to nearby entities, every 100ms
@@ -1053,9 +1088,10 @@ void G_RunFlamechunk( gentity_t *ent ) {
 		bboxEnt->s.dmgFlags = 1;    // ("type")
 	}
 
-	// Adjust the size
+	// Adjust the size: 10 units for each 50 ms of age that ended this
+	// tick, as each 20 Hz frame grew it after its damage call
 	if ( ent->speed < FLAME_START_MAX_SIZE ) {
-		ent->speed += 10.f;
+		ent->speed += 10.f * grow;
 
 		if ( ent->speed > FLAME_START_MAX_SIZE ) {
 			ent->speed = FLAME_START_MAX_SIZE;

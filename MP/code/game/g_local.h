@@ -374,6 +374,9 @@ struct gentity_s {
 	int grenadeExplodeTime;         // we've caught a grenade, which was due to explode at this time
 	int grenadeFired;               // the grenade entity we last fired
 
+	qboolean flameResting;          // flame chunk: stopped by a hit until its
+									// next 50 ms step (G_RunFlamechunk)
+
 	int mg42ClampTime;              // time to wait before an AI decides to ditch the mg42
 
 	char        *track;
