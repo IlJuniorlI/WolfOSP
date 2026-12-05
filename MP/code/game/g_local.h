@@ -368,6 +368,7 @@ struct gentity_s {
 	qboolean nopickup;
 
 	int flameQuota, flameQuotaTime, flameBurnEnt;   // flameBurnEnt: who set us alight, for afterburn
+	int flameDamageFrame;                   // a flame chunk: the 20 Hz frame of its next damage call
 
 	int count2;
 

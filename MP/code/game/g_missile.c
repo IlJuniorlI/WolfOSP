@@ -888,6 +888,11 @@ int G_PredictMissile( gentity_t *ent, int duration, vec3_t endPos, qboolean allo
 
 #define FLAME_THRESHOLD 50
 
+// a chunk's damage calls (G_RunFlamechunk): every 100 ms from 50 ms of
+// age, so 20 before a 20 Hz server frees it at 2000
+#define FLAME_DAMAGE_MSEC       100
+#define FLAME_DAMAGE_CALLS      20
+
 void G_FlameDamage( gentity_t *self ) {
 	gentity_t   *body;
 	int entityList[MAX_GENTITIES];
@@ -995,7 +1000,10 @@ void G_RunFlamechunk( gentity_t *ent ) {
 	vec3_t neworg;
 	trace_t tr;
 	float speed, dot;
-	int age, from, to, grow;
+	int age, from, to, grow, due;
+	// a tick shorter than 50 ms that doesn't divide it: at 40 and 100 Hz
+	// the calls fall in a 20 Hz server's frames anyway
+	qboolean misaligned = level.tickMsec < REFERENCE_FRAMEMSEC && REFERENCE_FRAMEMSEC % level.tickMsec;
 
 	// Fly the chunk along its 20 Hz path at any tick. A 20 Hz frame took
 	// 50 ms of friction off its speed once it was over 50 ms old, then
@@ -1062,9 +1070,26 @@ void G_RunFlamechunk( gentity_t *ent ) {
 		}
 	}
 
-	// Do damage to nearby entities, every 100ms
-	if ( ent->flameQuotaTime <= level.time ) {
-		ent->flameQuotaTime = level.time + 100;
+	// Do damage to nearby entities, every 100ms. G_BurnMeGood allows a
+	// player one hit per 50 ms frame of the 20 Hz clock, so each call is
+	// also kept to the frame a 20 Hz server made it in (flameDamageFrame):
+	// where the tick doesn't divide 50 ms the due time can fall in the
+	// frame before or after, and chunks fired 100 ms apart could then hit
+	// in neighbouring frames. A call waits for its frame, and is made on
+	// the frame's last tick if it isn't due by then. A chunk then makes
+	// the 20 calls it makes at 20 Hz (count), and isn't freed before it
+	// has: a call that waited can come after the age it is freed at.
+	due = ent->flameQuotaTime;
+	if ( misaligned ) {
+		due = MAX( due, ent->flameDamageFrame );
+		if ( level.time + level.tickMsec >= ent->flameDamageFrame + REFERENCE_FRAMEMSEC ) {
+			due = level.time;
+		}
+	}
+	if ( level.time >= due && ( !misaligned || ent->count < FLAME_DAMAGE_CALLS ) ) {
+		ent->count++;
+		ent->flameQuotaTime = G_NextIntervalTime( ent->flameQuotaTime, FLAME_DAMAGE_MSEC );
+		ent->flameDamageFrame += FLAME_DAMAGE_MSEC;
 		G_FlameDamage( ent );
 	}
 
@@ -1095,8 +1120,8 @@ void G_RunFlamechunk( gentity_t *ent ) {
 		}
 	}
 
-	// Remove after 2 seconds
-	if ( level.time - ent->timestamp > ( FLAME_LIFETIME - 150 ) ) { // JPW NERVE increased to 350 from 250 to match visuals better
+	// Remove after 2 seconds (at a misaligned tick, once it has made its damage calls)
+	if ( level.time - ent->timestamp > ( FLAME_LIFETIME - 150 ) && ( !misaligned || ent->count >= FLAME_DAMAGE_CALLS ) ) { // JPW NERVE increased to 350 from 250 to match visuals better
 		G_FreeEntity( ent );
 		return;
 	}
@@ -1126,6 +1151,9 @@ gentity_t *fire_flamechunk( gentity_t *self, vec3_t start, vec3_t dir ) {
 
 	bolt->timestamp = level.time;
 	bolt->flameQuotaTime = level.time + 50;
+	// the first damage call is in the 20 Hz frame after the one the
+	// firing command arrived in, as at 20 Hz (G_RunFlamechunk)
+	bolt->flameDamageFrame = G_ReferenceFrameTime() + REFERENCE_FRAMEMSEC;
 	bolt->s.eType = ET_FLAMETHROWER_CHUNK;
 	bolt->r.svFlags = SVF_USE_CURRENT_ORIGIN | SVF_NOCLIENT;
 	bolt->s.weapon = self->s.weapon;
