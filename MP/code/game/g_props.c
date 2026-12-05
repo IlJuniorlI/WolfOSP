@@ -3592,7 +3592,10 @@ void props_statue_animate( gentity_t *ent ) {
 		ent->takedamage = qfalse;
 	}
 
-	if ( ( ( ent->delay * 1000 ) + ent->timestamp ) > level.time ) {
+	// one frame per 50 ms think: keep the thinks on that schedule and
+	// compare against the think's scheduled time, so the crush checks
+	// land on the same animation frames as at 20 Hz
+	if ( ( ( ent->delay * 1000 ) + ent->timestamp ) > ent->thinkDueTime ) {
 		ent->count = 0;
 	} else if ( ent->count == 5 )     {
 		takeashot = qtrue;
@@ -3606,7 +3609,7 @@ void props_statue_animate( gentity_t *ent ) {
 	}
 
 	if ( ent->s.frame < ent->count2 ) {
-		ent->nextthink = level.time + 50;
+		G_SetPeriodicThink( ent, 50 );
 	}
 }
 
