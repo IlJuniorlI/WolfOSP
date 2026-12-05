@@ -1425,20 +1425,24 @@ extern vec3_t playerMins, playerMaxs;
 
 void WolfRevivePushEnt( gentity_t *self, gentity_t *other ) {
 	vec3_t dir, push;
+	// WolfReviveBbox pushes every server frame for as long as the players
+	// overlap, so the amounts are per 50 ms frame: scale them to keep the
+	// push per second at any sv_fps
+	float scale = G_FrameFraction();
 
 	VectorSubtract( self->r.currentOrigin, other->r.currentOrigin, dir );
 	dir[2] = 0;
 	VectorNormalizeFast( dir );
 
-	VectorScale( dir, WR_PUSHAMOUNT, push );
+	VectorScale( dir, WR_PUSHAMOUNT * scale, push );
 
 	if ( self->client ) {
 		VectorAdd( self->s.pos.trDelta, push, self->s.pos.trDelta );
 		VectorAdd( self->client->ps.velocity, push, self->client->ps.velocity );
 	}
 
-	VectorScale( dir, -WR_PUSHAMOUNT, push );
-	push[2] = WR_PUSHAMOUNT / 2;
+	VectorScale( dir, -WR_PUSHAMOUNT * scale, push );
+	push[2] = ( WR_PUSHAMOUNT / 2 ) * scale;
 
 	VectorAdd( other->s.pos.trDelta, push, other->s.pos.trDelta );
 	//VectorAdd( other->client->ps.velocity, push, other->client->ps.velocity );
