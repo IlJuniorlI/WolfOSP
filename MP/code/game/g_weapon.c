@@ -2093,7 +2093,9 @@ void G_BurnMeGood( gentity_t *self, gentity_t *body ) {
 		}
 
 		body->s.onFireEnd = level.time + FIRE_FLASH_TIME;
-		body->flameBurnEnt = self->s.number;
+		// who gets the afterburn damage (P_WorldEffects); self is a flame
+		// chunk that is freed long before the fire goes out
+		body->flameBurnEnt = self->parent ? self->parent->s.number : ENTITYNUM_WORLD;
 		// add to playerState for client-side effect
 		body->client->ps.onFireStart = level.time;
 	}
