@@ -310,13 +310,15 @@ After sitting around for five seconds, fall into the ground and dissapear
 =============
 */
 void BodySink( gentity_t *ent ) {
-	if ( level.time - ent->timestamp > 6500 ) {
+	// one unit per 100 ms think: keep the thinks on that schedule, and end
+	// on it, so the body sinks the same 16 units at any sv_fps
+	if ( ent->thinkDueTime - ent->timestamp > 6500 ) {
 		// the body ques are never actually freed, they are just unlinked
 		trap_UnlinkEntity( ent );
 		ent->physicsObject = qfalse;
 		return;
 	}
-	ent->nextthink = level.time + 100;
+	G_SetPeriodicThink( ent, 100 );
 	ent->s.pos.trBase[2] -= 1;
 }
 

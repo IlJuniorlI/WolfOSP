@@ -1080,10 +1080,13 @@ void ClientThink_real( gentity_t *ent ) {
 	Pmove( &pm );
 
 	// server cursor hints
+	// every 150 ms at 20 Hz (the strict < adds a frame to FRAMETIME):
+	// keep that interval at any sv_fps, or up to a tick less where ticks
+	// don't divide it (144 ms at 125 Hz)
 	if ( ent->lastHintCheckTime < level.time ) {
 		G_CheckForCursorHints( ent );
 
-		ent->lastHintCheckTime = level.time + FRAMETIME;
+		ent->lastHintCheckTime = level.time + FRAMETIME + REFERENCE_FRAMEMSEC - level.tickMsec;
 	}
 
 	// DHM - Nerve :: Set animMovetype to 1 if ducking

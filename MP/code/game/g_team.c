@@ -1297,7 +1297,8 @@ void checkpoint_hold_think( gentity_t *self ) {
 	default:
 		break;
 	}
-	self->nextthink = level.time + 5000;
+	// one point per 5 s held, on schedule at any sv_fps
+	G_SetPeriodicThink( self, 5000 );
 }
 // jpw
 

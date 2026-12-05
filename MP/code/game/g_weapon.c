@@ -147,14 +147,16 @@ void MagicSink( gentity_t *self ) {
 	self->clipmask = 0;
 	self->r.contents = 0;
 
-	if ( self->timestamp < level.time ) {
+	// half a unit per 50 ms think: keep the thinks on that schedule, and
+	// end on it, so it sinks as deep as at 20 Hz at any faster sv_fps
+	if ( self->timestamp < self->thinkDueTime ) {
 		self->think = G_FreeEntity;
 		self->nextthink = level.time + FRAMETIME;
 		return;
 	}
 
 	self->s.pos.trBase[2] -= 0.5f;
-	self->nextthink = level.time + 50;
+	G_SetPeriodicThink( self, 50 );
 }
 
 /*

@@ -1305,6 +1305,8 @@ void Props_Chair_Touch( gentity_t *self, gentity_t *other, trace_t *trace ) {
 
 }
 
+// one animation frame (and push step) per 50 ms think, on schedule at 20 Hz
+// and faster
 void Props_Chair_Animate( gentity_t *ent ) {
 
 	ent->touch = 0;
@@ -1320,7 +1322,7 @@ void Props_Chair_Animate( gentity_t *ent ) {
 			return;
 		} else
 		{
-			ent->nextthink = level.time + ( FRAMETIME / 2 );
+			G_SetPeriodicThink( ent, FRAMETIME / 2 );
 		}
 	} else if (
 		( !Q_stricmp( ent->classname, "props_chair_side" ) ) ||
@@ -1338,7 +1340,7 @@ void Props_Chair_Animate( gentity_t *ent ) {
 			return;
 		} else
 		{
-			ent->nextthink = level.time + ( FRAMETIME / 2 );
+			G_SetPeriodicThink( ent, FRAMETIME / 2 );
 		}
 	} else if ( !Q_stricmp( ent->classname, "props_desklamp" ) )       {
 		if ( ent->s.frame >= 11 ) {
@@ -1354,7 +1356,7 @@ void Props_Chair_Animate( gentity_t *ent ) {
 			return;
 		} else
 		{
-			ent->nextthink = level.time + ( FRAMETIME / 2 );
+			G_SetPeriodicThink( ent, FRAMETIME / 2 );
 		}
 	}
 
@@ -1898,6 +1900,8 @@ void Props_Barrel_Touch( gentity_t *self, gentity_t *other, trace_t *trace ) {
 #endif
 }
 
+// one animation frame (and push step) per 50 ms think, on schedule at 20 Hz
+// and faster
 void Props_Barrel_Animate( gentity_t *ent ) {
 	float ratio;
 	vec3_t v;
@@ -1919,7 +1923,7 @@ void Props_Barrel_Animate( gentity_t *ent ) {
 		}
 	} else
 	{
-		ent->nextthink = level.time + ( FRAMETIME / 2 );
+		G_SetPeriodicThink( ent, FRAMETIME / 2 );
 	}
 
 	ent->s.frame++;
