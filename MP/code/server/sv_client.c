@@ -1514,8 +1514,8 @@ void SV_UserinfoChanged( client_t *cl ) {
 			cl->rate = i;
 			if ( cl->rate < 1000 ) {
 				cl->rate = 1000;
-			} else if ( cl->rate > 90000 ) {
-				cl->rate = 90000;
+			} else if ( cl->rate > SV_MAX_CLIENT_RATE ) {
+				cl->rate = SV_MAX_CLIENT_RATE;
 			}
 		} else {
 			cl->rate = 5000;

@@ -323,6 +323,11 @@ extern cvar_t  *sv_fps;
 #endif
 #define SV_FPS_MIN      20
 #define SV_FPS_MAX      125
+
+// the most bytes/s a client may ask for with "rate": 125 snapshots/s of
+// up to 2000 bytes; sv_maxRate can cap it lower, and sv_minRate can raise
+// a low rate past it
+#define SV_MAX_CLIENT_RATE  250000
 extern cvar_t  *sv_timeout;
 extern cvar_t  *sv_zombietime;
 extern cvar_t  *sv_rconPassword;
