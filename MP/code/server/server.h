@@ -154,6 +154,17 @@ typedef struct netchan_buffer_s {
 	struct netchan_buffer_s *next;
 } netchan_buffer_t;
 
+// per-client traffic counters for the netstats command
+typedef struct {
+	int snapshots;                      // snapshots sent
+	int lateSnapshots;                  // of those, held back by rate or a full send queue
+	int fullSnapshots;                  // of those, not delta compressed
+	int packetsOut;                     // UDP packets sent, fragments included
+	int bytesOut;                       // with UDP/IP headers
+	int packetsIn;                      // UDP packets received
+	int bytesIn;                        // with UDP/IP headers
+} netStats_t;
+
 typedef struct client_s {
 	clientState_t state;
 	char userinfo[MAX_INFO_STRING];                 // name, etc
@@ -200,6 +211,8 @@ typedef struct client_s {
 	int rate;                           // bytes / second
 	int snapsRequested;                 // userinfo "snaps", 0 if not given
 	int snapshotMsec;                   // requests a snapshot every snapshotMsec unless rate choked
+	netStats_t netStats;                // counting since svs.netStatsTime
+	netStats_t netStatsLast;            // the last complete netstats window
 	int pureAuthentic;
 	qboolean gotCP;  // TTimo - additional flag to distinguish between a bad pure checksum, and no cp command at all
 	netchan_t netchan;
@@ -275,6 +288,9 @@ typedef struct {
 #endif
 	int masterResolveTime[MAX_MASTER_SERVERS]; // next svs.time that server should do dns lookup for master server
 	int pingCalcTime;                       // svs.time SV_CalcPings last ran, for the ping average
+
+	int netStatsTime;                       // svs.time the current netstats window began
+	int netStatsMsec;                       // length of the last complete window, 0 before the first
 } serverStatic_t;
 
 #define SERVER_MAXBANS	1024
@@ -340,6 +356,9 @@ extern cvar_t  *sv_fps;
 // window is shorter, so the result is smoothed to keep scoreboard pings as
 // steady as at 20.
 #define SV_PING_WINDOW_MSEC     1600
+
+// the netstats command reports the last complete window of this length
+#define SV_NETSTATS_WINDOW_MSEC 5000
 extern cvar_t  *sv_timeout;
 extern cvar_t  *sv_zombietime;
 extern cvar_t  *sv_rconPassword;
@@ -439,6 +458,9 @@ void SV_RemoveOperatorCommands( void );
 void SV_MasterShutdown( void );
 
 int SV_RateMsec(client_t *client);
+int SV_ClientRate( client_t *client );
+void SV_PacketSent( client_t *client );
+void SV_NetStatsReceived( client_t *client, int size );
 
 //
 // sv_init.c

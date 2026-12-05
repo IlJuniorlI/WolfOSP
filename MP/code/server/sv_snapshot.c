@@ -159,6 +159,10 @@ static void SV_WriteSnapshotToClient( client_t *client, msg_t *msg ) {
 		}
 	}
 
+	if ( !oldframe ) {
+		client->netStats.fullSnapshots++;
+	}
+
 	MSG_WriteByte( msg, svc_snapshot );
 
 	// NOTE, MRE: now sent at the start of every message from server to client
@@ -797,6 +801,11 @@ void SV_SendClientSnapshot( client_t *client ) {
 	// the query them directly without needing to be sent
 	if ( client->gentity && client->gentity->r.svFlags & SVF_BOT ) {
 		return;
+	}
+
+	client->netStats.snapshots++;
+	if ( client->rateDelayed ) {
+		client->netStats.lateSnapshots++;
 	}
 
 	MSG_Init( &msg, msg_buf, sizeof( msg_buf ) );

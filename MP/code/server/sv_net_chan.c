@@ -175,6 +175,7 @@ void SV_Netchan_TransmitNextInQueue(client_t *client)
 #endif
 
 	Netchan_Transmit(&client->netchan, netbuf->msg.cursize, netbuf->msg.data);
+	SV_PacketSent(client);
 
 	// pop from queue
 	client->netchan_start_queue = netbuf->next;
@@ -203,6 +204,7 @@ int SV_Netchan_TransmitNextFragment(client_t *client)
 	if(client->netchan.unsentFragments)
 	{
 		Netchan_TransmitNextFragment(&client->netchan);
+		SV_PacketSent(client);
 		return SV_RateMsec(client);
 	}
 	else if(client->netchan_start_queue)
@@ -255,6 +257,7 @@ void SV_Netchan_Transmit( client_t *client, msg_t *msg)
 			SV_Netchan_Encode(client, msg, client->lastClientCommandString);
 #endif
 		Netchan_Transmit( &client->netchan, msg->cursize, msg->data );
+		SV_PacketSent( client );
 	}
 }
 

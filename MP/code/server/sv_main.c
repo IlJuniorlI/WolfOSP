@@ -976,6 +976,8 @@ void SV_PacketEvent( netadr_t from, msg_t *msg ) {
 			cl->netchan.remoteAddress.port = from.port;
 		}
 
+		SV_NetStatsReceived( cl, msg->cursize );
+
 		// make sure it is a valid, in sequence packet
 		if ( SV_Netchan_Process( cl, msg ) ) {
 			// zombie clients still need to do the Netchan_Process
@@ -991,6 +993,33 @@ void SV_PacketEvent( netadr_t from, msg_t *msg ) {
 
 }
 
+
+/*
+===================
+SV_UpdateNetStats
+
+Every SV_NETSTATS_WINDOW_MSEC, keep the finished window for netstats
+and start counting a new one
+===================
+*/
+static void SV_UpdateNetStats( void )
+{
+	int i, elapsed;
+	client_t *cl;
+
+	elapsed = svs.time - svs.netStatsTime;
+	if ( elapsed < SV_NETSTATS_WINDOW_MSEC ) {
+		return;
+	}
+
+	for ( i = 0, cl = svs.clients; i < sv_maxclients->integer; i++, cl++ ) {
+		cl->netStatsLast = cl->netStats;
+		Com_Memset( &cl->netStats, 0, sizeof( cl->netStats ) );
+	}
+
+	svs.netStatsMsec = elapsed;
+	svs.netStatsTime = svs.time;
+}
 
 /*
 ===================
@@ -1372,6 +1401,8 @@ void SV_Frame( int msec ) {
 	// update ping based on the all received frames
 	SV_CalcPings();
 
+	SV_UpdateNetStats();
+
 	if (com_dedicated->integer) SV_BotFrame (sv.time);
 
 	// run the game simulation in chunks
@@ -1400,24 +1431,27 @@ void SV_Frame( int msec ) {
 	SV_MasterHeartbeat(HEARTBEAT_FOR_MASTER);
 }
 
-/*
-====================
-SV_RateMsec
-
-Return the number of msec until another message can be sent to
-a client based on its rate settings
-====================
-*/
-
 #define UDPIP_HEADER_SIZE 28
 #define UDPIP6_HEADER_SIZE 48
 
-int SV_RateMsec(client_t *client)
+static int SV_UDPHeaderSize( const client_t *client )
 {
-	int rate, rateMsec;
-	int messageSize;
-	
-	messageSize = client->netchan.lastSentSize;
+	if(client->netchan.remoteAddress.type == NA_IP6)
+		return UDPIP6_HEADER_SIZE;
+	return UDPIP_HEADER_SIZE;
+}
+
+/*
+====================
+SV_ClientRate
+
+The client's rate after sv_maxRate and sv_minRate
+====================
+*/
+int SV_ClientRate( client_t *client )
+{
+	int rate;
+
 	rate = client->rate;
 
 	if(sv_maxRate->integer)
@@ -1436,11 +1470,25 @@ int SV_RateMsec(client_t *client)
 			rate = sv_minRate->integer;
 	}
 
-	if(client->netchan.remoteAddress.type == NA_IP6)
-		messageSize += UDPIP6_HEADER_SIZE;
-	else
-		messageSize += UDPIP_HEADER_SIZE;
-		
+	return rate;
+}
+
+/*
+====================
+SV_RateMsec
+
+Return the number of msec until another message can be sent to
+a client based on its rate settings
+====================
+*/
+int SV_RateMsec(client_t *client)
+{
+	int rate, rateMsec;
+	int messageSize;
+
+	messageSize = client->netchan.lastSentSize + SV_UDPHeaderSize( client );
+	rate = SV_ClientRate( client );
+
 	rateMsec = messageSize * 1000 / ((int) (rate * com_timescale->value));
 	rate = Sys_Milliseconds() - client->netchan.lastSentTime;
 	
@@ -1448,6 +1496,34 @@ int SV_RateMsec(client_t *client)
 		return 0;
 	else
 		return rateMsec - rate;
+}
+
+/*
+====================
+SV_PacketSent
+
+Called after every packet sent to a client: count it for the netstats
+command, UDP/IP header included
+====================
+*/
+void SV_PacketSent( client_t *client )
+{
+	client->netStats.packetsOut++;
+	client->netStats.bytesOut += client->netchan.lastSentSize + SV_UDPHeaderSize( client );
+}
+
+/*
+====================
+SV_NetStatsReceived
+
+Count one packet received from a client for the netstats command, UDP/IP
+header included
+====================
+*/
+void SV_NetStatsReceived( client_t *client, int size )
+{
+	client->netStats.packetsIn++;
+	client->netStats.bytesIn += size + SV_UDPHeaderSize( client );
 }
 
 /*

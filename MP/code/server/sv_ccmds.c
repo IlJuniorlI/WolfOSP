@@ -1422,6 +1422,59 @@ static void SV_Status_f( void ) {
 }
 
 /*
+================
+SV_NetStats_f
+
+Per-client traffic over the last complete SV_NETSTATS_WINDOW_MSEC window
+================
+*/
+static void SV_NetStats_f( void ) {
+	int i;
+	client_t        *cl;
+	const netStats_t *ns;
+	float secs;
+
+	// make sure server is running
+	if ( !com_sv_running->integer ) {
+		Com_Printf( "Server is not running.\n" );
+		return;
+	}
+
+	if ( svs.netStatsMsec <= 0 ) {
+		Com_Printf( "No complete %i second window yet, try again shortly.\n", SV_NETSTATS_WINDOW_MSEC / 1000 );
+		return;
+	}
+
+	secs = svs.netStatsMsec / 1000.0f;
+	Com_Printf( "last %.1f s at sv_fps %i; late, full = snapshots in the window; KB/s includes UDP/IP headers\n",
+		secs, sv.fps );
+	Com_Printf( "cl snaps/s late full pkts/s out  KB/s out pkts/s in   KB/s in   rate snaps ping name\n" );
+	Com_Printf( "-- ------- ---- ---- ----------- -------- ---------- -------- ------ ----- ---- ---------------\n" );
+	for ( i = 0, cl = svs.clients; i < sv_maxclients->integer; i++, cl++ ) {
+		if ( cl->state < CS_CONNECTED ) {
+			continue;
+		}
+		if ( cl->gentity && ( cl->gentity->r.svFlags & SVF_BOT ) ) {
+			continue;
+		}
+		ns = &cl->netStatsLast;
+		Com_Printf( "%2i %7.1f %4i %4i %11.1f %8.1f %10.1f %8.1f %6i %5i %4i %s^7\n",
+			i,
+			ns->snapshots / secs,
+			ns->lateSnapshots,
+			ns->fullSnapshots,
+			ns->packetsOut / secs,
+			ns->bytesOut / secs / 1000.0f,
+			ns->packetsIn / secs,
+			ns->bytesIn / secs / 1000.0f,
+			SV_ClientRate( cl ),
+			cl->snapshotMsec > 0 ? 1000 / cl->snapshotMsec : 0,
+			cl->ping,
+			cl->name );
+	}
+}
+
+/*
 ==================
 SV_ConSay_f
 ==================
@@ -1628,6 +1681,7 @@ void SV_AddOperatorCommands( void ) {
 	Cmd_AddCommand ("kicknum", SV_KickNum_f);
 	Cmd_AddCommand ("clientkick", SV_KickNum_f); // Legacy command
 	Cmd_AddCommand( "status", SV_Status_f );
+	Cmd_AddCommand( "netstats", SV_NetStats_f );
 	Cmd_AddCommand( "serverinfo", SV_Serverinfo_f );
 	Cmd_AddCommand( "systeminfo", SV_Systeminfo_f );
 	Cmd_AddCommand( "dumpuser", SV_DumpUser_f );
