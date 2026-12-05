@@ -197,6 +197,7 @@ typedef struct client_s {
 	clientSnapshot_t frames[PACKET_BACKUP];     // updates can be delta'd from here
 	int ping;
 	int rate;                           // bytes / second
+	int snapsRequested;                 // userinfo "snaps", 0 if not given
 	int snapshotMsec;                   // requests a snapshot every snapshotMsec unless rate choked
 	int pureAuthentic;
 	qboolean gotCP;  // TTimo - additional flag to distinguish between a bad pure checksum, and no cp command at all
@@ -352,6 +353,7 @@ extern cvar_t  *sv_pure;
 extern cvar_t  *sv_floodProtect;
 extern cvar_t  *sv_allowAnonymous;
 extern cvar_t  *sv_lanForceRate;
+extern cvar_t  *sv_snapsMin;
 extern cvar_t  *sv_onlyVisibleClients;
 
 extern cvar_t *sv_forceNameUniq;

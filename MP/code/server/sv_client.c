@@ -1529,29 +1529,19 @@ void SV_UserinfoChanged( client_t *cl ) {
 		}
 	}
 
-	// snaps command
+	// snaps command; the snapshot interval is worked out when sending
+	// (SV_ClientSnapshotMsec), so sv_snapsMin and sv_fps changes apply
+	// without the client resending its userinfo
 	val = Info_ValueForKey (cl->userinfo, "snaps");
 	
 	if(strlen(val))
 	{
-		i = atoi(val);
-		
-		if(i < 1)
-			i = 1;
-		else if(i > sv.fps)
-			i = sv.fps;
-
-		i = 1000 / i;
+		cl->snapsRequested = atoi(val);
+		if(cl->snapsRequested < 1)
+			cl->snapsRequested = 1;
 	}
 	else
-		i = 50;
-
-	if(i != cl->snapshotMsec)
-	{
-		// Reset last sent snapshot so we avoid desync between server frame time and snapshot send time
-		cl->lastSnapshotTime = 0;
-		cl->snapshotMsec = i;		
-	}
+		cl->snapsRequested = 0;
 	
 #ifdef USE_VOIP
 #ifdef LEGACY_PROTOCOL

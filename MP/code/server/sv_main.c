@@ -71,6 +71,7 @@ cvar_t  *sv_pure;
 cvar_t  *sv_floodProtect;
 cvar_t  *sv_allowAnonymous;
 cvar_t  *sv_lanForceRate; // TTimo - dedicated 1 (LAN) server forces local client rates to 99999 (bug #491)
+cvar_t  *sv_snapsMin;     // raise every client's snapshot rate to at least this (capped at sv_fps)
 cvar_t  *sv_onlyVisibleClients; // DHM - Nerve
 
 cvar_t  *sv_forceNameUniq;

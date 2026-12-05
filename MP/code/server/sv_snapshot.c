@@ -831,12 +831,41 @@ void SV_SendClientSnapshot( client_t *client ) {
 
 /*
 =======================
+SV_ClientSnapshotMsec
+
+The interval between snapshots for a client: the snapshots per second it
+asked for, raised to sv_snapsMin and capped at sv_fps. A client that
+sent no "snaps" value gets 50 ms, or sv_snapsMin if that is higher.
+=======================
+*/
+static int SV_ClientSnapshotMsec( const client_t *cl ) {
+	int snaps = cl->snapsRequested;
+
+	if ( snaps < 1 ) {
+		if ( sv_snapsMin->integer <= 0 ) {
+			return 50;
+		}
+		snaps = 20;
+	}
+
+	if ( snaps < sv_snapsMin->integer ) {
+		snaps = sv_snapsMin->integer;
+	}
+	if ( snaps > sv.fps ) {
+		snaps = sv.fps;
+	}
+
+	return 1000 / snaps;
+}
+
+/*
+=======================
 SV_SendClientMessages
 =======================
 */
 
 void SV_SendClientMessages( void ) {
-	int i;
+	int i, msec;
 	client_t    *c;
 	int numclients = 0;         // NERVE - SMF - net debugging
 
@@ -850,6 +879,17 @@ void SV_SendClientMessages( void ) {
 		
 		if(!c->state)
 			continue;       // not connected
+
+		// the server never parses a bot's userinfo (SV_SetUserinfo), so
+		// bots keep the interval their slot had: every frame in a slot no
+		// client has used yet
+		msec = c->netchan.remoteAddress.type == NA_BOT ? c->snapshotMsec : SV_ClientSnapshotMsec(c);
+		if(msec != c->snapshotMsec)
+		{
+			// Reset last sent snapshot so we avoid desync between server frame time and snapshot send time
+			c->lastSnapshotTime = 0;
+			c->snapshotMsec = msec;
+		}
 
 		if(svs.time - c->lastSnapshotTime < c->snapshotMsec * com_timescale->value)
 			continue;		// It's not time yet
