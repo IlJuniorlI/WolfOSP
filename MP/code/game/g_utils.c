@@ -772,6 +772,42 @@ int G_NextIntervalTime( int last, int interval ) {
 
 /*
 ================
+G_ReferenceFrameTime
+
+The level.time a 20 Hz server would show right now. Code run from
+client commands sees level.time of the last server frame, which at
+20 Hz steps every 50 ms; some of it was tuned around those steps (the
+sniper muzzle flip is applied per command, evaluated at level.time).
+At a faster tick, add the real time since this frame started, at most
+one tick, and round down to 50 ms frames counted from level start. A
+command then gets the time a 20 Hz server would have given it.
+At sv_fps 20 and below this is level.time.
+================
+*/
+int G_ReferenceFrameTime( void ) {
+	int now, since;
+
+	if ( level.tickMsec >= REFERENCE_FRAMEMSEC ) {
+		return level.time;
+	}
+
+	since = trap_Milliseconds() - level.frameTime;
+	if ( since < 0 ) {
+		since = 0;
+	} else if ( since >= level.tickMsec ) {
+		since = level.tickMsec - 1;
+	}
+	now = level.time + since;
+
+	since = now - level.startTime;
+	if ( since <= 0 ) {
+		return now;
+	}
+	return now - since % REFERENCE_FRAMEMSEC;
+}
+
+/*
+================
 G_SetOrigin
 
 Sets the pos trajectory for a fixed position

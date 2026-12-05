@@ -2416,7 +2416,7 @@ void FireWeapon( gentity_t *ent ) {
 			VectorCopy( ent->client->ps.viewangles,viewang );
 //			viewang[PITCH] -= 6; // handled in clientthink instead
 			ent->client->sniperRifleMuzzleYaw = crandom() * 0.5; // used in clientthink
-			ent->client->sniperRifleFiredTime = level.time;
+			ent->client->sniperRifleFiredTime = G_ReferenceFrameTime();
 			SetClientViewAngle( ent,viewang );
 		}
 // jpw

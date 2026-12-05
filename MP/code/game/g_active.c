@@ -900,16 +900,20 @@ void ClientThink_real( gentity_t *ent ) {
 	// #define RIFLE_SHAKE_TIME 150 // JPW NERVE this one goes with the commented out old damped "realistic" behavior below
 	#define RIFLE_SHAKE_TIME 300 // per Id request, longer recoil time
 	if ( client->sniperRifleFiredTime ) {
-		if ( level.time - client->sniperRifleFiredTime > RIFLE_SHAKE_TIME ) {
+		// the flip is applied once per command and was tuned with the
+		// time stepping in 50 ms frames, so use the 20 Hz frame clock
+		int shakeTime = G_ReferenceFrameTime() - client->sniperRifleFiredTime;
+
+		if ( shakeTime > RIFLE_SHAKE_TIME ) {
 			client->sniperRifleFiredTime = 0;
 		} else {
 			VectorCopy( client->ps.viewangles,muzzlebounce );
 
 			// JPW per Id request, longer recoil time
-			muzzlebounce[PITCH] -= 2 * cos( 2.5 * ( level.time - client->sniperRifleFiredTime ) / RIFLE_SHAKE_TIME );
-			muzzlebounce[YAW] += 0.5*client->sniperRifleMuzzleYaw*cos( 1.0 - ( level.time - client->sniperRifleFiredTime ) * 3 / RIFLE_SHAKE_TIME );
-			muzzlebounce[PITCH] -= 0.25 * random() * ( 1.0f - ( level.time - client->sniperRifleFiredTime ) / RIFLE_SHAKE_TIME );
-			muzzlebounce[YAW] += 0.5 * crandom() * ( 1.0f - ( level.time - client->sniperRifleFiredTime ) / RIFLE_SHAKE_TIME );
+			muzzlebounce[PITCH] -= 2 * cos( 2.5 * shakeTime / RIFLE_SHAKE_TIME );
+			muzzlebounce[YAW] += 0.5*client->sniperRifleMuzzleYaw*cos( 1.0 - shakeTime * 3 / RIFLE_SHAKE_TIME );
+			muzzlebounce[PITCH] -= 0.25 * random() * ( 1.0f - shakeTime / RIFLE_SHAKE_TIME );
+			muzzlebounce[YAW] += 0.5 * crandom() * ( 1.0f - shakeTime / RIFLE_SHAKE_TIME );
 			SetClientViewAngle( ent,muzzlebounce );
 		}
 	}
