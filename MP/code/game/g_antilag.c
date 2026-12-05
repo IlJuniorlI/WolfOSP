@@ -57,7 +57,7 @@ void G_StoreClientPosition( gentity_t* ent ) {
 	// that frame's marker.
 	if ( ent->client->clientMarkers[top].servertime < level.time ) {
 		ent->client->clientMarkers[top].time = ent->client->clientMarkers[top].servertime;
-		top = ent->client->topMarker = ent->client->topMarker == MAX_CLIENT_MARKERS - 1 ? 0 : ent->client->topMarker + 1;
+		top = ent->client->topMarker = ent->client->topMarker == level.numClientMarkers - 1 ? 0 : ent->client->topMarker + 1;
 	}
 
 	currentTime = level.previousTime + trap_Milliseconds() - level.frameTime;
@@ -90,7 +90,7 @@ static void G_AdjustSingleClientPosition( gentity_t* ent, int time ) {
 		}
 
 		j = i;
-		i = ( ( i > 0 ) ? ( i ) : ( MAX_CLIENT_MARKERS ) ) - 1;
+		i = ( ( i > 0 ) ? ( i ) : ( level.numClientMarkers ) ) - 1;
 	} while ( i != ent->client->topMarker );
 
 	if ( i == j ) { // oops, no valid stored markers
@@ -176,23 +176,10 @@ void G_ResetMarkers( gentity_t* ent ) {
 void G_ResetMarkers(gentity_t *ent)
 {
 	int   i, time;
-	char  buffer[MAX_CVAR_VALUE_STRING];
-	float period;
 
-	trap_Cvar_VariableStringBuffer("sv_fps", buffer, sizeof(buffer) - 1);
-
-	period = atoi(buffer);
-	if (!period)
-	{
-		period = 50;
-	}
-	else
-	{
-		period = 1000.f / period;
-	}
-
-	ent->client->topMarker = MAX_CLIENT_MARKERS - 1;
-	for (i = MAX_CLIENT_MARKERS - 1, time = level.time; i >= 0; i--, time -= period)
+	// level.numClientMarkers markers, one server tick apart, ending now
+	ent->client->topMarker = level.numClientMarkers - 1;
+	for (i = level.numClientMarkers - 1, time = level.time; i >= 0; i--, time -= level.tickMsec)
 	{
 		VectorCopy(ent->r.mins, ent->client->clientMarkers[i].mins);
 		VectorCopy(ent->r.maxs, ent->client->clientMarkers[i].maxs);

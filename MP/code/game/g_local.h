@@ -521,7 +521,13 @@ typedef struct {
 	int servertime;
 } clientMarker_t;
 
-#define MAX_CLIENT_MARKERS 10
+// antilag position history: level.numClientMarkers of these are in use,
+// one per tick of ANTILAG_HISTORY_MSEC at the map's tick, but never fewer
+// than the 10 the game always kept: 10 at 20 Hz and below, 63 at the
+// engine's highest sv_fps, 125
+#define MAX_CLIENT_MARKERS      64
+#define MIN_CLIENT_MARKERS      10
+#define ANTILAG_HISTORY_MSEC    500
 
 #define LT_SPECIAL_PICKUP_MOD   3       // JPW NERVE # of times (minus one for modulo) LT must drop ammo before scoring a point
 #define MEDIC_SPECIAL_PICKUP_MOD    4   // JPW NERVE same thing for medic
@@ -653,6 +659,7 @@ typedef struct {
 	int frameTime;                      // Gordon: time the frame started, for antilag stuff
 										// (wall clock; tickMsec is game time)
 	int tickMsec;                       // server tick, 1000 / sv_fps, fixed for the map
+	int numClientMarkers;               // antilag markers in use per client, <= MAX_CLIENT_MARKERS
 
 	int startTime;                      // level.time the map was started
 

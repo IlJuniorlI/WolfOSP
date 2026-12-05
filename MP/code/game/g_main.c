@@ -1155,6 +1155,12 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 	// so this is the value the map runs at
 	i = trap_Cvar_VariableIntegerValue( "sv_fps" );
 	level.tickMsec = i > 0 && i <= 1000 ? 1000 / i : REFERENCE_FRAMEMSEC;
+	level.numClientMarkers = ( ANTILAG_HISTORY_MSEC + level.tickMsec - 1 ) / level.tickMsec;
+	if ( level.numClientMarkers < MIN_CLIENT_MARKERS ) {
+		level.numClientMarkers = MIN_CLIENT_MARKERS;
+	} else if ( level.numClientMarkers > MAX_CLIENT_MARKERS ) {
+		level.numClientMarkers = MAX_CLIENT_MARKERS;
+	}
 
 	level.snd_fry = G_SoundIndex( "sound/player/fry.wav" );    // FIXME standing in lava / slime
 	level.bulletRicochetSound = G_SoundIndex( "bulletRicochet" );
