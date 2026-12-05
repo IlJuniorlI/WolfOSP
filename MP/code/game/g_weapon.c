@@ -2068,14 +2068,21 @@ LIGHTNING GUN
 
 // TTimo - extracted G_FlameDamage to unify with Weapon_FlamethrowerFire usage
 void G_BurnMeGood( gentity_t *self, gentity_t *body ) {
+	int frame;
+
 	// add the new damage
 	body->flameQuota += 5;
 	body->flameQuotaTime = level.time;
 
 	// JPW NERVE -- yet another flamethrower damage model, trying to find a feels-good damage combo that isn't overpowered
-	if ( body->lastBurnedFrameNumber != level.framenum ) {
+	// one hit per 50 ms frame of the 20 Hz clock the game was tuned on: at
+	// 20 Hz and below one per server frame, as originally; at 40 and 100 Hz,
+	// whose frames fall inside those, the same hits for the same flames; at
+	// any tick never more than 100/s
+	frame = ( level.time - level.startTime ) / REFERENCE_FRAMEMSEC;
+	if ( body->lastBurnedFrameNumber != frame ) {
 		G_Damage( body,self->parent,self->parent,vec3_origin,self->r.currentOrigin,5,0,MOD_FLAMETHROWER );   // was 2 dmg in release ver, hit avg. 2.5 times per frame
-		body->lastBurnedFrameNumber = level.framenum;
+		body->lastBurnedFrameNumber = frame;
 	}
 	// jpw
 

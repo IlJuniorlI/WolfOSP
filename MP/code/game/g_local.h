@@ -406,6 +406,7 @@ struct gentity_s {
 	int voiceChatSquelch;                   // DHM - Nerve
 	int voiceChatPreviousTime;              // DHM - Nerve
 	int lastBurnedFrameNumber;              // JPW - Nerve   : to fix FT instant-kill exploit
+											// (a 50 ms frame from level start: G_BurnMeGood)
 };
 
 // Ridah
