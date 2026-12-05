@@ -328,6 +328,10 @@ extern cvar_t  *sv_fps;
 // up to 2000 bytes; sv_maxRate can cap it lower, and sv_minRate can raise
 // a low rate past it
 #define SV_MAX_CLIENT_RATE  250000
+
+// when svs.nextSnapshotEntities passes this, it is moved back down
+// (SV_RebaseSnapshotEntities) instead of letting it near 2^31
+#define SNAPSHOT_ENTITIES_REBASE    0x40000000
 extern cvar_t  *sv_timeout;
 extern cvar_t  *sv_zombietime;
 extern cvar_t  *sv_rconPassword;

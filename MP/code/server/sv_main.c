@@ -1141,6 +1141,45 @@ static qboolean SV_CheckPaused( void ) {
 
 /*
 ==================
+SV_RebaseSnapshotEntities
+
+svs.nextSnapshotEntities grows by one for every entity in every snapshot
+sent, and only resets when a map loads. Before it can overflow, move it
+and every client frame's first_entity down by the same multiple of
+svs.numSnapshotEntities. The ring index
+(first_entity % numSnapshotEntities) and the delta age check
+(first_entity <= nextSnapshotEntities - numSnapshotEntities) give the same
+answers afterwards.
+==================
+*/
+static void SV_RebaseSnapshotEntities( void ) {
+	int shift, i, j;
+	client_t *cl;
+
+	// leave nextSnapshotEntities in [num, 2 * num), so every frame that can
+	// still be delta'd from (first_entity > next - num) stays non-negative;
+	// C's % of a negative number is negative
+	shift = ( svs.nextSnapshotEntities / svs.numSnapshotEntities - 1 ) * svs.numSnapshotEntities;
+	if ( shift <= 0 ) {
+		return;
+	}
+
+	svs.nextSnapshotEntities -= shift;
+	for ( i = 0, cl = svs.clients ; i < sv_maxclients->integer ; i++, cl++ ) {
+		for ( j = 0 ; j < PACKET_BACKUP ; j++ ) {
+			cl->frames[j].first_entity -= shift;
+			// a frame already too old to delta from stays too old at 0
+			if ( cl->frames[j].first_entity < 0 ) {
+				cl->frames[j].first_entity = 0;
+			}
+		}
+	}
+
+	Com_DPrintf( "Rebased snapshot entities by %i\n", shift );
+}
+
+/*
+==================
 SV_ApplyFps
 
 Fix the server tick for the coming map. sv_fps is latched, so a change
@@ -1272,12 +1311,10 @@ void SV_Frame( int msec ) {
 		Cbuf_AddText( va( "map %s\n", Cvar_VariableString( "mapname" ) ) );
 		return;
 	}
-	// this can happen considerably earlier when lots of clients play and the map doesn't change
-	if ( svs.nextSnapshotEntities >= 0x7FFFFFFE - svs.numSnapshotEntities ) {
-		Q_strncpyz( mapname, sv_mapname->string, MAX_QPATH );
-		SV_Shutdown( "Restarting server due to numSnapshotEntities wrapping" );
-		Cbuf_AddText( va( "map %s\n", Cvar_VariableString( "mapname" ) ) );
-		return;
+	// svs.nextSnapshotEntities only grows, fastest with many clients and
+	// high snapshot rates; move it back down long before it can wrap
+	if ( svs.nextSnapshotEntities >= SNAPSHOT_ENTITIES_REBASE ) {
+		SV_RebaseSnapshotEntities();
 	}
 
 	if( sv.restartTime && sv.time >= sv.restartTime ) {

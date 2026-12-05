@@ -702,7 +702,8 @@ static void SV_BuildClientSnapshot( client_t *client ) {
 		*state = ent->s;
 
 		svs.nextSnapshotEntities++;
-		// this should never hit, map should always be restarted first in SV_Frame
+		// this should never hit: SV_Frame rebases the counter long before
+		// (SV_RebaseSnapshotEntities)
 		if ( svs.nextSnapshotEntities >= 0x7FFFFFFE ) {
 			Com_Error( ERR_FATAL, "svs.nextSnapshotEntities wrapped" );
 		}
