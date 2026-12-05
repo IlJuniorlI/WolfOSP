@@ -866,7 +866,7 @@ SV_SendClientMessages
 */
 
 void SV_SendClientMessages( void ) {
-	int i, msec;
+	int i, msec, interval;
 	client_t    *c;
 	int numclients = 0;         // NERVE - SMF - net debugging
 
@@ -920,7 +920,17 @@ void SV_SendClientMessages( void ) {
 
 		// generate and send a new message
 		SV_SendClientSnapshot(c);
-		c->lastSnapshotTime = svs.time;
+
+		// keep to the snapshotMsec schedule when the server tick doesn't
+		// divide it (8 ms ticks would otherwise turn 50 ms into 56 ms);
+		// start over after a delay instead of catching up in a burst
+		interval = c->snapshotMsec * com_timescale->value;
+		if ( c->lastSnapshotTime > 0 && !c->rateDelayed && interval > 0
+			&& svs.time - c->lastSnapshotTime < 2 * interval ) {
+			c->lastSnapshotTime += interval;
+		} else {
+			c->lastSnapshotTime = svs.time;
+		}
 		c->rateDelayed = qfalse;
 	}
 
