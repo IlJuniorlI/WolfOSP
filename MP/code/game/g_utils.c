@@ -680,6 +680,40 @@ void G_AnimScriptSound( int soundIndex, vec3_t org, int client ) {
 
 /*
 ================
+G_FrameFraction
+
+The tick as a fraction of the 50 ms (20 Hz) frame the game was tuned
+for: 1 at sv_fps 20, 0.16 at 125. Scale per-frame steps by it. Every
+frame counts as one tick, as every frame was one step at 20 Hz: the
+100 ms settle frames of a map load and the longer frame after them too.
+================
+*/
+float G_FrameFraction( void ) {
+	return level.tickMsec / (float)REFERENCE_FRAMEMSEC;
+}
+
+/*
+================
+G_ThinkRunTime
+
+The level.time a think scheduled delayMs from now will actually run at:
+thinks run on the first frame at or after nextthink, so the delay rounds
+up to whole frames. At sv_fps 20, G_ThinkRunTime( 50 ) is level.time + 50;
+at 125 (8 ms frames) it is level.time + 56.
+================
+*/
+int G_ThinkRunTime( int delayMs ) {
+	int frames;
+
+	if ( delayMs <= 0 ) {
+		return level.time;
+	}
+	frames = ( delayMs + level.tickMsec - 1 ) / level.tickMsec;
+	return level.time + frames * level.tickMsec;
+}
+
+/*
+================
 G_SetOrigin
 
 Sets the pos trajectory for a fixed position

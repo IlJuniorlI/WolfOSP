@@ -1151,6 +1151,11 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 	level.time = levelTime;
 	level.startTime = levelTime;
 
+	// the server tick, with the engine's integer math; sv_fps is latched,
+	// so this is the value the map runs at
+	i = trap_Cvar_VariableIntegerValue( "sv_fps" );
+	level.tickMsec = i > 0 && i <= 1000 ? 1000 / i : REFERENCE_FRAMEMSEC;
+
 	level.snd_fry = G_SoundIndex( "sound/player/fry.wav" );    // FIXME standing in lava / slime
 	level.bulletRicochetSound = G_SoundIndex( "bulletRicochet" );
 	level.snipersound = G_SoundIndex( "sound/weapons/mauser/mauserf1.wav" );

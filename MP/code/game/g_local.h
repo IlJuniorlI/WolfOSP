@@ -46,6 +46,7 @@ If you have questions concerning this license or the applicable additional terms
 #define INFINITE            1000000
 
 #define FRAMETIME           100                 // msec
+#define REFERENCE_FRAMEMSEC 50                  // the 20 Hz server tick the game was tuned for
 #define EVENT_VALID_MSEC    300
 #define CARNAGE_REWARD_TIME 3000
 #define REWARD_SPRITE_TIME  2000
@@ -646,6 +647,8 @@ typedef struct {
 	int time;                           // in msec
 	int previousTime;                   // so movers can back up when blocked
 	int frameTime;                      // Gordon: time the frame started, for antilag stuff
+										// (wall clock; tickMsec is game time)
+	int tickMsec;                       // server tick, 1000 / sv_fps, fixed for the map
 
 	int startTime;                      // level.time the map was started
 
@@ -845,6 +848,8 @@ char    *vtos( const vec3_t v );
 void G_AddPredictableEvent( gentity_t *ent, int event, int eventParm );
 void G_AddEvent( gentity_t *ent, int event, int eventParm );
 void G_SetOrigin( gentity_t *ent, vec3_t origin );
+float G_FrameFraction( void );
+int G_ThinkRunTime( int delayMs );
 void AddRemap( const char *oldShader, const char *newShader, float timeOffset );
 const char *BuildShaderStateConfig( void );
 void G_SetAngle( gentity_t *ent, vec3_t angle );
