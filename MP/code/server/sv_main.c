@@ -1140,6 +1140,57 @@ static qboolean SV_CheckPaused( void ) {
 
 /*
 ==================
+SV_ApplyFps
+
+Fix the server tick for the coming map. sv_fps is latched, so a change
+made during a map waits for this, at map load or map_restart, before the
+game module starts and reads it. The engine uses the value applied here
+(sv.fps, sv.frameMsec) until the next one, even if something forces the
+cvar in between. The tick is a whole number of milliseconds, so a rate
+that doesn't divide 1000 runs a little fast.
+==================
+*/
+void SV_ApplyFps( void ) {
+	static int lastFps;
+	int fps;
+
+	// Cvar_Get applies a value latched since the last map load
+	sv_fps = Cvar_Get( "sv_fps", SV_FPS_DEFAULT, CVAR_TEMP | CVAR_LATCH | CVAR_SERVERINFO );
+
+	fps = sv_fps->integer;
+	if ( fps < SV_FPS_MIN || fps > SV_FPS_MAX || sv_fps->value != fps ) {
+		fps = Com_Clamp( SV_FPS_MIN, SV_FPS_MAX, fps );
+		Com_Printf( "sv_fps %s: must be a whole number from %d to %d, using %d\n",
+					sv_fps->string, SV_FPS_MIN, SV_FPS_MAX, fps );
+		sv_fps = Cvar_Set2( "sv_fps", va( "%i", fps ), qtrue );
+	}
+
+	sv.fps = fps;
+	sv.frameMsec = 1000 / fps;
+
+	if ( fps != lastFps && 1000 % fps ) {
+		Com_Printf( "sv_fps %d runs at %.1f Hz (%d ms ticks)\n",
+					fps, 1000.0f / sv.frameMsec, sv.frameMsec );
+	}
+	lastFps = fps;
+}
+
+/*
+==================
+SV_TickMsec
+
+The game frame length; before the first map it comes from sv_fps.
+==================
+*/
+static int SV_TickMsec( void ) {
+	if ( sv.frameMsec > 0 ) {
+		return sv.frameMsec;
+	}
+	return 1000 / (int)Com_Clamp( SV_FPS_MIN, SV_FPS_MAX, sv_fps->integer );
+}
+
+/*
+==================
 SV_FrameMsec
 Return time in millseconds until processing of the next server frame.
 ==================
@@ -1150,7 +1201,7 @@ int SV_FrameMsec()
 	{
 		int frameMsec;
 		
-		frameMsec = 1000.0f / sv_fps->value;
+		frameMsec = SV_TickMsec();
 		
 		if(frameMsec < sv.timeResidual)
 			return 0;
@@ -1198,15 +1249,11 @@ void SV_Frame( int msec ) {
 	}
 
 	// if it isn't time for the next frame, do nothing
-	if ( sv_fps->integer < 1 ) {
-		Cvar_Set( "sv_fps", "10" );
-	}
-
-	frameMsec = 1000 / sv_fps->integer * com_timescale->value;
+	frameMsec = sv.frameMsec * com_timescale->value;
 	// don't let it scale below 1ms
 	if(frameMsec < 1)
 	{
-		Cvar_Set("timescale", va("%f", sv_fps->integer / 1000.0f));
+		Cvar_Set("timescale", va("%f", sv.fps / 1000.0f));
 		frameMsec = 1;
 	}
 

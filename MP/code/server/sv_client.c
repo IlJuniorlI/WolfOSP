@@ -1538,8 +1538,8 @@ void SV_UserinfoChanged( client_t *cl ) {
 		
 		if(i < 1)
 			i = 1;
-		else if(i > sv_fps->integer)
-			i = sv_fps->integer;
+		else if(i > sv.fps)
+			i = sv.fps;
 
 		i = 1000 / i;
 	}

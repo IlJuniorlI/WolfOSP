@@ -558,6 +558,9 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 	// wipe the entire per-level structure
 	SV_ClearServer();
 
+	// fix the server tick for this map, before the game reads sv_fps
+	SV_ApplyFps();
+
 	// MrE: main zone should be pretty much emtpy at this point
 	// except for file system data and cached renderer data
 	Z_LogHeap();
@@ -890,11 +893,9 @@ void SV_Init( void ) {
 	// server vars
 	sv_rconPassword = Cvar_Get( "rconPassword", "", CVAR_TEMP );
 	sv_privatePassword = Cvar_Get( "sv_privatePassword", "", CVAR_TEMP );
-#ifndef UPDATE_SERVER
-	sv_fps = Cvar_Get( "sv_fps", "20", CVAR_TEMP );
-#else
-	sv_fps = Cvar_Get( "sv_fps", "60", CVAR_TEMP ); // this allows faster downloads
-#endif
+	// latched: a change made during a map applies at the next map load or
+	// map_restart (SV_ApplyFps); serverinfo shows the value in use
+	sv_fps = Cvar_Get( "sv_fps", SV_FPS_DEFAULT, CVAR_TEMP | CVAR_LATCH | CVAR_SERVERINFO );
 	sv_timeout = Cvar_Get( "sv_timeout", "240", CVAR_TEMP );
 	sv_zombietime = Cvar_Get( "sv_zombietime", "2", CVAR_TEMP );
 	Cvar_Get( "nextmap", "", CVAR_TEMP );

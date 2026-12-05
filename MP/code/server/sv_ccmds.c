@@ -391,6 +391,9 @@ static void SV_MapRestart_f( void ) {
 		return;
 	}
 
+	// a latched sv_fps change takes effect now, before the game restarts
+	SV_ApplyFps();
+
 	// toggle the server bit so clients can detect that a
 	// map_restart has happened
 	svs.snapFlagServerBit ^= SNAPFLAG_SERVERCOUNT;

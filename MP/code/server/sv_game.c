@@ -324,6 +324,13 @@ intptr_t SV_GameSystemCalls( intptr_t *args ) {
 		Cvar_Update( VMA( 1 ) );
 		return 0;
 	case G_CVAR_SET:
+		// sv_fps applies at the next map load or map_restart (SV_ApplyFps):
+		// latch the game's sets as console sets are, so the cvar and
+		// serverinfo keep showing the rate in use
+		if ( !Q_stricmp( (const char *)VMA(1), "sv_fps" ) ) {
+			Cvar_SetLatched( "sv_fps", (const char *)VMA(2) );
+			return 0;
+		}
 		Cvar_SetSafe( (const char *)VMA(1), (const char *)VMA(2) );
 		return 0;
 	case G_CVAR_VARIABLE_INTEGER_VALUE:

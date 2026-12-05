@@ -85,7 +85,9 @@ typedef struct {
 	// the serverId associated with the current checksumFeed (always <= serverId)
 	int checksumFeedServerId;
 	int snapshotCounter;                // incremented for each snapshot built
-	int timeResidual;                   // <= 1000 / sv_frame->value
+	int fps;                            // sv_fps applied at map load and map_restart (SV_ApplyFps)
+	int frameMsec;                      // game frame length, 1000 / fps
+	int timeResidual;                   // game time SV_Frame hasn't run as a tick yet
 	int nextFrameTime;                  // when time > nextFrameTime, process world
 	char            *configstrings[MAX_CONFIGSTRINGS];
 	svEntity_t svEntities[MAX_GENTITIES];
@@ -309,6 +311,17 @@ extern server_t sv;                         // cleared each map
 extern vm_t            *gvm;                // game virtual machine
 
 extern cvar_t  *sv_fps;
+
+// sv_fps applies at map load and map_restart, clamped to this range. The
+// lower bound is the 20 Hz the game was made for: its timing assumes
+// frames of 50 ms or less. The upper matches pmove_msec's 8 ms minimum.
+#ifndef UPDATE_SERVER
+#define SV_FPS_DEFAULT  "20"
+#else
+#define SV_FPS_DEFAULT  "60"        // this allows faster downloads
+#endif
+#define SV_FPS_MIN      20
+#define SV_FPS_MAX      125
 extern cvar_t  *sv_timeout;
 extern cvar_t  *sv_zombietime;
 extern cvar_t  *sv_rconPassword;
@@ -397,6 +410,7 @@ qboolean SVC_RateLimit( leakyBucket_t *bucket, int burst, int period );
 qboolean SVC_RateLimitAddress( netadr_t from, int burst, int period );
 
 void SV_FinalMessage( char *message );
+void SV_ApplyFps( void );
 void QDECL SV_SendServerCommand( client_t *cl, const char *fmt, ...) __attribute__ ((format (printf, 2, 3)));
 
 
