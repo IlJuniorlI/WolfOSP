@@ -409,6 +409,9 @@ struct gentity_s {
 	int lastBurnedFrameNumber;              // JPW - Nerve   : to fix FT instant-kill exploit
 											// (a 50 ms frame from level start: G_BurnMeGood)
 	int thinkDueTime;                       // nextthink of the think now running (set by G_RunThink)
+	int propPushTime;                       // chairs: level.time of the last touch that pushed it
+											// (0 once a think has used it)
+	vec3_t propPushDelta;                   // chairs: the velocity that touch gave it
 };
 
 // Ridah

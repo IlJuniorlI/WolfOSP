@@ -1121,8 +1121,29 @@ void Props_Activated( gentity_t *self ) {
 
 void Prop_Check_Ground( gentity_t *self );
 
+/*
+==============
+Props_Chair_Think
+
+A touch (Prop_Touch) sets the chair moving at 128 units/s for 100 ms, but
+G_RunItem traces the chair against itself, so every frame ends in
+G_BounceItem, which zeroes the velocity (a map chair's physicsBounce is
+0; 0.2 only while it falls) and restarts the trajectory from that
+frame. What moves the chair at this 50 ms think is a touch made since
+the last frame: the chair moves by its velocity over the time since
+that frame. At 20 Hz and slower that frame is the whole think interval
+or more, so a player walking into a chair pushes it at 128 units/s; at
+faster ticks it is a fraction of the interval, and the push slows with
+it.
+
+So faster than 20 Hz, the think works from its due time and puts back
+the push of the last touch in the 50 ms before it, moving the chair by
+that velocity over 50 ms, as at 20 Hz.
+==============
+*/
 void Props_Chair_Think( gentity_t *self ) {
 	trace_t tr;
+	int now = level.time;
 
 	if ( self->active ) {
 		Props_Activated( self );
@@ -1131,9 +1152,24 @@ void Props_Chair_Think( gentity_t *self ) {
 
 	trap_UnlinkEntity( self );
 
-	BG_EvaluateTrajectory( &self->s.pos, level.time, self->s.pos.trBase );
+	if ( level.tickMsec < REFERENCE_FRAMEMSEC ) {
+		now = self->thinkDueTime;
+		// a touch feeds one think: the commands that follow a frame run
+		// after its thinks, but under g_synchronousClients a touch in the
+		// think's own frame comes before it, and would feed the next too
+		if ( self->propPushTime && self->propPushTime >= now - 50 ) {
+			VectorCopy( self->r.currentOrigin, self->s.pos.trBase );
+			VectorCopy( self->propPushDelta, self->s.pos.trDelta );
+			self->s.pos.trTime = now - 50;
+			self->s.pos.trDuration = self->propPushTime + 100;
+			self->s.pos.trType = TR_LINEAR;
+			self->propPushTime = 0;
+		}
+	}
 
-	if ( level.time > self->s.pos.trDuration ) {
+	BG_EvaluateTrajectory( &self->s.pos, now, self->s.pos.trBase );
+
+	if ( now > self->s.pos.trDuration ) {
 		VectorClear( self->s.pos.trDelta );
 		self->s.pos.trDuration = 0;
 		self->s.pos.trType = TR_STATIONARY;
@@ -1184,7 +1220,7 @@ void Props_Chair_Think( gentity_t *self ) {
 	Prop_Check_Ground( self );
 
 
-	self->nextthink = level.time + 50;
+	G_SetPeriodicThink( self, 50 );
 	trap_LinkEntity( self );
 }
 
@@ -1229,6 +1265,10 @@ qboolean Prop_Touch( gentity_t *self, gentity_t *other, vec3_t v ) {
 	self->s.pos.trDuration = level.time + 100;
 	self->s.pos.trTime = level.time;
 	self->s.pos.trType = TR_LINEAR;
+
+	// G_BounceItem cuts trDelta every frame; Props_Chair_Think puts it back
+	self->propPushTime = level.time;
+	VectorCopy( dest, self->propPushDelta );
 
 	self->physicsObject = qtrue;
 
