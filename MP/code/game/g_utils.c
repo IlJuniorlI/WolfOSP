@@ -714,6 +714,36 @@ int G_ThinkRunTime( int delayMs ) {
 
 /*
 ================
+G_SetPeriodicThink
+
+For thinks that do a fixed step every interval ms (smoke puffs, gas
+growth, animation frames): schedule the next one interval after this
+think was due, not after now. A think runs on the first frame at or
+after its time, so rescheduling from now stretches every interval to
+whole frames (100 ms becomes 104 at 125 Hz, 112 at 60). Keeping to the
+schedule makes them average one per interval at any tick no longer than
+the interval; with a longer tick a think still runs once a frame.
+
+At a tick no longer than the interval, a think runs less than a tick
+late, except after a longer frame: the 100 ms settle frames of a map
+load or map_restart and the frame after them. With a longer tick it
+falls behind by the difference each time. A think that ran a tick or
+more late starts over from now, as with level.time + interval, so at
+20 Hz, with intervals that are multiples of 50, it runs on the same
+frames as with level.time + interval.
+================
+*/
+void G_SetPeriodicThink( gentity_t *ent, int interval ) {
+	int next = ent->thinkDueTime + interval;
+
+	if ( ent->thinkDueTime <= level.time - level.tickMsec ) {
+		next = level.time + interval;
+	}
+	ent->nextthink = next;
+}
+
+/*
+================
 G_SetOrigin
 
 Sets the pos trajectory for a fixed position

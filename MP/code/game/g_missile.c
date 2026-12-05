@@ -468,7 +468,8 @@ void M_think( gentity_t *ent ) {
 	tent->s.angles2[1] = 96;
 	tent->s.angles2[2] = 50;
 
-	ent->nextthink = level.time + FRAMETIME;
+	// one puff per 100 ms at any tick
+	G_SetPeriodicThink( ent, FRAMETIME );
 
 }
 

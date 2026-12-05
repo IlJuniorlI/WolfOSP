@@ -3204,7 +3204,8 @@ void props_decoration_animate( gentity_t *ent ) {
 		}
 	}
 
-	ent->nextthink = level.time + 50;
+	// one frame per 50 ms at 20 Hz and faster
+	G_SetPeriodicThink( ent, 50 );
 }
 
 void props_decoration_death( gentity_t *ent, gentity_t *inflictor, gentity_t *attacker, int damage, int mod ) {

@@ -783,9 +783,9 @@ void gas_think( gentity_t *ent ) {
 	if ( ent->health < ent->count ) {
 		ent->think = G_FreeEntity;
 		if ( ent->s.density == 5 ) {
-			ent->nextthink = level.time + FRAMETIME;
+			G_SetPeriodicThink( ent, FRAMETIME );
 		} else {
-			ent->nextthink = level.time + 3000;
+			G_SetPeriodicThink( ent, 3000 );
 		}
 		return;
 	}
@@ -793,7 +793,8 @@ void gas_think( gentity_t *ent ) {
 	ent->r.maxs[0] = ent->r.maxs[1] = ent->r.maxs[2]++;
 	ent->r.mins[0] = ent->r.mins[1] = ent->r.mins[2]--;
 
-	ent->nextthink = level.time + FRAMETIME;
+	// one growth step and lifetime count per 100 ms at any tick
+	G_SetPeriodicThink( ent, FRAMETIME );
 
 	tent = G_TempEntity( ent->r.currentOrigin, EV_SMOKE );
 	VectorCopy( ent->r.currentOrigin, tent->s.origin );

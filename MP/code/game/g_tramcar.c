@@ -1051,7 +1051,7 @@ void props_me109_think( gentity_t *self ) {
 	}
 
 	if ( self->health > 0 ) {
-		self->nextthink = level.time + 50;
+		G_SetPeriodicThink( self, 50 );
 
 		if ( self->props_frame_state == plane_choke ) {
 			self->melee->s.loopSound = self->melee->noise_index = fpchoke_snd;
