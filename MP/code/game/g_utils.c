@@ -744,6 +744,34 @@ void G_SetPeriodicThink( gentity_t *ent, int interval ) {
 
 /*
 ================
+G_NextIntervalTime
+
+For effects allowed once every interval ms while something keeps
+happening (damage while touching, a debounce): given the time the effect
+was last allowed, returns when it is allowed next. Callers check
+"level.time >= result" from touches or client commands, which only see
+whole server frames, so restarting from level.time + interval would
+stretch every interval to whole frames. Advancing from the old value
+keeps one per interval at any tick no longer than the interval.
+
+The result is never earlier than level.time + interval + 1 - tickMsec,
+so a caller that stopped for a while gets no burst: at a tick no longer
+than the interval, one effect now and then one per interval; with a
+longer tick, the once-a-frame rate it gets during play. At 20 Hz, with
+intervals that are multiples of 50, the effect lands on the same frames
+as with level.time + interval, including after the 100 ms settle frames
+of a map load or map_restart.
+================
+*/
+int G_NextIntervalTime( int last, int interval ) {
+	int next = last + interval;
+	int earliest = level.time + interval + 1 - level.tickMsec;
+
+	return next < earliest ? earliest : next;
+}
+
+/*
+================
 G_SetOrigin
 
 Sets the pos trajectory for a fixed position

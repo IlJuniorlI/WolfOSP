@@ -471,10 +471,11 @@ void hurt_touch( gentity_t *self, gentity_t *other, trace_t *trace ) {
 		return;
 	}
 
+	// keep to one hit per interval at any sv_fps
 	if ( self->spawnflags & 16 ) {
-		self->timestamp = level.time + 1000;
+		self->timestamp = G_NextIntervalTime( self->timestamp, 1000 );
 	} else {
-		self->timestamp = level.time + FRAMETIME;
+		self->timestamp = G_NextIntervalTime( self->timestamp, FRAMETIME );
 	}
 
 	// play sound
