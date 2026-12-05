@@ -1004,7 +1004,17 @@ static void SV_CalcPings( void ) {
 	client_t    *cl;
 	int total, count;
 	int delta;
+	int elapsed;
 	playerState_t   *ps;
+
+	// game time since the last call, to weight the ping average: this
+	// runs every SV_Frame, which can be several times a tick (every client
+	// frame on a listen server) or after several ticks
+	elapsed = svs.time - svs.pingCalcTime;
+	svs.pingCalcTime = svs.time;
+	if ( elapsed > SV_PING_WINDOW_MSEC / 2 ) {
+		elapsed = SV_PING_WINDOW_MSEC / 2;
+	}
 
 	for ( i = 0 ; i < sv_maxclients->integer ; i++ ) {
 		cl = &svs.clients[i];
@@ -1018,10 +1028,12 @@ static void SV_CalcPings( void ) {
 
 		if ( cl->state != CS_ACTIVE ) {
 			cl->ping = 999;
+			cl->pingAverage = 0;
 			continue;
 		}
 		if ( !cl->gentity ) {
 			cl->ping = 999;
+			cl->pingAverage = 0;
 			continue;
 		}
 		if ( cl->gentity->r.svFlags & SVF_BOT ) {
@@ -1046,6 +1058,19 @@ static void SV_CalcPings( void ) {
 			if ( cl->ping > 999 ) {
 				cl->ping = 999;
 			}
+		}
+
+		// above 20 snapshots/s the acked packets cover less than
+		// SV_PING_WINDOW_MSEC, so smooth the average over about that long
+		if ( cl->ping < 999 && PACKET_BACKUP * cl->snapshotMsec < SV_PING_WINDOW_MSEC ) {
+			if ( cl->pingAverage <= 0 ) {
+				cl->pingAverage = cl->ping;
+			} else {
+				cl->pingAverage += ( cl->ping - cl->pingAverage ) * elapsed / ( SV_PING_WINDOW_MSEC / 2 );
+			}
+			cl->ping = (int)( cl->pingAverage + 0.5f );
+		} else {
+			cl->pingAverage = 0;
 		}
 
 		// let the game dll know about the ping

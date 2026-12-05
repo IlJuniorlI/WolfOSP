@@ -196,6 +196,7 @@ typedef struct client_s {
 	int timeoutCount;                   // must timeout a few frames in a row so debugging doesn't break
 	clientSnapshot_t frames[PACKET_BACKUP];     // updates can be delta'd from here
 	int ping;
+	float pingAverage;                  // smoothed ping, used when the ack window is short
 	int rate;                           // bytes / second
 	int snapsRequested;                 // userinfo "snaps", 0 if not given
 	int snapshotMsec;                   // requests a snapshot every snapshotMsec unless rate choked
@@ -273,6 +274,7 @@ typedef struct {
 	netadr_t authorizeAddress;              // for rcon return messages
 #endif
 	int masterResolveTime[MAX_MASTER_SERVERS]; // next svs.time that server should do dns lookup for master server
+	int pingCalcTime;                       // svs.time SV_CalcPings last ran, for the ping average
 } serverStatic_t;
 
 #define SERVER_MAXBANS	1024
@@ -332,6 +334,12 @@ extern cvar_t  *sv_fps;
 // when svs.nextSnapshotEntities passes this, it is moved back down
 // (SV_RebaseSnapshotEntities) instead of letting it near 2^31
 #define SNAPSHOT_ENTITIES_REBASE    0x40000000
+
+// ping is the average of the acknowledged packets among the last
+// PACKET_BACKUP sent: 1600 ms of them at 20 snapshots/s. Above that rate the
+// window is shorter, so the result is smoothed to keep scoreboard pings as
+// steady as at 20.
+#define SV_PING_WINDOW_MSEC     1600
 extern cvar_t  *sv_timeout;
 extern cvar_t  *sv_zombietime;
 extern cvar_t  *sv_rconPassword;
