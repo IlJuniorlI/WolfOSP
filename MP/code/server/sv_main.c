@@ -1475,6 +1475,34 @@ int SV_ClientRate( client_t *client )
 
 /*
 ====================
+SV_ScaledRate
+
+The client's rate scaled by com_timescale, at least 1
+====================
+*/
+static int SV_ScaledRate( client_t *client )
+{
+	int rate = (int)( SV_ClientRate( client ) * com_timescale->value );
+
+	return rate > 0 ? rate : 1;
+}
+
+/*
+====================
+SV_RateFreeTime
+
+Sys_Milliseconds() when the client's rate allows the next packet: the
+last packet's time on the line, at the rate the client has now, so a
+rate change applies to a wait already running
+====================
+*/
+static int SV_RateFreeTime( client_t *client )
+{
+	return client->rateStart + client->rateUnits / SV_ScaledRate( client );
+}
+
+/*
+====================
 SV_RateMsec
 
 Return the number of msec until another message can be sent to
@@ -1483,19 +1511,60 @@ a client based on its rate settings
 */
 int SV_RateMsec(client_t *client)
 {
-	int rate, rateMsec;
-	int messageSize;
+	int msec = SV_RateFreeTime( client ) - Sys_Milliseconds();
 
-	messageSize = client->netchan.lastSentSize + SV_UDPHeaderSize( client );
-	rate = SV_ClientRate( client );
+	return msec > 0 ? msec : 0;
+}
 
-	rateMsec = messageSize * 1000 / ((int) (rate * com_timescale->value));
-	rate = Sys_Milliseconds() - client->netchan.lastSentTime;
-	
-	if(rate > rateMsec)
-		return 0;
-	else
-		return rateMsec - rate;
+/*
+====================
+SV_RateSent
+
+Take a packet just sent from the client's rate: it takes
+bytes * 1000 / rate ms of the line from rateStart, and the next packet may
+go after that (SV_RateFreeTime).
+
+Snapshots check the rate and the send queue on server frames, so one
+held back by either goes out on the first frame after the line is free.
+(Loopback clients, and LAN clients under sv_lanForceRate, skip the rate
+for snapshots but not for fragments and queued messages, so a snapshot
+held back by the queue goes out on the first frame after the last of
+those was sent, which can be before the line is free.) When one goes out
+within a frame after the line is free, count it from that time rather
+than from the send, so the client isn't charged for the wait for that
+frame, and carry the fraction of a ms the division leaves. Count the
+packets after it the same way while each goes out within a frame after
+the line is free: after a held snapshot the schedule starts over from
+its send, so the next one can come due after the line is free without
+being held, and the line would sit idle until then (every other
+snapshot, for one that takes one to one and a half frames on the line).
+Fragments and queued messages go out between frames as soon as the rate
+allows (SV_SendQueuedPackets); the gamestate and downloads don't wait
+for the rate.
+
+Every other packet counts from its send time, as do those sent before
+the line was free or later than a frame after: an idle client saves up
+no burst, a client whose snapshots are never held back has every
+packet counted from its send, and the average stays within the rate.
+====================
+*/
+static void SV_RateSent( client_t *client, qboolean waited )
+{
+	int sent = client->netchan.lastSentTime;
+	int rate = SV_ScaledRate( client );
+	int freeTime = client->rateStart + client->rateUnits / rate;
+	int late = sent - freeTime;
+	int units = ( client->netchan.lastSentSize + SV_UDPHeaderSize( client ) ) * 1000;
+
+	if ( ( waited || client->rateCredited ) && late >= 0 && late <= sv.frameMsec ) {
+		units += client->rateUnits % rate;
+		client->rateStart = freeTime;
+		client->rateCredited = qtrue;
+	} else {
+		client->rateStart = sent;
+		client->rateCredited = qfalse;
+	}
+	client->rateUnits = units;
 }
 
 /*
@@ -1503,13 +1572,16 @@ int SV_RateMsec(client_t *client)
 SV_PacketSent
 
 Called after every packet sent to a client: count it for the netstats
-command, UDP/IP header included
+command, UDP/IP header included, and take it from the client's rate.
+waited: the rate or a full send queue held the packet back (see
+SV_RateSent)
 ====================
 */
-void SV_PacketSent( client_t *client )
+void SV_PacketSent( client_t *client, qboolean waited )
 {
 	client->netStats.packetsOut++;
 	client->netStats.bytesOut += client->netchan.lastSentSize + SV_UDPHeaderSize( client );
+	SV_RateSent( client, waited );
 }
 
 /*
