@@ -124,6 +124,12 @@ typedef struct {
 
 
 
+// send times are kept for this many packets (a power of two), longer than
+// the PACKET_BACKUP snapshot frames: 1024 ms at 125 packets/s, so a round
+// trip up to the 999 ms ping cap is measured at any snapshot rate
+#define PING_BACKUP             128
+#define PING_MASK               ( PING_BACKUP - 1 )
+
 typedef struct {
 	int areabytes;
 	byte areabits[MAX_MAP_AREA_BYTES];                  // portalarea visibility bits
@@ -132,8 +138,6 @@ typedef struct {
 	int first_entity;                   // into the circular sv_packet_entities[]
 										// the entities MUST be in increasing state number
 										// order, otherwise the delta compression will fail
-	int messageSent;                    // time the message was transmitted
-	int messageAcked;                   // time the message was acked
 	int messageSize;                    // used to rate drop packets
 } clientSnapshot_t;
 
@@ -211,6 +215,10 @@ typedef struct client_s {
 	clientSnapshot_t frames[PACKET_BACKUP];     // updates can be delta'd from here
 	int ping;
 	float pingAverage;                  // smoothed ping, used when the ack window is short
+	int pingSent[PING_BACKUP];          // svs.time each packet was sent, by netchan sequence
+	int pingAcked[PING_BACKUP];         // svs.time it was first acknowledged, -1 until then
+	int pingNewestAck;                  // newest sequence acknowledged while still in pingSent
+	int pingAckGap;                     // svs.time between the last two acknowledgements of a newer sequence, at most 100
 	int rate;                           // bytes / second
 	int snapsRequested;                 // userinfo "snaps", 0 if not given
 	int snapshotMsec;                   // requests a snapshot every snapshotMsec unless rate choked
@@ -452,6 +460,7 @@ qboolean SVC_RateLimitAddress( netadr_t from, int burst, int period );
 
 void SV_FinalMessage( char *message );
 void SV_ApplyFps( void );
+void SV_SkipPingTime( int msec );
 void QDECL SV_SendServerCommand( client_t *cl, const char *fmt, ...) __attribute__ ((format (printf, 2, 3)));
 
 
