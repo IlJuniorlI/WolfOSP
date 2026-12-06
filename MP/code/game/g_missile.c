@@ -1005,12 +1005,8 @@ void G_RunFlamechunk( gentity_t *ent ) {
 	// g_synchronousClients a chunk also runs in the frame it was fired,
 	// at age 0: that tick starts at a negative age.)
 	age = level.time - ent->timestamp;
-	if ( age > 50 ) {
-		VectorCopy( ent->s.pos.trDelta, vel );
-		speed = VectorNormalize( vel );
-	} else {
-		speed = FLAME_START_SPEED;
-	}
+	VectorCopy( ent->s.pos.trDelta, vel );
+	speed = VectorNormalize( vel );
 
 	grow = 0;
 	for ( from = age - level.tickMsec; from < age; from = to ) {
