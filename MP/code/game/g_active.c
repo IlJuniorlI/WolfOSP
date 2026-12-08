@@ -1110,13 +1110,15 @@ void ClientThink_real( gentity_t *ent ) {
 
 	oldCommandTime = client->ps.commandTime;
 	Pmove( &pm );
-	// the aim spread takes the next command's time and turn from this one
-	// (pers.oldcmd) only if it moved the player. One not newer than the
-	// last move (with pmove_fixed, one that ends inside or at the end of a
-	// step already run) gets here only for a player in SPECTATOR_FOLLOW,
-	// and Pmove runs no step for it.
+	// the aim spread takes the next command's turn, and the time it took,
+	// from this one (pers.oldcmd) only if it moved the player. One not
+	// newer than the last move (with pmove_fixed, one that ends inside or
+	// at the end of a step already run) gets here only for a player in
+	// SPECTATOR_FOLLOW, and Pmove runs no step for it.
 	if ( client->ps.commandTime != oldCommandTime ) {
 		client->pers.oldcmd = *ucmd;
+		// at the command's own time, before pmove_fixed rounded it up
+		client->pers.oldcmd.serverTime = client->pers.cmdTime;
 	}
 
 	// server cursor hints

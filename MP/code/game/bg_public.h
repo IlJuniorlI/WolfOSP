@@ -329,7 +329,10 @@ typedef struct {
 
 	// g_decoupleFps: aim spread per movement step, as a 125 fps client gets it
 	qboolean decoupleFps;
-	int unroundedTime;              // cmd.serverTime before pmove_fixed rounded it up, 0 if not known
+
+	// cmd.serverTime before pmove_fixed rounded it up, 0 if not known: the
+	// aim spread reads the view's turn rate over the commands' own times
+	int unroundedTime;
 
 	// callbacks to test the world
 	// these will be different functions during game and cgame

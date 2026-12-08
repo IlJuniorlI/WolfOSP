@@ -2255,9 +2255,9 @@ void PM_AdjustAimSpreadScale( float cmdTime, float viewTurn ) {
 		return;
 	}
 
-	// a command that takes no time since the previous one has no time to
-	// build the spread up or let it settle over, and the turn rate below
-	// would be 0 / 0
+	// a move that takes no time (for a command not newer than the last
+	// move) has no time to build the spread up or let it settle over, and
+	// the turn rate below would be 0 / 0
 	if ( cmdTime <= 0 ) {
 		return;
 	}
@@ -4069,8 +4069,23 @@ int Pmove( pmove_t *pmove ) {
 	startTime = pm->ps->commandTime;
 	viewRate = 0;
 	if ( !pm->decoupleFps ) {
-		PM_AdjustAimSpreadScale( (float)( pm->cmd.serverTime - pm->oldcmd.serverTime ) / 1000.0,
-								 PM_ViewTurn( pm->oldcmd.angles ) );
+		float viewTurn;
+
+		// the spread builds up and settles over the move's time, at the
+		// rate the view turned from oldcmd to this command over the time
+		// between the two as the client made them, before pmove_fixed
+		// rounds them up to the step: the commands that run moves are
+		// unevenly spaced (6 or 9 ms apart at 333 fps with 8 ms steps),
+		// which their rounded times don't show
+		cmdTime = ( pm->unroundedTime ? pm->unroundedTime : finalTime ) - pm->oldcmd.serverTime;
+		viewTurn = PM_ViewTurn( pm->oldcmd.angles );
+		if ( cmdTime > 0 ) {
+			viewTurn *= (float)( finalTime - startTime ) / cmdTime;
+		} else {
+			// no time between them to read a rate over
+			viewTurn = 0;
+		}
+		PM_AdjustAimSpreadScale( (float)( finalTime - startTime ) / 1000.0, viewTurn );
 	} else {
 		// how fast the view turns, in degrees per second, between this
 		// command and the one that ran the last step. In cgame oldcmd is
@@ -4084,11 +4099,12 @@ int Pmove( pmove_t *pmove ) {
 			fromAngles = pm->pmext->stepAngles;
 			fromTime = pm->pmext->stepAnglesCmdTime;
 		} else {
-			// no record of that command (just spawned, or client prediction
-			// from a snapshot): turn from oldcmd, over the steps' time
+			// no record of the command that ran the step before this move
+			// (just spawned, a move cut to its last 1000 ms above, or client
+			// prediction from a snapshot): turn from oldcmd, over the time
+			// between the two commands' own times
 			fromAngles = pm->oldcmd.angles;
-			fromTime = startTime;
-			cmdTime = finalTime;
+			fromTime = pm->oldcmd.serverTime;
 		}
 		if ( cmdTime > fromTime ) {
 			viewRate = PM_ViewTurn( fromAngles ) * 1000.0f / ( cmdTime - fromTime );
