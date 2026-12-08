@@ -792,7 +792,7 @@ void ClientThink_real( gentity_t *ent ) {
 	pmove_t pm;
 //	vec3_t		oldOrigin;
 	int oldEventSequence;
-	int msec;
+	int msec, oldCommandTime;
 	usercmd_t   *ucmd;
 // JPW NERVE
 	int i;
@@ -1077,7 +1077,16 @@ void ClientThink_real( gentity_t *ent ) {
 	pm.medicChargeTime = g_medicChargeTime.integer;
 	// -NERVE - SMF
 
+	oldCommandTime = client->ps.commandTime;
 	Pmove( &pm );
+	// the aim spread takes the next command's time and turn from this one
+	// (pers.oldcmd) only if it moved the player. One not newer than the
+	// last move (with pmove_fixed, one that ends inside or at the end of a
+	// step already run) gets here only for a player in SPECTATOR_FOLLOW,
+	// and Pmove runs no step for it.
+	if ( client->ps.commandTime != oldCommandTime ) {
+		client->pers.oldcmd = *ucmd;
+	}
 
 	// server cursor hints
 	// every 150 ms at 20 Hz (the strict < adds a frame to FRAMETIME):
@@ -1243,7 +1252,6 @@ void ClientThink( int clientNum ) {
 	gentity_t *ent;
 
 	ent = g_entities + clientNum;
-	ent->client->pers.oldcmd = ent->client->pers.cmd;
 	trap_GetUsercmd( clientNum, &ent->client->pers.cmd );
 
 	// mark the time we got info, so we can display the
