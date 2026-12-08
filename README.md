@@ -1,16 +1,18 @@
+## WolfOSP
+
+**WolfOSP** is iortcw made to run OSP 0.9.3. Its own README is
+[MP/misc/osp/README-WolfOSP.txt](MP/misc/osp/README-WolfOSP.txt).
+Below is iortcw's README, with the settings this tree adds. Where it names
+iortcw's files and folders, WolfOSP has its own: the game is WolfOSP.x86
+(WolfOSP.x86.exe on Windows) and the server WolfOSPded.x86 (.exe), and
+the home folder is ~/.WolfOSP on Linux and Documents\WolfOSP on
+Windows. The install steps below are for iortcw's releases; WolfOSP's
+are in its README.
+
  ![iortcw logo](https://raw.githubusercontent.com/iortcw/iortcw/master/MP/misc/wolf128.png)                       
                                
 
 ## iortcw
-
-**This is iortcwOSP's tree** (branch osp): iortcw made to run OSP 0.9.3, whose
-own README is [MP/misc/osp/README-iortcwOSP.txt](MP/misc/osp/README-iortcwOSP.txt).
-Below is iortcw's README, with the settings this tree adds. Where it names
-iortcw's files and folders, iortcwOSP has its own: the game is iortcwOSP.x86
-(iortcwOSP.x86.exe on Windows) and the server iortcwOSPded.x86 (.exe), and
-the home folder is ~/.iortcwOSP on Linux and Documents\iortcwOSP on
-Windows. The install steps below are for iortcw's releases; iortcwOSP's
-are in its README.
 
 The intent of this project is to provide a baseline RTCW which may be used
 for further development and fun. 
@@ -32,7 +34,7 @@ Some of the major features currently implemented are:
   * cl_guid support
   * HTTP/FTP download redirection (using cURL)
   * Multiuser support on Windows systems (user specific game data
-    is stored in "My Documents\RTCW"; iortcwOSP's in "Documents\iortcwOSP")
+    is stored in "My Documents\RTCW"; WolfOSP's in "Documents\WolfOSP")
   * PNG support
   * Many, many bug fixes
 
@@ -85,14 +87,14 @@ Makefile.local:
   * CFLAGS              - use this for custom CFLAGS
   * V                   - set to show cc command line when building
   * DEFAULT_BASEDIR     - extra path to search for main and such
-  * BUILD_SERVER        - build the 'iortcwOSPded' server binary
-  * BUILD_CLIENT        - build the 'iortcwOSP' client binary
+  * BUILD_SERVER        - build the 'WolfOSPded' server binary
+  * BUILD_CLIENT        - build the 'WolfOSP' client binary
   * BUILD_BASEGAME      - build the 'main' binaries
   * BUILD_GAME_SO       - build the game shared libraries
   * BUILD_GAME_QVM      - build the game qvms
   * BUILD_STANDALONE    - build binaries suited for stand-alone games
-  * SERVERBIN           - rename the 'iortcwOSPded' server binary
-  * CLIENTBIN           - rename the 'iortcwOSP' client binary
+  * SERVERBIN           - rename the 'WolfOSPded' server binary
+  * CLIENTBIN           - rename the 'WolfOSP' client binary
   * USE_RENDERER_DLOPEN - build and use the renderer in a library
   * USE_YACC            - use yacc to update code/tools/lcc/lburg/gram.c
   * BASEGAME            - rename 'main'
@@ -135,7 +137,7 @@ The defaults for these variables differ depending on the target platform.
 * cl_consoleKeys - space delimited list of key names or characters that toggle the console
 * cl_mouseAccelStyle ( 0 )- Set to 1 for QuakeLive mouse acceleration behaviour, 0 for standard
 * cl_mouseAccelOffset ( 5 ) - Tuning the acceleration curve, see below
-* cl_netcaps (read only) - What the client supports, published in its userinfo: 1 = servers above sv_fps 20, 2 = answers the server's cvar rules, 4 = iortcwOSP, an engine made for OSP (no OSP version: a new OSP release checks the same bit)
+* cl_netcaps (read only) - What the client supports, published in its userinfo: 1 = servers above sv_fps 20, 2 = answers the server's cvar rules, 4 = WolfOSP, an engine made for OSP (no OSP version: a new OSP release checks the same bit)
 
 * con_autochat ( 1 ) - Set to 0 to disable sending console input text as chat when there is not a slash at the beginning
 * con_autoclear ( 1 ) - Set to 0 to disable clearing console input text when console is closed
@@ -212,7 +214,7 @@ The defaults for these variables differ depending on the target platform.
 * com_protocol - Specify protocol version number for current iortcw protocol, see "Network protocols" section below (startup only)
 
 * sv_banFile - Name of the file that is used for storing the server bans
-* sv_netcaps (read only) - What the server supports, published in its serverinfo: 1 = sv_fps above 20, 2 = cvar rules, 4 = iortcwOSP, an engine made for OSP
+* sv_netcaps (read only) - What the server supports, published in its serverinfo: 1 = sv_fps above 20, 2 = cvar rules, 4 = WolfOSP, an engine made for OSP
 
 * net_ip6 - IPv6 address to bind to
 * net_port6 - port to bind to using the ipv6 address
@@ -299,7 +301,7 @@ New installs start with cl_maxpackets 125, snaps 40 and rate 90000; saved config
 ###### Using shared libraries instead of qvm:
 
 To force RTCW-MP to use shared libraries, run it with the following
-  parameters: +set vm_game 0 (iortcwOSP never runs a cgame or ui qvm)
+  parameters: +set vm_game 0 (WolfOSP never runs a cgame or ui qvm)
 
 ###### Movement at any frame rate (g_decoupleFps)
 
@@ -341,7 +343,7 @@ The netstats command shows, for each player, the snapshots and packets per secon
 
 ###### Round stats for rtcwPro's site (sv_ospStats)
 
-With sv_ospStats 1 the server saves each OSP round's stats as rtcwPro's stats files, with each player under their OSP id (never the cl_guid, which players who share a CD key share), and sends them to rtcwPro's stats site in the background: the server never waits for the site. It reads OSP's log lines as the game writes them (g_log must be set). The API key goes in a file (sv_ospStatsKeyFile), never in a cvar. MP/misc/osp/README-iortcwOSP.txt tells how to set it up: the settings, the key, the data folder, and what the console says.
+With sv_ospStats 1 the server saves each OSP round's stats as rtcwPro's stats files, with each player under their OSP id (never the cl_guid, which players who share a CD key share), and sends them to rtcwPro's stats site in the background: the server never waits for the site. It reads OSP's log lines as the game writes them (g_log must be set). The API key goes in a file (sv_ospStatsKeyFile), never in a cvar. MP/misc/osp/README-WolfOSP.txt tells how to set it up: the settings, the key, the data folder, and what the console says.
 
 ###### Using HTTP/FTP Download Support (Server)
 You can enable redirected downloads on your server even if it's not
@@ -415,15 +417,15 @@ On NT-based such as Windows XP, this is usually a directory named:
 "C:\Documents and Settings\%USERNAME%\My Docuemtns\RTCW"
 
 On Windows Vista, Windows 7, and Windows 10 will use a directory like:
-"C:\Users\%USERNAME%\Documents\RTCW" (iortcwOSP: "C:\Users\%USERNAME%\Documents\iortcwOSP")
+"C:\Users\%USERNAME%\Documents\RTCW" (WolfOSP: "C:\Users\%USERNAME%\Documents\WolfOSP")
 
 You can revert to the old single-user behaviour by setting the fs_homepath cvar to the directory where iortcw is installed.  For example:
 
 	ioWolfMP.exe +set fs_homepath "c:\iortcw"
 
-or for iortcwOSP:
+or for WolfOSP:
 
-	iortcwOSP.x86.exe +set fs_homepath "c:\iortcwOSP"
+	WolfOSP.x86.exe +set fs_homepath "c:\WolfOSP"
     
 Note that this cvar MUST be set as a command line parameter.
 
@@ -515,7 +517,7 @@ in any links/scripts you install for your users to start the game. The binary mu
 condition is met, the game will set com_standalone to 1 and is then running in stand alone mode.
   
   
-If you want the engine to use a different directory in your homepath than e.g. "My Documents\RTCW" on Windows or ".wolf" on Linux ("Documents\iortcwOSP" and ".iortcwOSP" for iortcwOSP), then set a new name at startup by adding
+If you want the engine to use a different directory in your homepath than e.g. "My Documents\RTCW" on Windows or ".wolf" on Linux ("Documents\WolfOSP" and ".WolfOSP" for WolfOSP), then set a new name at startup by adding
   
     +set com_homepath <homedirname>
   

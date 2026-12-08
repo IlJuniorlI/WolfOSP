@@ -1,6 +1,6 @@
 /*
 ===========================================================================
-Ed25519 signature verification and SHA-512, for iortcwOSP's trusted game
+Ed25519 signature verification and SHA-512, for WolfOSP's trusted game
 modules (files.c).
 
 Everything but Ed25519_Verify and Com_SHA512 at the end is TweetNaCl 20140427

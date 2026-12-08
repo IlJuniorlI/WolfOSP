@@ -2470,7 +2470,7 @@ Expose possibility to change current running mod to the user
 
 void Com_GameRestart_f(void)
 {
-	// iortcwOSP: not into a game folder that holds the stats uploader's key,
+	// WolfOSP: not into a game folder that holds the stats uploader's key,
 	// which the console could then read
 	if ( SV_OspStatsRefusesGame( Cmd_Argv( 1 ) ) )
 		return;

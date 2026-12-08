@@ -1,5 +1,5 @@
 #
-# iortcwOSP (iortcw multiplayer) Makefile
+# WolfOSP (iortcw multiplayer) Makefile
 #
 # GNU Make required
 #
@@ -87,7 +87,7 @@ ifeq ($(COMPILE_ARCH),axp)
   COMPILE_ARCH=alpha
 endif
 
-# iortcwOSP builds 32-bit x86 by default: OSP's game modules exist only as
+# WolfOSP builds 32-bit x86 by default: OSP's game modules exist only as
 # 32-bit x86 binaries (qagame.mp.i386.so, qagame_mp_x86.dll, and the cgame
 # and ui in its client pk3), and an engine can only load native modules
 # built for its own architecture. Set ARCH=x86_64 to build 64-bit anyway.
@@ -124,18 +124,18 @@ else
 endif
 export CROSS_COMPILING
 
-include iortcwosp-version.mk
+include wolfosp-version.mk
 
 ifndef VERSION
-VERSION=$(IORTCWOSP_VERSION)
+VERSION=$(WOLFOSP_VERSION)
 endif
 
 ifndef CLIENTBIN
-  CLIENTBIN=iortcwOSP
+  CLIENTBIN=WolfOSP
 endif
 
 ifndef SERVERBIN
-  SERVERBIN=iortcwOSPded
+  SERVERBIN=WolfOSPded
 endif
 
 ifndef BASEGAME
@@ -466,7 +466,7 @@ ifneq (,$(findstring "$(PLATFORM)", "linux" "gnu_kfreebsd" "kfreebsd-gnu" "gnu")
     endif
   endif
 
-  # iortcwOSP: the server's stats uploader (sv_ospcurl.c, in the dedicated
+  # WolfOSP: the server's stats uploader (sv_ospcurl.c, in the dedicated
   # server and the client) looks the site's name up in a thread of its own
   OSPCURL_LIBS = $(THREAD_LIBS)
   CLIENT_LIBS += $(OSPCURL_LIBS)
@@ -729,7 +729,7 @@ ifdef MINGW
     LDFLAGS += -mwindows -static -static-libgcc -static-libstdc++
   endif
 
-  # iortcwOSP: a build of the same source gives the same binaries (and
+  # WolfOSP: a build of the same source gives the same binaries (and
   # make-release.sh, which builds in a new folder each time, the same zip):
   # no link time in the exe and dll headers, and no dll load address taken
   # from a hash of the output path (a dll keeps its relocations, so Windows
@@ -785,7 +785,7 @@ ifdef MINGW
     endif
   endif
 
-  # iortcwOSP: the server's stats uploader (sv_ospcurl.c) links the libcurl.a
+  # WolfOSP: the server's stats uploader (sv_ospcurl.c) links the libcurl.a
   # the client links, in the dedicated server too
   ifeq ($(ARCH),x86_64)
     OSPCURL_LIBS = $(LIBSDIR)/win64/libcurl.a -lcrypt32
@@ -1341,9 +1341,9 @@ ifeq ($(USE_PBMD5),1)
   CLIENT_CFLAGS += -DUSE_PBMD5
 endif
 
-# iortcwOSP: every binary carries its release's date (iortcwosp-version.mk), not
+# WolfOSP: every binary carries its release's date (wolfosp-version.mk), not
 # the day it was compiled (__DATE__) or SOURCE_DATE_EPOCH.
-BASE_CFLAGS += -DPRODUCT_DATE=\\\"$(IORTCWOSP_DATE)\\\"
+BASE_CFLAGS += -DPRODUCT_DATE=\\\"$(WOLFOSP_DATE)\\\"
 
 BASE_CFLAGS += -DPRODUCT_VERSION=\\\"$(VERSION)\\\"
 BASE_CFLAGS += -Wformat=2 -Wformat-security -Wno-format-nonliteral
@@ -2897,7 +2897,7 @@ $(B)/ded/%.o: $(ASMDIR)/%.c
 $(B)/ded/%.o: $(SDIR)/%.c
 	$(DO_DED_CC)
 
-# iortcwOSP: the round stats files' numbers are worked out as ospstats.py's
+# WolfOSP: the round stats files' numbers are worked out as ospstats.py's
 # (Python's floats), and its JSON reader must tell NaN from a number, so no
 # -ffast-math liberties in that file ("override": release and debug set
 # OPTIMIZE on the sub-make's command line)
@@ -2931,11 +2931,11 @@ ifeq ($(USE_GIT),1)
   $(B)/ded/common.o : ../.git
 endif
 
-# ... and iortcwOSP's version and date (the files that use Q3_VERSION or
+# ... and WolfOSP's version and date (the files that use Q3_VERSION or
 # PRODUCT_DATE)
 $(B)/client/cl_console.o $(B)/client/cl_curl.o $(B)/client/cl_main.o \
   $(B)/client/common.o $(B)/client/sys_main.o \
-  $(B)/ded/common.o $(B)/ded/sys_main.o : iortcwosp-version.mk
+  $(B)/ded/common.o $(B)/ded/sys_main.o : wolfosp-version.mk
 
 
 #############################################################################

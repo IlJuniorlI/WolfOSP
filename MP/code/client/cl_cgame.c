@@ -1311,7 +1311,7 @@ void CL_InitCGame( void ) {
 	// load the dll or bytecode
 	cgvm = VM_Create( "cgame", CL_CgameSystemCalls, Cvar_VariableValue("vm_cgame") );
 	if ( !cgvm ) {
-		// iortcwOSP: a cgame that wasn't trusted says why
+		// WolfOSP: a cgame that wasn't trusted says why
 		if ( FS_ModuleRefusal()[0] ) {
 			Com_Error( ERR_DROP, "%s: this %s", FS_ModuleRefusal(),
 				clc.demoplaying ? "demo can't be played" : "server can't be joined" );

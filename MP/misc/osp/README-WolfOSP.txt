@@ -1,7 +1,7 @@
-iortcwOSP @IORTCWOSP_VERSION@ (@IORTCWOSP_DATE@)
-==========================
+WolfOSP @WOLFOSP_VERSION@ (@WOLFOSP_DATE@)
+========================
 
-iortcwOSP is a Return to Castle Wolfenstein engine made to run OSP 0.9.3:
+WolfOSP is a Return to Castle Wolfenstein engine made to run OSP 0.9.3:
 the iortcw engine with sv-fps-125's changes (servers above 20 ticks a
 second, cvar rules in place of PunkBuster's, movement the same at any
 frame rate), set up for OSP out of the box, with OSP's round stats
@@ -9,25 +9,25 @@ uploader for rtcwPro's stats site built into the server.
 
 It plays RtCW multiplayer (protocol 61, as iortcw, and 60 for RtCW 1.41),
 lists its servers on the RtCW master server, and needs RtCW 1.41's game
-data. Its version is its own: an OSP release needs no new iortcwOSP, and
+data. Its version is its own: an OSP release needs no new WolfOSP, and
 the OSP version a package carries keeps its own number and date.
 
-Source: https://github.com/IlJuniorlI/iortcw (branch osp)
+Source: https://github.com/IlJuniorlI/WolfOSP
 
 
 1. What is in the zip
 ---------------------
 
-    iortcwOSP.x86 / .x86.exe        the game (client), Linux / Windows
-    iortcwOSPded.x86 / .x86.exe     the dedicated server
+    WolfOSP.x86 / .x86.exe          the game (client), Linux / Windows
+    WolfOSPded.x86 / .x86.exe       the dedicated server
     renderer_mp_*                   the client's renderers
     SDL2.dll, OpenAL32.dll          (Windows) the libraries the game uses
     main/                           empty: RtCW's pak files go here (2.)
     osp/                            OSP 0.9.3: its modules, pk3 files,
                                     sample configs and docs (osp/README.txt)
-    osp/iortcwosp-server.cfg        the server config the start scripts run
-    iortcwosp-server.sh / .bat      start a dedicated server
-    README-iortcwOSP.txt            this file
+    osp/wolfosp-server.cfg          the server config the start scripts run
+    wolfosp-server.sh / .bat        start a dedicated server
+    README-WolfOSP.txt              this file
 
 There is no RtCW game data in it.
 
@@ -39,23 +39,23 @@ The zip holds no RtCW data: its main/ folder is empty, for RtCW 1.41's
 multiplayer pak files (mp_pak0.pk3 to mp_pak5.pk3, mp_bin.pk3 and the
 mp_pakmaps), which come from your own RtCW: an install patched to 1.41, or
 the Steam or GOG version. Either unzip it into that RtCW folder, so its
-main/ (Main/ on Windows) holds them already and osp/ and the iortcwOSP
+main/ (Main/ on Windows) holds them already and osp/ and the WolfOSP
 files sit beside it, or unzip it into a folder of its own and copy the pk3
 files from RtCW's main/ folder into the zip's main/.
 
-iortcwOSP keeps its settings, downloads and logs in a home folder of its
+WolfOSP keeps its settings, downloads and logs in a home folder of its
 own, so it can sit next to RtCW or iortcw without sharing theirs:
 
-    Linux     ~/.iortcwOSP
-    Windows   Documents\iortcwOSP
+    Linux     ~/.WolfOSP
+    Windows   Documents\WolfOSP
 
 It starts in OSP (fs_game osp). On a server that runs no mod it plays
 RtCW's own game, on one that runs OSP 0.9 or 0.9.1 it plays that OSP, and
 on one that runs another mod it plays that mod when its client modules are
-signed for iortcwOSP (3.; otherwise it can't join). It comes back to OSP
+signed for WolfOSP (3.; otherwise it can't join). It comes back to OSP
 after it disconnects.
 
-Linux: iortcwOSP is 32-bit (OSP's modules are), so a 64-bit system needs
+Linux: WolfOSP is 32-bit (OSP's modules are), so a 64-bit system needs
 the 32-bit libraries. On Debian or Ubuntu, for example:
 
     sudo dpkg --add-architecture i386
@@ -70,7 +70,7 @@ the 32-bit libraries. On Debian or Ubuntu, for example:
 3. Playing
 ----------
 
-Start iortcwOSP.x86 (Linux) or iortcwOSP.x86.exe (Windows). The README.md
+Start WolfOSP.x86 (Linux) or WolfOSP.x86.exe (Windows). The README.md
 of the source tells the settings for fast servers: on a server above
 sv_fps 20 set com_maxfps 125 and cl_maxpackets 125 (new installs start
 with snaps 40, cl_maxpackets 125 and rate 90000).
@@ -84,20 +84,20 @@ RtCW's own modes, 4:3 from 640x480 to 2048x1536 and 856x480, and its
 quality presets set 640x480 or 800x600.
 
 OSP's client modules (cgame and ui) come in OSP's client pk3, from this
-zip or from a server's downloads. iortcwOSP loads them only when the pk3
-holds a valid iortcwOSP signature for them, or when they are exactly those
+zip or from a server's downloads. WolfOSP loads them only when the pk3
+holds a valid WolfOSP signature for them, or when they are exactly those
 of a release it knows (RtCW 1.41's mp_bin.pk3, OSP 0.9's osp-bin07.pk3 and
 OSP 0.9.1's osp-bin08.pk3, checked by their SHA-512), so a pk3 that was
 changed, or a game module from anyone else, is not run. They are checked
 each time they are loaded, and taken from their pk3: a cgame or ui file
 lying loose in a game folder is not loaded. Joining a server whose cgame
 isn't trusted then fails, and the game says why, for example:
-    "cgame_mp_x86.dll in osp/osp-bin09.pk3 has an iortcwOSP signature that
+    "cgame_mp_x86.dll in osp/osp-bin09.pk3 has a WolfOSP signature that
     doesn't match it (it was changed after it was signed, or signed with
-    another key), so iortcwOSP does not run it: this server can't be
+    another key), so WolfOSP does not run it: this server can't be
     joined"
-    "... is not signed for iortcwOSP (the pak has no iortcwosp.sig), ..."
-The server runs an OSP that isn't OSP's release for iortcwOSP: tell its
+    "... is not signed for WolfOSP (the pak has no wolfosp.sig), ..."
+The server runs an OSP that isn't OSP's release for WolfOSP: tell its
 admin. (When OSP's ui isn't trusted, the menus are RtCW's own, from main,
 so the message can be shown.) On a server with sv_pure 0, and in demos,
 your own pk3 files count: when the first one holding a cgame isn't
@@ -108,7 +108,7 @@ loose or in a pk3. A server whose mod has its cgame in a pk3 only as a QVM,
 or only for another system (a Windows dll and no Linux one, say), can't be
 joined, unless another pk3 of that game folder holds a trusted cgame; the
 game says why, for example:
-    "vm/cgame.mp.qvm in <folder>/<file>.pk3 is a QVM, which iortcwOSP does
+    "vm/cgame.mp.qvm in <folder>/<file>.pk3 is a QVM, which WolfOSP does
     not run: this server can't be joined"
     "cgame_mp_x86.dll in <folder>/<file>.pk3 is for another system, and the
     pk3 has no cgame.mp.i386.so: this server can't be joined"
@@ -119,28 +119,28 @@ trusted ui, RtCW's own menus.
 4. Running a server
 -------------------
 
-    ./iortcwosp-server.sh                 (Linux)
-    iortcwosp-server.bat                  (Windows)
+    ./wolfosp-server.sh                   (Linux)
+    wolfosp-server.bat                    (Windows)
 
 start the dedicated server on UDP port 27960, listed on the master server
-(dedicated 2), with osp/iortcwosp-server.cfg, which runs OSP's sample
+(dedicated 2), with osp/wolfosp-server.cfg, which runs OSP's sample
 stopwatch-pub-server.cfg. Arguments go to the server before the config,
-for example ./iortcwosp-server.sh +set net_port 27961.
+for example ./wolfosp-server.sh +set net_port 27961.
 
 The configs:
 
-  - osp/iortcwosp-server.cfg: the stats uploader's settings (5.); they
+  - osp/wolfosp-server.cfg: the stats uploader's settings (5.); they
     must be set before the first map loads.
   - OSP's sample configs (osp/stopwatch-pub-server.cfg,
     osp/stopwatch-comp-server.cfg): hostname, passwords, sv_fps 40, the
     cvar rules (sv_cvar), g_log, the map rotation and OSP's own settings.
-    Edit the one iortcwosp-server.cfg runs, or copy it and change the exec
+    Edit the one wolfosp-server.cfg runs, or copy it and change the exec
     line. OSP's settings are in osp/Docs/osp-wolf-ServerSettings.txt; the
     engine's (sv_fps, sv_snapsMin, sv_cvar and the rest) in the source's
     README.md.
 
-A config you change goes in the server's home folder (~/.iortcwOSP/osp/ or
-Documents\iortcwOSP\osp\), or next to the one it replaces.
+A config you change goes in the server's home folder (~/.WolfOSP/osp/ or
+Documents\WolfOSP\osp\), or next to the one it replaces.
 
 Keep sv_pure 1 (OSP's configs set it): players then run OSP's client
 modules from the server's pk3 files. With sv_allowDownload 1 they get the
@@ -156,14 +156,14 @@ A Linux server runs well in screen or tmux, or as a systemd service (as the
 user the game files belong to, never as root):
 
     [Unit]
-    Description=iortcwOSP server
+    Description=WolfOSP server
     After=network-online.target
     Wants=network-online.target
 
     [Service]
     User=wolf
     WorkingDirectory=/home/wolf/rtcw
-    ExecStart=/home/wolf/rtcw/iortcwosp-server.sh
+    ExecStart=/home/wolf/rtcw/wolfosp-server.sh
     Restart=on-failure
 
     [Install]
@@ -211,7 +211,7 @@ documents, poison kills.
 
 5.3 Settings
 
-In osp/iortcwosp-server.cfg (they are there, commented out), before the
+In osp/wolfosp-server.cfg (they are there, commented out), before the
 first map loads:
 
     sv_ospStats              1 to save and send rounds (default 0)
@@ -225,8 +225,8 @@ first map loads:
                              (default 6; the site keeps no round under 5)
     sv_ospStatsMinRoundSecs  shorter rounds are not sent (default 60)
     sv_ospStatsDir           the data folder (default "ospstats", in the home
-                             folder: ~/.iortcwOSP/ospstats or
-                             Documents\iortcwOSP\ospstats);
+                             folder: ~/.WolfOSP/ospstats or
+                             Documents\WolfOSP\ospstats);
                              a full path, or a path in the home folder
     sv_ospStatsKeyFile       the API key's file (default "api_key.txt", in the
                              data folder); a full path, or a path in it
@@ -261,10 +261,10 @@ holds it has it replaced by ***). The file is read each time a file is
 sent: a new key takes effect without a restart. On Linux keep the file
 readable by the server's user only:
 
-    chmod 600 ~/.iortcwOSP/ospstats/api_key.txt
+    chmod 600 ~/.WolfOSP/ospstats/api_key.txt
 
 Don't put the data folder or the key file in a game folder (main, osp or
-another mod's). Players can't download them from iortcwOSP (4.), but the
+another mod's). Players can't download them from WolfOSP (4.), but the
 console's exec (rcon's too) can read a file there, and a game folder tends
 to get copied, shared, or handed out by a web server for fast downloads
 (sv_dlURL). So the server sends no round with a key file kept in a game
@@ -279,7 +279,7 @@ The site keeps each player's stats under a player id: their OSP id. OSP
 it in osp/ospkey.dat; the server logs only a hash of it (the public id, 32
 hex digits starting with 05900590), and that is what is sent.
 
-The cl_guid is not used: iortcwOSP and iortcw make it from the CD key, so
+The cl_guid is not used: WolfOSP and iortcw make it from the CD key, so
 players who share a key send the same one, and their rounds would add up
 under one id. So OSP rounds don't join the rounds a player has on the site
 under their cl_guid (from rtcwPro servers).
@@ -396,7 +396,7 @@ players), or why not; and for each file, whether it was sent.
 
 "... put the file aside as malformed ..."
     The site couldn't read the file (5.6). Please report it, with the file,
-    where you got iortcwOSP.
+    where you got WolfOSP.
 
 "sv_ospStats is 1 but g_log is not set"
     Set g_log (OSP's log file name) in the config.
@@ -410,8 +410,8 @@ players), or why not; and for each file, whether it was sent.
 
 See the source's README.md and HOWTO-Build.txt: make builds Linux i386,
 ./cross-make-mingw.sh win32 (from Linux, with MinGW). OSP's client pk3 is
-signed for iortcwOSP with MP/misc/osp/iortcwosp-sign.py and the iortcwOSP
-signing key, which only iortcwOSP's maintainers hold. A release is made
+signed for WolfOSP with MP/misc/osp/wolfosp-sign.py and the WolfOSP
+signing key, which only WolfOSP's maintainers hold. A release is made
 with MP/misc/osp/make-release.sh from an OSP release zip;
-MP/iortcwosp-version.mk holds the version and date, and lists what to
+MP/wolfosp-version.mk holds the version and date, and lists what to
 change for a new version.

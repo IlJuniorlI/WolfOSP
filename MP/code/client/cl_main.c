@@ -3803,9 +3803,9 @@ void CL_ClientDamageCommand( void ) {
 
 // NERVE - SMF
 void CL_startSingleplayer_f( void ) {
-	static const char msg[] = "iortcwOSP has no single player game: start RtCW's, or iortcw's, for that";
+	static const char msg[] = "WolfOSP has no single player game: start RtCW's, or iortcw's, for that";
 
-	// iortcwOSP ships no single player game. At the menus an error drop
+	// WolfOSP ships no single player game. At the menus an error drop
 	// shows the menus' error box (the plain one: nothing of the last server
 	// played); in a game, or with a server running (a client binary can run
 	// one), which an error drop would end, the console says it.

@@ -1,6 +1,6 @@
 /*
 ===========================================================================
-iortcwOSP: the HTTP requests of the stats uploader (sv_ospstats.c), with libcurl
+WolfOSP: the HTTP requests of the stats uploader (sv_ospstats.c), with libcurl
 
 One POST at a time, through libcurl's multi interface, moved on from the
 server frame: the server never waits on the network. The site's name is

@@ -150,7 +150,7 @@ NET
 // schedule and clock drift per 50 ms of snapshot time).
 // NETCAP_CVAR_CHECK: a client's engine answers a server's questions about
 // the cvars its sv_cvar rules check ("cvarcheck", "cvarvalues").
-// NETCAP_OSP: iortcwOSP, an engine made for OSP: the bits above, and it loads
+// NETCAP_OSP: WolfOSP, an engine made for OSP: the bits above, and it loads
 // OSP's signed client modules. It names no OSP version: a new OSP release
 // runs on the same engine, and checks the same bit. Should a later OSP need
 // something new from the engine, that gets a bit of its own.
@@ -725,7 +725,7 @@ qboolean FS_FileExists( const char *file );
 qboolean FS_CreatePath (char *OSPath);
 
 int FS_FindVM(void **startSearch, char *found, int foundlen, const char *name, qboolean unpure, int enableQvm);
-// iortcwOSP: FS_FindVM turned down a cgame from a pak (one that isn't trusted,
+// WolfOSP: FS_FindVM turned down a cgame from a pak (one that isn't trusted,
 // or couldn't be extracted, or comes only as a qvm or for another system; with
 // no pure server, or for those two, only when the rest of that game folder
 // held no trusted one), or FS_RefuseUnloadedDll turned down a cgame dll from
@@ -1214,7 +1214,7 @@ int SV_FrameMsec(void);
 qboolean SV_GameCommand( void );
 
 int SV_SendQueuedPackets(void);
-// iortcwOSP: game_restart to that game folder is refused (it holds the stats
+// WolfOSP: game_restart to that game folder is refused (it holds the stats
 // uploader's data folder or API key file); said in the console
 qboolean SV_OspStatsRefusesGame( const char *game );
 

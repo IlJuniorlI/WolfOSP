@@ -1,6 +1,6 @@
 /*
 ===========================================================================
-iortcwOSP: OSP round stats for rtcwPro's stats site (sv_ospStats)
+WolfOSP: OSP round stats for rtcwPro's stats site (sv_ospStats)
 
 A port of ospstats.py 1.0, a stats uploader for OSP that was never released
 (the OSP 0.9.3 tree keeps it only at its tag v0.9.2), into the server. With

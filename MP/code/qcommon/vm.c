@@ -654,7 +654,7 @@ vm_t *VM_Create( const char *module, intptr_t (*systemCalls)(intptr_t *),
 				return vm;
 			}
 
-			// iortcwOSP: a cgame from a pak that can't be loaded is not
+			// WolfOSP: a cgame from a pak that can't be loaded is not
 			// swapped for one from another place either
 			if ( FS_RefuseUnloadedDll( startSearch, module, filename ) )
 			{
@@ -666,7 +666,7 @@ vm_t *VM_Create( const char *module, intptr_t (*systemCalls)(intptr_t *),
 		}
 		else if ( retval == FS_VM_REFUSED )
 		{
-			// iortcwOSP: turned down (FS_ModuleRefusal says why): not swapped for
+			// WolfOSP: turned down (FS_ModuleRefusal says why): not swapped for
 			// one from another place
 			break;
 		}

@@ -1,35 +1,35 @@
 #!/usr/bin/env python3
-"""Sign the native game modules in a mod's client pk3 for iortcwOSP.
+"""Sign the native game modules in a mod's client pk3 for WolfOSP.
 
-The iortcwOSP client loads a cgame or ui library from a pk3 only when the
+The WolfOSP client loads a cgame or ui library from a pk3 only when the
 library is one of a few known releases' own, by its SHA-512 (files.c
-iortcwosp_known_modules), or when the pk3 holds a valid signature for it,
+wolfosp_known_modules), or when the pk3 holds a valid signature for it,
 made with the key whose public half the engine has built in (files.c
-iortcwosp_module_keys). This script makes the key and the signatures.
+wolfosp_module_keys). This script makes the key and the signatures.
 
-    iortcwosp-sign.py keygen KEYFILE          make a new key (KEYFILE must not exist;
+    wolfosp-sign.py keygen KEYFILE            make a new key (KEYFILE must not exist;
                                               it is written readable by you only)
-    iortcwosp-sign.py pubkey KEYFILE          print the public key, as hex and as the
+    wolfosp-sign.py pubkey KEYFILE            print the public key, as hex and as the
                                               C initializer for files.c
-    iortcwosp-sign.py sign KEYFILE IN.pk3 OUT.pk3
-                                              copy IN.pk3 to OUT.pk3 with iortcwosp.sig
+    wolfosp-sign.py sign KEYFILE IN.pk3 OUT.pk3
+                                              copy IN.pk3 to OUT.pk3 with wolfosp.sig
                                               added (or replaced): a signature for
                                               every .so and .dll at the top level
-    iortcwosp-sign.py verify KEY IN.pk3       check IN.pk3's signatures; KEY is the
+    wolfosp-sign.py verify KEY IN.pk3         check IN.pk3's signatures; KEY is the
                                               public key in hex or a KEYFILE. Exit
                                               status 0 only when every module is signed
                                               and every signature is right
-    iortcwosp-sign.py selftest                check this script's Ed25519 against the
+    wolfosp-sign.py selftest                  check this script's Ed25519 against the
                                               RFC 8032 test vectors
 
 Keep KEYFILE secret and backed up, outside any repository or game folder:
-anyone who has it can sign code that iortcwOSP clients will run, and without it
+anyone who has it can sign code that WolfOSP clients will run, and without it
 no new module can be signed until the engine is built with another key.
 
 What is signed (Ed25519, RFC 8032), for each module NAME with contents DATA:
-    b"iortcwOSP module 1\\0" + NAME + b"\\0" + DATA
-and iortcwosp.sig, a text file at the pk3's top level, holds
-    iortcwOSP signatures 1
+    b"WolfOSP module 1\\0" + NAME + b"\\0" + DATA
+and wolfosp.sig, a text file at the pk3's top level, holds
+    WolfOSP signatures 1
     NAME HEX-SIGNATURE
     ...
 It needs Python 3.6 or later and nothing else (Ed25519 is written out below,
@@ -40,11 +40,13 @@ import os
 import sys
 import zipfile
 
-SIG_FILE = 'iortcwosp.sig'
-SIG_HEADER = 'iortcwOSP signatures 1'
-KEY_HEADER = 'iortcwOSP signing key 1'
-MESSAGE_PREFIX = b'iortcwOSP module 1\0'
-# the most the engine reads (files.c IORTCWOSP_SIG_MAX_FILE, IORTCWOSP_MAX_MODULE)
+SIG_FILE = 'wolfosp.sig'
+SIG_HEADER = 'WolfOSP signatures 1'
+KEY_HEADER = 'WolfOSP signing key 1'
+# a key file made before the engine was named WolfOSP: the same key, read as it is
+OLD_KEY_HEADERS = ('iortcwOSP signing key 1',)
+MESSAGE_PREFIX = b'WolfOSP module 1\0'
+# the most the engine reads (files.c WOLFOSP_SIG_MAX_FILE, WOLFOSP_MAX_MODULE)
 SIG_MAX_FILE = 64 * 1024
 SIG_MAX_MODULE = 16 * 1024 * 1024
 
@@ -164,7 +166,7 @@ def verify(public, msg, signature):
 
 # ---------------------------------------------------------------- files
 def die(msg):
-    sys.stderr.write('iortcwosp-sign: %s\n' % msg)
+    sys.stderr.write('wolfosp-sign: %s\n' % msg)
     sys.exit(1)
 
 
@@ -175,13 +177,13 @@ def read_key(path):
     except OSError as e:
         die('%s: %s' % (path, e.strerror))
     secret = b''
-    if len(lines) == 2 and lines[0] == KEY_HEADER:
+    if len(lines) == 2 and (lines[0] == KEY_HEADER or lines[0] in OLD_KEY_HEADERS):
         try:
             secret = bytes.fromhex(lines[1])
         except ValueError:
             pass
     if len(secret) != 32:
-        die('%s is not an iortcwOSP signing key' % path)
+        die('%s is not a WolfOSP signing key' % path)
     return secret
 
 
@@ -199,13 +201,13 @@ def module_names(z, src):
 
 
 def sig_header_ok(text):
-    """Whether iortcwosp.sig's TEXT (bytes) starts as the engine wants."""
+    """Whether wolfosp.sig's TEXT (bytes) starts as the engine wants."""
     header = SIG_HEADER.encode('ascii')
     return text.startswith(header) and text[len(header):len(header) + 1] in (b'\n', b'\r')
 
 
 def find_signature(text, name):
-    """The signature the engine takes for module NAME from iortcwosp.sig's
+    """The signature the engine takes for module NAME from wolfosp.sig's
     TEXT (bytes), and the name (bytes) it is signed under, as files.c
     FS_CL_FindModuleSignature reads them; None when it finds none."""
     text = text.split(b'\0', 1)[0]
@@ -320,7 +322,7 @@ def cmd_verify(key, src):
             die('%s in %s is larger than the engine reads (%d bytes)' % (SIG_FILE, src, SIG_MAX_FILE))
         text = z.read(sigfile[0])
         if not sig_header_ok(text):
-            die('%s in %s is not an iortcwOSP signature file' % (SIG_FILE, src))
+            die('%s in %s is not a WolfOSP signature file' % (SIG_FILE, src))
         # read as the engine reads it: the first good line for a module,
         # its name in any case, the message signed under the line's name
         for name in names:

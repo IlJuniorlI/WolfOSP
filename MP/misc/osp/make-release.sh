@@ -1,28 +1,28 @@
 #!/bin/bash
-# Makes iortcwOSP's release zips from this checkout and an OSP release zip:
+# Makes WolfOSP's release zips from this checkout and an OSP release zip:
 #
 #   MP/misc/osp/make-release.sh OSP-RELEASE.zip [OUT-DIR]
 #
-# gives OUT-DIR/iortcwOSP-<version>-linux-i386.zip and -win32.zip (OUT-DIR:
-# MP/build/iortcwosp-release by default), named and dated from
-# MP/iortcwosp-version.mk. Each holds the client, the dedicated server and the
+# gives OUT-DIR/WolfOSP-<version>-linux-i386.zip and -win32.zip (OUT-DIR:
+# MP/build/wolfosp-release by default), named and dated from
+# MP/wolfosp-version.mk. Each holds the client, the dedicated server and the
 # renderers (and the DLLs they need on Windows), OSP's osp/ folder from the
 # OSP zip (without its ospstats/: the server has the uploader built in),
-# iortcwOSP's server config, start script, README and licence. No RtCW data:
+# WolfOSP's server config, start script, README and licence. No RtCW data:
 # an empty main/ for RtCW's pak files.
 #
 # It builds Linux i386 (make) and win32 (cross-make-mingw.sh, so MinGW's
-# i686-w64-mingw32 tools must be on the PATH) in OUT-DIR/iortcwosp-release-work
+# i686-w64-mingw32 tools must be on the PATH) in OUT-DIR/wolfosp-release-work
 # (emptied each run; a failed run leaves its logs there), from scratch and
 # without the git suffix on the version, with the Makefile's own settings
-# (none from the environment, and no Makefile.local), ships iortcwOSP's
+# (none from the environment, and no Makefile.local), ships WolfOSP's
 # binaries stripped (as "make copyfiles" installs them), and refuses to:
 #   - build a checkout with changes to its files (commit them first), or
 #     with a Makefile.local;
 #   - package an OSP zip whose client modules (cgame, ui) aren't signed with
-#     a key this engine has built in (iortcwosp-sign.py signs them), or that
+#     a key this engine has built in (wolfosp-sign.py signs them), or that
 #     lacks a platform's client or server modules.
-# The version's files (iortcwOSP's, not OSP's) carry the release date.
+# The version's files (WolfOSP's, not OSP's) carry the release date.
 set -e
 umask 022
 # unzip and zip turn file times to and from local time: in one zone, every
@@ -35,7 +35,7 @@ die() { echo "make-release: $*" >&2; exit 1; }
 OSPZIP=$(readlink -f "$1") || die "$1: not found"
 [ -f "$OSPZIP" ] || die "$1: not found"
 MP=$(cd "$(dirname "$0")/../.." && pwd)
-OUT=$(mkdir -p "${2:-$MP/build/iortcwosp-release}" && cd "${2:-$MP/build/iortcwosp-release}" && pwd)
+OUT=$(mkdir -p "${2:-$MP/build/wolfosp-release}" && cd "${2:-$MP/build/wolfosp-release}" && pwd)
 # make takes file names apart at spaces and reads $ # : % = and quotes
 for p in "$MP" "$OUT"; do
 	case "$p" in *[!A-Za-z0-9._/+-]*) die "$p: the build needs a path of letters, digits and . _ / + - only" ;; esac
@@ -45,26 +45,26 @@ for t in make python3 zip unzip git strip; do
 done
 command -v i686-w64-mingw32-strip > /dev/null || die "MinGW's i686-w64-mingw32 tools are needed on the PATH"
 
-VERSION=$(sed -n 's/^IORTCWOSP_VERSION *= *//p' "$MP/iortcwosp-version.mk")
-DATE=$(sed -n 's/^IORTCWOSP_DATE *= *//p' "$MP/iortcwosp-version.mk")
-[ -n "$VERSION" ] && [ -n "$DATE" ] || die "no IORTCWOSP_VERSION or IORTCWOSP_DATE in iortcwosp-version.mk"
+VERSION=$(sed -n 's/^WOLFOSP_VERSION *= *//p' "$MP/wolfosp-version.mk")
+DATE=$(sed -n 's/^WOLFOSP_DATE *= *//p' "$MP/wolfosp-version.mk")
+[ -n "$VERSION" ] && [ -n "$DATE" ] || die "no WOLFOSP_VERSION or WOLFOSP_DATE in wolfosp-version.mk"
 # (both go into file names and, quoted by the Makefile, the compiler's command line)
-[[ $VERSION =~ ^[A-Za-z0-9.+-]+$ ]] || die "IORTCWOSP_VERSION $VERSION: letters, digits and . + - only"
+[[ $VERSION =~ ^[A-Za-z0-9.+-]+$ ]] || die "WOLFOSP_VERSION $VERSION: letters, digits and . + - only"
 [[ $DATE =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && date -d "$DATE" > /dev/null 2>&1 || \
-	die "IORTCWOSP_DATE $DATE is not a date (YYYY-MM-DD)"
+	die "WOLFOSP_DATE $DATE is not a date (YYYY-MM-DD)"
 
 cd "$MP"
 git update-index -q --refresh
 git diff --quiet HEAD -- || die "the checkout has changes: commit them first (git status)"
 [ ! -e Makefile.local ] || die "$MP/Makefile.local changes what the Makefile builds: move it away for a release"
-echo "iortcwOSP $VERSION ($DATE), from $(git log -1 --format='%h %s')"
+echo "WolfOSP $VERSION ($DATE), from $(git log -1 --format='%h %s')"
 
 # the work folder: only one this script made (its marker file there) is
 # emptied, never a folder of the user's that has the name. The marker stays
 # (an emptying cut short leaves the folder still the script's), and the
 # folder is made writable first (a run cut short just after the unzip
 # below may have left a read-only folder of the OSP zip's).
-WORK=$OUT/iortcwosp-release-work
+WORK=$OUT/wolfosp-release-work
 if [ -e "$WORK" ]; then
 	[ -f "$WORK/.make-release" ] || die "$WORK was not made by make-release.sh: move it away"
 	chmod -R u+rwx "$WORK"
@@ -74,7 +74,7 @@ else
 	touch "$WORK/.make-release"
 fi
 # no zips of an earlier run under this run's names if this one fails
-rm -f "$OUT/iortcwOSP-$VERSION-linux-i386.zip" "$OUT/iortcwOSP-$VERSION-win32.zip"
+rm -f "$OUT/WolfOSP-$VERSION-linux-i386.zip" "$OUT/WolfOSP-$VERSION-win32.zip"
 
 # --- OSP's files, and the signatures of its client modules
 unzip -q "$OSPZIP" -d "$WORK/osp-zip"
@@ -95,10 +95,10 @@ python3 - "$MP" "$WORK/osp-zip/osp" <<'EOF' || die "OSP's client modules are not
 import os, re, subprocess, sys, zipfile
 mp, osp = sys.argv[1], sys.argv[2]
 src = open(os.path.join(mp, 'code', 'qcommon', 'files.c')).read()
-m = re.search(r'iortcwosp_module_keys\[\]\[32\]\s*=\s*\{(.*?)\n\};', src, re.S)
+m = re.search(r'wolfosp_module_keys\[\]\[32\]\s*=\s*\{(.*?)\n\};', src, re.S)
 keys = [''.join(re.findall(r'0x([0-9a-fA-F]{2})', k)) for k in re.findall(r'\{([^{}]*)\}', m.group(1))] if m else []
 if not keys or any(len(k) != 64 for k in keys):
-    sys.exit('no public key found in files.c (iortcwosp_module_keys)')
+    sys.exit('no public key found in files.c (wolfosp_module_keys)')
 need = {'cgame.mp.i386.so', 'ui.mp.i386.so', 'cgame_mp_x86.dll', 'ui_mp_x86.dll'}
 signed, bad = set(), []
 for name in sorted(os.listdir(osp)):
@@ -109,7 +109,7 @@ for name in sorted(os.listdir(osp)):
         mods = [n for n in z.namelist() if '/' not in n and n.lower().endswith(('.so', '.dll'))]
     if not mods:
         continue
-    ok = any(subprocess.run([sys.executable, os.path.join(mp, 'misc', 'osp', 'iortcwosp-sign.py'), 'verify', k, path],
+    ok = any(subprocess.run([sys.executable, os.path.join(mp, 'misc', 'osp', 'wolfosp-sign.py'), 'verify', k, path],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0 for k in keys)
     print('  osp/%s: %s (%s)' % (name, 'signed' if ok else 'NOT SIGNED', ', '.join(mods)))
     if ok:
@@ -117,7 +117,7 @@ for name in sorted(os.listdir(osp)):
     else:
         bad.append(name)
 if bad:
-    sys.exit('not signed with this engine\'s key: %s (sign it with iortcwosp-sign.py, or remove it)' % ', '.join(bad))
+    sys.exit('not signed with this engine\'s key: %s (sign it with wolfosp-sign.py, or remove it)' % ', '.join(bad))
 if need - signed:
     sys.exit('no signed pk3 holds %s' % ', '.join(sorted(need - signed)))
 EOF
@@ -125,7 +125,7 @@ for f in qagame.mp.i386.so qagame_mp_x86.dll; do
 	[ -f "$WORK/osp-zip/osp/$f" ] || die "$1 has no osp/$f"
 done
 [ -f "$WORK/osp-zip/osp/stopwatch-pub-server.cfg" ] || \
-	echo "make-release: warning: $1 has no osp/stopwatch-pub-server.cfg, which iortcwosp-server.cfg runs" >&2
+	echo "make-release: warning: $1 has no osp/stopwatch-pub-server.cfg, which wolfosp-server.cfg runs" >&2
 
 # --- the builds: from scratch, without the git suffix
 # The Makefile takes any variable from the environment (CFLAGS, CC, ARCH,
@@ -176,17 +176,17 @@ stage() {	# stage <dir> <eol: lf|crlf> <osp server module to leave out> <files..
 	for f in "$@"; do
 		cp "$f" "$dir/"
 	done
-	cp misc/osp/iortcwosp-server.cfg "$dir/osp/"
+	cp misc/osp/wolfosp-server.cfg "$dir/osp/"
 	cp COPYING.txt "$dir/"
-	sed -e "s/@IORTCWOSP_VERSION@/$VERSION/g" -e "s/@IORTCWOSP_DATE@/$DATE/g" misc/osp/README-iortcwOSP.txt > "$dir/README-iortcwOSP.txt"
+	sed -e "s/@WOLFOSP_VERSION@/$VERSION/g" -e "s/@WOLFOSP_DATE@/$DATE/g" misc/osp/README-WolfOSP.txt > "$dir/README-WolfOSP.txt"
 	if [ "$eol" = crlf ]; then
-		crlf "$dir/README-iortcwOSP.txt" "$dir/COPYING.txt" "$dir/osp/iortcwosp-server.cfg"
+		crlf "$dir/README-WolfOSP.txt" "$dir/COPYING.txt" "$dir/osp/wolfosp-server.cfg"
 	fi
-	# iortcwOSP's files carry the release date; OSP's keep theirs. Every
+	# WolfOSP's files carry the release date; OSP's keep theirs. Every
 	# folder gets the release date too: osp/ has changed, and unzip dates
 	# a folder the OSP zip has no entry for by the clock. So every build
 	# gives the same zip.
-	for f in "$dir"/* "$dir/osp/iortcwosp-server.cfg"; do
+	for f in "$dir"/* "$dir/osp/wolfosp-server.cfg"; do
 		[ -d "$f" ] || touch -d "$DATE 12:00" "$f"
 	done
 	find "$dir" -type d -exec touch -d "$DATE 12:00" {} +
@@ -202,24 +202,24 @@ pack() {	# pack <dir> <zip>
 
 L=$WORK/linux
 stage "$L" lf qagame_mp_x86.dll \
-	"$LIN/iortcwOSP.x86" "$LIN/iortcwOSPded.x86" "$LIN/renderer_mp_opengl1_i386.so" "$LIN/renderer_mp_rend2_i386.so" \
-	misc/osp/iortcwosp-server.sh
-chmod 755 "$L/iortcwOSP.x86" "$L/iortcwOSPded.x86" "$L/iortcwosp-server.sh"
+	"$LIN/WolfOSP.x86" "$LIN/WolfOSPded.x86" "$LIN/renderer_mp_opengl1_i386.so" "$LIN/renderer_mp_rend2_i386.so" \
+	misc/osp/wolfosp-server.sh
+chmod 755 "$L/WolfOSP.x86" "$L/WolfOSPded.x86" "$L/wolfosp-server.sh"
 # stripped, keeping the release date (-p)
-strip -p "$L/iortcwOSP.x86" "$L/iortcwOSPded.x86" "$L/renderer_mp_opengl1_i386.so" "$L/renderer_mp_rend2_i386.so"
+strip -p "$L/WolfOSP.x86" "$L/WolfOSPded.x86" "$L/renderer_mp_opengl1_i386.so" "$L/renderer_mp_rend2_i386.so"
 
 W=$WORK/win32
 stage "$W" crlf qagame.mp.i386.so \
-	"$WIN/iortcwOSP.x86.exe" "$WIN/iortcwOSPded.x86.exe" "$WIN/renderer_mp_opengl1_x86.dll" "$WIN/renderer_mp_rend2_x86.dll" \
-	"$WIN/SDL2.dll" "$WIN/OpenAL32.dll" misc/osp/iortcwosp-server.bat
+	"$WIN/WolfOSP.x86.exe" "$WIN/WolfOSPded.x86.exe" "$WIN/renderer_mp_opengl1_x86.dll" "$WIN/renderer_mp_rend2_x86.dll" \
+	"$WIN/SDL2.dll" "$WIN/OpenAL32.dll" misc/osp/wolfosp-server.bat
 # Stripped, keeping the release date. Not only for size: the client links
 # code/libs/win32/libSDL2main.a, whose DWARF 5 debug sections an older MinGW
 # ld (2.35, Debian 11's) puts first in the exe, at address 0, and Windows
 # won't run that exe ("This app can't run on your PC"). SDL2.dll and
 # OpenAL32.dll ship as the repository has them.
-i686-w64-mingw32-strip -p "$W/iortcwOSP.x86.exe" "$W/iortcwOSPded.x86.exe" "$W/renderer_mp_opengl1_x86.dll" "$W/renderer_mp_rend2_x86.dll"
+i686-w64-mingw32-strip -p "$W/WolfOSP.x86.exe" "$W/WolfOSPded.x86.exe" "$W/renderer_mp_opengl1_x86.dll" "$W/renderer_mp_rend2_x86.dll"
 
 echo "packages:"
-pack "$L" "$OUT/iortcwOSP-$VERSION-linux-i386.zip"
-pack "$W" "$OUT/iortcwOSP-$VERSION-win32.zip"
-touch -d "$DATE 12:00" "$OUT/iortcwOSP-$VERSION-linux-i386.zip" "$OUT/iortcwOSP-$VERSION-win32.zip"
+pack "$L" "$OUT/WolfOSP-$VERSION-linux-i386.zip"
+pack "$W" "$OUT/WolfOSP-$VERSION-win32.zip"
+touch -d "$DATE 12:00" "$OUT/WolfOSP-$VERSION-linux-i386.zip" "$OUT/WolfOSP-$VERSION-win32.zip"
