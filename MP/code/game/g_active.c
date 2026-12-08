@@ -207,14 +207,18 @@ void P_WorldEffects( gentity_t *ent ) {
 	//
 	// JPW NERVE MP way
 	if ( ent->s.onFireEnd && ent->client ) {
-		if ( level.time - ent->client->lastBurnTime >= MIN_BURN_INTERVAL ) {
+		if ( level.time >= ent->client->nextBurnTime ) {
 
 			// JPW NERVE server-side incremental damage routine / player damage/health is int (not float)
 			// so I can't allocate 1.5 points per server tick, and 1 is too weak and 2 is too strong.
 			// solution: allocate damage far less often (MIN_BURN_INTERVAL often) and do more damage.
 			// That way minimum resolution (1 point) damage changes become less critical.
 
-			ent->client->lastBurnTime = level.time;
+			// every 400 ms, as at 20 Hz, where 399 meant 8 frames: from the
+			// time it was due, not level.time, or a tick that doesn't
+			// divide 400 would stretch it to whole frames (13 at sv_fps 30,
+			// 429 ms: 7% less burn)
+			ent->client->nextBurnTime = G_NextIntervalTime( ent->client->nextBurnTime, MIN_BURN_INTERVAL + 1 );
 			if ( ( ent->s.onFireEnd > level.time ) && ( ent->health > 0 ) ) {
 				gentity_t *attacker = NULL;
 
