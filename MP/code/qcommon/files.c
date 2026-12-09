@@ -4450,7 +4450,7 @@ static void FS_CheckPak0( void )
 		}
 
 		Q_strcat(errorText, sizeof(errorText),
-			va("Also check that your iortcw executable is in\n"
+			va("Also check that your WolfOSP executable is in\n"
 				"the correct place and that every file\n"
 				"in the \"%s\" directory is present and readable.\n\n", BASEGAME));
 
