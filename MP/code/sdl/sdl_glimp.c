@@ -62,6 +62,12 @@ static SDL_GLContext SDL_glContext = NULL;
 
 static void GLimp_ClearProcAddresses( void );
 
+// ask for the default color, depth and stencil bits, without multisampling
+// or stereo, whatever the cvars say (GLimp_Init's second try)
+static qboolean glimp_defaultVisual = qfalse;
+// the last driver refused for its OpenGL version or functions, "" if none was
+static char glimp_refusedDriver[256];
+
 cvar_t *r_allowSoftwareGL; // Don't abort out if a hardware visual can't be obtained
 cvar_t *r_allowResize; // make window resizable
 cvar_t *r_centerWindow;
@@ -397,7 +403,8 @@ static qboolean GLimp_GetProcAddresses( qboolean fixedFunction ) {
 			Com_Error( ERR_FATAL, "Unsupported OpenGL Version: %s", version );
 #endif
 		} else {
-			Com_Error( ERR_FATAL, "Unsupported OpenGL Version (%s), OpenGL 1.1 is required", version );
+			ri.Printf( PRINT_ALL, "Unsupported OpenGL Version (%s), OpenGL 1.1 is required\n", version );
+			success = qfalse;
 		}
 	} else {
 		if ( QGL_VERSION_ATLEAST( 2, 0 ) ) {
@@ -415,7 +422,8 @@ static qboolean GLimp_GetProcAddresses( qboolean fixedFunction ) {
 			// error so this doesn't segfault due to NULL desktop GL functions being used
 			Com_Error( ERR_FATAL, "Unsupported OpenGL Version: %s", version );
 		} else {
-			Com_Error( ERR_FATAL, "Unsupported OpenGL Version (%s), OpenGL 2.0 is required", version );
+			ri.Printf( PRINT_ALL, "Unsupported OpenGL Version (%s), OpenGL 2.0 is required\n", version );
+			success = qfalse;
 		}
 	}
 
@@ -479,6 +487,7 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 	int perChannelColorBits;
 	int colorBits, depthBits, stencilBits;
 	int samples;
+	qboolean stereo;
 	int i = 0;
 	SDL_Surface *icon = NULL;
 	Uint32 flags = SDL_WINDOW_SHOWN | SDL_WINDOW_OPENGL;
@@ -608,6 +617,15 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 
 	stencilBits = r_stencilbits->value;
 	samples = r_ext_multisample->value;
+	stereo = r_stereoEnabled->integer != 0;
+
+	if (glimp_defaultVisual)
+	{
+		colorBits = depthBits = 24;
+		stencilBits = 0;
+		samples = 0;
+		stereo = qfalse;
+	}
 
 	for (i = 0; i < 16; i++)
 	{
@@ -694,7 +712,7 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 		SDL_GL_SetAttribute( SDL_GL_MULTISAMPLEBUFFERS, samples ? 1 : 0 );
 		SDL_GL_SetAttribute( SDL_GL_MULTISAMPLESAMPLES, samples );
 
-		if(r_stereoEnabled->integer)
+		if(stereo)
 		{
 			glConfig.stereoEnabled = qtrue;
 			SDL_GL_SetAttribute(SDL_GL_STEREO, 1);
@@ -825,7 +843,9 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 
 			if ( !GLimp_GetProcAddresses( fixedFunction ) )
 			{
-				ri.Printf( PRINT_ALL, "GLimp_GetProcAddresses() failed\n" );
+				Com_sprintf( glimp_refusedDriver, sizeof( glimp_refusedDriver ), "%s, OpenGL %s",
+						(const char *)qglGetString( GL_RENDERER ), (const char *)qglGetString( GL_VERSION ) );
+				ri.Printf( PRINT_ALL, "GLimp_GetProcAddresses() failed for %s\n", glimp_refusedDriver );
 				GLimp_ClearProcAddresses();
 				SDL_GL_DeleteContext( SDL_glContext );
 				SDL_glContext = NULL;
@@ -1161,12 +1181,18 @@ void GLimp_Init( qboolean fixedFunction )
 
 	ri.Sys_GLimpInit( );
 
+	glimp_defaultVisual = qfalse;
+	glimp_refusedDriver[0] = '\0';
+
 	// Create the window and set up the context
 	if(GLimp_StartDriverAndSetMode(r_mode->integer, r_fullscreen->integer, r_noborder->integer, fixedFunction))
 		goto success;
 
-	// Try again, this time in a platform specific "safe mode"
+	// Try again, this time in a platform specific "safe mode", and with the
+	// default visual: the driver may not have what the cvars ask for
 	ri.Sys_GLimpSafeInit( );
+	ri.Printf( PRINT_ALL, "Trying again with the default color, depth and stencil bits\n" );
+	glimp_defaultVisual = qtrue;
 
 	if(GLimp_StartDriverAndSetMode(r_mode->integer, r_fullscreen->integer, qfalse, fixedFunction))
 		goto success;
@@ -1182,6 +1208,12 @@ void GLimp_Init( qboolean fixedFunction )
 	}
 
 	// Nothing worked, give up
+	if( strstr( glimp_refusedDriver, "GDI Generic" ) )
+		ri.Error( ERR_FATAL, "GLimp_Init() - Windows gave its software OpenGL (%s), "
+				"not the graphics card's: check that the card's driver is installed", glimp_refusedDriver );
+	if( glimp_refusedDriver[0] )
+		ri.Error( ERR_FATAL, "GLimp_Init() - could not load OpenGL subsystem (%s; OpenGL %s is needed)",
+				glimp_refusedDriver, fixedFunction ? "1.3" : "2.0" );
 	ri.Error( ERR_FATAL, "GLimp_Init() - could not load OpenGL subsystem" );
 
 success:
