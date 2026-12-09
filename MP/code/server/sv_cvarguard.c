@@ -852,7 +852,7 @@ static const char *SV_CvarViolation( const client_t *cl, qboolean *pending ) {
 
 	if ( SV_NumClientCvarRules() && !( cl->netcaps & NETCAP_CVAR_CHECK ) ) {
 		if ( !sv_cvarUnchecked->integer && !count++ ) {
-			Q_strncpyz( why, "client can't report its cvars (needs an up-to-date iortcw)", sizeof( why ) );
+			Q_strncpyz( why, "client can't report its cvars (needs WolfOSP)", sizeof( why ) );
 		}
 	} else {
 		for ( i = 0, rule = svCvarRules; i < svNumCvarRules; i++, rule++ ) {
@@ -1062,8 +1062,8 @@ static void SV_WarnOrKick( client_t *cl ) {
 		left = ( left + 999 ) / 1000;
 		if ( SV_NeedsNewerClient( cl ) ) {
 			// no setting fixes this
-			SV_SendServerCommand( cl, "cp \"^3This server needs an up-to-date iortcw client:\n^7yours can't report its cvars.\nYou will be kicked in %i s.\n\"", left );
-			SV_SendServerCommand( cl, "print \"^3This server needs an up-to-date iortcw client: ^7yours can't report its cvars. You will be kicked in %i s.\n\"", left );
+			SV_SendServerCommand( cl, "cp \"^3This server needs a WolfOSP client:\n^7yours can't report its cvars.\nYou will be kicked in %i s.\n\"", left );
+			SV_SendServerCommand( cl, "print \"^3This server needs a WolfOSP client: ^7yours can't report its cvars. You will be kicked in %i s.\n\"", left );
 		} else {
 			SV_SendServerCommand( cl, "cp \"^3Fix within %i s or be kicked:\n^7%s\n/violations for details\n\"", left, why );
 			SV_SendServerCommand( cl, "print \"^3Your settings break the server's rules: ^7%s. Fix them within %i s or you will be kicked (/violations for details).\n\"",
@@ -1316,7 +1316,7 @@ void SV_PlayerViolations_f( client_t *cl ) {
 	unreported = !answers && !own && SV_NumClientCvarRules();
 	if ( unreported ) {
 		SV_ViolationsLine( cl, "Your client can't report its cvars, so the server checks only what it sees itself%s.",
-						   sv_cvarUnchecked->integer ? "" : ", and needs an up-to-date iortcw client that can" );
+						   sv_cvarUnchecked->integer ? "" : ", and needs a WolfOSP client that can" );
 	}
 
 	why = SV_CvarViolation( cl, &pending );
