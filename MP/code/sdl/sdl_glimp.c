@@ -598,7 +598,10 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 	if ((!colorBits) || (colorBits >= 32))
 		colorBits = 24;
 
-	if (!r_depthbits->value)
+	// RtCW configs can hold 32, which the loop below doesn't lower. Windows'
+	// drivers have up to 24 for a window: asked for 32, SDL takes Windows'
+	// software OpenGL (GDI Generic), which has it.
+	if (!r_depthbits->value || r_depthbits->value > 24)
 		depthBits = 24;
 	else
 		depthBits = r_depthbits->value;
