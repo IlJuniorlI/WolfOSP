@@ -596,33 +596,3 @@ modification. However GtkRadiant is not aware that PNG textures are supported by
     texturetypes="tga jpg png"
 
 Restart GtkRadiant and PNG textures are now available.
-
-### Contributing
-
-Please send all patches as a pull request on Github:
-(https://github.com/iortcw/iortcw)
-
-The focus for iortcw is to develop a stable base suitable for further development and provide players with the same RTCW experience they've had for years. As such iortcw does not have any significant graphical enhancements and none are planned at this time. However, improved graphics and sound patches will be
-accepted as long as they are entirely optional, do not require new media and are off by default.
-
-
-### Credits
-
-Maintainers
-  * Donny Springer <M4N4T4RMS@gmail.com>
-  * Zack Middleton <zturtleman@gmail.com>
-  * James Canete <use.less01@gmail.com>
-
-Significant contributions from
-  * Ryan C. Gordon <icculus@icculus.org>
-  * Andreas Kohn <andreas@syndrom23.de>
-  * Joerg Dietrich <Dietrich_Joerg@t-online.de>
-  * Stuart Dalton <badcdev@gmail.com>
-  * Vincent S. Cojot <vincent at cojot dot name>
-  * optical <alex@rigbo.se>
-  * Aaron Gyes <floam@aaron.gy>
-  * Ludwig Nussel <ludwig.nussel@suse.de>
-  * Thilo Schulz <arny@ats.s.bawue.de>
-  * Tim Angus <tim@ngus.net>
-  * Tony J. White <tjw@tjw.org>
-  * Zachary J. Slater <zachary@ioquake.org>
