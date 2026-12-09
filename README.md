@@ -5,23 +5,24 @@
 **WolfOSP** is a Return to Castle Wolfenstein engine made to run OSP 0.9.3,
 built from iortcw. Its own README is
 [MP/misc/osp/README-WolfOSP.txt](MP/misc/osp/README-WolfOSP.txt).
-Below is iortcw's README, with the settings this tree adds. Where it names
-iortcw's files and folders, WolfOSP has its own: the game is WolfOSP.x86
-(WolfOSP.x86.exe on Windows) and the server WolfOSPded.x86 (.exe), and
-the home folder is ~/.WolfOSP on Linux and Documents\WolfOSP on
-Windows. The install steps below are for iortcw's releases; WolfOSP's
-are in its README.
 
-## iortcw
+### Quick Start Guide
 
-The intent of this project is to provide a baseline RTCW which may be used
-for further development and fun. 
-Some of the major features currently implemented are:
+  1. Install Return to Castle Wolfenstein patched to 1.41 (or use the Steam or GOG version), and remember its installation folder.
+  2. Download the latest WolfOSP release for your system from https://github.com/IlJuniorlI/WolfOSP/releases.
+  3. Extract it into your RtCW folder, whose main folder (Main on Windows) already holds RtCW's pak files, or into a folder of its own and copy these files from RtCW's main folder into WolfOSP's main folder: **pak0.pk3, mp_bin.pk3, mp_pak0.pk3, mp_pak1.pk3, mp_pak2.pk3, mp_pak3.pk3, mp_pak4.pk3, mp_pak5.pk3, mp_pakmaps0.pk3, mp_pakmaps1.pk3, mp_pakmaps2.pk3, mp_pakmaps3.pk3, mp_pakmaps4.pk3, mp_pakmaps5.pk3, and mp_pakmaps6.pk3**.
+  4. Start WolfOSP.x86.exe (Windows) or WolfOSP.x86 (Linux). WolfOSP is 32-bit, so 64-bit Linux needs the 32-bit libraries: see "Installing" in its README.
+
+### Features
+
+WolfOSP runs servers above 20 ticks a second, has cvar rules in place of
+PunkBuster's and movement the same at any frame rate, and can send OSP's
+round stats to rtcwPro's stats site. From iortcw it has:
 
   * SDL backend
   * OpenAL sound API support (multiple speaker support and better sound
     quality)
-  * Full x86_64 support
+  * x86_64 builds (OSP 0.9.3's modules need the 32-bit ones)
   * VoIP support, both in-game and external support through Mumble.
   * MinGW compilation support on Windows and cross compilation support on Linux
   * AVI video capture of demos
@@ -34,23 +35,13 @@ Some of the major features currently implemented are:
   * cl_guid support
   * HTTP/FTP download redirection (using cURL)
   * Multiuser support on Windows systems (user specific game data
-    is stored in "My Documents\RTCW"; WolfOSP's in "Documents\WolfOSP")
+    is stored in "Documents\WolfOSP")
   * PNG support
   * Many, many bug fixes
 
 The map editor and associated compiling tools are not included. We suggest you use a modern copy from http://icculus.org/gtkradiant/.
 
 The original id software readme that accompanied the RTCW source release is named README.txt and is contained within the MP source tree. This tree builds the multiplayer game only: the single-player game (SP) is not part of it.
-
-### Quick Start Guide
-
-  1. If you have not already done so, install Return to Castle Wolfenstein and remember the target installation directory.
-  2. Browse to the iortcw project release folder: https://github.com/iortcw/iortcw/releases. 
-  3. Download the latest release file for your operating system, as well as patch-data-141.zip.  As of this writing, the latest version of the iortcw release file is v1.51c.
-  4. Extract the latest release zip into a location where you would like to have your installation going forward (For example: c:\Games\iortcw\ in Windows or /home/joe/Games/iortcw/ in Linux).
-  5. Go to the location of your original existing installation, open the “Main” folder, and copy the following files to your iortcw's “Main” folder: **mp_bin.pk3, mp_pak0.pk3, mp_pak1.pk3, mp_pak2.pk3, mp_pak3.pk3, mp_pak4.pk3, mp_pak5.pk3, mp_pakmaps0.pk3, mp_pakmaps1.pk3, mp_pakmaps2.pk3, mp_pakmaps3.pk3, mp_pakmaps4.pk3, mp_pakmaps5.pk3, and mp_pakmaps6.pk3**.  
-  6. Extract the contents of patch-data-141.zip (or a newer version in the meantime) into your iortcw folder and merge patch-data-141's content into your iortcw folder.
-  7. Go to your iortcw installation folder and start the “iowolfmp*” file.  If your system uses a 64-bit processor, run the file that ends with **x64**. 
 
 ### Compilation and installation
 
@@ -211,7 +202,7 @@ The defaults for these variables differ depending on the target platform.
 * com_busyWait - Will use a busy loop to wait for rendering next frame when set to non-zero value
 * com_pipefile - Specify filename to create a named pipe through which other processes can control the server while it is running. ( Nonfunctional on Windows. )
 * com_gamename - Gamename sent to master server in getservers[Ext] query and infoResponse "gamename" infostring value. Also used for filtering local network games.
-* com_protocol - Specify protocol version number for current iortcw protocol, see "Network protocols" section below (startup only)
+* com_protocol - Specify protocol version number for the current protocol, see "Network protocols" section below (startup only)
 
 * sv_banFile - Name of the file that is used for storing the server bans
 * sv_netcaps (read only) - What the server supports, published in its serverinfo: 1 = sv_fps above 20, 2 = cvar rules, 4 = WolfOSP, an engine made for OSP
@@ -315,9 +306,9 @@ Players can then run any com_maxfps. Clients from this version blend the view be
 
 g_decoupleFps is part of the game code: mods (fs_game) that ship their own game code need their own support for it.
 
-###### Help! iortcw won't give me an fps of X anymore when setting com_maxfps!
+###### Help! WolfOSP won't give me an fps of X anymore when setting com_maxfps!
 
-iortcw now uses the select() system call to wait for the rendering of the next frame when com_maxfps was hit. This will improve your CPU load considerably in these cases. However, not all systems may support a granularity for its timing functions that is required to perform this waiting correctly. For instance, iortcw tells select() to wait 2 milliseconds, but really it can only wait for a multiple of 5ms, i.e. 5, 10, 15, 20... ms. In this case you can always revert back to the old behaviour by setting the cvar:
+WolfOSP uses the select() system call to wait for the rendering of the next frame when com_maxfps was hit. This will improve your CPU load considerably in these cases. However, not all systems may support a granularity for its timing functions that is required to perform this waiting correctly. For instance, WolfOSP tells select() to wait 2 milliseconds, but really it can only wait for a multiple of 5ms, i.e. 5, 10, 15, 20... ms. In this case you can always revert back to the old behaviour by setting the cvar:
 
 com_busyWait 1
 
@@ -347,7 +338,7 @@ With sv_ospStats 1 the server saves each OSP round's stats as rtcwPro's stats fi
 
 ###### Using HTTP/FTP Download Support (Server)
 You can enable redirected downloads on your server even if it's not
-an iortcw server.  You simply need to use the 'sets' command to put
+a WolfOSP server.  You simply need to use the 'sets' command to put
 the sv_dlURL cvar into your SERVERINFO string and ensure sv_allowDownloads is set to 1
 
 sv_dlURL is the base of the URL that contains your custom .pk3 files
@@ -366,20 +357,20 @@ missing "test.pk3", it will attempt to download from the URL
 	8 - do not ask the client to disconnect when using HTTP/FTP
 
 
-Server operators who are concerned about potential "leeching" from their HTTP servers from other iortcw servers can make use of the HTTP_REFERER that iortcw sets which is "ioQ3://{SERVER_IP}:{SERVER_PORT}". For example, Apache's mod_rewrite can restrict access based on HTTP_REFERER.
+Server operators who are concerned about potential "leeching" from their HTTP servers from other game servers can make use of the HTTP_REFERER that WolfOSP clients send, which is "ioQ3://{SERVER_IP}:{SERVER_PORT}". For example, Apache's mod_rewrite can restrict access based on HTTP_REFERER.
 
 On a sidenote, downloading via UDP has been improved and yields higher data rates now. You can configure the maximum bandwidth for UDP downloads via the cvar sv_dlRate. Due to system-specific limits the download rate is capped at about 1 Mbyte/s per client, so curl downloading may still be faster.
 
 ###### Using HTTP/FTP Download Support (Client)
 Simply setting cl_allowDownload to 1 will enable HTTP/FTP downloads
-assuming iortcw was compiled with USE_CURL=1 (the default).
+assuming WolfOSP was built with USE_CURL=1 (the default).
 
 * Like sv_allowDownload, cl_allowDownload also uses a bitmask value supporting the following flags:
 	1 - ENABLE
 	2 - do not use HTTP/FTP downloads
 	4 - do not use UDP downloads
 
-When iortcw is built with USE_CURL_DLOPEN=1 (default), it will use the value of the cvar cl_cURLLib as the filename of the cURL library to dynamically load.
+When WolfOSP is built with USE_CURL_DLOPEN=1 (default), it will use the value of the cvar cl_cURLLib as the filename of the cURL library to dynamically load.
 
 ###### Cvar rules (sv_cvar)
 
@@ -411,26 +402,22 @@ A rule on a cvar the player's client doesn't have, or doesn't report (read-only 
 Clients report their own cvars, and a modified client can report anything: the rules keep honest players to the server's settings, they are not an anti-cheat.
 
 ###### Multiuser Support on Windows systems
-On Windows, all user specific files such as autogenerated configuration, demos, videos, screenshots, and autodownloaded pk3s are now saved in a directory specific to the user who is running iortcw.
+On Windows, all user specific files such as autogenerated configuration, demos, videos, screenshots, and autodownloaded pk3s are now saved in a directory specific to the user who is running WolfOSP.
 
 On NT-based such as Windows XP, this is usually a directory named:
-"C:\Documents and Settings\%USERNAME%\My Docuemtns\RTCW"
+"C:\Documents and Settings\%USERNAME%\My Documents\WolfOSP"
 
 On Windows Vista, Windows 7, and Windows 10 will use a directory like:
-"C:\Users\%USERNAME%\Documents\RTCW" (WolfOSP: "C:\Users\%USERNAME%\Documents\WolfOSP")
+"C:\Users\%USERNAME%\Documents\WolfOSP"
 
-You can revert to the old single-user behaviour by setting the fs_homepath cvar to the directory where iortcw is installed.  For example:
-
-	ioWolfMP.exe +set fs_homepath "c:\iortcw"
-
-or for WolfOSP:
+You can revert to the old single-user behaviour by setting the fs_homepath cvar to the directory where WolfOSP is installed.  For example:
 
 	WolfOSP.x86.exe +set fs_homepath "c:\WolfOSP"
     
 Note that this cvar MUST be set as a command line parameter.
 
 ###### SDL Keyboard Differences
-iortcw clients have different keyboard behaviour compared to the original RTCW clients.
+WolfOSP clients have different keyboard behaviour compared to the original RTCW clients.
 
 SDL > 1.2.9 does not support disabling dead key recognition. In order to send dead key characters ( e.g. ~, ', `, and ^ ), you must key a Space ( or sometimes the same character again ) after the character to send it on many international keyboard layouts.
 
@@ -503,13 +490,13 @@ typedef int intptr_t;
 Have you finished the daunting task of removing all dependencies on the RTCW game data? You probably now want to give your users the opportunity to play the game without owning a copy of RTCW, which consequently means removing cd-key and authentication server checks. 
 
 
-In addition to being a straightforward RTCW client, iortcw also purports to be a reliable and stable code base on which to base your game project.
+WolfOSP's code can also be the base of your own game project.
 
 
-However, before you start compiling your own version of iortcw, you have to ask yourself: Have we changed or will we need to change anything of importance in the engine?
+However, before you start compiling your own version of WolfOSP, you have to ask yourself: Have we changed or will we need to change anything of importance in the engine?
 
 
-If your answer to this question is "no", it probably makes no sense to build your own binaries. Instead, you can just use the pre-built binaries on the website. Just make sure the game is called with:
+If your answer to this question is "no", it probably makes no sense to build your own binaries. Instead, you can just use WolfOSP's release binaries. Just make sure the game is called with:
 
     +set com_basegame <yournewbase>
     
@@ -517,7 +504,7 @@ in any links/scripts you install for your users to start the game. The binary mu
 condition is met, the game will set com_standalone to 1 and is then running in stand alone mode.
   
   
-If you want the engine to use a different directory in your homepath than e.g. "My Documents\RTCW" on Windows or ".wolf" on Linux ("Documents\WolfOSP" and ".WolfOSP" for WolfOSP), then set a new name at startup by adding
+If you want the engine to use a different directory in your homepath than "Documents\WolfOSP" on Windows or ".WolfOSP" on Linux, then set a new name at startup by adding
   
     +set com_homepath <homedirname>
   
@@ -533,10 +520,10 @@ Example line:
     +set com_gamename foo
 
 
-If you really changed parts that would make vanilla iortcw incompatible with your mod, we have included another way to conveniently build a stand-alone binary. Just run make with the option BUILD_STANDALONE=1. Don't forget to edit the PRODUCT_NAME and subsequent #defines in qcommon/q_shared.h with information appropriate for your project.
+If you really changed parts that would make vanilla WolfOSP incompatible with your mod, we have included another way to conveniently build a stand-alone binary. Just run make with the option BUILD_STANDALONE=1. Don't forget to edit the PRODUCT_NAME and subsequent #defines in qcommon/q_shared.h with information appropriate for your project.
 
 
-While a lot of work has been put into iortcw that you can benefit from free of charge, it does not mean that you have no obligations to fulfill. Please be aware that as soon as you start distributing your game with an engine based on our sources we expect you to fully comply with the requirements as stated in the GPL. That includes making sources and modifications you made to the iortcw engine as well as the game-code used to compile the .qvm/.so files for the game logic freely available to everyone. Furthermore, note that the "RTCW Game Source License" prohibits distribution of mods that are intended to operate on a version of RTCW not sanctioned by id software.
+WolfOSP is free of charge, but that does not mean that you have no obligations to fulfill. As soon as you start distributing your game with an engine based on its sources, you must fully comply with the requirements as stated in the GPL. That includes making sources and modifications you made to the engine as well as the game-code used to compile the .qvm/.so files for the game logic freely available to everyone. Furthermore, note that the "RTCW Game Source License" prohibits distribution of mods that are intended to operate on a version of RTCW not sanctioned by id software.
 
 
 This means that if you're creating a standalone game, you cannot use said license on any portion of the product. As the only other license this code has been released under is the GPL, this is the only option.
@@ -553,14 +540,14 @@ and
 
 	"com_legacyprotocol"
     
-The reason for this is that some standalone games increased the protocol number even though nothing really changed in their protocol and the iortcw engine is still fully compatible.
+The reason for this is that some standalone games increased the protocol number even though nothing really changed in their protocol and the engine is still fully compatible.
 
 In order to harden the network protocol against UDP spoofing attacks a new network protocol was introduced that defends against such attacks.
 
 Unfortunately, this protocol will be incompatible to the original RTCW 1.4 which is the latest official release from id.
 
 
-Luckily, iortcw has backwards compatibility, on the client as well as on the server. This means iortcw players can play on old servers just as iortcw servers are able to service old clients.
+Luckily, WolfOSP has backwards compatibility, on the client as well as on the server. This means WolfOSP players can play on old servers just as WolfOSP servers are able to service old clients.
 
 The cvar "com_protocol" denotes the protocol version for the new hardened protocol, whereas the "com_legacyprotocol" cvar denotes the protocol version for the legacy protocol.
 
@@ -572,7 +559,7 @@ Mods that use a standalone engine obviously do not require dual protocol support
 
 
 ###### cl_guid Support
-cl_guid is a cvar which is part of the client's USERINFO string.  Its value is a 32 character string made up of [a-f] and [0-9] characters. This value is pseudo-unique for every player. Id's RTCW client also sets cl_guid, but only if Punkbuster is enabled on the client. iortcw uses the same method of calculating cl_guid as Punkbuster does by default ( based on cd-key ) So your cl_guid should match what it is in Id's client.
+cl_guid is a cvar which is part of the client's USERINFO string.  Its value is a 32 character string made up of [a-f] and [0-9] characters. This value is pseudo-unique for every player. Id's RTCW client also sets cl_guid, but only if Punkbuster is enabled on the client. WolfOSP uses the same method of calculating cl_guid as Punkbuster does by default ( based on cd-key ) So your cl_guid should match what it is in Id's client.
 
 If cl_guidServerUniq is non-zero (the default), then this value is also pseudo-unique for each server a client connects to (based on IP:PORT of the server).
 
@@ -583,11 +570,11 @@ a server. This value can be reset by the client at any time so it's not useful f
 2) granting some weak admin rights to players without requiring passwords
 
 ###### PNG support
-iortcw supports the use of PNG (Portable Network Graphic) images as
+WolfOSP supports the use of PNG (Portable Network Graphic) images as
 textures. It should be noted that the use of such images in a map will result in missing placeholder textures where the map is used with the id RTCW client.
 
 Recent versions of GtkRadiant and q3map2 support PNG images without
-modification. However GtkRadiant is not aware that PNG textures are supported by iortcw. To change this behaviour open the file 'q3.game' in the 'games' directory of the GtkRadiant base directory with an editor and change the line:
+modification. However GtkRadiant is not aware that PNG textures are supported by WolfOSP. To change this behaviour open the file 'q3.game' in the 'games' directory of the GtkRadiant base directory with an editor and change the line:
 
     texturetypes="tga jpg"
 
