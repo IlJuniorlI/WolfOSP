@@ -1,11 +1,11 @@
 WolfOSP @WOLFOSP_VERSION@ (@WOLFOSP_DATE@)
 ========================
 
-WolfOSP is a Return to Castle Wolfenstein engine made to run OSP 0.9.3:
-the iortcw engine with sv-fps-125's changes (servers above 20 ticks a
-second, cvar rules in place of PunkBuster's, movement the same at any
-frame rate), set up for OSP out of the box, with OSP's round stats
-uploader for rtcwPro's stats site built into the server.
+WolfOSP is a Return to Castle Wolfenstein engine made to run OSP 0.9.3,
+built from iortcw, with servers above 20 ticks a second, cvar rules in
+place of PunkBuster's and movement the same at any frame rate, set up for
+OSP out of the box, with OSP's round stats uploader for rtcwPro's stats
+site built into the server.
 
 It plays RtCW multiplayer (protocol 61, as iortcw, and 60 for RtCW 1.41),
 lists its servers on the RtCW master server, and needs RtCW 1.41's game
@@ -396,7 +396,7 @@ players), or why not; and for each file, whether it was sent.
 
 "... put the file aside as malformed ..."
     The site couldn't read the file (5.6). Please report it, with the file,
-    where you got WolfOSP.
+    at https://github.com/IlJuniorlI/WolfOSP/issues.
 
 "sv_ospStats is 1 but g_log is not set"
     Set g_log (OSP's log file name) in the config.

@@ -1,5 +1,5 @@
 #
-# WolfOSP (iortcw multiplayer) Makefile
+# WolfOSP Makefile (from iortcw's multiplayer one)
 #
 # GNU Make required
 #
