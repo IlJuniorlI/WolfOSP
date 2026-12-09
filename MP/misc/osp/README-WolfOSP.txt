@@ -36,7 +36,7 @@ There is no RtCW game data in it.
 -------------
 
 The zip holds no RtCW data: its main/ folder is empty, for RtCW 1.41's
-multiplayer pak files (mp_pak0.pk3 to mp_pak5.pk3, mp_bin.pk3 and the
+pak files (pak0.pk3, mp_pak0.pk3 to mp_pak5.pk3, mp_bin.pk3 and the
 mp_pakmaps), which come from your own RtCW: an install patched to 1.41, or
 the Steam or GOG version. Either unzip it into that RtCW folder, so its
 main/ (Main/ on Windows) holds them already and osp/ and the WolfOSP
