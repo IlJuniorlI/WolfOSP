@@ -1,14 +1,9 @@
 # Rend2
 <insert ascii art here>
 
-Rend2 is an alternate renderer for iortcw.  It aims to implement modern
+Rend2 is an alternate renderer, which comes with WolfOSP.  It aims to implement modern
 features and technologies into the id tech 3 engine, but without sacrificing
 compatibility with existing RTCW mods.
-
-(WolfOSP: rend2 comes with the game, as renderer_mp_rend2_i386.so and
-renderer_mp_rend2_x86.dll, so it needs no install: start WolfOSP.x86, or
-WolfOSP.x86.exe, and go on at RUNNING, step 2. The steps below are
-iortcw's.)
 
 
 -------------------------------------------------------------------------------
@@ -31,32 +26,16 @@ iortcw's.)
   INSTALLATION
 -------------------------------------------------------------------------------
 
-For *nix:
-
-1. This should be identical to installing iortcw.  Check their README for more
-   details.
-
-   
-For Win32:
-
-1. Have a RTCW install, fully patched.
-
-2. Copy the following files into RTCW's install directory: 
-     
-     ioWolfMP.x86.exe
-     ioWolfDED.x86.exe
-     renderer_mp_opengl1_x86.dll
-     renderer_mp_rend2_x86.dll
-     
-   These can be found in build/release-mingw32-x86 after compiling, or bug
-   someone to release binaries.
+Rend2 comes with WolfOSP (renderer_mp_rend2_i386.so on Linux,
+renderer_mp_rend2_x86.dll on Windows), so there is nothing more to install:
+install WolfOSP as its README says.
   
 
 -------------------------------------------------------------------------------
   RUNNING
 -------------------------------------------------------------------------------
 
-1. Start iowolfmp. (ioWolfMP.x86.exe on Win32)
+1. Start WolfOSP (WolfOSP.x86 on Linux, WolfOSP.x86.exe on Windows).
  
 2. Open the console (the default key is tilde ~) and type 
 `/cl_renderer rend2` and press enter

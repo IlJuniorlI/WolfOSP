@@ -1,5 +1,5 @@
 ##########################################################
-# Info about the MD4 format supported by the ioQ3 engine #
+# Info about the MD4 format supported by WolfOSP         #
 ##########################################################
 
 All models included with the original version of Quake3 from id soft are in
@@ -44,7 +44,7 @@ On a sidenote:
 There is an independent implementation of the MD4 file format available
 here:
 http://gongo.quakedev.com/
-At this time, ioquake3 has no support for these models though that may
+At this time, WolfOSP has no support for these models though that may
 change in the future. Nevertheless, he has got a tool for skeletal
 animations that can possibly be hooked into the MDR format with some
 modifications.

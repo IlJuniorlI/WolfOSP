@@ -72,7 +72,7 @@ After the install has completed you should have a 'Cygwin Terminal' icon on your
 At the command prompt type:
 git clone https://github.com/IlJuniorlI/WolfOSP.git WolfOSP
 
-This will pull the WolfOSP source (iortcw's own is https://github.com/iortcw/iortcw.git).
+This will pull the WolfOSP source.
 
 'cd' into the WolfOSP folder that was created...
 
