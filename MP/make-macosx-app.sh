@@ -143,14 +143,15 @@ fi
 
 AVAILABLE_ARCHS=""
 
-IORTCW_VERSION=`grep '^VERSION=' Makefile | sed -e 's/.*=\(.*\)/\1/'`
-IORTCW_CLIENT_ARCHS=""
-IORTCW_SERVER_ARCHS=""
-IORTCW_RENDERER_GL1_ARCHS=""
-IORTCW_RENDERER_GL2_ARCHS=""
-IORTCW_CGAME_ARCHS=""
-IORTCW_GAME_ARCHS=""
-IORTCW_UI_ARCHS=""
+# the version is in wolfosp-version.mk: the Makefile's VERSION line only names it
+WOLFOSP_VERSION=`grep '^WOLFOSP_VERSION' wolfosp-version.mk | sed -e 's/.*=[[:space:]]*//'`
+WOLFOSP_CLIENT_ARCHS=""
+WOLFOSP_SERVER_ARCHS=""
+WOLFOSP_RENDERER_GL1_ARCHS=""
+WOLFOSP_RENDERER_GL2_ARCHS=""
+WOLFOSP_CGAME_ARCHS=""
+WOLFOSP_GAME_ARCHS=""
+WOLFOSP_UI_ARCHS=""
 
 BASEDIR="main"
 
@@ -161,7 +162,7 @@ UI="ui.mp"
 RENDERER_OPENGL="renderer_mp_opengl1"
 RENDERER_OPENGL2="renderer_mp_rend2"
 
-DEDICATED_NAME="iowolfded"
+DEDICATED_NAME="WolfOSPded"
 
 CGAME_NAME="${CGAME}.dylib"
 GAME_NAME="${GAME}.dylib"
@@ -171,12 +172,12 @@ RENDERER_OPENGL1_NAME="renderer_mp_opengl1.dylib"
 RENDERER_OPENGL2_NAME="renderer_mp_rend2.dylib"
 
 ICNSDIR="misc"
-ICNS="iortcw.icns"
-PKGINFO="APPLIORTCW"
+ICNS="wolfosp.icns"
+PKGINFO="APPL????"
 
 OBJROOT="build"
 #BUILT_PRODUCTS_DIR="${OBJROOT}/${TARGET_NAME}-darwin-${CURRENT_ARCH}"
-PRODUCT_NAME="iowolfmp"
+PRODUCT_NAME="WolfOSP"
 WRAPPER_EXTENSION="app"
 WRAPPER_NAME="${PRODUCT_NAME}.${WRAPPER_EXTENSION}"
 CONTENTS_FOLDER_PATH="${WRAPPER_NAME}/Contents"
@@ -194,13 +195,13 @@ for ARCH in $SEARCH_ARCHS; do
 	if [ ${CURRENT_ARCH} == "arm64" ]; then FILE_ARCH="arm64"; fi
 
 	BUILT_PRODUCTS_DIR="${OBJROOT}/${TARGET_NAME}-darwin-${CURRENT_ARCH}"
-	IORTCW_CLIENT="${EXECUTABLE_NAME}.${CURRENT_ARCH}"
-	IORTCW_SERVER="${DEDICATED_NAME}.${CURRENT_ARCH}"
-	IORTCW_RENDERER_GL1="${RENDERER_OPENGL}_${FILE_ARCH}.dylib"
-	IORTCW_RENDERER_GL2="${RENDERER_OPENGL2}_${FILE_ARCH}.dylib"
-	IORTCW_CGAME="${CGAME}.${FILE_ARCH}.dylib"
-	IORTCW_GAME="${GAME}.${FILE_ARCH}.dylib"
-	IORTCW_UI="${UI}.${FILE_ARCH}.dylib"
+	WOLFOSP_CLIENT="${EXECUTABLE_NAME}.${CURRENT_ARCH}"
+	WOLFOSP_SERVER="${DEDICATED_NAME}.${CURRENT_ARCH}"
+	WOLFOSP_RENDERER_GL1="${RENDERER_OPENGL}_${FILE_ARCH}.dylib"
+	WOLFOSP_RENDERER_GL2="${RENDERER_OPENGL2}_${FILE_ARCH}.dylib"
+	WOLFOSP_CGAME="${CGAME}.${FILE_ARCH}.dylib"
+	WOLFOSP_GAME="${GAME}.${FILE_ARCH}.dylib"
+	WOLFOSP_UI="${UI}.${FILE_ARCH}.dylib"
 
 	if [ ! -d ${BUILT_PRODUCTS_DIR} ]; then
 		CURRENT_ARCH=""
@@ -209,33 +210,33 @@ for ARCH in $SEARCH_ARCHS; do
 	fi
 
 	# executables
-	if [ -e ${BUILT_PRODUCTS_DIR}/${IORTCW_CLIENT} ]; then
-		IORTCW_CLIENT_ARCHS="${BUILT_PRODUCTS_DIR}/${IORTCW_CLIENT} ${IORTCW_CLIENT_ARCHS}"
+	if [ -e ${BUILT_PRODUCTS_DIR}/${WOLFOSP_CLIENT} ]; then
+		WOLFOSP_CLIENT_ARCHS="${BUILT_PRODUCTS_DIR}/${WOLFOSP_CLIENT} ${WOLFOSP_CLIENT_ARCHS}"
 		VALID_ARCHS="${ARCH} ${VALID_ARCHS}"
 	else
 		continue
 	fi
-	if [ -e ${BUILT_PRODUCTS_DIR}/${IORTCW_SERVER} ]; then
-		IORTCW_SERVER_ARCHS="${BUILT_PRODUCTS_DIR}/${IORTCW_SERVER} ${IORTCW_SERVER_ARCHS}"
+	if [ -e ${BUILT_PRODUCTS_DIR}/${WOLFOSP_SERVER} ]; then
+		WOLFOSP_SERVER_ARCHS="${BUILT_PRODUCTS_DIR}/${WOLFOSP_SERVER} ${WOLFOSP_SERVER_ARCHS}"
 	fi
 
 	# renderers
-	if [ -e ${BUILT_PRODUCTS_DIR}/${IORTCW_RENDERER_GL1} ]; then
-		IORTCW_RENDERER_GL1_ARCHS="${BUILT_PRODUCTS_DIR}/${IORTCW_RENDERER_GL1} ${IORTCW_RENDERER_GL1_ARCHS}"
+	if [ -e ${BUILT_PRODUCTS_DIR}/${WOLFOSP_RENDERER_GL1} ]; then
+		WOLFOSP_RENDERER_GL1_ARCHS="${BUILT_PRODUCTS_DIR}/${WOLFOSP_RENDERER_GL1} ${WOLFOSP_RENDERER_GL1_ARCHS}"
 	fi
-	if [ -e ${BUILT_PRODUCTS_DIR}/${IORTCW_RENDERER_GL2} ]; then
-		IORTCW_RENDERER_GL2_ARCHS="${BUILT_PRODUCTS_DIR}/${IORTCW_RENDERER_GL2} ${IORTCW_RENDERER_GL2_ARCHS}"
+	if [ -e ${BUILT_PRODUCTS_DIR}/${WOLFOSP_RENDERER_GL2} ]; then
+		WOLFOSP_RENDERER_GL2_ARCHS="${BUILT_PRODUCTS_DIR}/${WOLFOSP_RENDERER_GL2} ${WOLFOSP_RENDERER_GL2_ARCHS}"
 	fi
 
 	# game
-	if [ -e ${BUILT_PRODUCTS_DIR}/${BASEDIR}/${IORTCW_CGAME} ]; then
-		IORTCW_CGAME_ARCHS="${BUILT_PRODUCTS_DIR}/${BASEDIR}/${IORTCW_CGAME} ${IORTCW_CGAME_ARCHS}"
+	if [ -e ${BUILT_PRODUCTS_DIR}/${BASEDIR}/${WOLFOSP_CGAME} ]; then
+		WOLFOSP_CGAME_ARCHS="${BUILT_PRODUCTS_DIR}/${BASEDIR}/${WOLFOSP_CGAME} ${WOLFOSP_CGAME_ARCHS}"
 	fi
-	if [ -e ${BUILT_PRODUCTS_DIR}/${BASEDIR}/${IORTCW_GAME} ]; then
-		IORTCW_GAME_ARCHS="${BUILT_PRODUCTS_DIR}/${BASEDIR}/${IORTCW_GAME} ${IORTCW_GAME_ARCHS}"
+	if [ -e ${BUILT_PRODUCTS_DIR}/${BASEDIR}/${WOLFOSP_GAME} ]; then
+		WOLFOSP_GAME_ARCHS="${BUILT_PRODUCTS_DIR}/${BASEDIR}/${WOLFOSP_GAME} ${WOLFOSP_GAME_ARCHS}"
 	fi
-	if [ -e ${BUILT_PRODUCTS_DIR}/${BASEDIR}/${IORTCW_UI} ]; then
-		IORTCW_UI_ARCHS="${BUILT_PRODUCTS_DIR}/${BASEDIR}/${IORTCW_UI} ${IORTCW_UI_ARCHS}"
+	if [ -e ${BUILT_PRODUCTS_DIR}/${BASEDIR}/${WOLFOSP_UI} ]; then
+		WOLFOSP_UI_ARCHS="${BUILT_PRODUCTS_DIR}/${BASEDIR}/${WOLFOSP_UI} ${WOLFOSP_UI_ARCHS}"
 	fi
 
 	#echo "valid arch: ${ARCH}"
@@ -245,12 +246,12 @@ done
 cd `dirname $0`
 
 if [ ! -f Makefile ]; then
-	echo "$0 must be run from the iortcw build directory"
+	echo "$0 must be run from the WolfOSP build directory"
 	exit 1
 fi
 
-if [ "${IORTCW_CLIENT_ARCHS}" == "" ]; then
-	echo "$0: no iortcw binary architectures were found for target '${TARGET_NAME}'"
+if [ "${WOLFOSP_CLIENT_ARCHS}" == "" ]; then
+	echo "$0: no WolfOSP binary architectures were found for target '${TARGET_NAME}'"
 	exit 1
 fi
 
@@ -286,7 +287,7 @@ fi
 # copy and generate some application bundle resources
 cp code/libs/macosx/*.dylib "${BUILT_PRODUCTS_DIR}/${EXECUTABLE_FOLDER_PATH}"
 cp ${ICNSDIR}/${ICNS} "${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/$ICNS" || exit 1;
-echo -n ${PKGINFO} > "${BUILT_PRODUCTS_DIR}/${CONTENTS_FOLDER_PATH}/PkgInfo" || exit 1;
+echo -n "${PKGINFO}" > "${BUILT_PRODUCTS_DIR}/${CONTENTS_FOLDER_PATH}/PkgInfo" || exit 1;
 
 # create Info.Plist
 PLIST="<?xml version=\"1.0\" encoding=\"UTF-8\"?>
@@ -298,9 +299,9 @@ PLIST="<?xml version=\"1.0\" encoding=\"UTF-8\"?>
     <key>CFBundleExecutable</key>
     <string>${EXECUTABLE_NAME}</string>
     <key>CFBundleIconFile</key>
-    <string>iortcw</string>
+    <string>wolfosp</string>
     <key>CFBundleIdentifier</key>
-    <string>org.iortcw.${PRODUCT_NAME}</string>
+    <string>io.github.iljuniorli.${PRODUCT_NAME}</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
@@ -308,11 +309,11 @@ PLIST="<?xml version=\"1.0\" encoding=\"UTF-8\"?>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>${IORTCW_VERSION}</string>
+    <string>${WOLFOSP_VERSION}</string>
     <key>CFBundleSignature</key>
     <string>????</string>
     <key>CFBundleVersion</key>
-    <string>${IORTCW_VERSION}</string>
+    <string>${WOLFOSP_VERSION}</string>
     <key>CGDisableCoalescedUpdates</key>
     <true/>
     <key>LSMinimumSystemVersion</key>
@@ -393,19 +394,19 @@ function action()
 #
 
 # executables
-action "${BUNDLEBINDIR}/${EXECUTABLE_NAME}"				"${IORTCW_CLIENT_ARCHS}"
-action "${BUNDLEBINDIR}/${DEDICATED_NAME}"				"${IORTCW_SERVER_ARCHS}"
+action "${BUNDLEBINDIR}/${EXECUTABLE_NAME}"				"${WOLFOSP_CLIENT_ARCHS}"
+action "${BUNDLEBINDIR}/${DEDICATED_NAME}"				"${WOLFOSP_SERVER_ARCHS}"
 
 # renderers
-action "${BUNDLEBINDIR}/${RENDERER_OPENGL1_NAME}"		"${IORTCW_RENDERER_GL1_ARCHS}"
-action "${BUNDLEBINDIR}/${RENDERER_OPENGL2_NAME}"		"${IORTCW_RENDERER_GL2_ARCHS}"
+action "${BUNDLEBINDIR}/${RENDERER_OPENGL1_NAME}"		"${WOLFOSP_RENDERER_GL1_ARCHS}"
+action "${BUNDLEBINDIR}/${RENDERER_OPENGL2_NAME}"		"${WOLFOSP_RENDERER_GL2_ARCHS}"
 symlinkArch "${RENDERER_OPENGL}" "${RENDERER_OPENGL}" "_" "${BUNDLEBINDIR}"
 symlinkArch "${RENDERER_OPENGL2}" "${RENDERER_OPENGL2}" "_" "${BUNDLEBINDIR}"
 
 # game
-action "${BUNDLEBINDIR}/${BASEDIR}/${CGAME_NAME}"		"${IORTCW_CGAME_ARCHS}"
-action "${BUNDLEBINDIR}/${BASEDIR}/${GAME_NAME}"		"${IORTCW_GAME_ARCHS}"
-action "${BUNDLEBINDIR}/${BASEDIR}/${UI_NAME}"			"${IORTCW_UI_ARCHS}"
+action "${BUNDLEBINDIR}/${BASEDIR}/${CGAME_NAME}"		"${WOLFOSP_CGAME_ARCHS}"
+action "${BUNDLEBINDIR}/${BASEDIR}/${GAME_NAME}"		"${WOLFOSP_GAME_ARCHS}"
+action "${BUNDLEBINDIR}/${BASEDIR}/${UI_NAME}"			"${WOLFOSP_UI_ARCHS}"
 symlinkArch "${CGAME}"	"${CGAME}."	""	"${BUNDLEBINDIR}/${BASEDIR}"
 symlinkArch "${GAME}"	"${GAME}."	""	"${BUNDLEBINDIR}/${BASEDIR}"
 symlinkArch "${UI}"		"${UI}."		""	"${BUNDLEBINDIR}/${BASEDIR}"

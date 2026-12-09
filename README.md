@@ -53,10 +53,12 @@ The original id software readme that accompanied the RTCW source release is name
   1. Please refer to the HOWTO-Build.txt file contained within this repository.
 
 ##### For Mac OS X, building a Universal Binary
+(OSP 0.9.3's modules are for Linux i386 and Windows x86 only, so WolfOSP on a Mac can't play OSP.)
+
   1. Install MacOSX SDK packages from XCode.  For maximum compatibility, use XCode 3.2.6 on 10.6 Snow Leopard with MacOSX10.5sdk.
   2. Change to the directory containing the game source you wish to build.
   3. Run './make-macosx-ub.sh'
-  4. Copy the resulting iowolfmp.app in /build/release-darwin-ub to your /Applications/iortcw folder.
+  4. Copy the resulting WolfOSP.app in build/release-darwin-universal to your /Applications/WolfOSP folder.
 
 ##### Installation, for *nix
   1. Set the COPYDIR variable in the shell to be where you installed RTCW
