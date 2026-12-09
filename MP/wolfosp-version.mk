@@ -26,4 +26,4 @@
 #   3. a tag wolfosp-<version> on the release commit.
 # Nothing else holds the version or the date.
 WOLFOSP_VERSION = 1.0
-WOLFOSP_DATE = 2026-12-07
+WOLFOSP_DATE = 2026-12-08
