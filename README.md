@@ -1,3 +1,5 @@
+![WolfOSP logo](MP/misc/wolf128.png)
+
 ## WolfOSP
 
 **WolfOSP** is a Return to Castle Wolfenstein engine made to run OSP 0.9.3,
@@ -9,9 +11,6 @@ iortcw's files and folders, WolfOSP has its own: the game is WolfOSP.x86
 the home folder is ~/.WolfOSP on Linux and Documents\WolfOSP on
 Windows. The install steps below are for iortcw's releases; WolfOSP's
 are in its README.
-
- ![iortcw logo](https://raw.githubusercontent.com/iortcw/iortcw/master/MP/misc/wolf128.png)                       
-                               
 
 ## iortcw
 
