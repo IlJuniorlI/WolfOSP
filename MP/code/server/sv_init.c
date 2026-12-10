@@ -376,6 +376,12 @@ void SV_ChangeMaxClients( void ) {
 	for ( i = 0 ; i < count ; i++ ) {
 		if ( oldClients[i].state >= CS_CONNECTED ) {
 			svs.clients[i] = oldClients[i];
+
+			// WolfOSP: an empty queue's end points into the client itself,
+			// and that was still the old one, which is freed
+			if ( !svs.clients[i].netchan_start_queue ) {
+				svs.clients[i].netchan_end_queue = &svs.clients[i].netchan_start_queue;
+			}
 		}
 	}
 
