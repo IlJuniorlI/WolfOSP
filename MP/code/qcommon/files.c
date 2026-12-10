@@ -745,6 +745,28 @@ qboolean FS_FileExists(const char *file)
 
 /*
 ================
+FS_FileInGameDir
+
+Tests if the file exists loose in the current gamedir, in the home folder or
+any install folder, not in the main folder behind it
+================
+*/
+qboolean FS_FileInGameDir( const char *file )
+{
+	searchpath_t *search;
+
+	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		if ( search->dir && !Q_stricmp( search->dir->gamedir, fs_gamedir )
+			 && FS_FileInPathExists( FS_BuildOSPath( search->dir->path, search->dir->gamedir, file ) ) ) {
+			return qtrue;
+		}
+	}
+
+	return qfalse;
+}
+
+/*
+================
 FS_SV_FileExists
 
 Tests if the file exists 

@@ -138,6 +138,7 @@ qboolean	com_gameClientRestarting = qfalse;
 
 char com_errorMessage[MAXPRINTMSG];
 
+void Com_WriteConfigToFile( const char *filename );
 void Com_WriteConfig_f( void );
 void CIN_CloseAllVideos( void );
 
@@ -2461,7 +2462,14 @@ void Com_GameRestart(int checksumFeed, qboolean disconnect)
 		}
 
 		FS_Restart(checksumFeed);
-	
+
+		// WolfOSP: a game folder the player has no config in yet gets one
+		// with the settings they have now. Without it they would play there
+		// as a new player, without their name, keys and display settings.
+		if ( com_gameClientRestarting && !FS_FileInGameDir( Q3CONFIG_CFG ) ) {
+			Com_WriteConfigToFile( Q3CONFIG_CFG );
+		}
+
 		// Clean out any user and VM created cvars
 		Cvar_Restart(qtrue);
 		Com_ExecuteCfg();
