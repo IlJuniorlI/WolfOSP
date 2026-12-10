@@ -464,6 +464,13 @@ static void SV_MapRestart_f( void ) {
 			continue;
 		}
 
+		// WolfOSP: a client that hasn't been sent this map yet gets it with
+		// its next packet, as after a map change. Put in the game here, one
+		// still loading the last map could stay in that one.
+		if ( client->state == CS_CONNECTED ) {
+			continue;
+		}
+
 		if(client->state == CS_ACTIVE)
 			SV_ClientEnterWorld(client, &client->lastUsercmd);
 		else
@@ -472,6 +479,9 @@ static void SV_MapRestart_f( void ) {
 			// the client will hang because we'll use the last Usercmd from the previous map,
 			// which is wrong obviously.
 			SV_ClientEnterWorld(client, NULL);
+			// WolfOSP: it may be downloading, and then still needs a
+			// gamestate (SV_DoneDownload_f)
+			client->enteredByRestart = qtrue;
 		}
 	}
 

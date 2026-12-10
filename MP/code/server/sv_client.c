@@ -745,6 +745,7 @@ static void SV_SendClientGameState( client_t *client ) {
 	client->state = CS_PRIMED;
 	client->pureAuthentic = 0;
 	client->gotCP = qfalse;
+	client->enteredByRestart = qfalse;
 
 	// when we receive the first packet from the client, we will
 	// notice that it is from a different serverid and that the
@@ -891,7 +892,9 @@ Downloads are finished
 ==================
 */
 static void SV_DoneDownload_f( client_t *cl ) {
-	if ( cl->state == CS_ACTIVE )
+	// WolfOSP: a player in the game can't ask for a gamestate, but one that
+	// a map_restart made CS_ACTIVE during its download still needs it
+	if ( cl->state == CS_ACTIVE && !cl->enteredByRestart )
 		return;
 
 	Com_DPrintf( "clientDownload: %s Done\n", cl->name );
@@ -1889,6 +1892,8 @@ static void SV_UserMove( client_t *cl, msg_t *msg, qboolean delta ) {
 		cl->deltaMessage = -1;
 		return;
 	}
+	// it plays, so it has loaded the map
+	cl->enteredByRestart = qfalse;
 
 	// usually, the first couple commands will be duplicates
 	// of ones we have previously received, but the servertimes
@@ -2085,25 +2090,33 @@ void SV_ExecuteClientMessage( client_t *cl, msg_t *msg ) {
 	// but we still need to read the next message to move to next download or send gamestate
 	// I don't like this hack though, it must have been working fine at some point, suspecting the fix is somewhere else
 	if ( serverId != sv.serverId && !*cl->downloadName && !strstr( cl->lastClientCommandString, "nextdl" ) ) {
-		if ( serverId >= sv.restartedServerId && serverId < sv.serverId ) { // TTimo - use a comparison here to catch multiple map_restart
-			if ( strstr( cl->lastClientCommandString, "donedl" ) ) {
-				SV_DoneDownload_f( cl );
-			} else {	
-				// they just haven't caught the map_restart yet
-				Com_DPrintf( "%s : ignoring pre map_restart / outdated client message\n", cl->name );
-				return;
+		// TTimo - use a comparison here to catch multiple map_restart
+		qboolean restarted = serverId >= sv.restartedServerId && serverId < sv.serverId;
+
+		if ( !restarted || cl->state != CS_ACTIVE ) {
+			// if we can tell that the client has dropped the last
+			// gamestate we sent them, resend it
+			if ( ( cl->state != CS_ACTIVE || cl->enteredByRestart ) && cl->messageAcknowledge > cl->gamestateMessageNum ) {
+				Com_DPrintf( "%s : dropped gamestate, resending\n", cl->name );
+				SV_SendClientGameState( cl );
 			}
+			return;
 		}
-		// if we can tell that the client has dropped the last
-		// gamestate we sent them, resend it
-		if ( cl->state != CS_ACTIVE && cl->messageAcknowledge > cl->gamestateMessageNum ) {
-			Com_DPrintf( "%s : dropped gamestate, resending\n", cl->name );
-			SV_SendClientGameState( cl );
+		if ( !cl->enteredByRestart ) {
+			// they just haven't caught the map_restart yet
+			Com_DPrintf( "%s : ignoring pre map_restart / outdated client message\n", cl->name );
+			return;
 		}
-		return;
+		// WolfOSP: one that hasn't loaded the map yet learns of the
+		// map_restart only when it has. Until then it may ask for a
+		// download, or for the gamestate when that is done
 	}
-	// it may count as in the game for the cvar rules (SV_IsGuardedClient)
-	cl->cvarCheck.acceptedServerId = sv.serverId;
+	// it may count as in the game for the cvar rules (SV_IsGuardedClient),
+	// but not one that still loads the map after a map_restart and only got
+	// through above with its old serverId
+	if ( serverId == sv.serverId || !cl->enteredByRestart ) {
+		cl->cvarCheck.acceptedServerId = sv.serverId;
+	}
 
 	// this client has acknowledged the new gamestate so it's
 	// safe to start sending it the real time again

@@ -272,6 +272,7 @@ typedef struct client_s {
 	cvarCheck_t cvarCheck;
 	int pureAuthentic;
 	qboolean gotCP;  // TTimo - additional flag to distinguish between a bad pure checksum, and no cp command at all
+	qboolean enteredByRestart;  // WolfOSP: a map_restart put it in the game (CS_ACTIVE) before it loaded the map
 	netchan_t netchan;
 	// TTimo
 	// queuing outgoing fragmented messages to send them properly, without udp packet bursts
