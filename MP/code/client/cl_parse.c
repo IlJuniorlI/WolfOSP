@@ -675,6 +675,7 @@ void CL_ParseGamestate( msg_t *msg ) {
 	Con_Close();
 
 	clc.connectPacketCount = 0;
+	clc.donedlSequence = 0;
 
 	// wipe local client state
 	CL_ClearState();
@@ -1071,6 +1072,34 @@ void CL_ParseCommandString( msg_t *msg ) {
 
 /*
 =====================
+CL_CheckDonedl
+
+WolfOSP: asks for the gamestate again when the one after a download was lost.
+The server sends it as soon as it reads the donedl, so it was lost when a
+message acknowledges the donedl and none has come. Wait 2.5 s first: a server
+whose map changed or restarted meanwhile sends it again by itself
+=====================
+*/
+static void CL_CheckDonedl( void ) {
+	if ( !clc.donedlSequence || clc.reliableAcknowledge < clc.donedlSequence ) {
+		return;
+	}
+
+	if ( !clc.donedlAckTime ) {
+		clc.donedlAckTime = cls.realtime;
+	}
+	if ( cls.realtime - clc.donedlAckTime < 2500 ) {
+		return;
+	}
+
+	Com_DPrintf( "The gamestate after the download was lost, asking again\n" );
+	CL_AddReliableCommand( "donedl", qfalse );
+	clc.donedlSequence = clc.reliableSequence;
+	clc.donedlAckTime = 0;
+}
+
+/*
+=====================
 CL_ParseServerMessage
 =====================
 */
@@ -1147,4 +1176,6 @@ void CL_ParseServerMessage( msg_t *msg ) {
 			break;
 		}
 	}
+
+	CL_CheckDonedl();
 }

@@ -275,6 +275,9 @@ typedef struct {
 	int downloadSize;           // how many bytes we got
 	char downloadList[MAX_INFO_STRING];        // list of paks we need to download
 	qboolean downloadRestart;       // if true, we need to do another FS_Restart because we downloaded a pak
+	int donedlSequence;             // the reliable command that asked for a gamestate after a download,
+									// 0 when none is awaited (CL_CheckDonedl)
+	int donedlAckTime;              // cls.realtime the server was first seen to have read it, 0 if not yet
 
 	// demo information
 	char demoName[MAX_QPATH];

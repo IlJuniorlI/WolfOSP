@@ -2241,6 +2241,8 @@ void CL_DownloadsComplete( void ) {
 
 		// inform the server so we get new gamestate info
 		CL_AddReliableCommand( "donedl", qfalse );
+		clc.donedlSequence = clc.reliableSequence;
+		clc.donedlAckTime = 0;
 
 		// by sending the donedl command we request a new gamestate
 		// so we don't want to load stuff yet
