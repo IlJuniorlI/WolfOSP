@@ -2967,6 +2967,12 @@ static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename ) {
 	if ( strlen( pack->pakBasename ) > 4 && !Q_stricmp( pack->pakBasename + strlen( pack->pakBasename ) - 4, ".pk3" ) ) {
 		pack->pakBasename[strlen( pack->pakBasename ) - 4] = 0;
 	}
+#ifdef DEDICATED
+	// or a key file's .pakkey (FS_AddGameDirectory)
+	if ( COM_CompareExtension( pack->pakBasename, ".pakkey" ) ) {
+		COM_StripExtension( pack->pakBasename, pack->pakBasename, sizeof( pack->pakBasename ) );
+	}
+#endif
 
 	pack->handle = uf;
 	pack->numfiles = gi.number_entry;
@@ -3827,6 +3833,10 @@ void FS_AddGameDirectory( const char *path, const char *dir, qboolean allowUnzip
 	int numfiles;
 	char            **pakfiles;
 	char            *sorted[MAX_PAKFILES];
+#ifdef DEDICATED
+	char            **keyfiles = NULL;
+	int numkeys = 0;
+#endif
 
 	// find all pak files in this directory
 	Q_strncpyz(curpath, FS_BuildOSPath(path, dir, ""), sizeof(curpath));
@@ -3865,6 +3875,25 @@ void FS_AddGameDirectory( const char *path, const char *dir, qboolean allowUnzip
 		}
 	}
 
+#ifdef DEDICATED
+	// WolfOSP: a key file, NAME.pakkey, stands in for a NAME.pk3 that only
+	// players need (a texture pack). It has the pak's file names and checksums
+	// but not the files (MP/misc/osp/make-pakkey.py), which puts the pak on a
+	// pure server's list. Only a dedicated server reads it, as a client would
+	// take the files for broken ones, and only in main: of the mod's folder
+	// players are asked to download every pak they lack
+	if ( !Q_stricmp( dir, BASEGAME ) ) {
+		keyfiles = Sys_ListFiles( curpath, ".pakkey", NULL, &numkeys, qfalse );
+		for ( i = 0 ; i < numkeys && numfiles < MAX_PAKFILES ; i++ ) {
+			sorted[numfiles] = keyfiles[i];
+			if ( !Q_strncmp( sorted[numfiles],"mp_",3 ) ) {  // as above
+				memcpy( sorted[numfiles],"zz",2 );
+			}
+			numfiles++;
+		}
+	}
+#endif
+
 	qsort( sorted, numfiles, sizeof(char*), paksort );
 
 	for ( i = 0 ; i < numfiles ; i++ ) {
@@ -3891,6 +3920,9 @@ void FS_AddGameDirectory( const char *path, const char *dir, qboolean allowUnzip
 
 	// done
 	Sys_FreeFileList( pakfiles );
+#ifdef DEDICATED
+	Sys_FreeFileList( keyfiles );
+#endif
 
 	//
 	// add the directory to the search path

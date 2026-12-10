@@ -35,7 +35,7 @@ There is no RtCW game data in it.
 2. Installing
 -------------
 
-The zip holds no RtCW data: its main/ folder is empty, for RtCW 1.41's
+The zip holds no RtCW data: its main/ folder is there for RtCW 1.41's
 pak files (pak0.pk3, mp_pak0.pk3 to mp_pak5.pk3, mp_bin.pk3 and the
 mp_pakmaps), which come from your own RtCW: an install patched to 1.41, or
 the Steam or GOG version. Either unzip it into that RtCW folder, so its
@@ -189,6 +189,13 @@ modules from the server's pk3 files. With sv_allowDownload 1 they get the
 pk3 files they lack from the server. The engine sends only the pk3 files
 the server runs on, nothing else from its folders (RtCW 1.41 let players
 download any file the server could read: CVE-2006-2082, fixed in iortcw).
+
+A texture pack works on a pure server only when the server lists it. The
+players who want it put the pk3 in their main/ folder; the server needs
+just the pack's key file, NAME.pakkey, in its own main/: a few KB with the
+pack's file names and checksums (make-pakkey.py in the source's MP/misc/osp
+makes it from the pk3). It allows that very pack and no other version of it.
+Players without the pack play as before and aren't asked to download it.
 
 The server runs at sv_fps 40 by default; OSP's configs set 40 too.
 

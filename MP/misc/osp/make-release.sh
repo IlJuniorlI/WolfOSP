@@ -9,7 +9,8 @@
 # renderers (and the DLLs they need on Windows), OSP's osp/ folder from the
 # OSP zip (without its ospstats/: the server has the uploader built in),
 # WolfOSP's server config, start script, README and licence. No RtCW data:
-# an empty main/ for RtCW's pak files.
+# a main/ for RtCW's pak files, with only the key files of the texture packs
+# every WolfOSP server allows (misc/osp/*.pakkey, if any; make-pakkey.py).
 #
 # It builds Linux i386 (make) and win32 (cross-make-mingw.sh, so MinGW's
 # i686-w64-mingw32 tools must be on the PATH) in OUT-DIR/wolfosp-release-work
@@ -169,8 +170,11 @@ stage() {	# stage <dir> <eol: lf|crlf> <osp server module to leave out> <files..
 	local dir=$1 eol=$2 other=$3 f
 	shift 3
 	mkdir -p "$dir"
-	# an empty main/, for RtCW's pak files, which the zip can't carry
+	# a main/ for RtCW's pak files, which the zip can't carry
 	mkdir "$dir/main"
+	for f in $(git ls-files 'misc/osp/*.pakkey'); do
+		cp "$f" "$dir/main/"
+	done
 	cp -a "$WORK/osp-zip/osp" "$dir/osp"
 	rm -f "$dir/osp/$other"
 	for f in "$@"; do
@@ -186,8 +190,8 @@ stage() {	# stage <dir> <eol: lf|crlf> <osp server module to leave out> <files..
 	# folder gets the release date too: osp/ has changed, and unzip dates
 	# a folder the OSP zip has no entry for by the clock. So every build
 	# gives the same zip.
-	for f in "$dir"/* "$dir/osp/wolfosp-server.cfg"; do
-		[ -d "$f" ] || touch -d "$DATE 12:00" "$f"
+	for f in "$dir"/* "$dir"/main/* "$dir/osp/wolfosp-server.cfg"; do
+		[ ! -f "$f" ] || touch -d "$DATE 12:00" "$f"
 	done
 	find "$dir" -type d -exec touch -d "$DATE 12:00" {} +
 	# no write access but the owner's (unzip applies these modes as they are)
