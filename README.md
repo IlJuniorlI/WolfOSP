@@ -400,9 +400,9 @@ With sv_cvarEnforce 0 the server only watches the rules: it still clamps rate an
 
 Clients older than this version (RTCW 1.41, older iortcw) can't report their cvars. With sv_cvarUnchecked 1 (the default) they play, held only to rate, snaps and the packet rate; with sv_cvarUnchecked 0 they break the rules while a rule names another cvar. Demos recorded on a server with rules hold its questions, and older clients print "Unknown client game command: cvarcheck" for each one when they play such a demo.
 
-Players type /violations to see the rules, their own values and the time they have left; violations in the server console or by rcon lists the players breaking the rules.
+Players type /violations to see each rule with their own value and what is allowed: green "ok" for the ones they keep, and the broken ones last, in yellow, with the time left to fix them. violations in the server console or by rcon lists the players breaking the rules, each with the time left and every rule they break.
 
-A rule on a cvar the player's client doesn't have, or doesn't report (read-only ones such as cl_guid, net_ ones, and ones holding passwords, keys, addresses or paths), is never broken: /violations shows the player's value as not reported.
+A rule on a cvar the player's client doesn't have, or doesn't report (read-only ones such as cl_guid, net_ ones, and ones holding passwords, keys, addresses or paths), is never broken: /violations shows the player's value as unknown.
 
 Clients report their own cvars, and a modified client can report anything: the rules keep honest players to the server's settings, they are not an anti-cheat.
 
