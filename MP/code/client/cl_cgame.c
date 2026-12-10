@@ -573,6 +573,12 @@ qboolean CL_GetServerCommand( int serverCommandNumber ) {
 		if ( clc.demoplaying ) {
 			return qfalse;
 		}
+		// WolfOSP: no cgame took them during an HTTP download that we stayed
+		// connected for (sv_allowDownload 8). The gamestate has what they
+		// changed.
+		if ( serverCommandNumber <= clc.gamestateCommandSequence ) {
+			return qfalse;
+		}
 		Com_Error( ERR_DROP, "CL_GetServerCommand: a reliable command was cycled out" );
 		return qfalse;
 	}
@@ -629,6 +635,12 @@ rescan:
 	}
 
 	if ( !strcmp( cmd, "cs" ) ) {
+		// WolfOSP: from before the gamestate, which has this one or a newer
+		// one. After a map change the old map's server id and pure list made
+		// the server ignore us.
+		if ( serverCommandNumber <= clc.gamestateCommandSequence ) {
+			return qfalse;
+		}
 		CL_ConfigstringModified();
 		// reparse the string, because CL_ConfigstringModified may have done another Cmd_TokenizeString()
 		Cmd_TokenizeString( s );
