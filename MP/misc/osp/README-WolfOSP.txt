@@ -89,8 +89,10 @@ OSP's client modules (cgame and ui) come in OSP's client pk3, from this
 zip or from a server's downloads. WolfOSP loads them only when the pk3
 holds a valid WolfOSP signature for them, or when they are exactly those
 of a release it knows (RtCW 1.41's mp_bin.pk3, OSP 0.9's osp-bin07.pk3 and
-OSP 0.9.1's osp-bin08.pk3, checked by their SHA-512), so a pk3 that was
-changed, or a game module from anyone else, is not run. They are checked
+the osp-bin08.pk3 of OSP 0.9.1 as rebuilt on 2026-12-09, checked by their
+SHA-512), so a pk3 that was changed, or a game module from anyone else, is
+not run. The first OSP 0.9.1 is no longer one of them: a server that still
+has it can be joined once it has the rebuilt one. They are checked
 each time they are loaded, and taken from their pk3: a cgame or ui file
 lying loose in a game folder is not loaded. Joining a server whose cgame
 isn't trusted then fails, and the game says why, for example:
