@@ -2434,7 +2434,7 @@ static shader_t *FinishShader( void ) {
 	// determine which stage iterator function is appropriate
 	ComputeStageIteratorFunc();
 
-	// allowcompress and nocompress are for this shader only
+	// nocompress is for this shader only
 	tr.allowCompress = qfalse;
 
 	return GeneratePermanentShader();

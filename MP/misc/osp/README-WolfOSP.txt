@@ -209,9 +209,20 @@ themselves are separate downloads):
 
 Delete a key file to not allow its pack on your server.
 
-Players: turn on texture compression for the texture packs (in the console
-/r_ext_compressed_textures 1, then /vid_restart). Without it the game can
-need more memory than Windows gives it.
+Players: turn on texture compression for the texture packs, or the game can
+need more memory than Windows gives it. In the console, then /vid_restart:
+
+    /r_ext_compressed_textures 2    the newer format (BC7): looks like no
+                                    compression
+    /r_ext_compressed_textures 1    the old one (S3TC): dark smooth walls and
+                                    menus get faint green and purple patches.
+                                    The menu's Compress Textures sets this.
+
+With the texture packs a map takes some seconds longer to load. 2 needs a
+graphics card from about 2010 or later; an older one gets 1. So does Linux
+with Mesa's drivers (most AMD and Intel cards there), where 2 would look
+worse than 1: they blur small text with it. The rend2 renderer uses 2 with
+Mesa as well: set 1 there.
 
 The server runs at sv_fps 40 by default; OSP's configs set 40 too.
 

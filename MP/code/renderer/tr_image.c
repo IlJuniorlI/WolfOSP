@@ -881,7 +881,7 @@ static void Upload32(   unsigned *data,
 				if ( !noCompress && glConfig.textureCompression == TC_S3TC_ARB )
 				{
 					// TODO: which format is best for which textures?
-					internalFormat = GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+					internalFormat = textureCompressionBptc ? GL_COMPRESSED_RGBA_BPTC_UNORM_ARB : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
 				}
 				else if ( !noCompress && glConfig.textureCompression == TC_S3TC )
 				{
@@ -923,7 +923,7 @@ static void Upload32(   unsigned *data,
 				if ( !noCompress && glConfig.textureCompression == TC_S3TC_ARB )
 				{
 					// TODO: which format is best for which textures?
-					internalFormat = GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+					internalFormat = textureCompressionBptc ? GL_COMPRESSED_RGBA_BPTC_UNORM_ARB : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
 				}
 				else
 #endif
@@ -1130,10 +1130,8 @@ image_t *R_CreateImage( const char *name, byte *pic, int width, int height,
 	if ( !noCompress && strstr( name, "weapons" ) ) {    // don't compress view weapon skins
 		noCompress = qtrue;
 	}
-	// RF, if the shader hasn't specifically asked for it, don't allow compression
-	if ( r_ext_compressed_textures->integer == 2 && ( tr.allowCompress != qtrue ) ) {
-		noCompress = qtrue;
-	} else if ( r_ext_compressed_textures->integer == 1 && ( tr.allowCompress < 0 ) )     {
+	// the shader says nocompress
+	if ( tr.allowCompress < 0 ) {
 		noCompress = qtrue;
 	}
 

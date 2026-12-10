@@ -77,6 +77,8 @@ cvar_t *r_sdlDriver;
 int qglMajorVersion, qglMinorVersion;
 int qglesMajorVersion, qglesMinorVersion;
 
+qboolean textureCompressionBptc;
+
 void (APIENTRYP qglActiveTextureARB) (GLenum texture);
 void (APIENTRYP qglClientActiveTextureARB) (GLenum texture);
 void (APIENTRYP qglMultiTexCoord2fARB) (GLenum target, GLfloat s, GLfloat t);
@@ -1023,6 +1025,31 @@ static void GLimp_InitExtensions( qboolean fixedFunction )
 	// OpenGL 1 fixed function pipeline
 	if ( fixedFunction )
 	{
+		// GL_ARB_texture_compression_bptc, in place of S3TC; rend2 looks for it itself
+		textureCompressionBptc = qfalse;
+		if ( SDL_GL_ExtensionSupported( "GL_ARB_texture_compression_bptc" ) )
+		{
+			if ( r_ext_compressed_textures->integer < 2 || glConfig.textureCompression != TC_S3TC_ARB )
+			{
+				ri.Printf( PRINT_ALL, "...ignoring GL_ARB_texture_compression_bptc\n" );
+			}
+			else if ( strstr( glConfig.version_string, "Mesa" ) )
+			{
+				// Mesa's compressor knows one of BC7's eight modes, the colours in
+				// 5 bits: walls come out no better than with S3TC, small text blurry
+				ri.Printf( PRINT_ALL, "...ignoring GL_ARB_texture_compression_bptc: S3TC looks better with Mesa\n" );
+			}
+			else
+			{
+				textureCompressionBptc = qtrue;
+				ri.Printf( PRINT_ALL, "...using GL_ARB_texture_compression_bptc\n" );
+			}
+		}
+		else
+		{
+			ri.Printf( PRINT_ALL, "...GL_ARB_texture_compression_bptc not found\n" );
+		}
+
 		// GL_EXT_texture_env_add
 #ifdef USE_OPENGLES
 		glConfig.textureEnvAddAvailable = qtrue;
