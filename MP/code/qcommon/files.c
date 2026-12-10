@@ -39,6 +39,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "q_shared.h"
 #include "qcommon.h"
 #include "../zlib-1.2.11/unzip.h"
+#if defined( __linux__ ) && defined( __i386__ )
+#include <elf.h>
+#endif
 
 /*
 =============================================================================
@@ -1921,16 +1924,72 @@ int FS_FindVM(void **startSearch, char *found, int foundlen, const char *name, q
 // TTimo
 // relevant to client only
 #if !defined( DEDICATED )
+#if defined( __linux__ ) && defined( __i386__ )
+/*
+=================
+FS_AddStackHeader
+
+WolfOSP: a copy of an i386 module with the program header that says its stack
+needn't be executable (PT_GNU_STACK), or NULL when it has one or isn't a
+module of that kind. The compilers of 2001 and 2002 wrote none, so RtCW
+1.41's and OSP 0.9's modules count as needing an executable stack, which they
+don't, and glibc 2.41 and later refuse to load them. The program headers,
+with the new one, go at the end: the rest of the file stays as it was.
+=================
+*/
+static byte *FS_AddStackHeader( const byte *data, int *length ) {
+	Elf32_Ehdr eh;
+	Elf32_Phdr ph;
+	byte *out;
+	int i, size, end;
+
+	if ( *length < sizeof( eh ) ) {
+		return NULL;
+	}
+	memcpy( &eh, data, sizeof( eh ) );
+	size = eh.e_phnum * sizeof( ph );
+	if ( memcmp( eh.e_ident, ELFMAG, SELFMAG ) || eh.e_ident[EI_CLASS] != ELFCLASS32
+			|| eh.e_ident[EI_DATA] != ELFDATA2LSB || eh.e_phentsize != sizeof( ph )
+			|| eh.e_phoff > *length || size > *length - eh.e_phoff ) {
+		return NULL;
+	}
+	for ( i = 0; i < eh.e_phnum; i++ ) {
+		memcpy( &ph, data + eh.e_phoff + i * sizeof( ph ), sizeof( ph ) );
+		// with a PT_PHDR the headers must stay where they are
+		if ( ph.p_type == PT_GNU_STACK || ph.p_type == PT_PHDR ) {
+			return NULL;
+		}
+	}
+
+	// a page of its own: in the last one of a segment, the headers would be
+	// cleared with the module's uninitialized data
+	end = PAD( *length, 4096 );
+	out = Z_Malloc( end + size + sizeof( ph ) );	// zeroed
+	memcpy( out, data, *length );
+	memcpy( out + end, data + eh.e_phoff, size );
+	memset( &ph, 0, sizeof( ph ) );
+	ph.p_type = PT_GNU_STACK;
+	ph.p_flags = PF_R | PF_W;
+	ph.p_align = 16;
+	memcpy( out + end + size, &ph, sizeof( ph ) );
+	eh.e_phoff = end;
+	eh.e_phnum++;
+	memcpy( out, &eh, sizeof( eh ) );
+	*length = end + size + sizeof( ph );
+	return out;
+}
+#endif
+
 /*
 ==================
-FS_CL_WriteExtracted
+FS_CL_WriteIfChanged
 
 Makes the file at fullpath hold the length bytes at data, leaving it alone
 when it already does (a loaded dll may be locked). -1 when that fails, 0
 when the file already held them, 1 when it was written.
 ==================
 */
-static int FS_CL_WriteExtracted( const char *fullpath, const byte *data, int length ) {
+static int FS_CL_WriteIfChanged( const char *fullpath, const byte *data, int length ) {
 	char path[MAX_OSPATH];
 	FILE *f;
 	byte *old;
@@ -1958,7 +2017,7 @@ static int FS_CL_WriteExtracted( const char *fullpath, const byte *data, int len
 	}
 
 	// write fullpath itself, the file the caller loads
-	Com_DPrintf( "FS_CL_WriteExtracted: writing '%s'\n", fullpath );
+	Com_DPrintf( "FS_CL_WriteIfChanged: writing '%s'\n", fullpath );
 	Q_strncpyz( path, fullpath, sizeof( path ) );
 	if ( FS_CreatePath( path ) ) {
 		return -1;
@@ -1975,6 +2034,28 @@ static int FS_CL_WriteExtracted( const char *fullpath, const byte *data, int len
 		return -1;
 	}
 	return 1;
+}
+
+/*
+==================
+FS_CL_WriteExtracted
+
+Writes a dll taken from a pak to fullpath: FS_CL_WriteIfChanged, with the
+header old Linux modules need to load on newer systems
+==================
+*/
+static int FS_CL_WriteExtracted( const char *fullpath, const byte *data, int length ) {
+#if defined( __linux__ ) && defined( __i386__ )
+	byte *fixed = FS_AddStackHeader( data, &length );
+
+	if ( fixed ) {
+		int written = FS_CL_WriteIfChanged( fullpath, fixed, length );
+
+		Z_Free( fixed );
+		return written;
+	}
+#endif
+	return FS_CL_WriteIfChanged( fullpath, data, length );
 }
 
 /*
@@ -2226,7 +2307,8 @@ FS_CL_ExtractTrustedFromPakFile
 WolfOSP: FS_CL_ExtractFromPakFile for a trusted module only. Extracts
 filename, a cgame or ui dll at the pak's top level, to fullpath only when it
 is from a release WolfOSP knows (FS_CL_KnownModuleRelease) or signed for
-WolfOSP (FS_CL_IsSignedModule); the bytes checked are the bytes written.
+WolfOSP (FS_CL_IsSignedModule). The bytes checked are the bytes written, but
+for the header an old Linux module may get (FS_AddStackHeader).
 Otherwise fs_moduleRefusal says why.
 ==================
 */
