@@ -190,6 +190,44 @@ static qboolean IN_IsConsoleKey( keyNum_t key, int character )
 
 /*
 ===============
+IN_IsKeyUnderEscape
+
+WolfOSP: the key under Escape is the ` and ~ key on a US keyboard only, and
+opened RtCW 1.41's console on any. Where cl_consoleKeys names either, it is a
+console key whatever the keyboard layout puts on it, except in chat and in a
+console line that has text: there a key with an ASCII character other than `
+and ~ types it, or a German keyboard couldn't write ^1
+===============
+*/
+static qboolean IN_IsKeyUnderEscape( const SDL_Keysym *keysym, qboolean down )
+{
+	static qboolean console = qfalse;
+	int catcher = Key_GetCatcher( );
+
+	if( keysym->scancode != SDL_SCANCODE_GRAVE )
+		return qfalse;
+
+	// the release goes with the press
+	if( !down )
+		return console;
+
+	console = IN_IsConsoleKey( '`', 0 ) || IN_IsConsoleKey( '~', 0 )
+			|| IN_IsConsoleKey( 0, '`' ) || IN_IsConsoleKey( 0, '~' );
+
+	// (on Linux a dead key has no character, only its scancode)
+	if( keysym->sym < SDLK_DELETE || ( keysym->sym & SDLK_SCANCODE_MASK ) )
+	{
+		if( catcher & KEYCATCH_CONSOLE )
+			console = console && !g_consoleField.buffer[ 0 ];
+		else if( catcher & KEYCATCH_MESSAGE )
+			console = qfalse;
+	}
+
+	return console;
+}
+
+/*
+===============
 IN_TranslateSDLToQ3Key
 ===============
 */
@@ -312,7 +350,7 @@ static keyNum_t IN_TranslateSDLToQ3Key( SDL_Keysym *keysym, qboolean down )
 	if( in_keyboardDebug->integer )
 		IN_PrintKey( keysym, key, down );
 
-	if( IN_IsConsoleKey( key, 0 ) )
+	if( IN_IsConsoleKey( key, 0 ) || IN_IsKeyUnderEscape( keysym, down ) )
 	{
 		// Console keys can't be bound or generate characters
 		key = K_CONSOLE;
@@ -1010,13 +1048,24 @@ static void IN_ProcessEvents( void )
 				if ( e.key.repeat && Key_GetCatcher( ) == 0 )
 					break;
 
-				if( ( key = IN_TranslateSDLToQ3Key( &e.key.keysym, qtrue ) ) )
+				// WolfOSP: not for a held console key, which opened and closed
+				// the console over and over
+				if( ( key = IN_TranslateSDLToQ3Key( &e.key.keysym, qtrue ) ) && !( e.key.repeat && key == K_CONSOLE ) )
 					Com_QueueEvent( in_eventTime, SE_KEY, key, qtrue, 0, NULL );
 
 				if( key == K_BACKSPACE )
 					Com_QueueEvent( in_eventTime, SE_CHAR, CTRL('h'), 0, 0, NULL );
 				else if( keys[K_CTRL].down && key >= 'a' && key <= 'z' )
 					Com_QueueEvent( in_eventTime, SE_CHAR, CTRL(key), 0, 0, NULL );
+
+				// WolfOSP: where the console key is a dead key (^ on a German
+				// keyboard), this keeps it out of the first letter typed. A key
+				// that gave a character isn't one, and this drops queued text
+				if( key == K_CONSOLE && !SDL_HasEvent( SDL_TEXTINPUT ) )
+				{
+					SDL_StopTextInput( );
+					SDL_StartTextInput( );
+				}
 
 				lastKeyDown = key;
 				break;

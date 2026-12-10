@@ -425,15 +425,17 @@ SDL > 1.2.9 does not support disabling dead key recognition. In order to send de
 
 The SDL client supports many more keys than the original RTCW client. For example the keys: "Windows", "SysReq", "ScrollLock", and "Break". For non-US keyboards, all of the so called "World" keys are now supported as well as F13, F14, F15, and the country-specific mode/meta keys.
 
-On many international layouts the default console toggle keys are also dead keys, meaning that dropping the console potentially results in unintentionally initiating the keying of a dead key. Furthermore SDL 1.2's dead key support is broken by design and RTCW doesn't support non-ASCII text entry, so the chances are you won't get the correct character anyway.
+On many international layouts the console key is also a dead key ( ^ on a German one ). WolfOSP drops the dead key when the console opens or closes, so that it doesn't change the first letter you type. RTCW doesn't support non-ASCII text entry.
 
-If you use such a keyboard layout, you can set the cvar cl_consoleKeys. This is a space delimited list of key names that will toggle the console. The key names are the usual RTCW names e.g. "~", "`", "c", "BACKSPACE", "PAUSE", "WINDOWS" etc. It's also possible to use ASCII characters, by hexadecimal number. Some example values for cl_consoleKeys:
+To use other keys for the console, set the cvar cl_consoleKeys. This is a space delimited list of key names that will toggle the console. The key names are the usual RTCW names e.g. "~", "`", "c", "BACKSPACE", "PAUSE", "WINDOWS" etc. It's also possible to use ASCII characters, by hexadecimal number. Some example values for cl_consoleKeys:
 
     "~ ` 0x7e 0x60"           Toggle on ~ or ` (the default)
     "WINDOWS"                 Toggle on the Windows key
     "c"                       Toggle on the c key
     "0x43"                    Toggle on the C character (Shift-c)
     "PAUSE F1 PGUP"           Toggle on the Pause, F1 or Page Up keys
+
+The key under Escape, left of 1, is the ` and ~ key on a US keyboard; on others it types something else ( ^ on a German one, ² on a French one, \\ on an Italian one ). WolfOSP opens the console with it there too, as RTCW 1.41 did, as long as cl_consoleKeys names ~ or ` ( the default does ). In chat ( say and team say, not the limbo menu's ), and in a console line that already has text, it types what your keyboard has there ( ^1 for a color on a German one ), if that is an ASCII character. To type it in the menus, the limbo menu's chat included, or to bind it, set cl_consoleKeys to other keys.
 
 Note that when you elect a set of console keys or characters, they cannot then be used for binding, nor will they generate characters when entering text. Also, in addition to the nominated console keys, Shift-ESC is hard coded to always toggle the console.
 
