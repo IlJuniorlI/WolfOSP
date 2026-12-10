@@ -641,12 +641,8 @@ void SV_FreeClient(client_t *client)
 #ifdef USE_VOIP
 	int index;
 	
-	for(index = client->queuedVoipIndex; index < client->queuedVoipPackets; index++)
-	{
-		index %= ARRAY_LEN(client->voipPacket);
-		
-		Z_Free(client->voipPacket[index]);
-	}
+	for(index = 0; index < client->queuedVoipPackets; index++)
+		Z_Free(client->voipPacket[(index + client->queuedVoipIndex) % ARRAY_LEN(client->voipPacket)]);
 	
 	client->queuedVoipPackets = 0;
 #endif
