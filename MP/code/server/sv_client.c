@@ -496,6 +496,10 @@ void SV_DirectConnect( netadr_t from ) {
 			Com_Printf( "%s:reconnect\n", NET_AdrToString( from ) );
 			newcl = cl;
 
+			// WolfOSP: the slot is cleared below. Its download's file stayed
+			// open, and after some 60 the server had no file handle left.
+			SV_FreeClient( cl );
+
 			goto gotnewcl;
 		}
 	}
