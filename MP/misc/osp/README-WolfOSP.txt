@@ -190,9 +190,14 @@ pk3 files they lack from the server. The engine sends only the pk3 files
 the server runs on, nothing else from its folders (RtCW 1.41 let players
 download any file the server could read: CVE-2006-2082, fixed in iortcw).
 
-The server runs at sv_fps 40 by default; OSP's configs set 40 too. Players
-on RtCW 1.41 or an older iortcw can join; how far OSP 0.9.3 lets them play
-is OSP's choice (osp/INSTALL.txt).
+The server runs at sv_fps 40 by default; OSP's configs set 40 too.
+
+With OSP 0.9.3 only WolfOSP players can join: OSP turns others away, and
+tells them where to get WolfOSP. With an older OSP, or RtCW's own game,
+players on RtCW 1.41 and iortcw can join too. iortcw 1.51 itself refuses to
+run client modules that aren't on its own list, which has OSP 0.83's and
+0.9's but not 0.9.1's, so on a 0.9.1 server its players are kicked
+("Unpure client detected"); WolfOSP plays there.
 
 A Linux server runs well in screen or tmux, or as a systemd service (as the
 user the game files belong to, never as root):
