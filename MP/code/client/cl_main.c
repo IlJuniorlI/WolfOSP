@@ -1879,6 +1879,7 @@ void CL_Connect_f( void ) {
 	// ATVI Wolfenstein Misc #439
 	// we need to setup a correct default for this, otherwise the first val we set might reappear
 	Cvar_Set( "com_errorMessage", "" );
+	Cvar_Set( "com_missingFiles", "" );
 
 	Key_SetCatcher( 0 );
 	clc.connectTime = -99999;	// CL_CheckForResend() will fire immediately
@@ -2433,19 +2434,18 @@ void CL_InitDownloads( void ) {
 			return;
 		}
 	} else {
+		// the menus add these to an error: only this server's
+		Cvar_Set( "com_missingFiles", "" );
+
 		if ( !(cl_allowDownload->integer & DLF_ENABLE) ) {
 			// autodownload is disabled on the client
 			// but it's possible that some referenced files on the server are missing
-
-			// whatever autodownlad configuration, store missing files in a cvar, use later in the ui maybe
 			if ( FS_ComparePaks( missingfiles, sizeof( missingfiles ), qfalse ) ) {
 				Cvar_Set( "com_missingFiles", missingfiles );
-			} else {
-				Cvar_Set( "com_missingFiles", "" );
+				Com_Printf( "\nWARNING: You are missing some files referenced by the server:\n%s"
+							"You might not be able to join the game\n"
+							"Go to the setting menu to turn on autodownload, or get the file elsewhere\n\n", missingfiles );
 			}
-			Com_Printf( "\nWARNING: You are missing some files referenced by the server:\n%s"
-						"You might not be able to join the game\n"
-						"Go to the setting menu to turn on autodownload, or get the file elsewhere\n\n", missingfiles );
 		}
 		else if ( FS_ComparePaks( clc.downloadList, sizeof( clc.downloadList ), qtrue ) ) {
 			// this gets printed to UI, i18n
@@ -4033,6 +4033,9 @@ void CL_Init( void ) {
 	cl_showMouseRate = Cvar_Get( "cl_showmouserate", "0", 0 );
 
 	cl_allowDownload = Cvar_Get( "cl_allowDownload", "1", CVAR_ARCHIVE );
+	// for the menus, also after an error that changes the game folder back
+	Cvar_Get( "com_missingFiles", "", CVAR_NORESTART );
+	Cvar_Get( "com_errorDiagnoseIP", "", CVAR_NORESTART );
 #ifdef USE_CURL_DLOPEN
 	cl_cURLLib = Cvar_Get("cl_cURLLib", DEFAULT_CURL_LIB, CVAR_ARCHIVE | CVAR_PROTECTED);
 #endif
