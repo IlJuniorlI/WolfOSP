@@ -1,5 +1,5 @@
 To run WolfOSP on the Raspberry Pi requires SDL2 and at least 128M for GPU memory.
-(OSP 0.9.3's modules are for Linux i386 and Windows x86 only, so WolfOSP on
+(OSP's modules are for Linux i386 and Windows x86 only, so WolfOSP on
 the Raspberry Pi can't play OSP.)
 
 (Under Raspbian, you can set the GPU memory using the raspi-config tool under Advanced Options->Memory Split)

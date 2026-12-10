@@ -89,7 +89,7 @@ Output files will be in the 'build' folder.
 (So for a default Cygwin install the path would be: C:\Cygwin\home\Your_Username\WolfOSP\MP\build\release-mingw32-<arch>)
 
 
-(OSP 0.9.3's modules are for Linux i386 and Windows x86 only, so WolfOSP on a Mac can't play OSP.)
+(OSP's modules are for Linux i386 and Windows x86 only, so WolfOSP on a Mac can't play OSP.)
 
 ***Compiling under Mac***: (Universal binary)...Requires XCode3 to build PPC support, ideally under OSX 10.6.
 Use the provided script:

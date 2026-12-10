@@ -1,7 +1,7 @@
 WolfOSP @WOLFOSP_VERSION@ (@WOLFOSP_DATE@)
 ========================
 
-WolfOSP is a Return to Castle Wolfenstein engine made to run OSP 0.9.3,
+WolfOSP is a Return to Castle Wolfenstein engine made to run OSP 0.9.4,
 built from iortcw, with servers above 20 ticks a second, cvar rules in
 place of PunkBuster's and movement the same at any frame rate, set up for
 OSP out of the box, with OSP's round stats uploader for rtcwPro's stats
@@ -23,11 +23,12 @@ Source: https://github.com/IlJuniorlI/WolfOSP
     renderer_mp_*                   the client's renderers
     SDL2.dll, OpenAL32.dll          (Windows) the libraries the game uses
     main/                           RtCW's pak files go here (2.), and key files (4.)
-    osp/                            OSP 0.9.3: its modules, pk3 files,
+    osp/                            OSP 0.9.4: its modules, pk3 files,
                                     sample configs and docs (osp/README.txt)
     osp/wolfosp-server.cfg          the server config the start scripts run
     wolfosp-server.sh / .bat        start a dedicated server
     README-WolfOSP.txt              this file
+    COPYING.txt                     the licence
 
 There is no RtCW game data in it.
 
@@ -65,7 +66,8 @@ It starts in OSP (fs_game osp). On a server that runs no mod it plays
 RtCW's own game, on one that runs OSP 0.9 or 0.9.1 it plays that OSP, and
 on one that runs another mod it plays that mod when its client modules are
 signed for WolfOSP (3.; otherwise it can't join). It comes back to OSP
-after it disconnects.
+after it disconnects. OSP's server list shows only OSP servers: join others
+with /connect and the address.
 
 Linux: WolfOSP is 32-bit (OSP's modules are), so a 64-bit system needs
 the 32-bit libraries. On Debian or Ubuntu, for example:
@@ -80,14 +82,30 @@ the 32-bit libraries. On Debian or Ubuntu, for example:
                                                      HTTP; on Ubuntu 24.04
                                                      libcurl4t64:i386)
 
+To upgrade from 1.0, unzip the new zip over the old folder. Players keep
+their settings, which are in the home folder. The zip brings its own
+osp/wolfosp-server.cfg, OSP sample configs and start scripts: if you changed
+them, save yours first, or keep your configs in the server's home folder
+(4.), where no zip replaces them.
+
+OSP 0.9.4's osp-bin10.pk3 replaces osp-bin09.pk3. On a server, delete
+osp/osp-bin09.pk3; a player can leave it there.
+
+With its default renderer 1.0 ignored r_ext_compressed_textures, and
+settings taken over from RtCW 1.41 have it on. If dark walls or the menus
+have faint green and purple patches after the upgrade, type
+/r_ext_compressed_textures 0 (or 2, see 3.) in the console, then
+/vid_restart.
+
 
 3. Playing
 ----------
 
 Start WolfOSP.x86 (Linux) or WolfOSP.x86.exe (Windows). The README.md
 of the source tells the settings for fast servers: on a server above
-sv_fps 20 set com_maxfps 125 and cl_maxpackets 125 (new installs start
-with both, snaps 40 and rate 90000).
+sv_fps 20 set cl_maxpackets 125 and com_maxfps 125, which applies when you
+start the game again (new installs start with both, snaps 40 and rate
+90000).
 
 If the game found no older config (2.), you get RtCW's own keys and these
 for OSP:
@@ -125,7 +143,7 @@ cgame or ui file lying loose in a game folder is not loaded.
 
 Joining a server whose cgame isn't trusted fails, and the game says why, for
 example:
-    "cgame_mp_x86.dll in osp/osp-bin09.pk3 has a WolfOSP signature that
+    "cgame_mp_x86.dll in osp/osp-bin10.pk3 has a WolfOSP signature that
     doesn't match it (it was changed after it was signed, or signed with
     another key), so WolfOSP does not run it: this server can't be
     joined"
@@ -160,6 +178,12 @@ can't be joined either when automatic downloads are off: the message names
 the files. With cl_allowDownload 1, the default, they are downloaded, if the
 server allows it (sv_allowDownload 1).
 
+A server with OSP 0.9, 0.9.1 or 0.9.3 sends you its osp-bin07, 08 or 09.pk3
+that way, into the home folder's osp/. While it is there, the main menu is
+that version's, without the new video modes and texture settings. Move it
+into the osp/ folder you unzipped: it does no harm there, and you can still
+join those servers.
+
 The packs of sharper textures and clearer sounds are separate downloads. Put
 a pack's pk3 in the main/ folder of your home folder (~/.WolfOSP/main/ or
 Documents\WolfOSP\main\), where maps from a server's downloads go too. On a
@@ -170,8 +194,10 @@ than Windows gives it. Type one of these in the console, then /vid_restart:
 
     /r_ext_compressed_textures 2    BC7: looks like no compression
     /r_ext_compressed_textures 1    S3TC: dark smooth walls and menus get
-                                    faint green and purple patches. The
-                                    menu's Compress Textures sets this one.
+                                    faint green and purple patches.
+
+In the menu (Options, System) they are Compress Textures' "Yes (high
+quality)" and "Yes".
 
 2 needs a graphics card from about 2010 or later; an older card uses 1
 instead. So do most AMD and Intel cards on Linux (Mesa's drivers), where 2
@@ -246,12 +272,12 @@ home folder's main/ goes before the installed one.
 
 The server runs at sv_fps 40 by default; OSP's configs set 40 too.
 
-With OSP 0.9.3 only WolfOSP players can join: OSP turns others away, and
-tells them where to get WolfOSP. With an older OSP, or RtCW's own game,
-players on RtCW 1.41 and iortcw can join too. iortcw 1.51 itself refuses to
-run client modules that aren't on its own list, which has OSP 0.83's and
-0.9's but not 0.9.1's, so on a 0.9.1 server its players are kicked
-("Unpure client detected"); WolfOSP plays there.
+With OSP 0.9.3 and later only WolfOSP players can join: OSP turns others
+away, and tells them where to get WolfOSP. With an older OSP, or RtCW's own
+game, players on RtCW 1.41 and iortcw can join too. iortcw 1.51 itself
+refuses to run client modules that aren't on its own list, which has OSP
+0.83's and 0.9's but not 0.9.1's, so on a 0.9.1 server its players are
+kicked ("Unpure client detected"); WolfOSP plays there.
 
 A Linux server runs well in screen or tmux, or as a systemd service (as the
 user the game files belong to, never as root):
@@ -308,7 +334,7 @@ documents, poison kills.
   - Linux: the 32-bit libcurl (2.). Without it the server says so, and keeps
     its rounds until it can send them. Windows: nothing (it is built in).
   - g_log set (OSP's sample configs set it), and sv_pure 1, so players run
-    OSP 0.9.3's client, which gives them a player id.
+    OSP's client from the server, which gives them a player id.
 
 5.3 Settings
 
@@ -375,10 +401,10 @@ that holds either (as "game_restart ospstats" would with the defaults).
 
 5.5 Player ids
 
-The site keeps each player's stats under a player id: their OSP id. OSP
-0.9.3's client makes a random key the first time it loads a map and keeps
-it in osp/ospkey.dat; the server logs only a hash of it (the public id, 32
-hex digits starting with 05900590), and that is what is sent.
+The site keeps each player's stats under a player id: their OSP id. OSP's
+client (from 0.9.3 on) makes a random key the first time it loads a map and
+keeps it in osp/ospkey.dat; the server logs only a hash of it (the public
+id, 32 hex digits starting with 05900590), and that is what is sent.
 
 The cl_guid is not used: WolfOSP and iortcw make it from the CD key, so
 players who share a key send the same one, and their rounds would add up
@@ -484,7 +510,7 @@ players), or why not; and for each file, whether it was sent.
 
 "N player(s) without a player id left out"
     Bots, or players on an OSP client older than 0.9.3, which sends no OSP
-    key: with sv_pure 1 players need OSP 0.9.3's client.
+    key: with sv_pure 1 players need the server's own OSP client.
 
 "... the second round of a stopwatch match whose first round was not seen"
 (or "... wasn't sent")

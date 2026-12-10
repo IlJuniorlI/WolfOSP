@@ -2,7 +2,7 @@
 
 ## WolfOSP
 
-**WolfOSP** is a Return to Castle Wolfenstein engine made to run OSP 0.9.3,
+**WolfOSP** is a Return to Castle Wolfenstein engine made to run OSP 0.9.4,
 built from iortcw. Its own README is
 [MP/misc/osp/README-WolfOSP.txt](MP/misc/osp/README-WolfOSP.txt).
 
@@ -22,7 +22,7 @@ round stats to rtcwPro's stats site. From iortcw it has:
   * SDL backend
   * OpenAL sound API support (multiple speaker support and better sound
     quality)
-  * x86_64 builds (OSP 0.9.3's modules need the 32-bit ones)
+  * x86_64 builds (OSP's modules need the 32-bit ones)
   * VoIP support, both in-game and external support through Mumble.
   * MinGW compilation support on Windows and cross compilation support on Linux
   * AVI video capture of demos
@@ -53,7 +53,7 @@ The original id software readme that accompanied the RTCW source release is name
   1. Please refer to the HOWTO-Build.txt file contained within this repository.
 
 ##### For Mac OS X, building a Universal Binary
-(OSP 0.9.3's modules are for Linux i386 and Windows x86 only, so WolfOSP on a Mac can't play OSP.)
+(OSP's modules are for Linux i386 and Windows x86 only, so WolfOSP on a Mac can't play OSP.)
 
   1. Install MacOSX SDK packages from XCode.  For maximum compatibility, use XCode 3.2.6 on 10.6 Snow Leopard with MacOSX10.5sdk.
   2. Change to the directory containing the game source you wish to build.
@@ -362,7 +362,9 @@ missing "test.pk3", it will attempt to download from the URL
     
   	4 - do not use UDP downloads
     
-	8 - do not ask the client to disconnect when using HTTP/FTP
+	8 - do not ask the client to disconnect when using HTTP/FTP ( leave it off while players still use WolfOSP 1.0 or iortcw: a long download can end with an error there )
+
+OSP's sample configs ( server_autoconfig 1 or 2 ) set sv_allowDownload back to 1 in stopwatch: when the server starts, when the game type changes and when comp or pub settings are loaded. Set another value after the line that loads the first map.
 
 
 Server operators who are concerned about potential "leeching" from their HTTP servers from other game servers can make use of the HTTP_REFERER that WolfOSP clients send, which is "ioQ3://{SERVER_IP}:{SERVER_PORT}". For example, Apache's mod_rewrite can restrict access based on HTTP_REFERER.
