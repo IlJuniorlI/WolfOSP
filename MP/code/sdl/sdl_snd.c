@@ -37,6 +37,7 @@ qboolean snd_inited = qfalse;
 
 cvar_t *s_sdlBits;
 cvar_t *s_sdlSpeed;
+static cvar_t *s_khz;
 cvar_t *s_sdlChannels;
 cvar_t *s_sdlDevSamps;
 cvar_t *s_sdlMixSamps;
@@ -196,6 +197,8 @@ qboolean SNDDMA_Init(void)
 	if (!s_sdlBits) {
 		s_sdlBits = Cvar_Get("s_sdlBits", "16", CVAR_ARCHIVE);
 		s_sdlSpeed = Cvar_Get("s_sdlSpeed", "0", CVAR_ARCHIVE);
+		// WolfOSP: the menu's sound quality, as in RtCW 1.41
+		s_khz = Cvar_Get("s_khz", "22", CVAR_ARCHIVE);
 		s_sdlChannels = Cvar_Get("s_sdlChannels", "2", CVAR_ARCHIVE);
 		s_sdlDevSamps = Cvar_Get("s_sdlDevSamps", "0", CVAR_ARCHIVE);
 		s_sdlMixSamps = Cvar_Get("s_sdlMixSamps", "0", CVAR_ARCHIVE);
@@ -222,7 +225,16 @@ qboolean SNDDMA_Init(void)
 		tmp = 16;
 
 	desired.freq = (int) s_sdlSpeed->value;
-	if(!desired.freq) desired.freq = 22050;
+	if(!desired.freq)
+	{
+		// 22 is the rate of RtCW's sounds: they are played as they are
+		if (s_khz->integer == 11)
+			desired.freq = 11025;
+		else if (s_khz->integer == 44)
+			desired.freq = 44100;
+		else
+			desired.freq = 22050;
+	}
 	desired.format = ((tmp == 16) ? AUDIO_S16SYS : AUDIO_U8);
 
 	// I dunno if this is the best idea, but I'll give it a try...
