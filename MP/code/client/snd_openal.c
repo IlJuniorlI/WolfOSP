@@ -2751,8 +2751,8 @@ qboolean S_AL_Init( soundInterface_t *si )
 		alContext = qalcCreateContext( alDevice, NULL );
 	if( !alContext )
 	{
-		QAL_Shutdown( );
 		qalcCloseDevice( alDevice );
+		QAL_Shutdown( );
 		Com_Printf( "Failed to create OpenAL context.\n" );
 		return qfalse;
 	}
