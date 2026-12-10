@@ -9,8 +9,8 @@
 # renderers (and the DLLs they need on Windows), OSP's osp/ folder from the
 # OSP zip (without its ospstats/: the server has the uploader built in),
 # WolfOSP's server config, start script, README and licence. No RtCW data:
-# a main/ for RtCW's pak files, with only the key files of the texture packs
-# every WolfOSP server allows (misc/osp/*.pakkey, if any; make-pakkey.py).
+# a main/ for RtCW's pak files, with only the key files of the texture and
+# sound packs every WolfOSP server allows (misc/osp/*.pakkey; make-pakkey.py).
 #
 # It builds Linux i386 (make) and win32 (cross-make-mingw.sh, so MinGW's
 # i686-w64-mingw32 tools must be on the PATH) in OUT-DIR/wolfosp-release-work

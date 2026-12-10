@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Makes the key file of a pk3 that only players need, such as a texture pack:
+"""Makes the key file of a pk3 that only players need, such as a pack of
+textures or sounds:
 
   make-pakkey.py NAME.pk3 [OUT.pakkey]
 
@@ -9,6 +10,9 @@ in their main folder may use it there. It holds the pk3's file names and
 checksums, not the files, and it only fits that very pk3: make a new one
 whenever the pk3 changes. A pk3 with files a server reads itself (maps, game
 modules, configs) is refused: the server needs that one whole.
+
+Look at what a pack does before allowing it: one made for cheating could have
+walls to see through, or louder footsteps.
 """
 import io
 import os
@@ -17,7 +21,7 @@ import sys
 import zipfile
 
 # what only the players' games read
-PLAYERS_FILES = ('.jpg', '.jpeg', '.tga', '.png', '.dds', '.shader', '.txt', '.md')
+PLAYERS_FILES = ('.jpg', '.jpeg', '.tga', '.png', '.dds', '.shader', '.wav', '.ogg', '.opus', '.txt', '.md')
 
 
 def make_key(pk3):

@@ -22,7 +22,7 @@ Source: https://github.com/IlJuniorlI/WolfOSP
     WolfOSPded.x86 / .x86.exe       the dedicated server
     renderer_mp_*                   the client's renderers
     SDL2.dll, OpenAL32.dll          (Windows) the libraries the game uses
-    main/                           empty: RtCW's pak files go here (2.)
+    main/                           RtCW's pak files go here (2.), and key files (4.)
     osp/                            OSP 0.9.3: its modules, pk3 files,
                                     sample configs and docs (osp/README.txt)
     osp/wolfosp-server.cfg          the server config the start scripts run
@@ -190,12 +190,19 @@ pk3 files they lack from the server. The engine sends only the pk3 files
 the server runs on, nothing else from its folders (RtCW 1.41 let players
 download any file the server could read: CVE-2006-2082, fixed in iortcw).
 
-A texture pack works on a pure server only when the server lists it. The
-players who want it put the pk3 in their main/ folder; the server needs
-just the pack's key file, NAME.pakkey, in its own main/: a few KB with the
-pack's file names and checksums (make-pakkey.py in the source's MP/misc/osp
-makes it from the pk3). It allows that very pack and no other version of it.
-Players without the pack play as before and aren't asked to download it.
+A pack of textures or sounds works on a pure server only when the server
+lists it. The players who want it put the pk3 in their main/ folder; the
+server needs just the pack's key file, NAME.pakkey, in its own main/: a few
+KB with the pack's file names and checksums (make-pakkey.py in the source's
+MP/misc/osp makes it from the pk3). It allows that very pack and no other
+version of it. Players without the pack play as before and aren't asked to
+download it. This zip's main/ has the key of one pack:
+
+    mp_zhdsound.pakkey    RtCW's own sounds with clearer treble. Each keeps
+                          its length and loudness, but footsteps and reloads
+                          stand out a little more next to dull noise.
+
+Delete a key file to not allow its pack on your server.
 
 The server runs at sv_fps 40 by default; OSP's configs set 40 too.
 
