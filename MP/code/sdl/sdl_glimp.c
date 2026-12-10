@@ -63,7 +63,8 @@ static SDL_GLContext SDL_glContext = NULL;
 static void GLimp_ClearProcAddresses( void );
 
 // ask for the default color, depth and stencil bits, without multisampling
-// or stereo, whatever the cvars say (GLimp_Init's second try)
+// or stereo, and the desktop's refresh rate, whatever the cvars say
+// (GLimp_Init's second try)
 static qboolean glimp_defaultVisual = qfalse;
 // the last driver refused for its OpenGL version or functions, "" if none was
 static char glimp_refusedDriver[256];
@@ -755,7 +756,7 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 
 			mode.w = glConfig.vidWidth;
 			mode.h = glConfig.vidHeight;
-			mode.refresh_rate = glConfig.displayFrequency = ri.Cvar_VariableIntegerValue( "r_displayRefresh" );
+			mode.refresh_rate = glimp_defaultVisual ? 0 : ri.Cvar_VariableIntegerValue( "r_displayRefresh" );
 			mode.driverdata = NULL;
 
 			if( SDL_SetWindowDisplayMode( SDL_window, &mode ) < 0 )
@@ -765,7 +766,23 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 				SDL_window = NULL;
 				continue;
 			}
+
+			// WolfOSP: SDL takes the display's nearest mode: the lowest
+			// refresh rate that isn't under the one asked for (the desktop's
+			// for r_displayRefresh 0), or else its highest. It doesn't say
+			// when the driver refuses that one, so ask what the display has.
+			glConfig.displayFrequency = mode.refresh_rate;
+			if( SDL_GetCurrentDisplayMode( SDL_GetWindowDisplayIndex( SDL_window ), &mode ) == 0 && mode.refresh_rate )
+			{
+				ri.Printf( PRINT_ALL, "Fullscreen at %d x %d, %d Hz", mode.w, mode.h, mode.refresh_rate );
+				if( glConfig.displayFrequency && glConfig.displayFrequency != mode.refresh_rate )
+					ri.Printf( PRINT_ALL, " (%d Hz isn't available at this size)", glConfig.displayFrequency );
+				ri.Printf( PRINT_ALL, "\n" );
+				glConfig.displayFrequency = mode.refresh_rate;
+			}
 		}
+		else
+			glConfig.displayFrequency = 0;
 
 		SDL_SetWindowIcon( SDL_window, icon );
 
@@ -1191,7 +1208,7 @@ void GLimp_Init( qboolean fixedFunction )
 	// Try again, this time in a platform specific "safe mode", and with the
 	// default visual: the driver may not have what the cvars ask for
 	ri.Sys_GLimpSafeInit( );
-	ri.Printf( PRINT_ALL, "Trying again with the default color, depth and stencil bits\n" );
+	ri.Printf( PRINT_ALL, "Trying again with the default color, depth and stencil bits and refresh rate\n" );
 	glimp_defaultVisual = qtrue;
 
 	if(GLimp_StartDriverAndSetMode(r_mode->integer, r_fullscreen->integer, qfalse, fixedFunction))

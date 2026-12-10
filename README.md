@@ -245,6 +245,7 @@ The defaults for these variables differ depending on the target platform.
 * r_screenshotJpegQuality - Controls quality of jpeg screenshots captured using screenshotJPEG
 * r_aviMotionJpegQuality - Controls quality of video capture when cl_aviMotionJpeg is enabled
 * r_mode -2 - This new video mode automatically uses the desktop resolution.
+* r_displayRefresh ( 0 ) - The refresh rate in fullscreen, in Hz. 0 uses the desktop's. The display gets the lowest rate it lists for the resolution that isn't under this one, or its highest when all are; the console says which when the game starts ( "Fullscreen at 1024 x 768, 120 Hz" ). It is kept in the config and applies after vid_restart. A custom resolution made in the graphics driver's settings works when it has the same width and height as the game's
 
 #### New commands
 * video [filename]- start video capture (use with demo command)

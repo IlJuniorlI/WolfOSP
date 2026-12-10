@@ -79,7 +79,9 @@ A new install starts fullscreen at the desktop's resolution (r_mode -2,
 r_fullscreen 1); a saved config keeps its own. For another size, set
 r_mode (26 is 1920x1080, 18 is 1280x720), or r_mode -1 with r_customwidth
 and r_customheight; for a window, also r_fullscreen 0 and a size smaller
-than the desktop; then vid_restart. The menu's video settings offer only
+than the desktop; then vid_restart. In fullscreen r_displayRefresh sets the
+refresh rate (r_displayRefresh 120, then vid_restart; 0 is the desktop's),
+and the console says which one it got. The menu's video settings offer only
 RtCW's own modes, 4:3 from 640x480 to 2048x1536 and 856x480, and its
 quality presets set 640x480 or 800x600.
 
