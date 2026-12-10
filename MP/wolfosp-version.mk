@@ -25,5 +25,5 @@
 #      README-WolfOSP.txt and the zip names;
 #   3. a tag wolfosp-<version> on the release commit.
 # Nothing else holds the version or the date.
-WOLFOSP_VERSION = 1.0
-WOLFOSP_DATE = 2026-12-08
+WOLFOSP_VERSION = 1.0.1
+WOLFOSP_DATE = 2026-12-10
