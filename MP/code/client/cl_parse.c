@@ -786,14 +786,26 @@ void CL_ParseDownload( msg_t *msg ) {
 	unsigned char data[MAX_MSGLEN];
 	uint16_t block;
 
+	// read the data
+	block = MSG_ReadShort( msg );
+
 	if (!*clc.downloadTempName) {
 		Com_Printf("Server sending download, but no download was requested\n");
 		CL_AddReliableCommand("stopdl", qfalse);
+
+		// WolfOSP: read past it, or the rest of it is taken for another
+		// message, which ends the connection. The server sends a file's last
+		// block again when our answer to it was lost.
+		if ( !block && MSG_ReadLong( msg ) < 0 ) {
+			MSG_ReadString( msg );
+			return;
+		}
+		size = MSG_ReadShort( msg );
+		if ( size > 0 && size <= sizeof( data ) ) {
+			MSG_ReadData( msg, data, size );
+		}
 		return;
 	}
-
-	// read the data
-	block = MSG_ReadShort( msg );
 
 	if( !block && !clc.downloadBlock ) {
 		// block zero is special, contains file size
