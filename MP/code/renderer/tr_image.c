@@ -1811,6 +1811,26 @@ qboolean RE_GetSkinModel( qhandle_t skinid, const char *type, char *name ) {
 
 /*
 ==============
+R_HasLightmapStage
+
+Whether the shader draws a lightmap. Its lightmapIndex doesn't tell: a
+shader without a lightmap stage keeps the number too (FinishShader)
+==============
+*/
+static qboolean R_HasLightmapStage( const shader_t *shd ) {
+	int i;
+
+	for ( i = 0; i < MAX_SHADER_STAGES && shd->stages[i]; i++ ) {
+		if ( shd->stages[i]->bundle[0].isLightmap || shd->stages[i]->bundle[1].isLightmap ) {
+			return qtrue;
+		}
+	}
+
+	return qfalse;
+}
+
+/*
+==============
 RE_GetShaderFromModel
 	return a shader index for a given model's surface
 	'withlightmap' set to '0' will create a new shader that is a copy of the one found
@@ -1840,7 +1860,7 @@ qhandle_t RE_GetShaderFromModel( qhandle_t modelid, int surfnum, int withlightma
 
 			surf = bmodel->firstSurface + surfnum;
 //			if(surf->shader->lightmapIndex != LIGHTMAP_NONE) {
-			if ( surf->shader->lightmapIndex > LIGHTMAP_NONE ) {
+			if ( surf->shader->lightmapIndex > LIGHTMAP_NONE && R_HasLightmapStage( surf->shader ) ) {
 				image_t *image;
 				long hash;
 				qboolean mip = qtrue;   // mip generation on by default

@@ -2416,7 +2416,8 @@ static shader_t *FinishShader( void ) {
 			ri.Printf( PRINT_DEVELOPER, "WARNING: shader '%s' has VERTEX forced lightmap!\n", shader.name );
 		} else {
 			ri.Printf( PRINT_DEVELOPER, "WARNING: shader '%s' has lightmap but no lightmap stage!\n", shader.name );
-			shader.lightmapIndex = LIGHTMAP_NONE;
+			// lightmapIndex stays as it is: R_FindShader looks for it, and
+			// would add a copy of the shader for each such surface
 		}
 	}
 
