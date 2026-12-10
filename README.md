@@ -166,6 +166,7 @@ The defaults for these variables differ depending on the target platform.
 * s_alAvailableDevices - list of available OpenAL devices
 * s_alInputDevice - which OpenAL input device to use
 * s_alAvailableInputDevices - list of available OpenAL input devices
+* s_alHrtf ( 0 ) - 1 = OpenAL's HRTF, 3D sound for headphones. Without it OpenAL is told not to turn it on by itself. An hrtf = true or false in your own alsoft.ini ( Linux: ~/.alsoftrc ) goes first; the console says whether it is on
 
 * s_sdlBits - SDL bit resolution
 * s_khz ( 22 ) - SDL sample rate in kHz: 11, 22 or 44. The menu's Sound Quality sets 11 or 22, the rate of RTCW's sounds; a pack of 44 kHz sounds needs 44. It applies after snd_restart (with OpenAL the rate is the sound device's)

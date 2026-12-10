@@ -54,6 +54,17 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #  define ALC_ALL_DEVICES_SPECIFIER                0x1013
 #endif
 
+/* WolfOSP: ALC_SOFT_HRTF and AL_SOFT_source_resampler, for headers without them */
+#ifndef ALC_HRTF_SOFT
+#  define ALC_HRTF_SOFT                            0x1992
+#endif
+#ifndef AL_NUM_RESAMPLERS_SOFT
+#  define AL_NUM_RESAMPLERS_SOFT                   0x1210
+#endif
+#ifndef AL_SOURCE_RESAMPLER_SOFT
+#  define AL_SOURCE_RESAMPLER_SOFT                 0x1212
+#endif
+
 #ifdef USE_OPENAL_DLOPEN
 extern LPALENABLE qalEnable;
 extern LPALDISABLE qalDisable;

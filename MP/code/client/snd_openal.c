@@ -44,6 +44,7 @@ cvar_t *s_alDevice;
 cvar_t *s_alInputDevice;
 cvar_t *s_alAvailableDevices;
 cvar_t *s_alAvailableInputDevices;
+static cvar_t *s_alHrtf;
 
 static qboolean enumeration_ext = qfalse;
 static qboolean enumeration_all_ext = qfalse;
@@ -724,6 +725,14 @@ qboolean S_AL_SrcInit( void )
 {
 	int i;
 	int limit;
+	int resampler = -1;
+
+	// WolfOSP: unless told otherwise, the OpenAL Soft in our zip (1.21) brings
+	// a sound to the device's rate by a straight line between its samples,
+	// which dulls RtCW's 22 kHz sounds. It lists its resamplers from the
+	// simplest to the best.
+	if( qalIsExtensionPresent( "AL_SOFT_source_resampler" ) )
+		resampler = qalGetInteger( AL_NUM_RESAMPLERS_SOFT ) - 1;
 
 	// Clear the sources data structure
 	memset(srcList, 0, sizeof(srcList));
@@ -744,6 +753,11 @@ qboolean S_AL_SrcInit( void )
 		qalGenSources(1, &srcList[i].alSource);
 		if(qalGetError() != AL_NO_ERROR)
 			break;
+		if(resampler >= 0)
+		{
+			qalSourcei(srcList[i].alSource, AL_SOURCE_RESAMPLER_SOFT, resampler);
+			S_AL_ClearError( qfalse );
+		}
 		srcCount++;
 	}
 
@@ -2625,6 +2639,7 @@ qboolean S_AL_Init( soundInterface_t *si )
 
 	s_alInputDevice = Cvar_Get( "s_alInputDevice", "", CVAR_ARCHIVE | CVAR_LATCH );
 	s_alDevice = Cvar_Get("s_alDevice", "", CVAR_ARCHIVE | CVAR_LATCH);
+	s_alHrtf = Cvar_Get("s_alHrtf", "0", CVAR_ARCHIVE | CVAR_LATCH);
 
 	// Load QAL
 	if( !QAL_Init( s_alDriver->string ) )
@@ -2720,7 +2735,20 @@ qboolean S_AL_Init( soundInterface_t *si )
 	}
 
 	// Create OpenAL context
-	alContext = qalcCreateContext( alDevice, NULL );
+	// WolfOSP: OpenAL Soft filters every sound through a model of a head
+	// (HRTF) when the system says the player has headphones: only when asked
+	if( qalcIsExtensionPresent( alDevice, "ALC_SOFT_HRTF" ) )
+	{
+		ALCint attributes[] = { ALC_HRTF_SOFT, s_alHrtf->integer ? ALC_TRUE : ALC_FALSE, 0 };
+		ALCint hrtf = ALC_FALSE;
+
+		alContext = qalcCreateContext( alDevice, attributes );
+		// the player's alsoft.ini goes first, and the device may refuse it
+		qalcGetIntegerv( alDevice, ALC_HRTF_SOFT, 1, &hrtf );
+		Com_Printf( "OpenAL HRTF for headphones: %s (s_alHrtf %d)\n", hrtf ? "on" : "off", s_alHrtf->integer );
+	}
+	else
+		alContext = qalcCreateContext( alDevice, NULL );
 	if( !alContext )
 	{
 		QAL_Shutdown( );
