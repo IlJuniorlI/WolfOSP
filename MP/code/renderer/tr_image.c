@@ -878,7 +878,7 @@ static void Upload32(   unsigned *data,
 			else
 			{
 #ifndef USE_OPENGLES
-				if ( !noCompress && glConfig.textureCompression == TC_EXT_COMP_S3TC )
+				if ( !noCompress && glConfig.textureCompression == TC_S3TC_ARB )
 				{
 					// TODO: which format is best for which textures?
 					internalFormat = GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
@@ -920,7 +920,7 @@ static void Upload32(   unsigned *data,
 			else
 			{
 #ifndef USE_OPENGLES
-				if ( !noCompress && glConfig.textureCompression == TC_EXT_COMP_S3TC )
+				if ( !noCompress && glConfig.textureCompression == TC_S3TC_ARB )
 				{
 					// TODO: which format is best for which textures?
 					internalFormat = GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
@@ -1120,6 +1120,8 @@ image_t *R_CreateImage( const char *name, byte *pic, int width, int height,
 	}
 	if ( !strncmp( name, "*lightmap", 9 ) ) {
 		isLightmap = qtrue;
+	}
+	if ( name[0] == '*' ) {  // the renderer's own images: lightmaps, tiny ones, or drawn into later
 		noCompress = qtrue;
 	}
 	if ( !noCompress && strstr( name, "skies" ) ) {

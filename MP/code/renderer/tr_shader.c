@@ -2433,10 +2433,8 @@ static shader_t *FinishShader( void ) {
 	// determine which stage iterator function is appropriate
 	ComputeStageIteratorFunc();
 
-	// RF default back to no compression for next shader
-	if ( r_ext_compressed_textures->integer == 2 ) {
-		tr.allowCompress = qfalse;
-	}
+	// allowcompress and nocompress are for this shader only
+	tr.allowCompress = qfalse;
 
 	return GeneratePermanentShader();
 }
