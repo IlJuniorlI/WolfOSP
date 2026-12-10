@@ -154,6 +154,14 @@ void SV_AddServerCommand( client_t *client, const char *cmd ) {
 	if( client->state < CS_PRIMED )
 		return;
 
+	// WolfOSP: nor during a download. They go out with snapshots, which the
+	// client doesn't get then, so they would pile up until it is dropped. What
+	// they change is in the gamestate it gets afterwards; only chat and other
+	// messages are lost.
+	if ( *client->downloadName ) {
+		return;
+	}
+
 	client->reliableSequence++;
 	// if we would be losing an old command that hasn't been acknowledged,
 	// we must drop the connection
