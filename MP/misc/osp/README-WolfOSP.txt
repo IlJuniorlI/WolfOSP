@@ -99,7 +99,8 @@ isn't trusted then fails, and the game says why, for example:
     "... is not signed for WolfOSP (the pak has no wolfosp.sig), ..."
 The server runs an OSP that isn't OSP's release for WolfOSP: tell its
 admin. (When OSP's ui isn't trusted, the menus are RtCW's own, from main,
-so the message can be shown.) On a server with sv_pure 0, and in demos,
+so the message can be shown; without RtCW's mp_bin.pk3 it is the ui that
+the message names.) On a server with sv_pure 0, and in demos,
 your own pk3 files count: when the first one holding a cgame isn't
 trusted, the game folder's other pk3 files are looked in for one that is.
 
@@ -114,6 +115,18 @@ game says why, for example:
     pk3 has no cgame.mp.i386.so: this server can't be joined"
 Such a ui is passed over for the next trusted one: for a mod with no other
 trusted ui, RtCW's own menus.
+
+RtCW's own game and menus come from RtCW 1.41's main/mp_bin.pk3. OSP
+doesn't need it, so WolfOSP starts without it. Then you can't join a server
+that uses another game folder than osp, unless you have menus for that
+folder already: you are back at OSP's menu, with the reason:
+    "This server's game folder is main, not osp: to join it you need
+    RtCW 1.41's main/mp_bin.pk3, which is missing: copy it from RtCW
+    1.41's main folder"
+A pure server with another version of OSP, whose files you don't have,
+can't be joined either when automatic downloads are off: the message names
+the files. With cl_allowDownload 1, the default, they are downloaded, if the
+server allows it (sv_allowDownload 1).
 
 
 4. Running a server

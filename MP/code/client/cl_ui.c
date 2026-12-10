@@ -1163,6 +1163,32 @@ void CL_InitUI( void ) {
 	// load the dll or bytecode
 	uivm = VM_Create( "ui", CL_UISystemCalls, Cvar_VariableValue("vm_ui") );
 	if ( !uivm ) {
+		// WolfOSP: a server whose menus can't be run keeps the player off that
+		// server, not out of the game: the error disconnects, which drops the
+		// server's list of pure paks, goes back to the game folder the client
+		// was in and loads its menus. Only when those fail, with no server
+		// left to blame, does the game close.
+		if ( clc.state >= CA_CONNECTED ) {
+			const char *gamedir = FS_GetCurrentGameDir();
+			const char *refusal = FS_ModuleRefusal();
+
+			if ( refusal[0] ) {
+				Com_Error( ERR_DROP, "The menus for this server can't be loaded: %s", refusal );
+			}
+			if ( !Q_stricmp( gamedir, DEFAULT_FSGAME ) ) {
+				// with downloads off, the menu adds the names of the missing paks.
+				// Coming from another game folder, this is before CL_InitDownloads
+				// could name or download them: a join from OSP's folder does
+				Com_Error( ERR_DROP, "This server runs another version of OSP, and you don't have its files. %s",
+					( cl_oldGameSet && Q_stricmp( cl_oldGame, DEFAULT_FSGAME ) ) ?
+					"Type game_restart " DEFAULT_FSGAME " in the console, then join it again to download them" :
+					( cl_allowDownload->integer & DLF_ENABLE ) ?
+					"Join it again to download them, if the server allows that" :
+					"Turn on automatic downloads (cl_allowDownload 1), then join it again" );
+			}
+			Com_Error( ERR_DROP, "This server's game folder is %s, not " DEFAULT_FSGAME ": to join it you need "
+				"RtCW 1.41's main/mp_bin.pk3, which %s", gamedir, FS_StockModulesProblem() );
+		}
 		Com_Error( ERR_FATAL, "VM_Create on UI failed" );
 	}
 

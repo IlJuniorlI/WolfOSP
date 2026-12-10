@@ -1641,6 +1641,31 @@ const char *FS_ModuleRefusal( void ) {
 	return fs_moduleRefusal;
 }
 
+#ifndef DEDICATED
+/*
+=================
+FS_StockModulesProblem
+
+WolfOSP: why RtCW 1.41's own cgame and ui, the game and menus of a server
+that doesn't run OSP, can't be run from main/mp_bin.pk3
+=================
+*/
+const char *FS_StockModulesProblem( void ) {
+	searchpath_t *search;
+
+	for ( search = fs_searchpaths; search; search = search->next ) {
+		if ( search->pack && !Q_stricmp( search->pack->pakGamename, BASEGAME )
+				&& !Q_stricmp( search->pack->pakBasename, "mp_bin" ) ) {
+			if ( !FS_PakIsPure( search->pack ) ) {
+				return "is not one of the files this pure server allows";
+			}
+			return "can't be loaded (the console says why)";
+		}
+	}
+	return "is missing: copy it from RtCW 1.41's main folder";
+}
+#endif
+
 // the game folder a search path is in
 static const char *FS_SearchGameName( const searchpath_t *search ) {
 	return search->pack ? search->pack->pakGamename : search->dir->gamedir;

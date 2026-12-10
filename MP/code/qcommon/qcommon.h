@@ -733,6 +733,9 @@ int FS_FindVM(void **startSearch, char *found, int foundlen, const char *name, q
 // FS_ModuleRefusal says why
 #define FS_VM_REFUSED	-2
 const char *FS_ModuleRefusal( void );
+#ifndef DEDICATED
+const char *FS_StockModulesProblem( void );
+#endif
 qboolean FS_RefuseUnloadedDll( void *startSearch, const char *name, const char *dllPath );
 
 char   *FS_BuildOSPath( const char *base, const char *game, const char *qpath );
