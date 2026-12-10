@@ -228,6 +228,7 @@ The defaults for these variables differ depending on the target platform.
 
 * r_allowResize - make window resizable
 * r_ext_texture_filter_anisotropic - anisotropic texture filtering
+* r_ext_compressed_textures ( 0 ) - compress textures: 1 = S3TC, 2 = BC7, which looks better, if the graphics card has it. It applies after vid_restart
 * r_zProj - distance of observer camera to projection plane in quake3 standard units
 * r_greyscale - desaturate textures, useful for anaglyph, supports values in the range of 0 to 1
 * r_stereoEnabled - enable stereo rendering for techniques like shutter glasses (untested)
@@ -344,7 +345,7 @@ With sv_ospStats 1 the server saves each OSP round's stats as rtcwPro's stats fi
 ###### Using HTTP/FTP Download Support (Server)
 You can enable redirected downloads on your server even if it's not
 a WolfOSP server.  You simply need to use the 'sets' command to put
-the sv_dlURL cvar into your SERVERINFO string and ensure sv_allowDownloads is set to 1
+the sv_dlURL cvar into your SERVERINFO string and ensure sv_allowDownload is set to 1
 
 sv_dlURL is the base of the URL that contains your custom .pk3 files
 the client will append both fs_game and the filename to the end of
@@ -356,6 +357,8 @@ missing "test.pk3", it will attempt to download from the URL
 * sv_allowDownload's value is now a bitmask made up of the following flags:
 
 	1 - ENABLE
+
+	2 - do not use HTTP/FTP downloads
     
   	4 - do not use UDP downloads
     
@@ -428,7 +431,9 @@ SDL > 1.2.9 does not support disabling dead key recognition. In order to send de
 
 The SDL client supports many more keys than the original RTCW client. For example the keys: "Windows", "SysReq", "ScrollLock", and "Break". For non-US keyboards, all of the so called "World" keys are now supported as well as F13, F14, F15, and the country-specific mode/meta keys.
 
-On many international layouts the console key is also a dead key ( ^ on a German one ). WolfOSP drops the dead key when the console opens or closes, so that it doesn't change the first letter you type. RTCW doesn't support non-ASCII text entry.
+The key under Escape, left of 1, opens the console on every keyboard, as in RTCW 1.41, as long as cl_consoleKeys names ~ or ` ( the default does ). In chat ( say and team say ) and in a console line that already has text, it types what your keyboard has there, if that is an ASCII character: ^ on a German keyboard, so you can type ^1 for a color ( but ` and ~ open or close the console there too ). To type it in the menus or in the limbo menu's chat, or to bind it, set cl_consoleKeys to other keys.
+
+On some keyboards that key is a dead key ( ^ on a German one ). WolfOSP drops the dead key when the console opens or closes, so that it doesn't change the first letter you type. RTCW doesn't support non-ASCII text entry.
 
 To use other keys for the console, set the cvar cl_consoleKeys. This is a space delimited list of key names that will toggle the console. The key names are the usual RTCW names e.g. "~", "`", "c", "BACKSPACE", "PAUSE", "WINDOWS" etc. It's also possible to use ASCII characters, by hexadecimal number. Some example values for cl_consoleKeys:
 
@@ -437,8 +442,6 @@ To use other keys for the console, set the cvar cl_consoleKeys. This is a space 
     "c"                       Toggle on the c key
     "0x43"                    Toggle on the C character (Shift-c)
     "PAUSE F1 PGUP"           Toggle on the Pause, F1 or Page Up keys
-
-The key under Escape, left of 1, is the ` and ~ key on a US keyboard; on others it types something else ( ^ on a German one, ² on a French one, \\ on an Italian one ). WolfOSP opens the console with it there too, as RTCW 1.41 did, as long as cl_consoleKeys names ~ or ` ( the default does ). In chat ( say and team say, not the limbo menu's ), and in a console line that already has text, it types what your keyboard has there ( ^1 for a color on a German one ), if that is an ASCII character. To type it in the menus, the limbo menu's chat included, or to bind it, set cl_consoleKeys to other keys.
 
 Note that when you elect a set of console keys or characters, they cannot then be used for binding, nor will they generate characters when entering text. Also, in addition to the nominated console keys, Shift-ESC is hard coded to always toggle the console.
 

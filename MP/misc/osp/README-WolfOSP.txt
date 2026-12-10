@@ -35,13 +35,12 @@ There is no RtCW game data in it.
 2. Installing
 -------------
 
-The zip holds no RtCW data: its main/ folder is there for RtCW 1.41's
-pak files (pak0.pk3, mp_pak0.pk3 to mp_pak5.pk3, mp_bin.pk3 and the
-mp_pakmaps), which come from your own RtCW: an install patched to 1.41, or
-the Steam or GOG version. Either unzip it into that RtCW folder, so its
-main/ (Main/ on Windows) holds them already and osp/ and the WolfOSP
-files sit beside it, or unzip it into a folder of its own and copy the pk3
-files from RtCW's main/ folder into the zip's main/.
+WolfOSP needs RtCW 1.41's pak files (pak0.pk3, mp_pak0.pk3 to mp_pak5.pk3,
+mp_bin.pk3 and the mp_pakmaps) in its main/ folder. They come from your own
+RtCW: an install patched to 1.41, or the Steam or GOG version. Either unzip
+WolfOSP into that RtCW folder, whose main/ (Main/ on Windows) has them
+already, or unzip it into a folder of its own and copy the pk3 files from
+RtCW's main/ into the zip's main/.
 
 WolfOSP keeps its settings, downloads and logs in a home folder of its
 own, so it can sit next to RtCW or iortcw without sharing theirs:
@@ -49,16 +48,18 @@ own, so it can sit next to RtCW or iortcw without sharing theirs:
     Linux     ~/.WolfOSP
     Windows   Documents\WolfOSP
 
-Your settings are in its osp/wolfconfig_mp.cfg. The game makes that file at
-the first start, with the settings of a wolfconfig_mp.cfg in the folder you
-installed WolfOSP in (its osp/, else its main/) or, on Windows, in Steam's
-or GOG's RtCW folder if there is one, or new ones. From then on only the one
-in the home folder counts. Edit it while the game isn't running: the game
-saves your settings over it.
-Each game folder has its own: the first time you join a server that uses
-another one (RtCW's own game is main), it gets your current settings,
-unless there is a wolfconfig_mp.cfg for that folder already. What you change
-in one later stays in that one.
+Your settings are in osp/wolfconfig_mp.cfg in that folder. The game makes
+the file at the first start. It takes over the settings of an older
+wolfconfig_mp.cfg if it finds one: in the folder you installed WolfOSP in
+(osp/, else main/) or, on Windows, in Steam's or GOG's RtCW folder. If not,
+you get the default settings (3.). From then on only the file in the home
+folder counts. Edit it while the game isn't running: the game saves your
+settings over it.
+
+Each game folder has its own settings. The first time you join a server
+that uses another one (RtCW's own game uses main), your current settings
+are copied to it, unless it has a wolfconfig_mp.cfg already. After that a
+change in one doesn't reach the other.
 
 It starts in OSP (fs_game osp). On a server that runs no mod it plays
 RtCW's own game, on one that runs OSP 0.9 or 0.9.1 it plays that OSP, and
@@ -74,8 +75,10 @@ the 32-bit libraries. On Debian or Ubuntu, for example:
     sudo apt install libc6:i386                      (the server)
     sudo apt install libsdl2-2.0-0:i386 libopenal1:i386 libgl1:i386 libstdc++6:i386
                                                      (the game, too)
-    sudo apt install libcurl4:i386                   (round stats, 5.; on
-                                                     Ubuntu 24.04 libcurl4t64:i386)
+    sudo apt install libcurl4:i386                   (round stats, 5., and
+                                                     the game's downloads by
+                                                     HTTP; on Ubuntu 24.04
+                                                     libcurl4t64:i386)
 
 
 3. Playing
@@ -86,8 +89,8 @@ of the source tells the settings for fast servers: on a server above
 sv_fps 20 set com_maxfps 125 and cl_maxpackets 125 (new installs start
 with both, snaps 40 and rate 90000).
 
-A player with no saved config (wolfconfig_mp.cfg) gets one at the first
-start, with RtCW's own keys and these for OSP:
+If the game found no older config (2.), you get RtCW's own keys and these
+for OSP:
 
     F3  ready                F7   accuracy rankings (+wtopshots)
     F5  not ready            F8   show and save your stats (statsdump)
@@ -95,8 +98,8 @@ start, with RtCW's own keys and these for OSP:
         (+wstats)            F10  stop recording
                              F12  screenshot named by map and time
 
-Change them with bind in the console. OSP's controls menu has them too, but
-for ready, not ready and stop recording.
+Change them with bind in the console. OSP's controls menu has them too,
+except ready, not ready and stop recording.
 
 A new install starts fullscreen at the desktop's resolution (r_mode -2,
 r_fullscreen 1); a saved config keeps its own. The menu's Options, System
@@ -111,16 +114,17 @@ fullscreen on. In fullscreen r_displayRefresh sets the refresh rate
 console says which one it got.
 
 OSP's client modules (cgame and ui) come in OSP's client pk3, from this
-zip or from a server's downloads. WolfOSP loads them only when the pk3
-holds a valid WolfOSP signature for them, or when they are exactly those
-of a release it knows (RtCW 1.41's mp_bin.pk3, OSP 0.9's osp-bin07.pk3 and
-the osp-bin08.pk3 of OSP 0.9.1 as rebuilt on 2026-12-09, checked by their
-SHA-512), so a pk3 that was changed, or a game module from anyone else, is
-not run. The first OSP 0.9.1 is no longer one of them: a server that still
-has it can be joined once it has the rebuilt one. They are checked
-each time they are loaded, and taken from their pk3: a cgame or ui file
-lying loose in a game folder is not loaded. Joining a server whose cgame
-isn't trusted then fails, and the game says why, for example:
+zip or from a server's downloads. WolfOSP runs them only when the pk3 holds
+a valid WolfOSP signature for them, or when they are exactly those of a
+release it knows: RtCW 1.41's mp_bin.pk3, OSP 0.9's osp-bin07.pk3, and OSP
+0.9.1's osp-bin08.pk3 as rebuilt on 2026-12-09. A module that was changed, or
+one from anyone else, is not run. A server that still has the first
+OSP 0.9.1 can't be joined until its admin installs the rebuilt one. The
+modules are checked each time they are loaded, and taken from their pk3: a
+cgame or ui file lying loose in a game folder is not loaded.
+
+Joining a server whose cgame isn't trusted fails, and the game says why, for
+example:
     "cgame_mp_x86.dll in osp/osp-bin09.pk3 has a WolfOSP signature that
     doesn't match it (it was changed after it was signed, or signed with
     another key), so WolfOSP does not run it: this server can't be
@@ -128,10 +132,9 @@ isn't trusted then fails, and the game says why, for example:
     "... is not signed for WolfOSP (the pak has no wolfosp.sig), ..."
 The server runs an OSP that isn't OSP's release for WolfOSP: tell its
 admin. (When OSP's ui isn't trusted, the menus are RtCW's own, from main,
-so the message can be shown; without RtCW's mp_bin.pk3 it is the ui that
-the message names.) On a server with sv_pure 0, and in demos,
-your own pk3 files count: when the first one holding a cgame isn't
-trusted, the game folder's other pk3 files are looked in for one that is.
+so the message can be shown.) On a server with sv_pure 0, and in demos, your
+own pk3 files count: when the first one holding a cgame isn't trusted, the
+game folder's other pk3 files are looked in for one that is.
 
 A cgame or ui built as a QVM (vm/cgame.mp.qvm, vm/ui.mp.qvm) is never run,
 loose or in a pk3. A server whose mod has its cgame in a pk3 only as a QVM,
@@ -156,6 +159,35 @@ A pure server with another version of OSP, whose files you don't have,
 can't be joined either when automatic downloads are off: the message names
 the files. With cl_allowDownload 1, the default, they are downloaded, if the
 server allows it (sv_allowDownload 1).
+
+The packs of sharper textures and clearer sounds are separate downloads. Put
+a pack's pk3 in the main/ folder of your home folder (~/.WolfOSP/main/ or
+Documents\WolfOSP\main\), where maps from a server's downloads go too. On a
+server with sv_pure 1 it works only when the server allows it (4.).
+
+The texture packs need texture compression, or the game can need more memory
+than Windows gives it. Type one of these in the console, then /vid_restart:
+
+    /r_ext_compressed_textures 2    BC7: looks like no compression
+    /r_ext_compressed_textures 1    S3TC: dark smooth walls and menus get
+                                    faint green and purple patches. The
+                                    menu's Compress Textures sets this one.
+
+2 needs a graphics card from about 2010 or later; an older card uses 1
+instead. So do most AMD and Intel cards on Linux (Mesa's drivers), where 2
+would blur small text. With the rend2 renderer on those, set 1 yourself.
+Maps take some seconds longer to load with the texture packs.
+
+The sound pack needs OpenAL, the default (s_useOpenAL 1). With s_useOpenAL 0
+type /s_khz 44 and /snd_restart, or its extra treble comes out wrong.
+
+WolfOSP has a second renderer, rend2, made for newer graphics cards; it
+needs more from them. To use it, type in the console:
+
+    /cl_renderer rend2
+    /vid_restart
+
+/cl_renderer opengl1 and /vid_restart go back to the default one.
 
 
 4. Running a server
@@ -191,13 +223,13 @@ the server runs on, nothing else from its folders (RtCW 1.41 let players
 download any file the server could read: CVE-2006-2082, fixed in iortcw).
 
 A pack of textures or sounds works on a pure server only when the server
-lists it. The players who want it put the pk3 in their main/ folder; the
-server needs just the pack's key file, NAME.pakkey, in its own main/: a
-small file with the pack's file names and checksums (make-pakkey.py in the
-source's MP/misc/osp makes it from the pk3). It allows that very pack and no
-other version of it. Players without the pack play as before and aren't asked
-to download it. This zip's main/ has the keys of four packs (the packs
-themselves are separate downloads):
+allows it. A dedicated server needs just the pack's key file for that,
+NAME.pakkey, in its main/ folder: a small file with the pack's file names
+and checksums (make-pakkey.py in the source's MP/misc/osp makes it from the
+pk3). It allows that very pack and no other version of it. Someone who hosts
+a game from the menu needs the pk3 itself. Players without the pack play as
+before and aren't asked to download it. This zip's main/ has the keys of
+four packs:
 
     mp_zhires_stock.pakkey    RtCW's own textures, sharper
     mp_zhires_hud.pakkey      RtCW's HUD and menu images, sharper
@@ -207,22 +239,10 @@ themselves are separate downloads):
                               and reloads stand out a little more next to
                               dull noise.
 
-Delete a key file to not allow its pack on your server.
-
-Players: turn on texture compression for the texture packs, or the game can
-need more memory than Windows gives it. In the console, then /vid_restart:
-
-    /r_ext_compressed_textures 2    the newer format (BC7): looks like no
-                                    compression
-    /r_ext_compressed_textures 1    the old one (S3TC): dark smooth walls and
-                                    menus get faint green and purple patches.
-                                    The menu's Compress Textures sets this.
-
-With the texture packs a map takes some seconds longer to load. 2 needs a
-graphics card from about 2010 or later; an older one gets 1. So does Linux
-with Mesa's drivers (most AMD and Intel cards there), where 2 would look
-worse than 1: they blur small text with it. The rend2 renderer uses 2 with
-Mesa as well: set 1 there.
+Delete a key file to not allow its pack on your server. For the textures of
+custom maps, keep the key file in the same main/ folder as the maps' pk3
+files: a map in osp/ goes before everything in main/, the packs too, and the
+home folder's main/ goes before the installed one.
 
 The server runs at sv_fps 40 by default; OSP's configs set 40 too.
 
