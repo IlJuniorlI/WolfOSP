@@ -99,14 +99,16 @@ Change them with bind in the console. OSP's controls menu has them too, but
 for ready, not ready and stop recording.
 
 A new install starts fullscreen at the desktop's resolution (r_mode -2,
-r_fullscreen 1); a saved config keeps its own. For another size, set
-r_mode (26 is 1920x1080, 18 is 1280x720), or r_mode -1 with r_customwidth
-and r_customheight; for a window, also r_fullscreen 0 and a size smaller
-than the desktop; then vid_restart. In fullscreen r_displayRefresh sets the
-refresh rate (r_displayRefresh 120, then vid_restart; 0 is the desktop's),
-and the console says which one it got. The menu's video settings offer only
-RtCW's own modes, 4:3 from 640x480 to 2048x1536 and 856x480, and its
-quality presets set 640x480 or 800x600.
+r_fullscreen 1); a saved config keeps its own. The menu's Options, System
+has the other sizes, up to 2560x1600 (the right mouse button goes back one
+in the list), and Automatic (Native), the desktop's. In the console that is
+r_mode (26 is 1920x1080, 18 is 1280x720), then vid_restart; for a size that
+isn't in the list, r_mode -1 (Custom) with r_customwidth and
+r_customheight. For a window, also set r_fullscreen 0 and a size smaller
+than the desktop. The menu's quality presets keep the size, but turn
+fullscreen on. In fullscreen r_displayRefresh sets the refresh rate
+(r_displayRefresh 120, then vid_restart; 0 is the desktop's), and the
+console says which one it got.
 
 OSP's client modules (cgame and ui) come in OSP's client pk3, from this
 zip or from a server's downloads. WolfOSP loads them only when the pk3
