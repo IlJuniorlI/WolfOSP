@@ -952,6 +952,9 @@ void FS_SV_Rename( const char *from, const char *to, qboolean safe ) {
 
 	if ( safe ) {
 		FS_CheckFilenameIsMutable( to_ospath, __func__ );
+	} else if ( !COM_CompareExtension( to_ospath, ".pk3" ) ) {
+		// WolfOSP: a finished download (nothing else comes here)
+		Com_Error( ERR_DROP, "%s is not a pk3 file", to );
 	}
 
 	rename(from_ospath, to_ospath);
@@ -4002,6 +4005,25 @@ qboolean FS_CheckDirTraversal(const char *checkdir)
 
 /*
 ================
+FS_InvalidPakName
+
+WolfOSP: a server names the pk3 files a client gets from it, and the client
+saves them under these names. True for a name that leaves the home folder,
+that has the @ between the names in the list of downloads, or that is too
+long: cut off, it would lose its .pk3 and become any file the server likes,
+such as a config or a game module.
+================
+*/
+static qboolean FS_InvalidPakName( const char *name ) {
+	// the most a name gets added (FS_ComparePaks, CL_BeginDownload)
+	int len = strlen( name ) + strlen( ".12345678.pk3.tmp" );
+
+	return FS_CheckDirTraversal( name ) || strpbrk( name, "@:" ) || len >= MAX_ZPATH
+		|| strlen( fs_homepath->string ) + 1 + len >= MAX_OSPATH;
+}
+
+/*
+================
 FS_InvalidGameDir
 
 return true if path is a reference to current directory or directory traversal
@@ -4066,7 +4088,7 @@ qboolean FS_ComparePaks( char *neededpaks, int len, qboolean dlstring ) {
 		}
 
 		// Make sure the server cannot make us write to non-quake3 directories.
-		if(FS_CheckDirTraversal(fs_serverReferencedPakNames[i]))
+		if(FS_InvalidPakName(fs_serverReferencedPakNames[i]))
 		{
 			Com_Printf("WARNING: Invalid download name %s\n", fs_serverReferencedPakNames[i]);
 			continue;
