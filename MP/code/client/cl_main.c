@@ -1465,6 +1465,27 @@ static void CL_OldGame(void)
 
 /*
 =====================
+CL_StopDownload
+
+Ends a download that is cut off, so that nothing of it is left: Windows
+can't rename an open file, and a name makes CL_ReadyToSendPacket hold the
+client to 20 packets a second
+=====================
+*/
+static void CL_StopDownload( void ) {
+#ifdef USE_CURL
+	CL_cURL_Cleanup();
+#endif
+	if ( clc.download ) {
+		FS_FCloseFile( clc.download );
+		clc.download = 0;
+	}
+	*clc.downloadTempName = *clc.downloadName = 0;
+	Cvar_Set( "cl_downloadName", "" );
+}
+
+/*
+=====================
 CL_Disconnect
 
 Called when a connection, demo, or cinematic is being terminated.
@@ -1485,12 +1506,7 @@ void CL_Disconnect( qboolean showMainMenu ) {
 		CL_StopRecord_f();
 	}
 
-	if ( clc.download ) {
-		FS_FCloseFile( clc.download );
-		clc.download = 0;
-	}
-	*clc.downloadTempName = *clc.downloadName = 0;
-	Cvar_Set( "cl_downloadName", "" );
+	CL_StopDownload();
 
 #ifdef USE_MUMBLE
 	if (cl_useMumble->integer && mumble_islinked()) {
@@ -2427,6 +2443,10 @@ void CL_InitDownloads( void ) {
 	char missingfiles[1024];
 	char *dir = FS_ShiftStr( AUTOUPDATE_DIR, AUTOUPDATE_DIR_SHIFT );
 
+	// with sv_allowDownload 8 the client stays connected during an HTTP
+	// download, so a map change can come in the middle of one
+	CL_StopDownload();
+
 	if ( autoupdateStarted && NET_CompareAdr( cls.autoupdateServer, clc.serverAddress ) ) {
 		if ( strlen( cl_updatefiles->string ) > 4 ) {
 			Q_strncpyz( autoupdateFilename, cl_updatefiles->string, sizeof( autoupdateFilename ) );
@@ -2456,9 +2476,6 @@ void CL_InitDownloads( void ) {
 			if ( *clc.downloadList ) {
 				// if autodownloading is not enabled on the server
 				clc.state = CA_CONNECTED;
-
-				*clc.downloadTempName = *clc.downloadName = 0;
-				Cvar_Set( "cl_downloadName", "" );
 
 				CL_NextDownload();
 				return;

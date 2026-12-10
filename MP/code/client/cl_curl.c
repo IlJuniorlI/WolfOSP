@@ -348,6 +348,7 @@ void CL_cURL_PerformDownload(void)
 		return;
 	}
 	FS_FCloseFile(clc.download);
+	clc.download = 0;
 	if(msg->msg == CURLMSG_DONE && msg->data.result == CURLE_OK) {
 		FS_SV_Rename(clc.downloadTempName, clc.downloadName, qfalse);
 		clc.downloadRestart = qtrue;
