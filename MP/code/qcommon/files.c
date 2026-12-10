@@ -1716,8 +1716,6 @@ static const char *FS_PakOtherSystemDll( const pack_t *pack, const char *name ) 
 	for ( i = 0; i < pack->numfiles; i++ ) {
 		const char *file = pack->buildBuffer[i].name;
 
-		// (NULL past an entry the zip's directory couldn't give: see
-		// FS_LoadZipFile)
 		if ( !file || strchr( file, '/' ) ) {
 			continue;
 		}
@@ -2911,7 +2909,7 @@ static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename ) {
 	unz_global_info gi;
 	char filename_inzip[MAX_ZPATH];
 	unz_file_info file_info;
-	int i, len;
+	int i, len, numfiles;
 	long hash;
 	int fs_numHeaderLongs;
 	int             *fs_headerLongs;
@@ -2926,29 +2924,41 @@ static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename ) {
 		return NULL;
 	}
 
-	fs_packFiles += gi.number_entry;
+	// unzGetCurrentFileInfo doesn't end a name that is too long
+	filename_inzip[sizeof( filename_inzip ) - 1] = 0;
 
+	// go by the files that are there, not by the number the zip gives: a
+	// server can send any pk3, and a wrong number made the buffers too small
 	len = 0;
 	unzGoToFirstFile( uf );
-	for ( i = 0; i < gi.number_entry; i++ )
+	for ( numfiles = 0; numfiles < gi.number_entry; numfiles++ )
 	{
-		err = unzGetCurrentFileInfo( uf, &file_info, filename_inzip, sizeof( filename_inzip ), NULL, 0, NULL, 0 );
+		err = unzGetCurrentFileInfo( uf, &file_info, filename_inzip, sizeof( filename_inzip ) - 1, NULL, 0, NULL, 0 );
 		if ( err != UNZ_OK ) {
 			break;
+		}
+		// nor by any length it gives for a file: 2 GB or more is a negative
+		// int, and the file's buffer was too small. No real one has 1 GB.
+		if ( file_info.uncompressed_size >= 0x40000000 ) {
+			Com_Printf( S_COLOR_YELLOW "WARNING: %s is not loaded: it says that its %s has 1 GB or more\n", zipfile, filename_inzip );
+			unzClose( uf );
+			return NULL;
 		}
 		len += strlen( filename_inzip ) + 1;
 		unzGoToNextFile( uf );
 	}
 
-	buildBuffer = Z_Malloc( ( gi.number_entry * sizeof( fileInPack_t ) ) + len );
-	namePtr = ( (char *) buildBuffer ) + gi.number_entry * sizeof( fileInPack_t );
-	fs_headerLongs = Z_Malloc( ( gi.number_entry + 1 ) * sizeof(int) );
+	fs_packFiles += numfiles;
+
+	buildBuffer = Z_Malloc( ( numfiles * sizeof( fileInPack_t ) ) + len );
+	namePtr = ( (char *) buildBuffer ) + numfiles * sizeof( fileInPack_t );
+	fs_headerLongs = Z_Malloc( ( numfiles + 1 ) * sizeof(int) );
 	fs_headerLongs[ fs_numHeaderLongs++ ] = LittleLong( fs_checksumFeed );
 
 	// get the hash table size from the number of files in the zip
 	// because lots of custom pk3 files have less than 32 or 64 files
 	for ( i = 1; i <= MAX_FILEHASH_SIZE; i <<= 1 ) {
-		if ( i > gi.number_entry ) {
+		if ( i > numfiles ) {
 			break;
 		}
 	}
@@ -2975,12 +2985,12 @@ static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename ) {
 #endif
 
 	pack->handle = uf;
-	pack->numfiles = gi.number_entry;
+	pack->numfiles = numfiles;
 	unzGoToFirstFile( uf );
 
-	for ( i = 0; i < gi.number_entry; i++ )
+	for ( i = 0; i < numfiles; i++ )
 	{
-		err = unzGetCurrentFileInfo( uf, &file_info, filename_inzip, sizeof( filename_inzip ), NULL, 0, NULL, 0 );
+		err = unzGetCurrentFileInfo( uf, &file_info, filename_inzip, sizeof( filename_inzip ) - 1, NULL, 0, NULL, 0 );
 		if ( err != UNZ_OK ) {
 			break;
 		}

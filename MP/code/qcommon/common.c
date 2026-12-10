@@ -1827,7 +1827,8 @@ void *Hunk_AllocateTempMemory( int size ) {
 
 	size = PAD(size, sizeof(intptr_t)) + sizeof( hunkHeader_t );
 
-	if ( hunk_temp->temp + hunk_permanent->permanent + size > s_hunkTotal ) {
+	// WolfOSP: no sum of all three, which a large size takes past 2 GB
+	if ( size < 0 || size > s_hunkTotal - hunk_temp->temp - hunk_permanent->permanent ) {
 		Com_Error( ERR_DROP, "Hunk_AllocateTempMemory: failed on %i", size );
 	}
 
