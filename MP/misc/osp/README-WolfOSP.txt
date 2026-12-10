@@ -49,6 +49,17 @@ own, so it can sit next to RtCW or iortcw without sharing theirs:
     Linux     ~/.WolfOSP
     Windows   Documents\WolfOSP
 
+Your settings are in its osp/wolfconfig_mp.cfg. The game makes that file at
+the first start, with the settings of a wolfconfig_mp.cfg in the folder you
+installed WolfOSP in (its osp/, else its main/) or, on Windows, in Steam's
+or GOG's RtCW folder if there is one, or new ones. From then on only the one
+in the home folder counts. Edit it while the game isn't running: the game
+saves your settings over it.
+Each game folder has its own: the first time you join a server that uses
+another one (RtCW's own game is main), it gets your current settings,
+unless there is a wolfconfig_mp.cfg for that folder already. What you change
+in one later stays in that one.
+
 It starts in OSP (fs_game osp). On a server that runs no mod it plays
 RtCW's own game, on one that runs OSP 0.9 or 0.9.1 it plays that OSP, and
 on one that runs another mod it plays that mod when its client modules are
