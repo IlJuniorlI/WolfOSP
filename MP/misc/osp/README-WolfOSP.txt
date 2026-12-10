@@ -73,7 +73,19 @@ the 32-bit libraries. On Debian or Ubuntu, for example:
 Start WolfOSP.x86 (Linux) or WolfOSP.x86.exe (Windows). The README.md
 of the source tells the settings for fast servers: on a server above
 sv_fps 20 set com_maxfps 125 and cl_maxpackets 125 (new installs start
-with snaps 40, cl_maxpackets 125 and rate 90000).
+with both, snaps 40 and rate 90000).
+
+A player with no saved config (wolfconfig_mp.cfg) gets one at the first
+start, with RtCW's own keys and these for OSP:
+
+    F3  ready                F7   accuracy rankings (+wtopshots)
+    F5  not ready            F8   show and save your stats (statsdump)
+    F6  weapon stats         F9   record a demo (autoRecord)
+        (+wstats)            F10  stop recording
+                             F12  screenshot named by map and time
+
+Change them with bind in the console. OSP's controls menu has them too, but
+for ready, not ready and stop recording.
 
 A new install starts fullscreen at the desktop's resolution (r_mode -2,
 r_fullscreen 1); a saved config keeps its own. For another size, set

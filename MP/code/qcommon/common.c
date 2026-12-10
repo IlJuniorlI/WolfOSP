@@ -2376,6 +2376,21 @@ void Com_Setenv_f(void)
         }
 }
 
+#ifndef DEDICATED
+// WolfOSP: what a player with no saved config gets on top of RtCW's
+// default.cfg: keys for OSP's commands, on keys that file leaves free. The
+// cvars' own defaults do the rest.
+static const char com_newPlayerCfg[] =
+	"bind F3 \"ready\"\n"
+	"bind F5 \"notready\"\n"
+	"bind F6 \"+wstats\"\n"
+	"bind F7 \"+wtopshots\"\n"
+	"bind F8 \"statsdump\"\n"
+	"bind F9 \"autoRecord\"\n"
+	"bind F10 \"stoprecord\"\n"
+	"bind F12 \"autoScreenshot\"\n";
+#endif
+
 /*
 ==================
 Com_ExecuteCfg
@@ -2399,7 +2414,17 @@ void Com_ExecuteCfg(void)
 	if(!Com_SafeMode())
 	{
 		// skip the wolfconfig_mp.cfg and autoexec.cfg if "safe" is on the command line
-		Cbuf_ExecuteText(EXEC_NOW, "exec " Q3CONFIG_CFG "\n");
+#ifndef DEDICATED
+		if ( FS_ReadFile( Q3CONFIG_CFG, NULL ) <= 0 ) {
+			// WolfOSP: a new player. The config is made from these
+			// once the game is up (Com_WriteConfiguration)
+			Com_Printf( "No " Q3CONFIG_CFG " yet: starting with the default settings\n" );
+			Cbuf_ExecuteText( EXEC_APPEND, com_newPlayerCfg );
+		} else
+#endif
+		{
+			Cbuf_ExecuteText(EXEC_NOW, "exec " Q3CONFIG_CFG "\n");
+		}
 		Cbuf_Execute();
 		Cbuf_ExecuteText(EXEC_NOW, "exec autoexec.cfg\n");
 		Cbuf_Execute();
@@ -2814,7 +2839,7 @@ void Com_Init( char *commandLine ) {
 	// init commands and vars
 	//
 	com_altivec = Cvar_Get ("com_altivec", "1", CVAR_ARCHIVE);
-	com_maxfps = Cvar_Get( "com_maxfps", "76", CVAR_ARCHIVE | CVAR_LATCH );
+	com_maxfps = Cvar_Get( "com_maxfps", "125", CVAR_ARCHIVE | CVAR_LATCH );
 	com_blood = Cvar_Get( "com_blood", "1", CVAR_ARCHIVE );
 
 	com_logfile = Cvar_Get( "logfile", "0", CVAR_TEMP );

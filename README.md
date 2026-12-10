@@ -292,7 +292,7 @@ On a server above sv_fps 20, set:
 	snaps 125
 	rate 90000          // or more; servers take up to 250000
 
-New installs start with cl_maxpackets 125, snaps 40 and rate 90000; saved configs keep their values. When you connect to a server whose sv_fps your settings can't keep up with, the console says which of them to change. The main menu's LAN/CABLE/xDSL connection type sets rate 90000 and cl_maxpackets 125; the in-game System menu's sets only the rate.
+New installs start with com_maxfps 125, cl_maxpackets 125, snaps 40 and rate 90000; saved configs keep their values. When you connect to a server whose sv_fps your settings can't keep up with, the console says which of them to change. The main menu's LAN/CABLE/xDSL connection type sets rate 90000 and cl_maxpackets 125; the in-game System menu's sets only the rate.
 
 ###### Using shared libraries instead of qvm:
 
