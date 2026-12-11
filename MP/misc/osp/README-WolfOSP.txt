@@ -257,15 +257,16 @@ and checksums (make-pakkey.py in the source's MP/misc/osp makes it from the
 pk3). It allows that very pack and no other version of it. Someone who hosts
 a game from the menu needs the pk3 itself. Players without the pack play as
 before and aren't asked to download it. This zip's main/ has the keys of
-four packs:
+five packs:
 
-    mp_zhires_stock.pakkey    RtCW's own textures, sharper
-    mp_zhires_hud.pakkey      RtCW's HUD and menu images, sharper
-    mp_zhires_custom.pakkey   the textures of 22 custom maps, sharper
-    mp_zhdsound.pakkey        RtCW's own sounds with clearer treble. Each
-                              keeps its length and loudness, but footsteps
-                              and reloads stand out a little more next to
-                              dull noise.
+    mp_zhires_stock.pakkey       RtCW's own textures, sharper
+    mp_zhires_hud.pakkey         RtCW's HUD and menu images, sharper
+    mp_zhires_crosshairs.pakkey  RtCW's crosshairs, sharper
+    mp_zhires_custom.pakkey      the textures of 22 custom maps, sharper
+    mp_zhdsound.pakkey           RtCW's own sounds with clearer treble. Each
+                                 keeps its length and loudness, but
+                                 footsteps and reloads stand out a little
+                                 more next to dull noise.
 
 Delete a key file to not allow its pack on your server. For the textures of
 custom maps, keep the key file in the same main/ folder as the maps' pk3
