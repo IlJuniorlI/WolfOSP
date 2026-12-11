@@ -141,7 +141,7 @@ void SV_GetChallenge( netadr_t from )
 		challenge->clientChallenge = clientChallenge;
 		challenge->adr = from;
 		challenge->firstTime = svs.time;
-		challenge->firstPing = 0;
+		challenge->firstPing = -1;
 		challenge->connected = qfalse;
 	}
 
@@ -343,6 +343,7 @@ void SV_DirectConnect( netadr_t from ) {
 #endif
 	int qport;
 	int challenge;
+	challenge_t *challengeptr = NULL;
 	char        *password;
 	int startIndex;
 	intptr_t		denied;
@@ -397,6 +398,22 @@ void SV_DirectConnect( netadr_t from ) {
 	challenge = atoi( Info_ValueForKey( userinfo, "challenge" ) );
 	qport = atoi( Info_ValueForKey( userinfo, "qport" ) );
 
+	// WolfOSP: measure the ping at the first answer to the challenge, also when
+	// that answer is ignored below for coming too soon. A client that is back
+	// from a fast web download gets there, and its next try 3 seconds later was
+	// taken for a ping of 3000, which sv_maxPing refuses.
+	if ( !NET_IsLocalAddress( from ) ) {
+		for ( i = 0 ; i < MAX_CHALLENGES ; i++ ) {
+			if ( challenge == svs.challenges[i].challenge && NET_CompareAdr( from, svs.challenges[i].adr ) ) {
+				challengeptr = &svs.challenges[i];
+				if ( challengeptr->firstPing < 0 ) {
+					challengeptr->firstPing = svs.time - challengeptr->pingTime;
+				}
+				break;
+			}
+		}
+	}
+
 	// quick reject
 	for ( i = 0,cl = svs.clients ; i < sv_maxclients->integer ; i++,cl++ ) {
 		if ( NET_CompareBaseAdr( from, cl->netchan.remoteAddress )
@@ -428,25 +445,16 @@ void SV_DirectConnect( netadr_t from ) {
 	if (!NET_IsLocalAddress(from))
 	{
 		int ping;
-		challenge_t *challengeptr;
 
-		for (i=0; i<MAX_CHALLENGES; i++)
-		{
-			if (NET_CompareAdr(from, svs.challenges[i].adr))
-			{
-				if(challenge == svs.challenges[i].challenge)
-					break;
-			}
-		}
-
-		if (i == MAX_CHALLENGES)
+		if (!challengeptr)
 		{
 			NET_OutOfBandPrint( NS_SERVER, from, "print\nNo or bad challenge for your address.\n" );
 			return;
 		}
-	
-		challengeptr = &svs.challenges[i];
-		
+
+		i = challengeptr - svs.challenges;
+		ping = challengeptr->firstPing;
+
 		if(challengeptr->wasrefused)
 		{
 			// Return silently, so that error messages written by the server keep being displayed.
@@ -454,13 +462,6 @@ void SV_DirectConnect( netadr_t from ) {
 		}
 		// force the IP key/value pair so the game can filter based on ip
 		Info_SetValueForKey( userinfo, "ip", NET_AdrToString( from ) );
-
-		if ( svs.challenges[i].firstPing == 0 ) {
-			ping = svs.time - challengeptr->pingTime;
-			svs.challenges[i].firstPing = ping;
-		} else {
-			ping = svs.challenges[i].firstPing;
-		}
 
 		// never reject a LAN client based on ping
 		if ( !Sys_IsLANAddress( from ) ) {
@@ -597,9 +598,6 @@ gotnewcl:
 	}
 
 	SV_UserinfoChanged( newcl );
-
-	// DHM - Nerve :: Clear out firstPing now that client is connected
-	svs.challenges[i].firstPing = 0;
 
 	// send the connect packet to the client
 	NET_OutOfBandPrint(NS_SERVER, from, "connectResponse %d", challenge);
