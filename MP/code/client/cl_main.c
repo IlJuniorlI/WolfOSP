@@ -2556,6 +2556,58 @@ void CL_NextDownload( void ) {
 
 /*
 =================
+CL_ServerOffersDownloads
+=================
+*/
+static qboolean CL_ServerOffersDownloads( void ) {
+	return CL_GameServerSendsFiles() || ( *clc.sv_dlURL && !( clc.sv_allowDownload & DLF_NO_REDIRECT ) );
+}
+
+/*
+=================
+CL_SetMissingFiles
+
+WolfOSP: what the menus add to an error. Their box has room for a few names,
+which the advice must not be pushed out of. Cuts the list short.
+=================
+*/
+static void CL_SetMissingFiles( char *files, const char *advice ) {
+	const int most = 3;
+	int count = 0;
+	char *s, *cut = NULL;
+
+	for ( s = files ; *s ; s++ ) {
+		if ( *s == '\n' && ++count == most - 1 ) {
+			cut = s + 1;
+		}
+	}
+
+	if ( count > most ) {
+		*cut = '\0';
+		Cvar_Set( "com_missingFiles", va( "%sand %d more, named in the console\n\n%s", files, count - ( most - 1 ), advice ) );
+	} else {
+		Cvar_Set( "com_missingFiles", va( "%s\n%s", files, advice ) );
+	}
+}
+
+/*
+=================
+CL_ForgetMissingFiles
+
+Whoever is in the game didn't need the missing files, so a later error isn't
+about them. A pure server turns players away right after the first snapshot,
+which is about them: wait for that.
+=================
+*/
+static void CL_ForgetMissingFiles( void ) {
+	if ( clc.state == CA_ACTIVE && clc.activeTime && cls.realtime - clc.activeTime > 5000 ) {
+		Cvar_Set( "com_missingFiles", "" );
+		clc.activeTime = 0;
+	}
+}
+
+/*
+=================
 CL_InitDownloads
 
 After receiving a valid game state, we valid the cgame and local zip files here
@@ -2564,7 +2616,7 @@ and determine if we need to download them
 */
 void CL_InitDownloads( void ) {
 #ifndef PRE_RELEASE_DEMO
-	char missingfiles[1024];
+	char missingfiles[BIG_INFO_STRING];
 	char *dir = FS_ShiftStr( AUTOUPDATE_DIR, AUTOUPDATE_DIR_SHIFT );
 
 	// with sv_allowDownload 8 the client stays connected during an HTTP
@@ -2587,10 +2639,13 @@ void CL_InitDownloads( void ) {
 			// autodownload is disabled on the client
 			// but it's possible that some referenced files on the server are missing
 			if ( FS_ComparePaks( missingfiles, sizeof( missingfiles ), qfalse ) ) {
-				Cvar_Set( "com_missingFiles", missingfiles );
+				const char *advice = CL_ServerOffersDownloads() ?
+					"Downloads are off in your game. Type /cl_allowDownload 1 in the console, then join again." :
+					"This server offers no downloads: get the files elsewhere.";
+
 				Com_Printf( "\nWARNING: You are missing some files referenced by the server:\n%s"
-							"You might not be able to join the game\n"
-							"Go to the setting menu to turn on autodownload, or get the file elsewhere\n\n", missingfiles );
+							"You might not be able to join the game\n%s\n\n", missingfiles, advice );
+				CL_SetMissingFiles( missingfiles, advice );
 			}
 		}
 		else if ( FS_ComparePaks( clc.downloadList, sizeof( clc.downloadList ), qtrue ) ) {
@@ -3393,6 +3448,8 @@ void CL_Frame( int msec ) {
 	// if we haven't gotten a packet in a long time,
 	// drop the connection
 	CL_CheckTimeout();
+
+	CL_ForgetMissingFiles();
 
 	// answer again for any cvar the server's rules check that changed
 	CL_CvarCheckFrame();

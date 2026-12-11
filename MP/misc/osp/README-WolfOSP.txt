@@ -176,8 +176,9 @@ folder already: you are back at OSP's menu, with the reason:
     1.41's main folder"
 A pure server with another version of OSP, whose files you don't have,
 can't be joined either when automatic downloads are off: the message names
-the files. With cl_allowDownload 1, the default, they are downloaded, if the
-server allows it (sv_allowDownload 1).
+the files and says how to turn downloads on. With cl_allowDownload 1, the
+default, they are downloaded, if the server allows it (sv_allowDownload 1).
+The same goes for maps. Settings taken over from RtCW 1.41 can have it at 0.
 
 A server with OSP 0.9, 0.9.1 or 0.9.3 sends you its osp-bin07, 08 or 09.pk3
 that way, into the home folder's osp/. While it is there, the main menu is

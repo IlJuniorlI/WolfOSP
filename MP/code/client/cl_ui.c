@@ -1176,15 +1176,15 @@ void CL_InitUI( void ) {
 				Com_Error( ERR_DROP, "The menus for this server can't be loaded: %s", refusal );
 			}
 			if ( !Q_stricmp( gamedir, DEFAULT_FSGAME ) ) {
-				// with downloads off, the menu adds the names of the missing paks.
+				// with downloads off, the menu adds the names of the missing paks
+				// and how to turn downloads on (CL_InitDownloads).
 				// Coming from another game folder, this is before CL_InitDownloads
 				// could name or download them: a join from OSP's folder does
-				Com_Error( ERR_DROP, "This server runs another version of OSP, and you don't have its files. %s",
+				Com_Error( ERR_DROP, "This server runs another version of OSP, and you don't have its files.%s",
 					( cl_oldGameSet && Q_stricmp( cl_oldGame, DEFAULT_FSGAME ) ) ?
-					"Type game_restart " DEFAULT_FSGAME " in the console, then join it again to download them" :
+					" Type game_restart " DEFAULT_FSGAME " in the console, then join it again to download them" :
 					( cl_allowDownload->integer & DLF_ENABLE ) ?
-					"Join it again to download them, if the server allows that" :
-					"Turn on automatic downloads (cl_allowDownload 1), then join it again" );
+					" Join it again to download them, if the server allows that" : "" );
 			}
 			Com_Error( ERR_DROP, "This server's game folder is %s, not " DEFAULT_FSGAME ": to join it you need "
 				"RtCW 1.41's main/mp_bin.pk3, which %s", gamedir, FS_StockModulesProblem() );

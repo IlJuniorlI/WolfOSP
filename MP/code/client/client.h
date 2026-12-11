@@ -279,6 +279,7 @@ typedef struct {
 	int donedlSequence;             // the reliable command that asked for a gamestate after a download,
 									// 0 when none is awaited (CL_CheckDonedl)
 	int donedlAckTime;              // cls.realtime the server was first seen to have read it, 0 if not yet
+	int activeTime;                 // cls.realtime of the map's first snapshot, 0 after CL_ForgetMissingFiles
 
 	// demo information
 	char demoName[MAX_QPATH];
