@@ -2344,7 +2344,7 @@ void CL_NextDownload( void ) {
 		char *zippath = FS_BuildOSPath(Cvar_VariableString("fs_homepath"), clc.downloadName, "");
 		zippath[strlen(zippath)-1] = '\0';
 
-		if(!FS_CompareZipChecksum(zippath))
+		if(!FS_CompareZipChecksum(zippath, clc.downloadRemoteName))
 			Com_Error(ERR_DROP, "Incorrect checksum for file: %s", clc.downloadName);
 	}
 
@@ -2376,6 +2376,8 @@ void CL_NextDownload( void ) {
 			s = localName + strlen( localName ); // point at the nul byte
 
 		}
+
+		Q_strncpyz( clc.downloadRemoteName, remoteName, sizeof( clc.downloadRemoteName ) );
 
 #ifdef USE_CURL
 		if(!(cl_allowDownload->integer & DLF_NO_REDIRECT)) {

@@ -3041,14 +3041,15 @@ static void FS_FreePak(pack_t *thepak)
 
 /*
 =================
-FS_GetZipChecksum
+FS_CompareZipChecksum
 
-Compares whether the given pak file matches a referenced checksum
+Is the given pak file the one that the server has under remoteName?
 =================
 */
-qboolean FS_CompareZipChecksum(const char *zipfile)
+qboolean FS_CompareZipChecksum(const char *zipfile, const char *remoteName)
 {
 	pack_t *thepak;
+	searchpath_t *sp;
 	int index, checksum;
 	
 	thepak = FS_LoadZipFile(zipfile, "");
@@ -3059,9 +3060,18 @@ qboolean FS_CompareZipChecksum(const char *zipfile)
 	checksum = thepak->checksum;
 	FS_FreePak(thepak);
 	
+	// WolfOSP: one that we have already leaves the file still missing, and it
+	// would be downloaded again without end
+	for(sp = fs_searchpaths; sp; sp = sp->next)
+	{
+		if(sp->pack && sp->pack->checksum == checksum)
+			return qfalse;
+	}
+
 	for(index = 0; index < fs_numServerReferencedPaks; index++)
 	{
-		if(checksum == fs_serverReferencedPaks[index])
+		if(checksum == fs_serverReferencedPaks[index]
+			&& !strcmp(va("%s.pk3", fs_serverReferencedPakNames[index]), remoteName))
 			return qtrue;
 	}
 	

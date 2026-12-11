@@ -259,6 +259,7 @@ typedef struct {
 	fileHandle_t download;
 	char downloadTempName[MAX_OSPATH];
 	char downloadName[MAX_OSPATH];
+	char downloadRemoteName[MAX_OSPATH];        // the server's name for it
 #ifdef USE_CURL
 	qboolean	cURLEnabled;
 	qboolean	cURLUsed;

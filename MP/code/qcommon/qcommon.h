@@ -740,7 +740,7 @@ const char *FS_StockModulesProblem( void );
 qboolean FS_RefuseUnloadedDll( void *startSearch, const char *name, const char *dllPath );
 
 char   *FS_BuildOSPath( const char *base, const char *game, const char *qpath );
-qboolean FS_CompareZipChecksum(const char *zipfile);
+qboolean FS_CompareZipChecksum(const char *zipfile, const char *remoteName);
 
 int		FS_LoadStack( void );
 
