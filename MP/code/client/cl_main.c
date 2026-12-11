@@ -1784,6 +1784,24 @@ void CL_Disconnect_f( void ) {
 }
 
 
+#ifdef USE_CURL
+// WolfOSP: what the server's web site couldn't send, so that the game server is
+// asked for it. Kept outside clc, since a web download ends the connection.
+static char webMissing[MAX_INFO_STRING];        // "@file@" for each, in the server's names
+static qboolean webDown;                        // the site didn't answer: ask it for no file
+static qboolean webRejoin;                      // the next connect is the one after a web download
+
+/*
+=================
+CL_ForgetWebFailures
+=================
+*/
+static void CL_ForgetWebFailures( void ) {
+	webMissing[0] = 0;
+	webDown = qfalse;
+}
+#endif
+
 /*
 ================
 CL_Reconnect_f
@@ -1827,6 +1845,14 @@ void CL_Connect_f( void ) {
 		
 		Q_strncpyz( server, Cmd_Argv(2), sizeof( server ) );
 	}
+
+#ifdef USE_CURL
+	// a join of the player's own tries the web site again
+	if ( !webRejoin ) {
+		CL_ForgetWebFailures();
+	}
+	webRejoin = qfalse;
+#endif
 
 	// save arguments for reconnect
 	Q_strncpyz( cl_reconnectArgs, Cmd_Args(), sizeof( cl_reconnectArgs ) );
@@ -2243,6 +2269,7 @@ void CL_DownloadsComplete( void ) {
 				clc.downloadRestart = qfalse;
 			}
 			clc.cURLDisconnected = qfalse;
+			webRejoin = qtrue;
 			CL_Reconnect_f();
 			return;
 		}
@@ -2264,6 +2291,10 @@ void CL_DownloadsComplete( void ) {
 		// so we don't want to load stuff yet
 		return;
 	}
+
+#ifdef USE_CURL
+	CL_ForgetWebFailures();
+#endif
 
 	// let the client game init and load data
 	clc.state = CA_LOADING;
@@ -2329,6 +2360,92 @@ void CL_BeginDownload( const char *localName, const char *remoteName ) {
 
 /*
 =================
+CL_DownloadPath
+
+The full path of a downloaded file, whose name starts with its game folder
+=================
+*/
+static const char *CL_DownloadPath( const char *name ) {
+	char *path = FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), name, "" );
+
+	path[strlen( path ) - 1] = '\0';
+
+	return path;
+}
+
+/*
+=================
+CL_DownloadIsGood
+
+Is this file in the home folder the one we asked for?
+=================
+*/
+qboolean CL_DownloadIsGood( const char *localName ) {
+	return FS_CompareZipChecksum( CL_DownloadPath( localName ), clc.downloadRemoteName );
+}
+
+/*
+=================
+CL_GameServerSendsFiles
+=================
+*/
+static qboolean CL_GameServerSendsFiles( void ) {
+	return ( clc.sv_allowDownload & DLF_ENABLE ) && !( clc.sv_allowDownload & DLF_NO_UDP );
+}
+
+#ifdef USE_CURL
+/*
+=================
+CL_WebLacks
+=================
+*/
+static qboolean CL_WebLacks( const char *remoteName ) {
+	return webDown || strstr( webMissing, va( "@%s@", remoteName ) );
+}
+
+/*
+=================
+CL_WebDownloadFailed
+
+Goes on from the game server when the web site can't send a file. False when
+the game server doesn't send files either, or the player wants none from it.
+=================
+*/
+qboolean CL_WebDownloadFailed( const char *reason, qboolean siteDown ) {
+	char localName[MAX_OSPATH], remoteName[MAX_OSPATH];
+
+	if ( autoupdateStarted || ( cl_allowDownload->integer & DLF_NO_UDP ) || !CL_GameServerSendsFiles() ) {
+		return qfalse;
+	}
+
+	Q_strncpyz( localName, clc.downloadName, sizeof( localName ) );
+	Q_strncpyz( remoteName, clc.downloadRemoteName, sizeof( remoteName ) );
+
+	Com_Printf( S_COLOR_YELLOW "WARNING: the server's download site can't send %s (%s). The game server will.\n", remoteName, reason );
+
+	// nothing is left of the file that failed
+	FS_Remove( CL_DownloadPath( clc.downloadTempName ) );
+
+	if ( siteDown || strlen( webMissing ) + strlen( remoteName ) + 3 > sizeof( webMissing ) ) {
+		webDown = qtrue;
+	} else {
+		Q_strcat( webMissing, sizeof( webMissing ), va( "@%s@", remoteName ) );
+	}
+
+	if ( clc.cURLDisconnected ) {
+		// get the rest, then join again: that asks for this one again
+		*clc.downloadTempName = *clc.downloadName = 0;
+		CL_NextDownload();
+	} else {
+		CL_BeginDownload( localName, remoteName );
+	}
+
+	return qtrue;
+}
+#endif
+
+/*
+=================
 CL_NextDownload
 
 A download completed or failed
@@ -2341,10 +2458,7 @@ void CL_NextDownload( void ) {
 
 	// A download has finished, check whether this matches a referenced checksum
 	if( *clc.downloadName && !autoupdateStarted ) {
-		char *zippath = FS_BuildOSPath(Cvar_VariableString("fs_homepath"), clc.downloadName, "");
-		zippath[strlen(zippath)-1] = '\0';
-
-		if(!FS_CompareZipChecksum(zippath, clc.downloadRemoteName))
+		if(!CL_DownloadIsGood(clc.downloadName))
 			Com_Error(ERR_DROP, "Incorrect checksum for file: %s", clc.downloadName);
 	}
 
@@ -2380,7 +2494,15 @@ void CL_NextDownload( void ) {
 		Q_strncpyz( clc.downloadRemoteName, remoteName, sizeof( clc.downloadRemoteName ) );
 
 #ifdef USE_CURL
-		if(!(cl_allowDownload->integer & DLF_NO_REDIRECT)) {
+		if(CL_WebLacks(remoteName)) {
+			if(clc.cURLDisconnected) {
+				// the game server sends it once we are back there
+				memmove( clc.downloadList, s, strlen( s ) + 1 );
+				CL_NextDownload();
+				return;
+			}
+		}
+		else if(!(cl_allowDownload->integer & DLF_NO_REDIRECT)) {
 			if(clc.sv_allowDownload & DLF_NO_REDIRECT) {
 				Com_Printf("WARNING: server does not "
 					"allow download redirection "

@@ -354,6 +354,8 @@ this value.  For example, if you have sv_dlURL set to
 missing "test.pk3", it will attempt to download from the URL
 "http://yoursite.org/main/test.pk3"
 
+Put every custom pk3 of the server there, also those in its OSP folder. A file that the site doesn't have, or has in another version, comes from the game server instead, as does every file when the site doesn't answer: slower, and only with sv_allowDownload's 1 set and its 4 not. Players who still use WolfOSP 1.0.1 or older, or iortcw, can't join then.
+
 * sv_allowDownload's value is now a bitmask made up of the following flags:
 
 	1 - ENABLE

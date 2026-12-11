@@ -299,6 +299,13 @@ void CL_cURL_BeginDownload( const char *localName, const char *remoteURL )
 	qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_FAILONERROR, 1);
 	qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_FOLLOWLOCATION, 1);
 	qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_MAXREDIRS, 5);
+	// WolfOSP: the game server can send the file too, so don't wait minutes
+	// for a site that can't be reached, nor forever for one that went silent.
+	// Not less than 30: libcurl would wait here for its lookup of a name whose
+	// DNS servers don't answer, which takes up to that long, and freeze the game
+	qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_CONNECTTIMEOUT, 30);
+	qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_LOW_SPEED_LIMIT, 1);
+	qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_LOW_SPEED_TIME, 30);
 	qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_PROTOCOLS,
 		CURLPROTO_HTTP | CURLPROTO_HTTPS | CURLPROTO_FTP | CURLPROTO_FTPS);
 	qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_BUFFERSIZE, CURL_MAX_READ_SIZE);
@@ -335,6 +342,8 @@ void CL_cURL_PerformDownload(void)
 	CURLMsg *msg;
 	int c;
 	int i = 0;
+	long code = 0;
+	char reason[MAX_STRING_CHARS];
 
 	res = qcurl_multi_perform(clc.downloadCURLM, &c);
 	while(res == CURLM_CALL_MULTI_PERFORM && i < 100) {
@@ -349,19 +358,29 @@ void CL_cURL_PerformDownload(void)
 	}
 	FS_FCloseFile(clc.download);
 	clc.download = 0;
-	if(msg->msg == CURLMSG_DONE && msg->data.result == CURLE_OK) {
-		FS_SV_Rename(clc.downloadTempName, clc.downloadName, qfalse);
-		clc.downloadRestart = qtrue;
-	}
-	else {
-		long code;
+	qcurl_easy_getinfo(msg->easy_handle, CURLINFO_RESPONSE_CODE, &code);
+	*reason = 0;
+	if(msg->msg != CURLMSG_DONE || msg->data.result != CURLE_OK)
+		Com_sprintf(reason, sizeof(reason), "%s Code: %ld",
+			qcurl_easy_strerror(msg->data.result), code);
+	// WolfOSP: some sites answer with a page that says "not found", and
+	// others have another version of the file
+	else if(!CL_DownloadIsGood(clc.downloadTempName))
+		Q_strncpyz(reason, "not the server's version of the file", sizeof(reason));
 
-		qcurl_easy_getinfo(msg->easy_handle, CURLINFO_RESPONSE_CODE,
-			&code);	
-		Com_Error(ERR_DROP, "Download Error: %s Code: %ld URL: %s",
-			qcurl_easy_strerror(msg->data.result),
-			code, clc.downloadURL);
+	// CL_Frame would go on with it while the game server sends a file
+	CL_cURL_Cleanup();
+
+	if(*reason) {
+		// no code: the site didn't answer at all
+		if(!CL_WebDownloadFailed(reason, !code))
+			Com_Error(ERR_DROP, "Download Error: %s URL: %s",
+				reason, clc.downloadURL);
+		return;
 	}
+
+	FS_SV_Rename(clc.downloadTempName, clc.downloadName, qfalse);
+	clc.downloadRestart = qtrue;
 
 	CL_NextDownload();
 }

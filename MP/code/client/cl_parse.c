@@ -646,13 +646,15 @@ CL_ParseServerInfo
 */
 static void CL_ParseServerInfo(void)
 {
-	const char *serverInfo;
+	const char *serverInfo, *allowDownload;
 
 	serverInfo = cl.gameState.stringData
 		+ cl.gameState.stringOffsets[ CS_SERVERINFO ];
 
-	clc.sv_allowDownload = atoi(Info_ValueForKey(serverInfo,
-		"sv_allowDownload"));
+	// WolfOSP: servers before 1.0.1, and iortcw's, don't tell. Their default is
+	// on, and when it is off they say so if we ask for a file
+	allowDownload = Info_ValueForKey(serverInfo, "sv_allowDownload");
+	clc.sv_allowDownload = *allowDownload ? atoi(allowDownload) : DLF_ENABLE;
 	Q_strncpyz(clc.sv_dlURL,
 		Info_ValueForKey(serverInfo, "sv_dlURL"),
 		sizeof(clc.sv_dlURL));
@@ -785,11 +787,20 @@ void CL_ParseDownload( msg_t *msg ) {
 	int size;
 	unsigned char data[MAX_MSGLEN];
 	uint16_t block;
+	qboolean wanted = *clc.downloadTempName != 0;
+
+#ifdef USE_CURL
+	// WolfOSP: the file we wait for comes from the web. This one we asked for
+	// before the map changed
+	if ( clc.downloadCURLM ) {
+		wanted = qfalse;
+	}
+#endif
 
 	// read the data
 	block = MSG_ReadShort( msg );
 
-	if (!*clc.downloadTempName) {
+	if (!wanted) {
 		Com_Printf("Server sending download, but no download was requested\n");
 		CL_AddReliableCommand("stopdl", qfalse);
 
