@@ -82,8 +82,8 @@ the 32-bit libraries. On Debian or Ubuntu, for example:
                                                      HTTP; on Ubuntu 24.04
                                                      libcurl4t64:i386)
 
-To upgrade from 1.0, unzip the new zip over the old folder. Players keep
-their settings, which are in the home folder. The zip brings its own
+To upgrade from 1.0 or 1.0.1, unzip this zip over the old folder. Players
+keep their settings, which are in the home folder. The zip brings its own
 osp/wolfosp-server.cfg, OSP sample configs and start scripts: if you changed
 them, save yours first, or keep your configs in the server's home folder
 (4.), where no zip replaces them.
