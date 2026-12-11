@@ -89,7 +89,8 @@ them, save yours first, or keep your configs in the server's home folder
 (4.), where no zip replaces them.
 
 OSP 0.9.4's osp-bin10.pk3 replaces osp-bin09.pk3. On a server, delete
-osp/osp-bin09.pk3; a player can leave it there.
+osp/osp-bin09.pk3 (also in its home folder), or players are asked for it
+too: the console names it when a map starts. A player can leave it there.
 
 With its default renderer 1.0 ignored r_ext_compressed_textures, and
 settings taken over from RtCW 1.41 have it on. If dark walls or the menus

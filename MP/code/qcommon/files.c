@@ -4797,6 +4797,52 @@ const char *FS_ReferencedPakNames( void ) {
 	return info;
 }
 
+/*
+=====================
+FS_OspBinVersion
+
+The number in an osp-binXX.pk3's name, 0 for any other pk3
+=====================
+*/
+static int FS_OspBinVersion( const pack_t *pack ) {
+	static const char prefix[] = "osp-bin";
+
+	if ( !pack || Q_stricmp( pack->pakGamename, fs_gamedir ) || Q_stricmpn( pack->pakBasename, prefix, strlen( prefix ) ) ) {
+		return 0;
+	}
+
+	return atoi( pack->pakBasename + strlen( prefix ) );
+}
+
+/*
+=====================
+FS_WarnOldOspPaks
+
+WolfOSP: each OSP brings its osp-bin under a new name, so an upgrade leaves
+the last one in the folder. Every pk3 there goes to the clients as needed
+(FS_ReferencedPakNames), so players are told that they miss the old one too,
+and may not get in when they can't download it. Names the old ones.
+=====================
+*/
+void FS_WarnOldOspPaks( void ) {
+	searchpath_t *search;
+	int newest = 0;
+
+	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		newest = MAX( newest, FS_OspBinVersion( search->pack ) );
+	}
+
+	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		int version = FS_OspBinVersion( search->pack );
+
+		if ( version && version < newest ) {
+			Com_Printf( S_COLOR_YELLOW "WARNING: %s is from an older OSP than osp-bin%02d.pk3. Players are asked for it too, "
+				"and may not get in without it. Delete it and start the server again.\n",
+				search->pack->pakFilename, newest );
+		}
+	}
+}
+
 
 /*
 =====================
