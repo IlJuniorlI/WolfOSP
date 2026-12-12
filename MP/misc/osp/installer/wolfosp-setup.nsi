@@ -948,14 +948,20 @@ Function ReportPage
     ${Else}
       !insertmacro AppendText $CfgReportText "$R4$\r$\n"
     ${EndIf}
-    ${If} $R5 == 1
-    ${AndIf} $CfgMode == file
-      !insertmacro AppendText $CfgReportText "$\r$\nYour WolfOSP settings there now ($HomeCfg) can't be used either.$\r$\n"
-    ${EndIf}
-    ${If} $CfgUse == keep
-      !insertmacro AppendText $CfgReportText "$\r$\n________ Instead: your WolfOSP settings ($HomeCfg), checked ________$\r$\n$\r$\n"
+    ${If} $CfgResult == 2
+      ; nothing could be checked (the helper didn't run): no "instead",
+      ; only what it answered
+      !insertmacro AppendText $CfgReportText "$\r$\n"
     ${Else}
-      !insertmacro AppendText $CfgReportText "$\r$\n________ Instead: WolfOSP's settings for a new player ________$\r$\n$\r$\n"
+      ${If} $R5 == 1
+      ${AndIf} $CfgMode == file
+        !insertmacro AppendText $CfgReportText "$\r$\nYour WolfOSP settings there now ($HomeCfg) can't be used either.$\r$\n"
+      ${EndIf}
+      ${If} $CfgUse == keep
+        !insertmacro AppendText $CfgReportText "$\r$\n________ Instead: your WolfOSP settings ($HomeCfg), checked ________$\r$\n$\r$\n"
+      ${Else}
+        !insertmacro AppendText $CfgReportText "$\r$\n________ Instead: WolfOSP's settings for a new player ________$\r$\n$\r$\n"
+      ${EndIf}
     ${EndIf}
   ${EndIf}
   ${If} $R2 == ""
@@ -1000,7 +1006,11 @@ Function CfgCheckRun
   ${If} $CfgResult != 0
   ${AndIf} $CfgResult != 1
   ${AndIf} $CfgResult != 2
-    StrCpy $R2 "$CfgIn could not be checked (this setup's helper answered $CfgResult): it is not used."
+    ${If} $CfgIn == "$PLUGINSDIR\newplayer.cfg"
+      StrCpy $R2 "WolfOSP's settings for a new player could not be checked (this setup's helper answered $CfgResult): no config is written."
+    ${Else}
+      StrCpy $R2 "$CfgIn could not be checked (this setup's helper answered $CfgResult): it is not used."
+    ${EndIf}
     StrCpy $CfgResult 2
   ${EndIf}
 FunctionEnd
