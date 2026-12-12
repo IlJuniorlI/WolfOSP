@@ -302,6 +302,45 @@ Function .onInit
   StrCpy $PacksProbed 0
 FunctionEnd
 
+; a folder WolfOSP's uninstaller left: only main, with only pak files in it
+; (RtCW's that this setup didn't copy, which it keeps). $3: 1 so, else 0
+Function IsLeftFolder
+  StrCpy $3 0
+  FindFirst $1 $2 "$INSTDIR\*"
+  ${DoWhile} $2 != ""
+    ${If} $2 != "."
+    ${AndIf} $2 != ".."
+    ${AndIf} $2 != "main"
+      FindClose $1
+      Return
+    ${EndIf}
+    FindNext $1 $2
+  ${Loop}
+  ${If} $1 != ""
+    FindClose $1
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\main\*.*"	; (a folder, not a file)
+    Return
+  ${EndIf}
+  FindFirst $1 $2 "$INSTDIR\main\*"
+  ${DoWhile} $2 != ""
+    StrCpy $4 $2 "" -4
+    ${If} $2 != "."
+    ${AndIf} $2 != ".."
+    ${If} $4 != ".pk3"
+    ${OrIf} ${FileExists} "$INSTDIR\main\$2\*.*"
+      FindClose $1
+      Return
+    ${EndIf}
+    ${EndIf}
+    FindNext $1 $2
+  ${Loop}
+  ${If} $1 != ""
+    FindClose $1
+  ${EndIf}
+  StrCpy $3 1
+FunctionEnd
+
 Function DirLeave
   ; a folder of its own, or an earlier WolfOSP's: in one with other files
   ; (RtCW's, iortcw's, a mod's) the setup would replace theirs of the same
@@ -326,10 +365,18 @@ Function DirLeave
     Abort
   ${EndIf}
   ; (an earlier WolfOSP: its game, or the uninstaller this setup writes
-  ; before the files, there when an install stopped before the game came)
+  ; before the files, there when an install stopped before the game came,
+  ; or what its uninstaller left)
+  StrCpy $3 0
   ${If} $0 = 1
   ${AndIfNot} ${FileExists} "$INSTDIR\WolfOSP.x86.exe"
   ${AndIfNot} ${FileExists} "$INSTDIR\Uninstall WolfOSP.exe"
+    Call IsLeftFolder
+  ${EndIf}
+  ${If} $0 = 1
+  ${AndIfNot} ${FileExists} "$INSTDIR\WolfOSP.x86.exe"
+  ${AndIfNot} ${FileExists} "$INSTDIR\Uninstall WolfOSP.exe"
+  ${AndIf} $3 = 0
     MessageBox MB_ICONEXCLAMATION|MB_OK "$INSTDIR has other files in it (RtCW's, for example). Choose a new or empty folder, or the folder of an earlier WolfOSP: this setup would replace files of the same name there, and its uninstaller would remove them."
     Abort
   ${EndIf}
