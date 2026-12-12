@@ -2285,6 +2285,9 @@ static void Cfg_Split( cfg_t *c, int *unclosedStar ) {
 				break;
 			}
 		}
+		if ( i >= n && !inStar ) {
+			inSlash = 0;	// the line end Cbuf_InsertText puts after the file ends a // comment
+		}
 		if ( c->ncmd == cap ) {
 			cap = cap ? cap * 2 : 256;
 			c->cmd = realloc( c->cmd, cap * sizeof( *c->cmd ) );
