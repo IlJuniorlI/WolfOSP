@@ -82,6 +82,9 @@ static void *GPA(char *str)
 }
 #endif /* USE_CURL_DLOPEN */
 
+// WolfOSP: a download used libcurl: it stays loaded (CL_cURL_Shutdown)
+static qboolean cURLKeepLoaded = qfalse;
+
 /*
 =================
 CL_cURL_Init
@@ -150,6 +153,13 @@ void CL_cURL_Shutdown( void )
 {
 	CL_cURL_Cleanup();
 #ifdef USE_CURL_DLOPEN
+	// WolfOSP: not once a download used it: a thread of a name lookup it gave
+	// up on may still run in its code, and unloaded, it crashed the game when
+	// the lookup ended (libcurl 7.38 to 7.60 leave such a thread to end on
+	// its own). The next download uses it as it is; a new cl_cURLLib takes
+	// effect at the next start.
+	if(cURLKeepLoaded)
+		return;
 	if(cURLLib)
 	{
 		Sys_UnloadLibrary(cURLLib);
@@ -317,6 +327,7 @@ void CL_cURL_BeginDownload( const char *localName, const char *remoteURL )
 			"failed");
 		return;
 	}
+	cURLKeepLoaded = qtrue;	// WolfOSP: see CL_cURL_Shutdown
 	result = qcurl_multi_add_handle(clc.downloadCURLM, clc.downloadCURL);
 	if(result != CURLM_OK) {
 		qcurl_easy_cleanup(clc.downloadCURL);
