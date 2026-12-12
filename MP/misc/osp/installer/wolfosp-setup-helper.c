@@ -1701,11 +1701,11 @@ static int Fetch_Begin( void *ctx, int status, int64_t length, int64_t rangeStar
 		if ( f->done > 0 ) {
 			fclose( f->out );
 			f->out = U_Open( f->part, "wb" );
+			f->done = 0;
 			if ( !f->out ) {
 				snprintf( f->err, sizeof( f->err ), "can't write %s", f->part );
 				return -1;
 			}
-			f->done = 0;
 		}
 		total = length;
 	} else {
@@ -1792,7 +1792,9 @@ static int Cmd_Fetch( const char *url, const char *key, const char *dest ) {
 		if ( f.err[0] || !strncmp( err, "the server answered", 19 ) || !strncmp( err, "the file could not", 18 ) ||
 		     strstr( err, "not an https" ) || ( f.done == before && ++tries >= 3 ) ) {
 			Say( "  %s: %s\n", f.name, f.err[0] ? f.err : err );
-			fclose( f.out );
+			if ( f.out ) {
+				fclose( f.out );
+			}
 			U_Remove( part );
 			return 2;
 		}
