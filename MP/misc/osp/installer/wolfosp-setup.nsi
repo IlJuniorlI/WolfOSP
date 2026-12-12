@@ -579,6 +579,16 @@ Function CfgPage
   StrCpy $R9 $CfgFile
   Call AddCfgCandidate
   ${If} $RetailDir != ""
+    ; a CD version in Program Files wrote its configs into the VirtualStore
+    ; (Windows' file virtualisation for old programs), so those first
+    StrCpy $0 $RetailDir 2 1
+    ${If} $0 == ":\"
+      StrCpy $1 $RetailDir "" 3
+      StrCpy $R9 "$LOCALAPPDATA\VirtualStore\$1\osp\wolfconfig_mp.cfg"
+      Call AddCfgCandidate
+      StrCpy $R9 "$LOCALAPPDATA\VirtualStore\$1\Main\wolfconfig_mp.cfg"
+      Call AddCfgCandidate
+    ${EndIf}
     StrCpy $R9 "$RetailDir\osp\wolfconfig_mp.cfg"
     Call AddCfgCandidate
     StrCpy $R9 "$RetailDir\Main\wolfconfig_mp.cfg"
