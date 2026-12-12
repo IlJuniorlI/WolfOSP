@@ -272,6 +272,24 @@ Function DirLeave
   ; (RtCW's, iortcw's, a mod's) the setup would replace theirs of the same
   ; name (SDL2.dll, osp\...), and the uninstaller remove them
   ${DirState} "$INSTDIR" $0	; 0 empty, 1 not empty, -1 no folder
+  ; nor RtCW's or iortcw's own folder, which may hold a WolfOSP unzipped
+  ; into it (README 2.): iortcw's renderers have WolfOSP's names, and the
+  ; osp folder may be a server's or stock OSP's
+  StrCpy $2 ""
+  ${If} $0 = 1
+    FindFirst $1 $2 "$INSTDIR\iowolf*.exe"	; ioWolfMP, ioWolfSP, ioWolfDED ("" none)
+    ${If} $1 != ""
+      FindClose $1
+    ${EndIf}
+    ${If} ${FileExists} "$INSTDIR\WolfMP.exe"
+    ${OrIf} ${FileExists} "$INSTDIR\WolfSP.exe"
+      StrCpy $2 RtCW
+    ${EndIf}
+  ${EndIf}
+  ${If} $2 != ""
+    MessageBox MB_ICONEXCLAMATION|MB_OK "$INSTDIR is RtCW's or iortcw's own folder. Choose a new or empty folder: this setup copies RtCW's pak files from there on a later page, and its uninstaller would remove files of the same name that RtCW or iortcw use (SDL2.dll, the renderers, osp\...)."
+    Abort
+  ${EndIf}
   ${If} $0 = 1
   ${AndIfNot} ${FileExists} "$INSTDIR\WolfOSP.x86.exe"
     MessageBox MB_ICONEXCLAMATION|MB_OK "$INSTDIR has other files in it (RtCW's, for example). Choose a new or empty folder, or the folder of an earlier WolfOSP: this setup would replace files of the same name there, and its uninstaller would remove them."
