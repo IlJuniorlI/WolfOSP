@@ -50,6 +50,7 @@ for t in makensis i686-w64-mingw32-gcc python3; do
 	command -v $t > /dev/null || die "$t is needed"
 done
 makensis -VERSION | grep -q '^v3\.' || die "makensis is not NSIS 3 ($(makensis -VERSION))"
+locale -a 2>/dev/null | grep -qix 'c\.utf-\?8' || die "no C.UTF-8 locale, which makensis needs for names outside ASCII"
 
 VERSION=$(sed -n 's/^WOLFOSP_VERSION *= *//p' "$MP/wolfosp-version.mk")
 DATE=$(sed -n 's/^WOLFOSP_DATE *= *//p' "$MP/wolfosp-version.mk")
@@ -295,7 +296,8 @@ done
 # --- the installer: every file in it dated as the release, so that each
 # build makes the same installer (NSIS keeps the files' times)
 find "$WORK" -type f -exec touch -d "$DATE 12:00" {} +
-makensis -V2 -WX -NOCD -INPUTCHARSET UTF8 \
+# (in a UTF-8 locale: under C, makensis crashes on a name outside ASCII)
+LC_ALL=C.UTF-8 makensis -V2 -WX -NOCD -INPUTCHARSET UTF8 \
 	"-DVERSION=$VERSION" "-DVIVERSION=$VIVERSION" "-DDATE=$DATE" \
 	"-DSTAGE=$STAGE" "-DWORK=$WORK" "-DOUTFILE=$OUTEXE" "-DPACK_URL=$PACK_URL" \
 	"-DICON=$MP/misc/wolf.ico" \
