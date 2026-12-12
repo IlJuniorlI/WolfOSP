@@ -3779,6 +3779,42 @@ static int VerbFlag( const ccmd_t *cmd ) {
 	return w[3] == 'a' ? 1 : w[3] == 's' ? 2 : w[3] == 'u' ? 4 : 0;
 }
 
+// the line before which the settings this setup adds go: that of the first
+// wait that waits and stays (Cmd_Wait_f: what follows it runs after
+// autoexec.cfg or once the game is up, too late for a latched setting such
+// as r_ext_compressed_textures), back to where no command goes on from the
+// line before (a /* comment over lines); c->nlines when there is none, at
+// the end. Nothing else in the file sets them (Cfg_SetTo)
+static int Cfg_AddedAt( const cfg_t *c ) {
+	int i, line;
+
+	for ( i = 0; i < c->ncmd; i++ ) {
+		const ccmd_t *cmd = &c->cmd[i];
+
+		if ( !cmd->drop && StrCaseEq( cmd->tok[0], "wait" ) && ( cmd->ntok != 2 || atoi( cmd->tok[1] ) != 0 ) ) {
+			break;
+		}
+	}
+	if ( i == c->ncmd ) {
+		return c->nlines;
+	}
+	line = Cfg_LineOf( c, c->cmd[i].start );
+	while ( line > 0 && c->endIn[line - 1] ) {
+		line--;
+	}
+	return line;
+}
+
+static void Cfg_WriteAdded( text_t *out, const char *eol ) {
+	int i;
+
+	for ( i = 0; i < numSets; i++ ) {
+		if ( sets[i].cmd == -2 ) {
+			T_Printf( out, "seta %s \"%s\"%s", sets[i].name, sets[i].value, eol );
+		}
+	}
+}
+
 // a line's end in the copy: EOL, but as the file has it inside a command
 // (a /* comment over lines), which Windows' line ends would make longer:
 // past what WolfOSP reads of a command, its rest would run
@@ -3858,13 +3894,32 @@ static void WList_OfText( wlist_t *l, const char *s, int len, int which, text_t 
 // 0 when WolfOSP runs of the copy OUT what it should, word for word: the
 // commands kept, the changed ones as changed, and the settings added; else
 // 1, and in SHOWN the copy's first command that is not so (or its end)
+static void WList_AddAdded( wlist_t *l ) {
+	int i;
+
+	for ( i = 0; i < numSets; i++ ) {
+		if ( sets[i].cmd == -2 ) {
+			char *tok[3];
+
+			tok[0] = "seta";
+			tok[1] = sets[i].name;
+			tok[2] = sets[i].value;
+			WList_Add( l, tok, 3 );
+		}
+	}
+}
+
 static int Cfg_Verify( const cfg_t *c, const text_t *out, text_t *shown ) {
 	wlist_t want = { 0 }, got = { 0 };
-	int i, differ;
+	int i, differ, addedAt = Cfg_AddedAt( c ), added = 0;
 
 	for ( i = 0; i < c->ncmd; i++ ) {
 		const ccmd_t *cmd = &c->cmd[i];
 
+		if ( !added && addedAt < c->nlines && cmd->start >= c->lineStart[addedAt] ) {
+			WList_AddAdded( &want );
+			added = 1;
+		}
 		if ( cmd->drop ) {
 			continue;
 		}
@@ -3874,15 +3929,8 @@ static int Cfg_Verify( const cfg_t *c, const text_t *out, text_t *shown ) {
 			WList_Add( &want, cmd->tok, cmd->ntok );
 		}
 	}
-	for ( i = 0; i < numSets; i++ ) {
-		if ( sets[i].cmd == -2 ) {
-			char *tok[3];
-
-			tok[0] = "seta";
-			tok[1] = sets[i].name;
-			tok[2] = sets[i].value;
-			WList_Add( &want, tok, 3 );
-		}
+	if ( !added ) {
+		WList_AddAdded( &want );
 	}
 	WList_OfText( &got, out->s ? out->s : "", (int)out->len, -1, NULL );
 	for ( i = 0; i < want.n && i < got.n && !strcmp( want.cmd[i], got.cmd[i] ); i++ ) {
@@ -3904,7 +3952,7 @@ static int Cfg_Verify( const cfg_t *c, const text_t *out, text_t *shown ) {
 }
 
 static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
-	int line, i, ci = 0, from = 0, edited = 0, hasCmd = 0, keep = 0;
+	int line, i, ci = 0, from = 0, edited = 0, hasCmd = 0, keep = 0, addedAt;
 	text_t t = { 0 };
 
 	if ( compact ) {
@@ -3939,8 +3987,13 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 			cmd->drop = 1;
 		}
 	}
+	addedAt = Cfg_AddedAt( c );	// (after compact's choice: a wait is no setting)
 	for ( line = 0; line < c->nlines; line++ ) {
 		int ls = c->lineStart[line], le = line + 1 < c->nlines ? c->lineStart[line + 1] : c->len, lend = le;
+
+		if ( line == addedAt ) {
+			Cfg_WriteAdded( out, eol );
+		}
 
 		while ( lend > ls && ( c->s[lend - 1] == '\n' || c->s[lend - 1] == '\r' ) ) {
 			lend--;
@@ -4012,10 +4065,8 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 		edited = hasCmd = keep = 0;
 		from = le;
 	}
-	for ( i = 0; i < numSets; i++ ) {
-		if ( sets[i].cmd == -2 ) {
-			T_Printf( out, "seta %s \"%s\"%s", sets[i].name, sets[i].value, eol );
-		}
+	if ( addedAt == c->nlines ) {
+		Cfg_WriteAdded( out, eol );
 	}
 }
 
