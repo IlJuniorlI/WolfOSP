@@ -114,6 +114,18 @@ Makefile.local:
 
 The defaults for these variables differ depending on the target platform.
 
+##### Bundled libraries
+
+USE_INTERNAL_* and USE_LOCAL_HEADERS build these from code/, each folder with its licence:
+
+  * zlib 1.4 (with its minizip), code/zlib-1.4
+  * libjpeg-turbo 3.2.1, without its SIMD code, code/libjpeg-turbo-3.2.1
+  * libogg 1.3.6, libvorbis 1.3.7, opus 1.6.1, opusfile 0.12
+  * FreeType 2.15.0, code/freetype-2.15.0
+  * headers of curl 8.24.0 (code/curl-8.24.0), SDL 2.32.10 (code/SDL2) and OpenAL Soft 1.24.3 (code/AL)
+
+code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (OpenAL32.dll, which the game loads at run time) and static libcurl 8.24.0 the Windows build uses, and code/libs/linux32 the SDL 2.32.10 the Linux i386 build links with; code/libs/README.txt says how each was built. The win64, linux64 and macosx folders still hold iortcw's older libraries.
+
 
 ### Console
 
