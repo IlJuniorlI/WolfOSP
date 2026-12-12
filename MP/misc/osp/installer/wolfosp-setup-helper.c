@@ -49,7 +49,7 @@ never installed.
         removes what is listed, and only that). RtCW 1.41's file in MAIN
         is never replaced. Exit
         status: 0 all copied or there, 1 some missing or of no use, 2 some
-        could not be copied.
+        could not be copied, 3 no RtCW files in DIR (none copied).
     cfgcheck IN OUT REPORT [--compress] [--hdsound] [--rules SERVER.cfg]...
              [--cvars LIST] [--removed LIST]
         Checks a player's config (wolfconfig_mp.cfg) for WolfOSP and writes
@@ -1135,7 +1135,7 @@ static int Cmd_RetailCopy( const char *dir, const char *destMain, const char *li
 	if ( !main ) {
 		Say( "No RtCW pak files in the folder chosen: none copied.\n" );
 		WriteAll( listPath, "", 0 );
-		return 1;
+		return 3;
 	}
 	if ( U_Kind( destMain ) != 1 ) {
 		Die( "no folder %s", destMain );

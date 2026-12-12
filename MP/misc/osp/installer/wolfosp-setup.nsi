@@ -753,6 +753,12 @@ Section "WolfOSP" SecMain
     ${EndIf}
     ${If} $0 == 2
       MessageBox MB_ICONEXCLAMATION|MB_OK "Some of RtCW's pak files could not be copied: the list of what was done says which. Copy them into $INSTDIR\main yourself."
+    ${ElseIf} $0 == 3
+      MessageBox MB_ICONEXCLAMATION|MB_OK "There are no RtCW pak files in $RetailDir any more: none were copied. Copy them into $INSTDIR\main yourself."
+    ${ElseIf} $0 == 1
+    ${AndIf} $RetailState == 0
+      ; (all there when the page checked: something changed since)
+      MessageBox MB_ICONEXCLAMATION|MB_OK "Some of RtCW's pak files were missing or not RtCW 1.41's when copied, though the folder had them all before: the list of what was done says which. Copy them into $INSTDIR\main yourself."
     ${ElseIf} $0 != 0
     ${AndIf} $0 != 1
       MessageBox MB_ICONEXCLAMATION|MB_OK "RtCW's pak files could not be copied (this setup's helper answered $0). Copy them into $INSTDIR\main yourself."
