@@ -3430,7 +3430,7 @@ static void Cfg_CheckRules( cfg_t *c ) {
 
 static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 	const char *v;
-	int i, waits = 0, waitedLong = 0;
+	int i, waits = 0, waitedLong = 0, lostDropped;
 	made_t made;
 
 	// commands that do harm when a config runs them at the start (which
@@ -3530,6 +3530,7 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 
 	// "name value": lost at the start, when the setting isn't made yet
 	// (each one: a toggle or reset may read an earlier one)
+	lostDropped = 0;
 	for ( i = 0; i < c->ncmd; i++ ) {
 		ccmd_t *cmd = &c->cmd[i];
 		const char *name;
@@ -3541,10 +3542,23 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 		}
 		value = JoinFrom( cmd, from );
 		line = Fmt( "seta %s \"%s\"", name, value );
+		if ( strlen( line ) > CFG_MAX_CMD ) {
+			// (WolfOSP would cut the seta: the value cut, the rest a command)
+			Cfg_Change( c, cmd, NULL, "Without set or seta the line is lost: WolfOSP reads the config before it makes %s (common.c Com_Init), and says \"Unknown command\". Made a seta it would be longer than the %d characters WolfOSP reads at once (cmd.c Cbuf_Execute), so it is taken out.",
+				name, CFG_MAX_CMD );
+			cmd->drop = 1;
+			lostDropped = 1;
+			free( line );
+			free( value );
+			continue;
+		}
 		Cfg_Change( c, cmd, line, "Without set or seta the line is lost: WolfOSP reads the config before it makes %s (common.c Com_Init), and says \"Unknown command\".", name );
 		free( cmd->replace );
 		cmd->replace = line;
 		free( value );
+	}
+	if ( lostDropped ) {
+		Cfg_CollectSets( c );	// (without what was taken out, which did nothing)
 	}
 
 	// the display (tr_init.c r_vidModes: -2 the desktop, -1 custom, 0 to 29)
