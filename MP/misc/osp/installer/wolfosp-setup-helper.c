@@ -1915,16 +1915,23 @@ typedef struct {
 	int ntok;
 	char **tok;
 	int unclosedQuote;	// its last word's quote isn't closed
-	int tooLong;		// cut at CFG_MAX_CMD by the engine
 	char *replace;		// what it becomes (NULL: as it is)
 	int drop;		// taken out
 } ccmd_t;
+
+// a command longer than the engine reads, with what it makes of the rest:
+// from where it starts to where the engine's reading goes on as usual
+typedef struct {
+	int start, resume;
+} ccut_t;
 
 typedef struct {
 	char *s;		// the file's text, ended by a 0
 	int len;
 	ccmd_t *cmd;
 	int ncmd;
+	ccut_t *cuts;
+	int ncuts;
 	int *lineStart;		// where each line starts
 	int nlines;
 } cfg_t;
@@ -2068,14 +2075,20 @@ done:
 	free( buf );
 }
 
-// Cbuf_Execute's split of the text into commands; the line where an
-// unclosed /* starts in *unclosedStar (-1 when none)
+// Cbuf_Execute's split of the text into commands; where an unclosed /*
+// starts in *unclosedStar (-1 when none). A command longer than
+// CFG_MAX_CMD is cut there, and the engine goes on one character after
+// the cut (that character lost), not after the command's end: c->cuts
+// gets each such command with what follows from it
 static void Cfg_Split( cfg_t *c, int *unclosedStar ) {
 	const char *text = c->s;
-	int pos = 0, size = c->len, starAt = -1, cap = 0;
+	int pos = 0, size = c->len, starAt = -1, cap = 0, cutStart = -1;
 	int inStar = 0, inSlash = 0;
 
 	Cfg_FreeCmds( c );
+	free( c->cuts );
+	c->cuts = NULL;
+	c->ncuts = 0;
 	*unclosedStar = -1;
 	while ( pos < size ) {
 		int i, quotes = 0, n = size - pos;
@@ -2120,14 +2133,31 @@ static void Cfg_Split( cfg_t *c, int *unclosedStar ) {
 		cmd = &c->cmd[c->ncmd++];
 		memset( cmd, 0, sizeof( *cmd ) );
 		cmd->start = pos;
-		cmd->end = pos + ( i < n ? i : n );
-		if ( i >= CFG_MAX_CMD ) {
-			cmd->tooLong = 1;
-		}
+		cmd->end = pos + ( i > CFG_MAX_CMD ? CFG_MAX_CMD : i < n ? i : n );
 		Cfg_Tokenize( text, cmd->start, cmd->end, cmd );
 		if ( !cmd->ntok ) {
 			free( cmd->tok );
 			c->ncmd--;
+		}
+		if ( i > CFG_MAX_CMD ) {
+			// cut (i = MAX_CMD_LINE - 1, then i++ past the next character)
+			if ( cutStart < 0 ) {
+				cutStart = pos;
+			}
+			pos += CFG_MAX_CMD + 1;
+			continue;
+		}
+		if ( cutStart >= 0 ) {
+			// the rest of a cut command, and its end: the reading goes on
+			// as usual after a ; or the / of a */, at a line's end
+			c->cuts = realloc( c->cuts, ( c->ncuts + 1 ) * sizeof( *c->cuts ) );
+			if ( !c->cuts ) {
+				Die( "out of memory" );
+			}
+			c->cuts[c->ncuts].start = cutStart;
+			c->cuts[c->ncuts].resume = i >= n ? size : t[i] == '\n' || t[i] == '\r' ? pos + i : pos + i + 1;
+			c->ncuts++;
+			cutStart = -1;
 		}
 		pos += i < n ? i + 1 : n;
 	}
@@ -2175,12 +2205,12 @@ static void Cfg_FindLines( cfg_t *c ) {
 	}
 }
 
-// a command as the report shows it: as the file has it, short, in ASCII
-static void Cfg_Show( text_t *t, const cfg_t *c, const ccmd_t *cmd ) {
-	int i, n = cmd->core1 - cmd->core0;
+// text as the report shows it: short, in ASCII
+static void ShowText( text_t *t, const char *s, int n ) {
+	int i;
 
 	for ( i = 0; i < n && i < 100; i++ ) {
-		char ch = c->s[cmd->core0 + i];
+		char ch = s[i];
 
 		if ( (unsigned char)ch < ' ' || (unsigned char)ch > '~' ) {
 			ch = '?';
@@ -2190,6 +2220,11 @@ static void Cfg_Show( text_t *t, const cfg_t *c, const ccmd_t *cmd ) {
 	if ( i < n ) {
 		T_Puts( t, "..." );
 	}
+}
+
+// a command as the report shows it: as the file has it, short, in ASCII
+static void Cfg_Show( text_t *t, const cfg_t *c, const ccmd_t *cmd ) {
+	ShowText( t, c->s + cmd->core0, cmd->core1 - cmd->core0 );
 }
 
 static void AddEntry( int line, int cmd, int note, const char *added, const char *text ) {
@@ -2997,10 +3032,6 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 				cmd->drop = 1;
 			}
 		}
-		if ( !cmd->drop && cmd->tooLong ) {
-			Cfg_Change( c, cmd, NULL, "Longer than the %d characters WolfOSP reads of a command (cmd.c MAX_CMD_LINE): it would cut it, and run the rest as another command.", CFG_MAX_CMD );
-			cmd->drop = 1;
-		}
 		// (a cvar of OSP's own modules: cg_ and ui_ ones; others, such as a
 		// script for vstr, may be longer)
 		if ( !cmd->drop && IsSetCommand( w ) && cmd->ntok >= 3 &&
@@ -3465,6 +3496,41 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			c.nlines - line - 1 );
 		Cfg_Split( &c, &unclosed );
 	}
+	if ( c.ncuts ) {
+		// a command (or comment) longer than the engine reads, with what it
+		// runs of its rest: taken out, up to where its reading goes on as
+		// usual (as it does with the text that follows: no comment or
+		// quote is open there). Its line ends stay, so lines keep their
+		// numbers
+		text_t kept = { 0 };
+		int k, j, from = 0;
+
+		for ( k = 0; k < c.ncuts; k++ ) {
+			int a = c.cuts[k].start, b = c.cuts[k].resume;
+			text_t shown = { 0 };
+
+			ShowText( &shown, c.s + a, b - a );
+			File_Entry( Cfg_LineOf( &c, a ) + 1, 0, "%s\n  -> taken out\n  Longer than the %d characters WolfOSP reads at once (cmd.c Cbuf_Execute, MAX_CMD_LINE): it cuts it there, and runs what follows its %dth character as a command of its own.",
+				shown.s, CFG_MAX_CMD, CFG_MAX_CMD + 1 );
+			T_Free( &shown );
+			T_Add( &kept, c.s + from, a - from );
+			for ( j = a; j < b; j++ ) {
+				if ( c.s[j] == '\n' || c.s[j] == '\r' ) {
+					T_Add( &kept, c.s + j, 1 );
+				}
+			}
+			from = b;
+		}
+		T_Add( &kept, c.s + from, c.len - from );
+		T_Reserve( &kept, 0 );
+		kept.s[kept.len] = 0;
+		T_Free( &txt );
+		txt = kept;
+		c.s = txt.s;
+		c.len = (int)txt.len;
+		Cfg_FindLines( &c );
+		Cfg_Split( &c, &unclosed );
+	}
 	for ( i = 0; i < c.ncmd; i++ ) {
 		if ( c.cmd[i].unclosedQuote ) {
 			Cfg_Change( &c, &c.cmd[i], NULL, "A quote that isn't closed: closed at the end of the line, where WolfOSP ends it too (cmd.c Cmd_TokenizeString)." );
@@ -3512,7 +3578,9 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			Report( " (OSP's sample server configs).\n" );
 		}
 	}
-	qsort( entries, numEntries, sizeof( *entries ), EntryCompare );
+	if ( numEntries ) {
+		qsort( entries, numEntries, sizeof( *entries ), EntryCompare );
+	}
 	if ( numChanges ) {
 		Report( "\nCHANGED\n" );
 		Cfg_ReportEntries( &c, 0 );
