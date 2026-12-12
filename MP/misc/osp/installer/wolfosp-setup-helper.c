@@ -62,7 +62,9 @@ never installed.
         config, which a server running it holds its players to. --cvars:
         the engine's cvars, a name a line; --removed: cvars-removed.txt.
         Exit status: 0 nothing changed (OUT is IN with CRLF line ends),
-        1 changed, 2 not a config WolfOSP can use (OUT not written).
+        1 changed (LF line ends when CRLF would make OUT more than
+        WolfOSP runs of a config), 2 not a config WolfOSP can use (OUT
+        not written).
     probe REPORT URL...
         Writes the size of the file at each URL (https only) to REPORT, a
         line each, -1 when not known. Exit status: 0, or 1 when a
@@ -3721,7 +3723,7 @@ static int VerbFlag( const ccmd_t *cmd ) {
 	return StrCaseEq( w, "seta" ) ? 1 : StrCaseEq( w, "sets" ) ? 2 : StrCaseEq( w, "setu" ) ? 4 : 0;
 }
 
-static void Cfg_Write( cfg_t *c, text_t *out, int compact ) {
+static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 	int line, i, ci = 0, from = 0, edited = 0, hasCmd = 0, keep = 0;
 	text_t t = { 0 };
 
@@ -3811,13 +3813,13 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact ) {
 			}
 			if ( !blank ) {
 				T_Add( out, t.s, t.len );
-				T_Puts( out, "\r\n" );
+				T_Puts( out, eol );
 			}
 		} else if ( !( compact && !hasCmd && !keep ) && ( lend > ls || line + 1 < c->nlines ) ) {
 			// (compact: no comment or empty line, but the lines of a /*
 			// comment that holds a line's end, whose */ ends a command)
 			T_Add( out, t.s ? t.s : "", t.len );
-			T_Puts( out, "\r\n" );
+			T_Puts( out, eol );
 		}
 		T_Free( &t );
 		edited = hasCmd = keep = 0;
@@ -3825,7 +3827,7 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact ) {
 	}
 	for ( i = 0; i < numSets; i++ ) {
 		if ( sets[i].cmd == -2 ) {
-			T_Printf( out, "seta %s \"%s\"\r\n", sets[i].name, sets[i].value );
+			T_Printf( out, "seta %s \"%s\"%s", sets[i].name, sets[i].value, eol );
 		}
 	}
 }
@@ -4171,28 +4173,42 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 	Cfg_CheckRules( &c );
 	Cfg_CheckNotes( &c );
 
-	Cfg_Write( &c, &out, 0 );
-	if ( out.len > CFG_MAX_EXEC ) {
-		T_Free( &out );
-		Cfg_Write( &c, &out, 1 );
-		if ( out.len > CFG_MAX_EXEC ) {
+	// with Windows line ends; when that is over what WolfOSP runs, with
+	// Unix ones (which it reads as well), then without comments and
+	// settings set twice, in Windows' and then Unix line ends
+	{
+		static const struct { int compact; const char *eol; } ways[] = { { 0, "\r\n" }, { 0, "\n" }, { 1, "\r\n" }, { 1, "\n" } };
+		int w;
+
+		for ( w = 0; w < (int)ARRAY_LEN( ways ); w++ ) {
+			T_Free( &out );
+			Cfg_Write( &c, &out, ways[w].compact, ways[w].eol );
+			if ( out.len <= CFG_MAX_EXEC ) {
+				break;
+			}
+		}
+		if ( w == (int)ARRAY_LEN( ways ) ) {
 			Report( "%s is %d KB even without its comments and settings set twice: WolfOSP runs no config over %d KB (cmd.c MAX_CMD_BUFFER). It is not used.\n",
 				BaseName( in ), (int)( ( out.len + 1023 ) >> 10 ), (int)( ( CFG_MAX_EXEC + 1 ) >> 10 ) );
 			WriteReport( reportPath );
 			return 2;
 		}
-		if ( ran > CFG_MAX_EXEC ) {
+		if ( ran > CFG_MAX_EXEC && ways[w].compact ) {
 			File_Entry( 0, 0, "The file is %d KB, over the %d KB WolfOSP runs of a config (cmd.c MAX_CMD_BUFFER): it ran none of it. Its comments, empty lines and settings set twice are taken out.",
 				(int)( ( ran + 1023 ) >> 10 ), (int)( ( CFG_MAX_EXEC + 1 ) >> 10 ) );
-		} else {
-			File_Entry( 0, 0, "With Windows line ends the copy would be over the %d KB WolfOSP runs of a config (cmd.c MAX_CMD_BUFFER), and it would run none of it: its comments, empty lines and settings set twice are taken out.",
+		} else if ( ran > CFG_MAX_EXEC ) {
+			// smaller without what was taken out (a byte order mark, zero
+			// bytes, over-long lines): the copy runs, the file never did
+			File_Entry( 0, 0, "The file is %d KB, over the %d KB WolfOSP runs of a config (cmd.c MAX_CMD_BUFFER): it ran none of it. The copy is %d KB, so WolfOSP runs it, with the changes listed here.",
+				(int)( ( ran + 1023 ) >> 10 ), (int)( ( CFG_MAX_EXEC + 1 ) >> 10 ), (int)( ( out.len + 1023 ) >> 10 ) );
+		} else if ( ways[w].compact ) {
+			File_Entry( 0, 0, "With its changes and Windows line ends the copy would be over the %d KB WolfOSP runs of a config (cmd.c MAX_CMD_BUFFER), and it would run none of it: its comments, empty lines and settings set twice are taken out.",
 				(int)( ( CFG_MAX_EXEC + 1 ) >> 10 ) );
 		}
-	} else if ( ran > CFG_MAX_EXEC ) {
-		// smaller without what was taken out (a byte order mark, zero
-		// bytes, over-long lines): the copy runs, the file never did
-		File_Entry( 0, 0, "The file is %d KB, over the %d KB WolfOSP runs of a config (cmd.c MAX_CMD_BUFFER): it ran none of it. The copy is %d KB, so WolfOSP runs it, with the changes listed here.",
-			(int)( ( ran + 1023 ) >> 10 ), (int)( ( CFG_MAX_EXEC + 1 ) >> 10 ), (int)( ( out.len + 1023 ) >> 10 ) );
+		if ( !strcmp( ways[w].eol, "\n" ) ) {
+			File_Entry( 0, 0, "%s line ends (CR LF) the copy would be over the %d KB WolfOSP runs of a config: its lines end in LF alone, as on Linux, which WolfOSP reads as well.",
+				ways[w].compact ? "Even so, with Windows'" : "With Windows'", (int)( ( CFG_MAX_EXEC + 1 ) >> 10 ) );
+		}
 	}
 	if ( WriteAll( outPath, out.s ? out.s : "", out.len ) ) {
 		Die( "could not write %s", outPath );
