@@ -46,6 +46,7 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 {
 	int		columns, rows;
 	int		rowPad = 0;	// WolfOSP: the bytes after each row
+	byte	alphas = 0;	// WolfOSP: a 32-bit BMP's alpha bytes, or'd
 	qboolean	topDown;	// WolfOSP: rows from the top, a negative height
 	unsigned	numPixels;
 	byte	*pixbuf;
@@ -267,6 +268,7 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 				green = *buf_p++;
 				red = *buf_p++;
 				alpha = *buf_p++;
+				alphas |= alpha;
 				*pixbuf++ = red;
 				*pixbuf++ = green;
 				*pixbuf++ = blue;
@@ -277,6 +279,17 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 
 		if ( row > 0 )
 			buf_p += rowPad;	// WolfOSP
+	}
+
+	// WolfOSP: an uncompressed 32-bit BMP's fourth byte is unused, and most
+	// programs write 0: with all 0 the image is opaque, not invisible
+	// wherever it is blended (menus). One with alpha keeps it.
+	if ( bmpHeader.bitsPerPixel == 32 && !alphas )
+	{
+		unsigned i;
+
+		for ( i = 0; i < numPixels; i++ )
+			bmpRGBA[i * 4 + 3] = 255;
 	}
 
 	ri.FS_FreeFile( buffer.v );
