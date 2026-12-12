@@ -3908,7 +3908,7 @@ static void FromUtf16( text_t *out, const unsigned char *d, size_t len, int bigE
 
 static int Cmd_CfgCheck( int argc, char **argv ) {
 	const char *in = argv[0], *outPath = argv[1], *reportPath = argv[2];
-	int compress = 0, hdsound = 0, i, unclosed, binary = 0, crOnly = 0, lf = 0, crlf = 0, ret;
+	int compress = 0, hdsound = 0, i, unclosed, binary = 0, crOnly = 0, lf = 0, crlf = 0, ret, read;
 	unsigned char *data;
 	size_t len, ran;	// ran: what WolfOSP reads of it (up to a zero byte)
 	text_t txt = { 0 }, out = { 0 };
@@ -3979,7 +3979,9 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 		WriteReport( reportPath );
 		return 2;
 	}
-	for ( i = 0; i < (int)txt.len; i++ ) {
+	// (up to a zero byte: what WolfOSP reads of it, taken in below)
+	read = memchr( txt.s, 0, txt.len ) ? (int)( (char *)memchr( txt.s, 0, txt.len ) - txt.s ) : (int)txt.len;
+	for ( i = 0; i < read; i++ ) {
 		unsigned char b = (unsigned char)txt.s[i];
 
 		if ( b < ' ' && b != '\t' && b != '\n' && b != '\r' ) {
@@ -3995,12 +3997,19 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			lf++;
 		}
 	}
-	if ( binary > 16 && binary * 100 > (int)txt.len ) {
+	if ( !read ) {
+		Report( "%s starts with a zero byte, where WolfOSP stops reading a config (cmd.c Cbuf_InsertText): it reads nothing of it. It is not used.\n", BaseName( in ) );
+		WriteReport( reportPath );
+		return 2;
+	}
+	// (more than 16 control characters and 1%; before a zero byte, as in
+	// any binary file, more than 5%)
+	if ( ( binary > 16 && binary * 100 > read ) || ( read < (int)txt.len && binary * 20 > read ) ) {
 		Report( "%s holds binary data (%d bytes that aren't text): it is not a config, or a damaged one. It is not used.\n", BaseName( in ), binary );
 		WriteReport( reportPath );
 		return 2;
 	}
-	if ( binary ) {
+	if ( binary || read < (int)txt.len ) {
 		// as WolfOSP reads it: up to the first zero byte (Cbuf_InsertText
 		// takes the text as a C string). Other control characters stay: they
 		// are spaces between words (Cmd_TokenizeString2: all up to ' ' is),
