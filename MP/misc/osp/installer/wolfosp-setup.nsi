@@ -40,6 +40,9 @@ CRCCheck on
 
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\WolfOSP"
 !define RTCW_FILES "pak0.pk3, mp_pak0.pk3 to mp_pak5.pk3, mp_bin.pk3 and mp_pakmaps0.pk3 to mp_pakmaps6.pk3"
+; in the install folder: the RtCW files this setup copied into its main
+; folder, which its uninstaller removes (each folder has its own)
+!define COPIED_LIST "uninstall-rtcw-files.txt"
 
 Name "WolfOSP ${VERSION}"
 OutFile "${OUTFILE}"
@@ -554,8 +557,9 @@ Section "WolfOSP" SecMain
   SectionIn RO
   !include "${WORK}\files.nsh"
 
-  ; RtCW's pak files, and which were copied (the uninstaller removes those,
-  ; never others: WolfOSP may be in RtCW's own folder)
+  ; RtCW's pak files, and which were copied: added to the folder's list,
+  ; which the uninstaller goes by (it removes those and no others; a file
+  ; there already is not copied, nor listed)
   ${If} $RetailSkip <> ${BST_CHECKED}
   ${AndIf} $RetailDir != ""
     DetailPrint "Copying RtCW's pak files from $RetailDir"
@@ -564,17 +568,24 @@ Section "WolfOSP" SecMain
     ClearErrors
     FileOpen $1 "$PLUGINSDIR\copied.txt" r
     ${IfNot} ${Errors}
-      ${Do}
-        ClearErrors
-        FileRead $1 $3
-        ${If} ${Errors}
-          ${ExitDo}
-        ${EndIf}
-        ${TrimNewLines} "$3" $3
-        ${If} $3 != ""
-          WriteRegDWORD HKCU "${UNINST_KEY}\CopiedRtCWFiles" "$3" 1
-        ${EndIf}
-      ${Loop}
+      FileOpen $2 "$INSTDIR\${COPIED_LIST}" a
+      ${If} ${Errors}
+        MessageBox MB_ICONEXCLAMATION|MB_OK "$INSTDIR\${COPIED_LIST} could not be written: the uninstaller won't remove the RtCW files copied now."
+      ${Else}
+        FileSeek $2 0 END
+        ${Do}
+          ClearErrors
+          FileRead $1 $3
+          ${If} ${Errors}
+            ${ExitDo}
+          ${EndIf}
+          ${TrimNewLines} "$3" $3
+          ${If} $3 != ""
+            FileWrite $2 "$3$\r$\n"
+          ${EndIf}
+        ${Loop}
+        FileClose $2
+      ${EndIf}
       FileClose $1
     ${EndIf}
     ${If} $0 = 2
@@ -772,29 +783,59 @@ FunctionEnd
 ;--------------------------------
 ; Uninstalling
 
+; $R0, a line of the folder's list: deleted from main when it is one of
+; RtCW's pak files (nothing else, whatever the list says)
+Function un.DeleteCopied
+  ${If} $R0 == "pak0.pk3"
+  ${OrIf} $R0 == "mp_pak0.pk3"
+  ${OrIf} $R0 == "mp_pak1.pk3"
+  ${OrIf} $R0 == "mp_pak2.pk3"
+  ${OrIf} $R0 == "mp_pak3.pk3"
+  ${OrIf} $R0 == "mp_pak4.pk3"
+  ${OrIf} $R0 == "mp_pak5.pk3"
+  ${OrIf} $R0 == "mp_bin.pk3"
+  ${OrIf} $R0 == "mp_pakmaps0.pk3"
+  ${OrIf} $R0 == "mp_pakmaps1.pk3"
+  ${OrIf} $R0 == "mp_pakmaps2.pk3"
+  ${OrIf} $R0 == "mp_pakmaps3.pk3"
+  ${OrIf} $R0 == "mp_pakmaps4.pk3"
+  ${OrIf} $R0 == "mp_pakmaps5.pk3"
+  ${OrIf} $R0 == "mp_pakmaps6.pk3"
+    Delete "$INSTDIR\main\$R0"
+  ${EndIf}
+FunctionEnd
+
 Section "Uninstall"
   !include "${WORK}\uninstall.nsh"
-  ; the RtCW files this setup copied, and no others
-  StrCpy $1 0
-  ${Do}
-    ClearErrors
-    EnumRegValue $2 HKCU "${UNINST_KEY}\CopiedRtCWFiles" $1
-    ${If} ${Errors}
-    ${OrIf} $2 == ""
-      ${ExitDo}
-    ${EndIf}
-    ${If} ${FileExists} "$INSTDIR\main\$2"
-      Delete "$INSTDIR\main\$2"
-    ${EndIf}
-    IntOp $1 $1 + 1
-  ${Loop}
+  ; the RtCW files this setup copied into this folder, and no others
+  ClearErrors
+  FileOpen $1 "$INSTDIR\${COPIED_LIST}" r
+  ${IfNot} ${Errors}
+    ${Do}
+      ClearErrors
+      FileRead $1 $R0
+      ${If} ${Errors}
+        ${ExitDo}
+      ${EndIf}
+      ${un.TrimNewLines} "$R0" $R0
+      Call un.DeleteCopied
+    ${Loop}
+    FileClose $1
+  ${EndIf}
+  Delete "$INSTDIR\${COPIED_LIST}"
   Delete "$INSTDIR\Uninstall WolfOSP.exe"
   RMDir "$INSTDIR\main"
   RMDir "$INSTDIR"
-  Delete "$SMPROGRAMS\WolfOSP\WolfOSP.lnk"
-  Delete "$SMPROGRAMS\WolfOSP\README.lnk"
-  Delete "$SMPROGRAMS\WolfOSP\Uninstall WolfOSP.lnk"
-  RMDir "$SMPROGRAMS\WolfOSP"
-  Delete "$DESKTOP\WolfOSP.lnk"
-  DeleteRegKey HKCU "${UNINST_KEY}"
+  ; the shortcuts and Windows' entry, when they are this folder's: one in
+  ; another folder, installed later, has them now
+  ReadRegStr $0 HKCU "${UNINST_KEY}" "InstallLocation"
+  ${If} $0 == ""
+  ${OrIf} $0 == $INSTDIR
+    Delete "$SMPROGRAMS\WolfOSP\WolfOSP.lnk"
+    Delete "$SMPROGRAMS\WolfOSP\README.lnk"
+    Delete "$SMPROGRAMS\WolfOSP\Uninstall WolfOSP.lnk"
+    RMDir "$SMPROGRAMS\WolfOSP"
+    Delete "$DESKTOP\WolfOSP.lnk"
+    DeleteRegKey HKCU "${UNINST_KEY}"
+  ${EndIf}
 SectionEnd
