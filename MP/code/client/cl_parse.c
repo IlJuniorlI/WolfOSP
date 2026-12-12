@@ -750,6 +750,17 @@ void CL_ParseGamestate( msg_t *msg ) {
 		Q_strncpyz(cl_oldGame, oldGame, sizeof(cl_oldGame));
 	}
 
+	// WolfOSP: start the pure check's list of paks afresh. Without a file
+	// system restart (the same checksum feed, as on joining the same map of
+	// the same server again) the paks only the main menu read from stayed in
+	// it, and a server that doesn't have one found the player unpure. The ui
+	// and cgame load again after the gamestate, so what they read counts.
+	// A local server cleared the list when it started the map, and it needs
+	// its own entries to allow downloads.
+	if ( !com_sv_running->integer ) {
+		FS_ClearPakReferences( 0 );
+	}
+
 	if ( FS_ConditionalRestart( clc.checksumFeed, qfalse ) ) {
 		// restarting the game cleared cls, so cls.realtime counts from 0
 		// again: restart the connection times taken from it, or the next
