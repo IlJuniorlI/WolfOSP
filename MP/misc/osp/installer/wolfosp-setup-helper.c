@@ -3531,13 +3531,17 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 	c.len = (int)txt.len;
 	Cfg_FindLines( &c );
 	Cfg_Split( &c, &unclosed );
-	if ( unclosed >= 0 ) {
+	while ( unclosed >= 0 ) {
 		// what follows an unclosed /* is the player's too: the /* becomes //
-		int line = Cfg_LineOf( &c, unclosed );
+		// (each one: a later one is open once this one is gone)
+		int line = Cfg_LineOf( &c, unclosed ), lines = c.nlines;
 
+		if ( lines > 1 && c.lineStart[lines - 1] == c.len ) {
+			lines--;	// the file ends with a line end: no line after it
+		}
 		c.s[unclosed + 1] = '/';
 		File_Entry( line + 1, 0, "a /* comment that is never closed: WolfOSP took every line after it for the comment (cmd.c Cbuf_Execute), %d of them. It is a // comment now, so they are read.",
-			c.nlines - line - 1 );
+			lines - line - 1 );
 		Cfg_Split( &c, &unclosed );
 	}
 	if ( c.ncuts ) {
