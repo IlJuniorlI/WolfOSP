@@ -623,6 +623,14 @@ static uint32_t DecompressIDATs(const char *name, struct BufferedFile *BF, uint8
 
 	BufferedFileRewind(BF, BytesToRewind);
 
+	// WolfOSP: not less than the zlib header and check value, which puff()
+	// is given the data without: its length below wrapped round to 4 GB, and
+	// puff() read past the buffer
+	if(CompressedDataLength < PNG_ZlibHeader_Size + PNG_ZlibCheckValue_Size)
+	{
+		return(-1);
+	}
+
 	CompressedData = R_ImageMalloc(name, CompressedDataLength);	// WolfOSP: not Z_Malloc (see R_ImageMalloc)
 	if(!CompressedData)
 	{
