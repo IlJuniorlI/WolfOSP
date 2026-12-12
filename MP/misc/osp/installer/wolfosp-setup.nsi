@@ -325,8 +325,11 @@ Function DirLeave
     MessageBox MB_ICONEXCLAMATION|MB_OK "$INSTDIR is RtCW's or iortcw's own folder. Choose a new or empty folder: this setup copies RtCW's pak files from there on a later page, and its uninstaller would remove files of the same name that RtCW or iortcw use (SDL2.dll, the renderers, osp\...)."
     Abort
   ${EndIf}
+  ; (an earlier WolfOSP: its game, or the uninstaller this setup writes
+  ; before the files, there when an install stopped before the game came)
   ${If} $0 = 1
   ${AndIfNot} ${FileExists} "$INSTDIR\WolfOSP.x86.exe"
+  ${AndIfNot} ${FileExists} "$INSTDIR\Uninstall WolfOSP.exe"
     MessageBox MB_ICONEXCLAMATION|MB_OK "$INSTDIR has other files in it (RtCW's, for example). Choose a new or empty folder, or the folder of an earlier WolfOSP: this setup would replace files of the same name there, and its uninstaller would remove them."
     Abort
   ${EndIf}
