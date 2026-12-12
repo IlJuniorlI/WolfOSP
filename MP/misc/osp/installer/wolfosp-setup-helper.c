@@ -2927,6 +2927,34 @@ static cset_t *NewSet( const char *name ) {
 // is the one it was made with (cvar.c Cvar_Get), unset takes it away
 // (Cvar_Unset_f), toggle reads its value now ("" and 0 when not made yet:
 // most of WolfOSP's are made only after the config)
+// the wait that holds the rest of the file back until the game is up, or
+// -1: a wait of 2 frames or more, or a second one (Cmd_Wait_f: no number,
+// or one below 0, is 1). The config runs in Com_ExecuteCfg, and one frame
+// waits only for autoexec.cfg, run next, before the rest runs; then
+// Com_Init makes the hunk, sound and renderer (common.c), and the rest
+// runs in the first frame. What these read at their start is what the
+// settings were at that wait
+static int Cfg_DelayCmd( const cfg_t *c ) {
+	int i, ones = 0;
+
+	for ( i = 0; i < c->ncmd; i++ ) {
+		const ccmd_t *cmd = &c->cmd[i];
+		int n;
+
+		if ( cmd->drop || !StrCaseEq( cmd->tok[0], "wait" ) ) {
+			continue;
+		}
+		n = cmd->ntok == 2 ? atoi( cmd->tok[1] ) : 1;
+		if ( n < 0 ) {
+			n = 1;
+		}
+		if ( n >= 2 || ( n == 1 && ones++ ) ) {
+			return i;
+		}
+	}
+	return -1;
+}
+
 static void Cfg_CollectSets( cfg_t *c ) {
 	int i;
 
@@ -3784,23 +3812,16 @@ static int VerbFlag( const ccmd_t *cmd ) {
 	return w[3] == 'a' ? 1 : w[3] == 's' ? 2 : w[3] == 'u' ? 4 : 0;
 }
 
-// the line before which the settings this setup adds go: that of the first
-// wait that waits and stays (Cmd_Wait_f: what follows it runs after
-// autoexec.cfg or once the game is up, too late for a latched setting such
-// as r_ext_compressed_textures), back to where no command goes on from the
-// line before (a /* comment over lines); c->nlines when there is none, at
-// the end. Nothing else in the file sets them (Cfg_SetTo)
+// the line before which the settings this setup adds go: that of the wait
+// that holds the rest of the file back until the game is up (Cfg_DelayCmd:
+// too late for a latched setting such as r_ext_compressed_textures), back
+// to where no command goes on from the line before (a /* comment over
+// lines); c->nlines when there is none, at the end. Nothing else in the
+// file sets them (Cfg_SetTo)
 static int Cfg_AddedAt( const cfg_t *c ) {
-	int i, line;
+	int i = Cfg_DelayCmd( c ), line;
 
-	for ( i = 0; i < c->ncmd; i++ ) {
-		const ccmd_t *cmd = &c->cmd[i];
-
-		if ( !cmd->drop && StrCaseEq( cmd->tok[0], "wait" ) && ( cmd->ntok != 2 || atoi( cmd->tok[1] ) != 0 ) ) {
-			break;
-		}
-	}
-	if ( i == c->ncmd ) {
+	if ( i < 0 ) {
 		return c->nlines;
 	}
 	line = Cfg_LineOf( c, c->cmd[i].start );
