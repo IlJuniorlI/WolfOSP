@@ -52,6 +52,8 @@ CURLMcode (*qcurl_multi_fdset)(CURLM *multi_handle,
 CURLMcode (*qcurl_multi_perform)(CURLM *multi_handle,
                                                 int *running_handles);
 CURLMcode (*qcurl_multi_cleanup)(CURLM *multi_handle);
+CURLMcode (*qcurl_multi_setopt)(CURLM *multi_handle,
+                                                CURLMoption option, ...);
 CURLMsg *(*qcurl_multi_info_read)(CURLM *multi_handle,
                                                 int *msgs_in_queue);
 const char *(*qcurl_multi_strerror)(CURLMcode);
@@ -126,6 +128,7 @@ qboolean CL_cURL_Init()
 	qcurl_multi_fdset = GPA("curl_multi_fdset");
 	qcurl_multi_perform = GPA("curl_multi_perform");
 	qcurl_multi_cleanup = GPA("curl_multi_cleanup");
+	qcurl_multi_setopt = GPA("curl_multi_setopt");
 	qcurl_multi_info_read = GPA("curl_multi_info_read");
 	qcurl_multi_strerror = GPA("curl_multi_strerror");
 
@@ -156,8 +159,9 @@ void CL_cURL_Shutdown( void )
 	// WolfOSP: not once a download used it: a thread of a name lookup it gave
 	// up on may still run in its code, and unloaded, it crashed the game when
 	// the lookup ended (libcurl 7.38 to 7.60 leave such a thread to end on
-	// its own). The next download uses it as it is; a new cl_cURLLib takes
-	// effect at the next start.
+	// its own, 8.20 and newer when CL_cURL_BeginDownload asks them to). The
+	// next download uses it as it is; a new cl_cURLLib takes effect at the
+	// next start.
 	if(cURLKeepLoaded)
 		return;
 	if(cURLLib)
@@ -179,6 +183,7 @@ void CL_cURL_Shutdown( void )
 	qcurl_multi_fdset = NULL;
 	qcurl_multi_perform = NULL;
 	qcurl_multi_cleanup = NULL;
+	qcurl_multi_setopt = NULL;
 	qcurl_multi_info_read = NULL;
 	qcurl_multi_strerror = NULL;
 #endif /* USE_CURL_DLOPEN */
@@ -318,7 +323,8 @@ void CL_cURL_BeginDownload( const char *localName, const char *remoteURL )
 	qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_LOW_SPEED_TIME, 30);
 	qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_PROTOCOLS,
 		CURLPROTO_HTTP | CURLPROTO_HTTPS | CURLPROTO_FTP | CURLPROTO_FTPS);
-	qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_BUFFERSIZE, CURL_MAX_READ_SIZE);
+	// WolfOSP: 512 KB, curl 7.60's CURL_MAX_READ_SIZE (8.x's is 10 MB)
+	qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_BUFFERSIZE, 512 * 1024L);
 	clc.downloadCURLM = qcurl_multi_init();	
 	if(!clc.downloadCURLM) {
 		qcurl_easy_cleanup(clc.downloadCURL);
@@ -327,6 +333,14 @@ void CL_cURL_BeginDownload( const char *localName, const char *remoteURL )
 			"failed");
 		return;
 	}
+	// WolfOSP: curl 8.24 (the Windows build's) keeps its name lookups in
+	// threads of the multi handle, and the handle's cleanup waits for one
+	// that is still looking up a name whose DNS servers don't answer: the
+	// game would freeze at a disconnect or quit during that lookup. 7.60
+	// left such a thread to end on its own, as this asks again; on Linux
+	// libcurl stays loaded for it (CL_cURL_Shutdown). A libcurl older than
+	// 8.20 answers CURLM_UNKNOWN_OPTION.
+	qcurl_multi_setopt(clc.downloadCURLM, CURLMOPT_QUICK_EXIT, 1L);
 	cURLKeepLoaded = qtrue;	// WolfOSP: see CL_cURL_Shutdown
 	result = qcurl_multi_add_handle(clc.downloadCURLM, clc.downloadCURL);
 	if(result != CURLM_OK) {

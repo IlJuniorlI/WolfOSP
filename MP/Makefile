@@ -769,6 +769,10 @@ ifdef MINGW
     endif
   endif
 
+  # what libs/win32/libcurl.a (curl 8.24.0, Schannel) needs from Windows,
+  # besides LIBS' ws2_32 (its libcurl.pc: Libs.private)
+  CURL_WIN32_LIBS = -lsecur32 -lbcrypt -lcrypt32 -liphlpapi
+
   ifeq ($(USE_CURL),1)
     CLIENT_CFLAGS += $(CURL_CFLAGS)
     ifneq ($(USE_CURL_DLOPEN),1)
@@ -777,7 +781,7 @@ ifdef MINGW
         ifeq ($(ARCH),x86_64)
           CLIENT_LIBS += $(LIBSDIR)/win64/libcurl.a -lcrypt32
         else
-          CLIENT_LIBS += $(LIBSDIR)/win32/libcurl.a -lcrypt32
+          CLIENT_LIBS += $(LIBSDIR)/win32/libcurl.a $(CURL_WIN32_LIBS)
         endif
       else
         CLIENT_LIBS += $(CURL_LIBS)
@@ -790,7 +794,7 @@ ifdef MINGW
   ifeq ($(ARCH),x86_64)
     OSPCURL_LIBS = $(LIBSDIR)/win64/libcurl.a -lcrypt32
   else
-    OSPCURL_LIBS = $(LIBSDIR)/win32/libcurl.a -lcrypt32
+    OSPCURL_LIBS = $(LIBSDIR)/win32/libcurl.a $(CURL_WIN32_LIBS)
   endif
   CLIENT_LIBS += $(OSPCURL_LIBS)
 

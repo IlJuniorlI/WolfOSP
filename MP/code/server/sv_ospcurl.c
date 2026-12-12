@@ -5,13 +5,13 @@ WolfOSP: the HTTP requests of the stats uploader (sv_ospstats.c), with libcurl
 One POST at a time, through libcurl's multi interface, moved on from the
 server frame: the server never waits on the network. The site's name is
 looked up first in a thread of the uploader's own, which is left to end
-on its own when the request is given up (libcurl's own lookup thread is
-waited for when a request is dropped during the lookup, at a timeout or
-a map change: with a dead DNS server that stops the server for as long
-as the lookup takes), and libcurl is given the addresses found. The
-rest does not block. The request is the one ospstats.py makes: HTTP/1.1,
-the headers it sends, no proxy, no redirect followed, the certificate
-checked for https.
+on its own when the request is given up (libcurl up to 7.37 and from
+7.61 to 8.19 waits for its own lookup thread when a request is dropped
+during the lookup, at a timeout or a map change: with a dead DNS server
+that stops the server for as long as the lookup takes), and libcurl is
+given the addresses found. The rest does not block. The request is the one ospstats.py
+makes: HTTP/1.1, the headers it sends, no proxy, no redirect followed,
+the certificate checked for https.
 
 Linux loads the system's libcurl when it is first needed (libcurl.so.4,
 as the client does for downloads), so the server needs no new library to
@@ -31,7 +31,7 @@ certificates).
 #include <dlfcn.h>
 #include <signal.h>
 #endif
-#include "../curl-7.60.0/include/curl/curl.h"
+#include "../curl-8.24.0/include/curl/curl.h"
 #ifdef _WIN32
 #include <process.h>		// (winsock2.h and ws2tcpip.h come with curl.h)
 #else
@@ -613,7 +613,8 @@ qboolean SV_OspCurlPoll( ospAnswer_t *a ) {
 			OC( curl_easy_getinfo )( oc_easy, CURLINFO_RESPONSE_CODE, &status );
 			oc_answer.status = (int)status;
 			if ( !oc_answer.status ) {
-				// no status line (an HTTP/0.9 answer, which the libcurl Windows links takes)
+				// no status line: an HTTP/0.9 answer, which only a libcurl older
+				// than 7.66 takes (newer ones fail it with an error of their own)
 				Q_strncpyz( oc_answer.error, "not an HTTP answer", sizeof( oc_answer.error ) );
 			}
 		} else {

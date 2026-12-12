@@ -28,9 +28,14 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../qcommon/qcommon.h"
 
 #ifdef USE_LOCAL_HEADERS
-  #include "../curl-7.60.0/include/curl/curl.h"
+  #include "../curl-8.24.0/include/curl/curl.h"
 #else
   #include <curl/curl.h>
+#endif
+
+// WolfOSP: curl 8.20's, for older headers (CURLMoption is an enum)
+#if LIBCURL_VERSION_NUM < 0x081400
+  #define CURLMOPT_QUICK_EXIT ((CURLMoption)21)
 #endif
 
 #ifdef USE_CURL_DLOPEN
@@ -69,6 +74,8 @@ extern CURLMcode (*qcurl_multi_fdset)(CURLM *multi_handle,
 extern CURLMcode (*qcurl_multi_perform)(CURLM *multi_handle,
 						int *running_handles);
 extern CURLMcode (*qcurl_multi_cleanup)(CURLM *multi_handle);
+extern CURLMcode (*qcurl_multi_setopt)(CURLM *multi_handle,
+						CURLMoption option, ...);
 extern CURLMsg *(*qcurl_multi_info_read)(CURLM *multi_handle,
 						int *msgs_in_queue);
 extern const char *(*qcurl_multi_strerror)(CURLMcode);
@@ -90,6 +97,7 @@ extern const char *(*qcurl_multi_strerror)(CURLMcode);
 #define qcurl_multi_fdset curl_multi_fdset
 #define qcurl_multi_perform curl_multi_perform
 #define qcurl_multi_cleanup curl_multi_cleanup
+#define qcurl_multi_setopt curl_multi_setopt
 #define qcurl_multi_info_read curl_multi_info_read
 #define qcurl_multi_strerror curl_multi_strerror
 #endif
