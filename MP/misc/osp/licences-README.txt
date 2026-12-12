@@ -65,3 +65,17 @@ inet_ntop.c.
 The MinGW-w64 runtime (in WolfOSP's programs and DLLs of the Windows
 package, which are built with MinGW-w64; OSP's osp/qagame_mp_x86.dll is
 OSP's own): mingw-w64-runtime.txt
+
+
+The Windows installer
+---------------------
+
+WolfOSP-<version>-win32-setup.exe installs the files of the Windows
+package, this folder with them. It is made with NSIS 3
+(https://nsis.sourceforge.io), whose code in it is under the zlib/libpng
+licence, but for its LZMA decompressor, under the Common Public License
+1.0 with NSIS's exception for the programs it is built into; the source
+of both is at that address. Its helper (wolfosp-setup-helper.exe, run
+from the installer's temporary folder and not installed) is WolfOSP's
+own, under the GNU GPL, built with zlib and the MinGW-w64 runtime:
+zlib.txt, mingw-w64-runtime.txt.

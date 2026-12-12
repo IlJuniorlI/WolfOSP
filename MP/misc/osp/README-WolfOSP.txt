@@ -31,11 +31,44 @@ Source: https://github.com/IlJuniorlI/WolfOSP
     COPYING.txt                     the licence
     licences/                       the licences of the libraries in it
 
-There is no RtCW game data in it.
+There is no RtCW game data in it. The Windows installer,
+WolfOSP-@WOLFOSP_VERSION@-win32-setup.exe, installs the same files (2.).
 
 
 2. Installing
 -------------
+
+On Windows the installer does what follows for you. It installs WolfOSP
+for your Windows user, without administrator rights, into
+%LOCALAPPDATA%\Programs\WolfOSP unless you choose another folder, with
+shortcuts and an uninstaller (Windows' Apps list). Then it:
+
+  - copies RtCW 1.41's pak files from your RtCW into WolfOSP's main
+    folder. It finds the Steam and GOG versions and the usual folders of
+    the CD version, or you choose the folder. It says which files are
+    missing or not 1.41's: an RtCW not patched to 1.41 lacks mp_pak3.pk3 to
+    mp_pak5.pk3, mp_bin.pk3 and the mp_pakmaps. It holds none of them
+    itself.
+  - can start you with the settings of an older config (wolfconfig_mp.cfg
+    in an RtCW, OSP or iortcw folder). It reads the config as WolfOSP does,
+    fixes what would fail in WolfOSP or break the cvar rules of OSP's
+    sample server configs (osp/stopwatch-*-server.cfg) and keeps your keys
+    and other settings; it shows you what it changed and what it only
+    tells you. The fixed config goes into Documents\WolfOSP\osp\ as
+    wolfconfig_mp.cfg, next to wolfconfig_mp-setup-report.txt (what was
+    changed) and wolfconfig_mp.cfg.original (the config you chose, which
+    itself stays as it is). A wolfconfig_mp.cfg there already is kept as
+    wolfconfig_mp.cfg.<date>-<time>.bak.
+  - can download the HD packs (3.) from https://download.wolfmp.info/wolfosp/
+    into Documents\WolfOSP\main\, each kept only when it is the pack this
+    release's key file allows, and turns texture compression on for the
+    texture packs (r_ext_compressed_textures 2, 3.).
+
+The uninstaller removes WolfOSP's files and the RtCW files the installer
+copied; Documents\WolfOSP stays. The installer isn't signed, so Windows
+may warn before it starts it ("More info", then "Run anyway").
+
+Without the installer, or on Linux, it goes like this.
 
 WolfOSP needs RtCW 1.41's pak files (pak0.pk3, mp_pak0.pk3 to mp_pak5.pk3,
 mp_bin.pk3 and the mp_pakmaps) in its main/ folder. They come from your own
@@ -188,10 +221,11 @@ need it; everywhere else, the main menu included, the newest is used.
 A pk3 named like a newer osp-bin whose modules WolfOSP doesn't run is not
 taken for a newer OSP.
 
-The packs of sharper textures and clearer sounds are separate downloads. Put
-a pack's pk3 in the main/ folder of your home folder (~/.WolfOSP/main/ or
-Documents\WolfOSP\main\), where maps from a server's downloads go too. On a
-server with sv_pure 1 it works only when the server allows it (4.).
+The packs of sharper textures and clearer sounds are separate downloads (the
+Windows installer can download them for you, 2.). Put a pack's pk3 in the
+main/ folder of your home folder (~/.WolfOSP/main/ or Documents\WolfOSP\main\),
+where maps from a server's downloads go too. On a server with sv_pure 1 it
+works only when the server allows it (4.).
 
 The texture packs need texture compression, or the game can need more memory
 than Windows gives it. Type one of these in the console, then /vid_restart:
@@ -544,6 +578,7 @@ See the source's README.md and HOWTO-Build.txt: make builds Linux i386,
 ./cross-make-mingw.sh win32 (from Linux, with MinGW). OSP's client pk3 is
 signed for WolfOSP with MP/misc/osp/wolfosp-sign.py and the WolfOSP
 signing key, which only WolfOSP's maintainers hold. A release is made
-with MP/misc/osp/make-release.sh from an OSP release zip;
+with MP/misc/osp/make-release.sh from an OSP release zip; it makes the
+Windows installer too (MP/misc/osp/installer, with NSIS 3's makensis).
 MP/wolfosp-version.mk holds the version and date, and lists what to
 change for a new version.
