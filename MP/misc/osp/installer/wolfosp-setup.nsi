@@ -333,7 +333,7 @@ FunctionEnd
       SectionSetText ${SEC} "${TITLE} ($R3 MB)"
     ${EndIf}
   ${Else}
-    SectionSetText ${SEC} "${TITLE} (size not known: no answer from the site)"
+    SectionSetText ${SEC} "${TITLE} (size not known: the site didn't give it)"
   ${EndIf}
 !macroend
 
