@@ -78,7 +78,8 @@ Var CfgList
 Var CfgMode		; keep, file or none
 Var CfgFile		; the config chosen (file)
 Var CfgIn		; the config checked
-Var CfgResult		; the helper's answer: 0 unchanged, 1 changed, 2 not used, "" none checked
+Var CfgUse		; what is installed: CfgMode, or what stands in for a config not used (keep, none)
+Var CfgResult		; the helper's answer for it: 0 unchanged, 1 changed, 2 not used, "" none checked
 Var CfgReportText
 Var Compress		; --compress when a texture pack is chosen
 Var SoundPack		; --hdsound when the sound pack is chosen
@@ -124,20 +125,31 @@ Page custom ReportPage ReportLeave
 ;--------------------------------
 ; Helpers
 
-; LoadReport CONTROL FILE: a report of the helper's (UTF-16LE) into an edit control
+; LoadReport CONTROL FILE: a report of the helper's (UTF-16LE) into an
+; edit control; AppendReport adds it to what is there, AppendText a text
 !macro LoadReport CONTROL FILE
+  SendMessage ${CONTROL} ${WM_SETTEXT} 0 "STR:"
+  !insertmacro AppendReport ${CONTROL} "${FILE}"
+!macroend
+!macro AppendReport CONTROL FILE
   Push "${CONTROL}"
   Push "${FILE}"
-  Call LoadReport
+  Call AppendReport
 !macroend
-Function LoadReport
+!macro AppendText CONTROL TEXT
+  Push $0
+  SendMessage ${CONTROL} ${WM_GETTEXTLENGTH} 0 0 $0
+  SendMessage ${CONTROL} ${EM_SETSEL} $0 $0
+  SendMessage ${CONTROL} ${EM_REPLACESEL} 0 "STR:${TEXT}"
+  Pop $0
+!macroend
+Function AppendReport
   Exch $0	; the file
   Exch
   Exch $1	; the control
   Push $2
   Push $3
   Push $4
-  SendMessage $1 ${WM_SETTEXT} 0 "STR:"
   ClearErrors
   FileOpen $2 $0 r
   ${IfNot} ${Errors}
@@ -529,13 +541,13 @@ Function CfgPage
   ${NSD_CreateButton} 82% 67u 18% 14u "Browse..."
   Pop $0
   ${NSD_OnClick} $0 CfgBrowse
-  ; with WolfOSP settings there, keeping them is the "none"
-  StrCpy $CfgNoneRadio ""
   ${If} $CfgKeepRadio == ""
     ${NSD_CreateRadioButton} 0 86u 100% 12u "None: start with WolfOSP's settings for a new player"
-    Pop $CfgNoneRadio
-    ${NSD_OnClick} $CfgNoneRadio CfgRadioClicked
+  ${Else}
+    ${NSD_CreateRadioButton} 0 86u 100% 12u "None: start with WolfOSP's settings for a new player (yours are kept next to them)"
   ${EndIf}
+  Pop $CfgNoneRadio
+  ${NSD_OnClick} $CfgNoneRadio CfgRadioClicked
 
   ; older configs: the one chosen before, the RtCW chosen (OSP's, then
   ; RtCW's own: WolfOSP's own order, osp before main), the install folder's
@@ -582,8 +594,6 @@ Function CfgPage
     ${If} $CfgFile != ""
       !insertmacro SelectExact $CfgList "$CfgFile"
     ${EndIf}
-  ${ElseIf} $CfgKeepRadio != ""
-    ${NSD_Check} $CfgKeepRadio
   ${Else}
     ${NSD_Check} $CfgNoneRadio
   ${EndIf}
@@ -685,23 +695,14 @@ SectionEnd
 
 ; the player's config, checked (before the packs, which can take long)
 Section "-Config" SecConfig
+  ; what ReportPage checked and showed: the config chosen, or what stands
+  ; in for it when it is not used
   ${If} $CfgResult != 1
   ${AndIf} $CfgResult != 0
-    ; the config chosen is not used: with none in Documents, a new player's,
-    ; else WolfOSP would take an older one (ReportPage)
-    ${If} ${FileExists} "$HomeCfg"
-      Return
-    ${EndIf}
-    StrCpy $CfgMode none
-    nsExec::Exec '"$Helper" cfgcheck "$PLUGINSDIR\newplayer.cfg" "$PLUGINSDIR\wolfconfig_mp.cfg" "$PLUGINSDIR\cfgreport.txt" $Compress $SoundPack ${RULES_ARGS} --cvars "$PLUGINSDIR\cvars.txt" --removed "$PLUGINSDIR\cvars-removed.txt"'
-    Pop $CfgResult
-    ${If} $CfgResult != 1
-    ${AndIf} $CfgResult != 0
-      Return
-    ${EndIf}
+    Return	; none could be checked (the helper didn't run)
   ${EndIf}
   ${If} $CfgResult == 0
-  ${AndIf} $CfgMode == keep
+  ${AndIf} $CfgUse == keep
     Return	; nothing to change
   ${EndIf}
   CreateDirectory "$HomeDir\osp"
@@ -726,10 +727,10 @@ Section "-Config" SecConfig
     Return
   ${EndIf}
   CopyFiles /SILENT /FILESONLY "$PLUGINSDIR\cfgreport.txt" "$HomeDir\osp\wolfconfig_mp-setup-report.txt"
-  ${If} $CfgMode == file
+  ${If} $CfgUse == file
     CopyFiles /SILENT /FILESONLY "$CfgFile" "$HomeDir\osp\wolfconfig_mp.cfg.original"
     DetailPrint "Your settings from $CfgFile, checked for WolfOSP, are in $HomeCfg (the original is next to it as wolfconfig_mp.cfg.original, and what was changed in wolfconfig_mp-setup-report.txt)"
-  ${ElseIf} $CfgMode == none
+  ${ElseIf} $CfgUse == none
     DetailPrint "WolfOSP's settings for a new player are in $HomeCfg"
   ${Else}
     DetailPrint "Your settings, checked for WolfOSP, are in $HomeCfg (what was changed: wolfconfig_mp-setup-report.txt)"
@@ -807,6 +808,7 @@ Function ReportPage
     StrCpy $SoundPack "--hdsound"
   ${EndIf}
   StrCpy $CfgResult ""
+  StrCpy $CfgUse $CfgMode
   ${If} $CfgMode == keep
     StrCpy $CfgIn $HomeCfg
   ${ElseIf} $CfgMode == file
@@ -818,14 +820,37 @@ Function ReportPage
     ; (files.c FS_Startup's search path, FS_ReadFile)
     StrCpy $CfgIn "$PLUGINSDIR\newplayer.cfg"
   ${EndIf}
-  nsExec::Exec '"$Helper" cfgcheck "$CfgIn" "$PLUGINSDIR\wolfconfig_mp.cfg" "$PLUGINSDIR\cfgreport.txt" $Compress $SoundPack ${RULES_ARGS} --cvars "$PLUGINSDIR\cvars.txt" --removed "$PLUGINSDIR\cvars-removed.txt"'
-  Pop $CfgResult
-  StrCpy $R2 ""
-  ${If} $CfgResult != 0
-  ${AndIf} $CfgResult != 1
-  ${AndIf} $CfgResult != 2
-    StrCpy $R2 "The config could not be checked (this setup's helper answered $CfgResult): it is not used."
-    StrCpy $CfgResult 2
+  Call CfgCheckRun
+  ; a config not used: its report kept aside, and what stands in for it
+  ; checked too (so that the packs' settings, texture compression above
+  ; all, are there all the same): the WolfOSP settings in Documents when
+  ; another file was chosen, else (or when those can't be used either) a
+  ; new player's, which WolfOSP itself would start with
+  StrCpy $R3 ""	; 1: the config chosen is not used
+  StrCpy $R4 ""	; its text when the helper didn't run
+  StrCpy $R5 ""	; 1: the WolfOSP settings can't be used either
+  ${If} $CfgResult == 2
+  ${AndIf} $CfgUse != none
+    StrCpy $R3 1
+    StrCpy $R4 $R2
+    Delete "$PLUGINSDIR\cfgreport-notused.txt"
+    Rename "$PLUGINSDIR\cfgreport.txt" "$PLUGINSDIR\cfgreport-notused.txt"
+    ${If} $CfgUse == file
+    ${AndIf} ${FileExists} "$HomeCfg"
+      StrCpy $CfgUse keep
+      StrCpy $CfgIn $HomeCfg
+      Call CfgCheckRun
+    ${ElseIf} $CfgUse == keep
+      StrCpy $R5 1
+    ${EndIf}
+    ${If} $CfgResult == 2
+      ${If} $CfgUse == keep
+        StrCpy $R5 1
+      ${EndIf}
+      StrCpy $CfgUse none
+      StrCpy $CfgIn "$PLUGINSDIR\newplayer.cfg"
+      Call CfgCheckRun
+    ${EndIf}
   ${EndIf}
 
   !insertmacro MUI_HEADER_TEXT "Your settings, checked" "What this setup changes in the config for WolfOSP."
@@ -836,23 +861,48 @@ Function ReportPage
   ${EndIf}
   ${If} $CfgMode == none
     ${NSD_CreateLabel} 0 0 100% 20u "You chose no config: you start with WolfOSP's settings for a new player, and these:"
+  ${ElseIf} $CfgMode == keep
+    ${NSD_CreateLabel} 0 0 100% 20u "$HomeCfg"
   ${Else}
-    ${NSD_CreateLabel} 0 0 100% 20u "$CfgIn"
+    ${NSD_CreateLabel} 0 0 100% 20u "$CfgFile"
   ${EndIf}
   Pop $0
   !insertmacro ReportBox $CfgReportText 0 22u 100% 92u
+  SendMessage $CfgReportText ${WM_SETTEXT} 0 "STR:"
+  ${If} $R3 == 1
+    ${If} $R4 == ""
+      !insertmacro AppendReport $CfgReportText "$PLUGINSDIR\cfgreport-notused.txt"
+    ${Else}
+      !insertmacro AppendText $CfgReportText "$R4$\r$\n"
+    ${EndIf}
+    ${If} $R5 == 1
+    ${AndIf} $CfgMode == file
+      !insertmacro AppendText $CfgReportText "$\r$\nYour WolfOSP settings there now ($HomeCfg) can't be used either.$\r$\n"
+    ${EndIf}
+    ${If} $CfgUse == keep
+      !insertmacro AppendText $CfgReportText "$\r$\n________ Instead: your WolfOSP settings ($HomeCfg), checked ________$\r$\n$\r$\n"
+    ${Else}
+      !insertmacro AppendText $CfgReportText "$\r$\n________ Instead: WolfOSP's settings for a new player ________$\r$\n$\r$\n"
+    ${EndIf}
+  ${EndIf}
   ${If} $R2 == ""
-    !insertmacro LoadReport $CfgReportText "$PLUGINSDIR\cfgreport.txt"
+    !insertmacro AppendReport $CfgReportText "$PLUGINSDIR\cfgreport.txt"
   ${Else}
-    SendMessage $CfgReportText ${WM_SETTEXT} 0 "STR:$R2"
+    !insertmacro AppendText $CfgReportText "$R2"
   ${EndIf}
   ${If} $CfgResult == 2
-  ${AndIf} ${FileExists} "$HomeCfg"
-    ${NSD_CreateLabel} 0 118u 100% 22u "This file is not used: go Back to choose another, or Next to go on with your WolfOSP settings as they are."
-  ${ElseIf} $CfgResult == 2
-    ${NSD_CreateLabel} 0 118u 100% 22u "This file is not used: go Back to choose another, or Next to start with WolfOSP's settings for a new player."
+    ${NSD_CreateLabel} 0 118u 100% 22u "No config could be checked: your settings are left as they are."
+  ${ElseIf} $R3 == 1
+  ${AndIf} $CfgUse == keep
+  ${AndIf} $CfgResult == 0
+    ${NSD_CreateLabel} 0 118u 100% 22u "This file is not used: go Back to choose another, or Next to keep your WolfOSP settings as they are."
+  ${ElseIf} $R3 == 1
+  ${AndIf} $CfgUse == keep
+    ${NSD_CreateLabel} 0 118u 100% 22u "This file is not used: go Back to choose another, or Next to go on with your WolfOSP settings, changed as shown below the line (the file there now is kept next to it)."
+  ${ElseIf} $R3 == 1
+    ${NSD_CreateLabel} 0 118u 100% 22u "This file is not used: go Back to choose another, or Next to start with WolfOSP's settings for a new player, shown below the line (a config there now is kept next to it)."
   ${ElseIf} $CfgResult == 0
-  ${AndIf} $CfgMode == keep
+  ${AndIf} $CfgUse == keep
     ${NSD_CreateLabel} 0 118u 100% 22u "Your WolfOSP settings stay as they are."
   ${ElseIf} ${FileExists} "$HomeCfg"
     ${NSD_CreateLabel} 0 118u 100% 22u "It goes to Documents\WolfOSP\osp\wolfconfig_mp.cfg. The config there now is kept next to it, with the time in its name."
@@ -860,7 +910,26 @@ Function ReportPage
     ${NSD_CreateLabel} 0 118u 100% 22u "It goes to Documents\WolfOSP\osp\wolfconfig_mp.cfg."
   ${EndIf}
   Pop $0
+  SendMessage $CfgReportText ${EM_SETSEL} 0 0
+  SendMessage $CfgReportText ${EM_SCROLLCARET} 0 0
   nsDialogs::Show
+FunctionEnd
+
+; CfgCheckRun: the helper's check of $CfgIn into $PLUGINSDIR\wolfconfig_mp.cfg
+; and cfgreport.txt: $CfgResult 0, 1 or 2, and $R2 the text shown instead of
+; the report when the helper didn't run ("" when it did)
+Function CfgCheckRun
+  Delete "$PLUGINSDIR\wolfconfig_mp.cfg"
+  Delete "$PLUGINSDIR\cfgreport.txt"
+  nsExec::Exec '"$Helper" cfgcheck "$CfgIn" "$PLUGINSDIR\wolfconfig_mp.cfg" "$PLUGINSDIR\cfgreport.txt" $Compress $SoundPack ${RULES_ARGS} --cvars "$PLUGINSDIR\cvars.txt" --removed "$PLUGINSDIR\cvars-removed.txt"'
+  Pop $CfgResult
+  StrCpy $R2 ""
+  ${If} $CfgResult != 0
+  ${AndIf} $CfgResult != 1
+  ${AndIf} $CfgResult != 2
+    StrCpy $R2 "$CfgIn could not be checked (this setup's helper answered $CfgResult): it is not used."
+    StrCpy $CfgResult 2
+  ${EndIf}
 FunctionEnd
 
 Function ReportLeave
