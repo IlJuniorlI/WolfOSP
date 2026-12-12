@@ -302,7 +302,7 @@ VORBISDIR=$(MOUNT_DIR)/libvorbis-1.3.7
 OPUSDIR=$(MOUNT_DIR)/opus-1.6.1
 OPUSFILEDIR=$(MOUNT_DIR)/opusfile-0.12
 ZDIR=$(MOUNT_DIR)/zlib-1.4
-FTDIR=$(MOUNT_DIR)/freetype-2.9
+FTDIR=$(MOUNT_DIR)/freetype-2.15.0
 SPLDIR=$(MOUNT_DIR)/splines
 TOOLSDIR=$(MOUNT_DIR)/tools
 Q3ASMDIR=$(MOUNT_DIR)/tools/asm
@@ -2142,12 +2142,10 @@ ifneq ($(USE_INTERNAL_FREETYPE),0)
     $(B)/renderer/ftbdf.o \
     $(B)/renderer/ftbitmap.o \
     $(B)/renderer/ftcid.o \
-    $(B)/renderer/ftfntfmt.o \
     $(B)/renderer/ftfstype.o \
     $(B)/renderer/ftgasp.o \
     $(B)/renderer/ftglyph.o \
     $(B)/renderer/ftgxval.o \
-    $(B)/renderer/ftlcdfil.o \
     $(B)/renderer/ftmm.o \
     $(B)/renderer/ftotval.o \
     $(B)/renderer/ftpatent.o \
@@ -2903,6 +2901,11 @@ $(B)/renderer/%.o: $(FTDIR)/src/gxvalid/%.c
 $(B)/renderer/%.o: $(FTDIR)/src/gzip/%.c
 	$(DO_REF_CC)
 
+# ftgzip.c builds FreeType's own copy of zlib, as FreeType builds it: without
+# the NO_GZIP that the engine's zlib gets (crc32() would go unused). override:
+# the release and debug targets pass CLIENT_CFLAGS on make's command line
+$(B)/renderer/ftgzip.o: override CLIENT_CFLAGS += -UNO_GZIP
+
 $(B)/renderer/%.o: $(FTDIR)/src/lzw/%.c
 	$(DO_REF_CC)
 
@@ -2931,9 +2934,6 @@ $(B)/renderer/%.o: $(FTDIR)/src/sfnt/%.c
 	$(DO_REF_CC)
 
 $(B)/renderer/%.o: $(FTDIR)/src/smooth/%.c
-	$(DO_REF_CC)
-
-$(B)/renderer/%.o: $(FTDIR)/src/tools/%.c
 	$(DO_REF_CC)
 
 $(B)/renderer/%.o: $(FTDIR)/src/truetype/%.c
