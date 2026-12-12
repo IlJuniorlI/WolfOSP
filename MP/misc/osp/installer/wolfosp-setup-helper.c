@@ -614,6 +614,8 @@ typedef struct {
 	int count;
 	zentry_t *e;
 	int64_t fileSize;
+	int64_t endPos;		// where the end record is
+	int64_t before;		// bytes in front of the zip (unzip.c's byte_before_the_zipfile): the offsets count from there
 } zipdir_t;
 
 static uint16_t Get16( const unsigned char *p ) {
@@ -630,13 +632,14 @@ static void Zip_Free( zipdir_t *z ) {
 	memset( z, 0, sizeof( *z ) );
 }
 
-// reads the list of files of an open zip; 0, or -1 with ERR
+// reads the list of files of an open zip as the engine's unzip.c reads it
+// (unzOpenInternal); 0, or -1 with ERR
 static int Zip_ReadDir( FILE *f, zipdir_t *z, char *err, size_t errSize ) {
 	unsigned char *tail;
 	size_t tailLen, at, i;
-	int64_t size, tailStart;
+	int64_t size, tailStart, endPos;
 	long end = -1;
-	uint16_t count, commentLen;
+	uint16_t count;
 	uint32_t dirSize, dirOffset;
 
 	memset( z, 0, sizeof( *z ) );
@@ -646,7 +649,8 @@ static int Zip_ReadDir( FILE *f, zipdir_t *z, char *err, size_t errSize ) {
 		return -1;
 	}
 	z->fileSize = size;
-	// the end record is in the last 22 bytes, or before a comment of up to 64 KB
+	// the end record: the last "PK\5\6" that starts in the last 64 KB and 22
+	// bytes, whatever its comment's length says (unz64local_SearchCentralDir)
 	tailLen = size < 22 + 65535 ? (size_t)size : 22 + 65535;
 	tailStart = size - (int64_t)tailLen;
 	tail = malloc( tailLen );
@@ -655,21 +659,21 @@ static int Zip_ReadDir( FILE *f, zipdir_t *z, char *err, size_t errSize ) {
 		snprintf( err, errSize, "it could not be read" );
 		return -1;
 	}
-	for ( at = tailLen - 22 + 1; at-- > 0; ) {
-		if ( !memcmp( tail + at, "PK\5\6", 4 ) && at + 22 + Get16( tail + at + 20 ) == tailLen ) {
+	for ( at = tailLen - 4 + 1; at-- > 0; ) {
+		if ( !memcmp( tail + at, "PK\5\6", 4 ) ) {
 			end = (long)at;
 			break;
 		}
 	}
-	if ( end < 0 ) {
+	if ( end < 0 || (size_t)end + 22 > tailLen ) {
 		free( tail );
 		snprintf( err, errSize, "it is not a zip file (no end record)" );
 		return -1;
 	}
+	endPos = tailStart + end;
 	count = Get16( tail + end + 10 );
 	dirSize = Get32( tail + end + 12 );
 	dirOffset = Get32( tail + end + 16 );
-	commentLen = Get16( tail + end + 20 );
 	if ( Get16( tail + end + 4 ) || Get16( tail + end + 6 ) || Get16( tail + end + 8 ) != count ) {
 		free( tail );
 		snprintf( err, errSize, "it is a zip in several parts" );
@@ -680,16 +684,24 @@ static int Zip_ReadDir( FILE *f, zipdir_t *z, char *err, size_t errSize ) {
 		snprintf( err, errSize, "it is a ZIP64 file, which RtCW doesn't read" );
 		return -1;
 	}
-	if ( (int64_t)dirOffset + dirSize > tailStart + end ) {
-		free( tail );
+	free( tail );
+	// the list ends where the end record starts: unzip.c takes any bytes
+	// between them as bytes in front of the zip, and reads the list and the
+	// files that much further on
+	if ( (int64_t)dirOffset + dirSize > endPos ) {
 		snprintf( err, errSize, "its list of files is not where it says" );
 		return -1;
 	}
-	free( tail );
-	z->dir = malloc( (size_t)dirSize + 22 + commentLen + 1 );
+	if ( dirSize > ( 64 << 20 ) ) {
+		snprintf( err, errSize, "its list of files is too big" );
+		return -1;
+	}
+	z->endPos = endPos;
+	z->before = endPos - ( (int64_t)dirOffset + dirSize );
+	z->dir = malloc( (size_t)dirSize + 22 + 1 );
 	z->e = calloc( count ? count : 1, sizeof( *z->e ) );
-	if ( !z->dir || !z->e || U_Seek( f, dirOffset ) ||
-	     fread( z->dir, 1, (size_t)dirSize + 22 + commentLen, f ) != (size_t)dirSize + 22 + commentLen ) {
+	if ( !z->dir || !z->e || U_Seek( f, z->before + dirOffset ) ||
+	     fread( z->dir, 1, (size_t)dirSize + 22, f ) != (size_t)dirSize + 22 ) {
 		Zip_Free( z );
 		snprintf( err, errSize, "its list of files could not be read" );
 		return -1;
@@ -1150,6 +1162,12 @@ static int VerifyPack( const char *pk3Path, const char *keyPath, char *err, size
 	if ( p.count != k.count || p.dirSize != k.dirSize || memcmp( p.dir + p.dirSize, k.dir + k.dirSize, 12 ) ||
 	     Get16( p.dir + p.dirSize + 20 ) ) {
 		snprintf( err, errSize, "it is not the pack its key file allows (another list of files)" );
+		goto done;
+	}
+	// nothing between the list and the end record, nor after it: the
+	// engine would read such a zip from another place
+	if ( p.before || p.endPos + 22 != p.fileSize ) {
+		snprintf( err, errSize, "it is not the pack its key file allows (it has more in it)" );
 		goto done;
 	}
 	for ( i = 0; i < p.count; i++ ) {
