@@ -1058,14 +1058,18 @@ static int Cmd_Retail( const char *reportPath, const char *dir ) {
 	return fatal ? 2 : warn ? 1 : 0;
 }
 
-// copies SRC to DEST through DEST.tmp; 0, or -1 with ERR
-static int CopyFile_( const char *src, const char *dest, int64_t size, char *err, size_t errSize ) {
+// copies the pak SRC to DEST through DEST.tmp, which must have the
+// checksum SUM before it replaces what DEST is (a file there stays when
+// the copy is not right); 0, or -1 with ERR
+static int CopyFile_( const char *src, const char *dest, int64_t size, uint32_t sum, char *err, size_t errSize ) {
 	char *tmp = malloc( strlen( dest ) + 5 );
 	FILE *in, *out;
 	static unsigned char buf[1 << 20];
 	size_t n;
 	int64_t done = 0, nextSay = 64 << 20;
 	int readFailed, writeFailed;
+	uint32_t copySum;
+	char sumErr[512];
 
 	if ( !tmp ) {
 		Die( "out of memory" );
@@ -1102,6 +1106,12 @@ static int CopyFile_( const char *src, const char *dest, int64_t size, char *err
 	if ( readFailed || writeFailed || done != size ) {
 		U_Remove( tmp );
 		snprintf( err, errSize, writeFailed ? "the copy failed (is the disk full?)" : "it could not be read whole" );
+		free( tmp );
+		return -1;
+	}
+	if ( PakChecksum( tmp, &copySum, sumErr, sizeof( sumErr ) ) || copySum != sum ) {
+		U_Remove( tmp );
+		snprintf( err, errSize, "the copy isn't the same as the file: not copied" );
 		free( tmp );
 		return -1;
 	}
@@ -1171,12 +1181,8 @@ static int Cmd_RetailCopy( const char *dir, const char *destMain, const char *li
 		} else {
 			Say( "  %s (%.1f MB)\n", retailPaks[i].name, size / 1048576.0 );
 		}
-		if ( size < 0 || CopyFile_( st[i].path, dest, size, err, sizeof( err ) ) ) {
-			Say( "  %s: %s\n", retailPaks[i].name, size < 0 ? "can't read it" : err );
-			failed++;
-		} else if ( PakChecksum( dest, &sum, err, sizeof( err ) ) || sum != st[i].checksum ) {
-			Say( "  %s: the copy isn't the same as the file: removed\n", retailPaks[i].name );
-			U_Remove( dest );
+		if ( size < 0 || CopyFile_( st[i].path, dest, size, st[i].checksum, err, sizeof( err ) ) ) {
+			Say( "  %s: %s%s\n", retailPaks[i].name, size < 0 ? "can't read it" : err, existed ? " (the one there before is kept)" : "" );
 			failed++;
 		} else if ( existed ) {
 			Say( "  %s: the one there before is replaced (the uninstaller removes it only if an earlier run of this setup copied the one before)\n", retailPaks[i].name );
