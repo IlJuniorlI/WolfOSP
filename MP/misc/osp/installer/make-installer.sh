@@ -123,23 +123,28 @@ EOF
 
 # --- the engine's cvars, for the config's check: a "name value" line
 # without set or seta is lost for these at the game's start (the config
-# runs before they are made); and the cvars iortcw took out
+# runs before they are made), and a latched one ("latched" after it, a
+# CVAR_LATCH of any Cvar_Get of it) keeps the value the game started with
+# until the next start; and the cvars iortcw took out
 python3 - "$MP/code" "$WORK/cvars.txt" <<'EOF' || die "could not list the engine's cvars"
 import os, re, sys
 code, out = sys.argv[1], sys.argv[2]
-names = set()
+names, latched = set(), set()
 for d in ('client', 'qcommon', 'server', 'renderer', 'rend2', 'sdl', 'sys', 'botlib'):
     for root, ds, fs in os.walk(os.path.join(code, d)):
         for f in fs:
             if f.endswith(('.c', '.cpp')):
                 src = open(os.path.join(root, f), encoding='latin-1').read()
                 names.update(re.findall(r'Cvar_Get\s*\(\s*"([A-Za-z0-9_]+)"', src))
-if len(names) < 300:
-    sys.exit('only %d cvars found' % len(names))
+                for m in re.finditer(r'Cvar_Get\s*\(\s*"([A-Za-z0-9_]+)"(.*?)\)\s*;', src, re.S):
+                    if 'CVAR_LATCH' in m.group(2):
+                        latched.add(m.group(1))
+if len(names) < 300 or len(latched) < 50 or 'r_picmip' not in latched:
+    sys.exit('only %d cvars (%d latched) found' % (len(names), len(latched)))
 with open(out, 'w', newline='\r\n') as f:
     f.write('# made by make-installer.sh: the cvars of the engine\'s source\n')
     for n in sorted(names, key=lambda n: (n.lower(), n)):
-        f.write(n + '\n')
+        f.write(n + (' latched' if n in latched else '') + '\n')
 EOF
 [ -f "$MP/../cvars-removed.txt" ] || die "no cvars-removed.txt beside MP/"
 cp "$MP/../cvars-removed.txt" "$WORK/cvars-removed.txt"

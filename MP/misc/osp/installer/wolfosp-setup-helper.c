@@ -60,7 +60,8 @@ never installed.
         the HD texture packs need); --hdsound sets what the HD sound pack
         needs without OpenAL. --rules: the cvar rules (sv_cvar) of a server
         config, which a server running it holds its players to. --cvars:
-        the engine's cvars, a name a line; --removed: cvars-removed.txt.
+        the engine's cvars, a name a line (with "latched" after one that
+        changes only at the next start); --removed: cvars-removed.txt.
         Exit status: 0 nothing changed (OUT is IN with CRLF line ends),
         1 changed (LF line ends when CRLF would make OUT more than
         WolfOSP runs of a config), 2 not a config WolfOSP can use (OUT
@@ -2125,6 +2126,8 @@ static int numEntries, numChanges;
 static int iortcw;		// the config is iortcw's or WolfOSP's (Cfg_CheckEngine)
 static char **engineCvars;
 static int numEngineCvars;
+static char **latchedCvars;	// those of them that change only at the next start (CVAR_LATCH)
+static int numLatchedCvars;
 static char **removedCvars;
 static int numRemovedCvars;
 
@@ -2644,10 +2647,12 @@ typedef struct {
 	int keepAll;	// a toggle, reset, unset or vstr reads it: no set of it is extra
 	int verbs;	// Cfg_Write compacting: the flags kept of it (VerbFlag)
 	int atWait;	// cmd as it was at the wait holding the rest back (delayCmd), with which the game starts
-	int addAtWait;	// Cfg_SetTo: its value set before that wait too (Cfg_AddedAt)
+	char *atWaitValue;	// its value then (NULL: WolfOSP's own)
+	int addAtWait;	// Cfg_SetTo: atWaitValue set before that wait (Cfg_AddedAt)
 } cset_t;
 
 static int delayCmd = -1;	// Cfg_DelayCmd, for the sets
+static int atWaitPhase;	// checking the settings as they are at that wait (Cmd_CfgCheck)
 
 static cset_t *sets;
 static int numSets;
@@ -2975,6 +2980,7 @@ static void Cfg_CollectSets( cfg_t *c ) {
 		free( sets[i].name );
 		free( sets[i].value );
 		free( sets[i].first );
+		free( sets[i].atWaitValue );
 	}
 	free( sets );
 	sets = NULL;
@@ -2992,6 +2998,7 @@ static void Cfg_CollectSets( cfg_t *c ) {
 		if ( i == delayCmd ) {
 			for ( k = 0; k < numSets; k++ ) {
 				sets[k].atWait = sets[k].cmd;
+				sets[k].atWaitValue = sets[k].cmd >= 0 ? Dup( sets[k].value ) : NULL;
 			}
 		}
 		if ( cmd->drop ) {
@@ -3073,6 +3080,9 @@ static void Cfg_CollectSets( cfg_t *c ) {
 static const char *SetValue( const char *name ) {
 	cset_t *s = FindSet( name );
 
+	if ( atWaitPhase ) {
+		return s ? s->atWaitValue : NULL;	// (what the game starts with)
+	}
 	return s && s->cmd >= 0 ? s->value : NULL;
 }
 
@@ -3099,6 +3109,38 @@ static void Cfg_SetTo( cfg_t *c, const char *name, const char *value, const char
 	va_start( ap, why );
 	vsnprintf( buf, sizeof( buf ), why, ap );
 	va_end( ap );
+	if ( atWaitPhase ) {
+		// the value the game starts with, when the file sets it again
+		// after the wait that holds the rest back (Cmd_CfgCheck): the
+		// command that gives it then, or VALUE set before the wait
+		int wline = Cfg_LineOf( c, c->cmd[delayCmd].core0 ) + 1;
+
+		if ( !s ) {
+			s = NewSet( name );
+		}
+		if ( s->atWait >= 0 ) {
+			ccmd_t *cmd = &c->cmd[s->atWait];
+			const char *verb = IsSetCommand( cmd->tok[0] ) ? cmd->tok[0] : "seta";
+
+			line = Fmt( "%s %s \"%s\"", verb, s->name, value );
+			Cfg_Change( c, cmd, line, "WolfOSP starts with this one%s: the lines after the wait on line %d run only once the game is up (cmd.c Cmd_Wait_f, common.c Com_Init). %s",
+				InList( latchedCvars, numLatchedCvars, name ) ? ", and keeps it all the first game (it changes only at the next start)" : "", wline, buf );
+			free( cmd->replace );
+			cmd->replace = line;
+			if ( s->cmd == s->atWait ) {
+				free( s->value );
+				s->value = Dup( value );
+			}
+		} else {
+			line = Fmt( "seta %s \"%s\"", s->name, value );
+			Cfg_Change( c, NULL, line, "The file sets it only after the wait on line %d, whose lines run only once the game is up (cmd.c Cmd_Wait_f, common.c Com_Init): WolfOSP would start without it. %s", wline, buf );
+			free( line );
+			s->addAtWait = 1;	// (Cfg_WriteAdded)
+		}
+		free( s->atWaitValue );
+		s->atWaitValue = Dup( value );
+		return;
+	}
 	if ( s && s->cmd >= 0 ) {
 		ccmd_t *cmd = &c->cmd[s->cmd];
 		const char *verb = IsSetCommand( cmd->tok[0] ) ? cmd->tok[0] : "seta";
@@ -3109,35 +3151,24 @@ static void Cfg_SetTo( cfg_t *c, const char *name, const char *value, const char
 		cmd->replace = line;
 		free( s->value );
 		s->value = Dup( value );
-		if ( delayCmd >= 0 && s->cmd > delayCmd ) {
-			// set after the wait that holds the rest back until the game is
-			// up: it starts with what it was at the wait, made VALUE too
-			int wline = Cfg_LineOf( c, c->cmd[delayCmd].core0 ) + 1;
-
-			if ( s->atWait >= 0 ) {
-				cmd = &c->cmd[s->atWait];
-				verb = IsSetCommand( cmd->tok[0] ) ? cmd->tok[0] : "seta";
-				line = Fmt( "%s %s \"%s\"", verb, s->name, value );
-				Cfg_Change( c, cmd, line, "Set again after the wait on line %d, which holds the rest of the file back until the game is up (cmd.c Cmd_Wait_f, common.c Com_Init): WolfOSP starts with this one. %s", wline, buf );
-				free( cmd->replace );
-				cmd->replace = line;
-			} else {
-				s->addAtWait = 1;	// (Cfg_WriteAdded)
-				line = Fmt( "seta %s \"%s\"", s->name, value );
-				Cfg_Change( c, NULL, line, "The file sets it only after the wait on line %d, which holds the rest of the file back until the game is up (cmd.c Cmd_Wait_f, common.c Com_Init): WolfOSP would start without it. %s", wline, buf );
-				free( line );
-			}
+		if ( s->cmd == s->atWait ) {
+			// (before the wait that holds the rest back: the game starts with it)
+			free( s->atWaitValue );
+			s->atWaitValue = Dup( value );
 		}
 	} else {
 		line = Fmt( "seta %s \"%s\"", name, value );
 		Cfg_Change( c, NULL, line, "%s", buf );
-		// added at the end (Cfg_Write)
+		// added before the wait that holds the rest back, or at the end
+		// (Cfg_Write): what the game starts with too
 		if ( !s ) {
 			s = NewSet( name );
 		}
 		free( s->value );
 		s->value = Dup( value );
 		s->cmd = -2;	// added
+		free( s->atWaitValue );
+		s->atWaitValue = Dup( value );
 		free( line );
 	}
 }
@@ -3508,20 +3539,27 @@ static void Cfg_CheckRules( cfg_t *c ) {
 		for ( i = 0; i < numRules; i++ ) {
 			const crule_t *r = &rules[i];
 			cset_t *s = FindSet( r->name );
-			const char *value, *files;
+			const char *value, *files, *sv;
 			char buf[64], rt[160], fixed[64];
 
-			if ( !s || s->cmd < 0 || SameRuleBefore( i ) ) {
-				continue;	// WolfOSP's and OSP's own values keep the rules
+			if ( !s || SameRuleBefore( i ) ) {
+				continue;
+			}
+			if ( atWaitPhase ? !s->atWaitValue || s->cmd == s->atWait || !InList( latchedCvars, numLatchedCvars, r->name ) : s->cmd < 0 ) {
+				// WolfOSP's and OSP's own values keep the rules; at the wait
+				// that holds the rest back, only one that changes at the next
+				// start is kept as it was then, all the first game
+				continue;
 			}
 			files = RuleFiles( i );
-			value = Effective( r->name, s->value, buf, sizeof( buf ) );
+			sv = atWaitPhase ? s->atWaitValue : s->value;
+			value = Effective( r->name, sv, buf, sizeof( buf ) );
 			if ( !RuleBroken( r, value ) ) {
 				continue;
 			}
 			RuleText( rt, sizeof( rt ), r );
 			if ( StrCaseEq( r->name, "rate" ) || StrCaseEq( r->name, "snaps" ) ) {
-				if ( pass == 0 ) {
+				if ( pass == 0 && !atWaitPhase ) {
 					Cfg_Note( c, &c->cmd[s->cmd], "A server with %s holds you to that (%s): it doesn't kick for it.", files, rt );
 				}
 				continue;
@@ -3550,19 +3588,20 @@ static void Cfg_CheckRules( cfg_t *c ) {
 				if ( !RuleBroken( r, fixed ) ) {
 					Cfg_SetTo( c, s->name, fixed, "Servers that run %s kick a player whose %s breaks their rule (%s)%s.",
 						files, s->name, rt,
-						value != s->value ? Fmt( "; WolfOSP itself makes %s %s of it", s->name, value ) : "" );
+						value != sv ? Fmt( "; WolfOSP itself makes %s %s of it", s->name, value ) : "" );
 					continue;
 				}
 			}
-			if ( pass == 0 ) {
-				Cfg_Note( c, &c->cmd[s->cmd], "Breaks the rule of servers that run %s (%s): they kick for it. Change it yourself.", files, rt );
+			if ( pass == 0 && ( !atWaitPhase || s->atWait >= 0 ) ) {
+				Cfg_Note( c, &c->cmd[atWaitPhase ? s->atWait : s->cmd], "Breaks the rule of servers that run %s (%s): they kick for it. Change it yourself.", files, rt );
 			}
 		}
 	}
 }
 
+static void Cfg_CheckSettings( cfg_t *c, int compress, int hdsound );
+
 static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
-	const char *v;
 	int i, waits = 0, waitedLong = 0, lostDropped;
 	made_t made;
 
@@ -3697,6 +3736,13 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 	if ( lostDropped ) {
 		Cfg_CollectSets( c );	// (without what was taken out, which did nothing)
 	}
+	Cfg_CheckSettings( c, compress, hdsound );
+}
+
+// the settings WolfOSP fails or breaks with: as the file ends, and (with
+// atWaitPhase, Cmd_CfgCheck) as they are when the game starts
+static void Cfg_CheckSettings( cfg_t *c, int compress, int hdsound ) {
+	const char *v;
 
 	// the display (tr_init.c r_vidModes: -2 the desktop, -1 custom, 0 to 29)
 	v = SetValue( "r_mode" );
@@ -3728,6 +3774,8 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 	v = SetValue( "com_hunkMegs" );
 	if ( v && IntOf( v ) >= 1024 ) {
 		Cfg_SetTo( c, "com_hunkMegs", "256", "%s MB can't be had in one piece by the 32-bit game, which then stops at its start (common.c: \"Hunk data failed to allocate\"). 256 is WolfOSP's own.", v );
+	} else if ( atWaitPhase ) {
+		// (the notes: on the last)
 	} else if ( v && IntOf( v ) > 512 ) {
 		Cfg_Note( c, &c->cmd[FindSet( "com_hunkMegs" )->cmd], "More than the 32-bit game may get in one piece, with the HD texture packs above all; WolfOSP's own is 256." );
 	} else if ( v && IntOf( v ) < 128 ) {
@@ -3738,8 +3786,9 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 		Cfg_SetTo( c, "com_soundMegs", "32", "WolfOSP's own sound mixer (without OpenAL, s_useOpenAL 0) takes com_soundMegs times 1536 blocks of 2 KB (snd_mem.c), and with %s it writes outside its memory or can't get it, and the game crashes. 32 is WolfOSP's own.", v );
 	}
 
-	// downloads: a server's OSP and maps (cl_main.c, README-WolfOSP.txt 3.)
-	v = SetValue( "cl_allowDownload" );
+	// downloads: a server's OSP and maps (cl_main.c, README-WolfOSP.txt 3.),
+	// as the file ends: the game asks once it is up
+	v = atWaitPhase ? NULL : SetValue( "cl_allowDownload" );
 	if ( v && !( IntOf( v ) & 1 ) && iortcw ) {
 		Cfg_Note( c, &c->cmd[FindSet( "cl_allowDownload" )->cmd], "Downloads are off: you can't join a server whose OSP or maps you don't have (cl_main.c: \"Downloads are off in your game\"). /cl_allowDownload 1 turns them on." );
 	} else if ( v && !( IntOf( v ) & 1 ) ) {
@@ -3881,7 +3930,7 @@ static void Cfg_WriteAdded( text_t *out, const char *eol ) {
 
 	for ( i = 0; i < numSets; i++ ) {
 		if ( sets[i].cmd == -2 || sets[i].addAtWait ) {
-			T_Printf( out, "seta %s \"%s\"%s", sets[i].name, sets[i].value, eol );
+			T_Printf( out, "seta %s \"%s\"%s", sets[i].name, sets[i].cmd == -2 ? sets[i].value : sets[i].atWaitValue, eol );
 		}
 	}
 }
@@ -3974,7 +4023,7 @@ static void WList_AddAdded( wlist_t *l ) {
 
 			tok[0] = "seta";
 			tok[1] = sets[i].name;
-			tok[2] = sets[i].value;
+			tok[2] = sets[i].cmd == -2 ? sets[i].value : sets[i].atWaitValue;
 			WList_Add( l, tok, 3 );
 		}
 	}
@@ -4169,10 +4218,12 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 	}
 }
 
-static char **LoadList( const char *path, int *count ) {
+// a list, a name a line (# a comment); with MARK, those with that word
+// after them go to *MARKED too
+static char **LoadList( const char *path, int *count, const char *mark, char ***marked, int *numMarked ) {
 	unsigned char *data;
 	size_t len;
-	char **list = NULL, *p, *line;
+	char **list = NULL, *p, *line, *rest;
 	int n = 0;
 
 	if ( ReadAll( path, &data, &len, 4 << 20 ) ) {
@@ -4190,6 +4241,13 @@ static char **LoadList( const char *path, int *count ) {
 		}
 		for ( e = line; *e && !isspace( (unsigned char)*e ); e++ ) {
 		}
+		rest = *e ? e + 1 : e;
+		*e = 0;
+		while ( *rest == ' ' || *rest == '\t' ) {
+			rest++;
+		}
+		for ( e = rest; *e && !isspace( (unsigned char)*e ); e++ ) {
+		}
 		*e = 0;
 		if ( *line && *line != '#' ) {
 			list = realloc( list, ( n + 1 ) * sizeof( *list ) );
@@ -4197,11 +4255,21 @@ static char **LoadList( const char *path, int *count ) {
 				Die( "out of memory" );
 			}
 			list[n++] = Dup( line );
+			if ( mark && !strcmp( rest, mark ) ) {
+				*marked = realloc( *marked, ( *numMarked + 1 ) * sizeof( **marked ) );
+				if ( !*marked ) {
+					Die( "out of memory" );
+				}
+				( *marked )[( *numMarked )++] = Dup( line );
+			}
 		}
 	}
 	free( data );
 	if ( n ) {
 		qsort( list, n, sizeof( *list ), CompareNames );	// for InList
+	}
+	if ( mark && *numMarked ) {
+		qsort( *marked, *numMarked, sizeof( **marked ), CompareNames );
 	}
 	*count = n;
 	return list;
@@ -4294,9 +4362,9 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			ruleFiles[numRuleFiles++] = argv[++i];
 			LoadRules( argv[i] );
 		} else if ( !strcmp( argv[i], "--cvars" ) && i + 1 < argc ) {
-			engineCvars = LoadList( argv[++i], &numEngineCvars );
+			engineCvars = LoadList( argv[++i], &numEngineCvars, "latched", &latchedCvars, &numLatchedCvars );
 		} else if ( !strcmp( argv[i], "--removed" ) && i + 1 < argc ) {
-			removedCvars = LoadList( argv[++i], &numRemovedCvars );
+			removedCvars = LoadList( argv[++i], &numRemovedCvars, NULL, NULL, NULL );
 		} else {
 			return Usage();
 		}
@@ -4553,6 +4621,15 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 	}
 	Cfg_CheckEngine( &c, compress, hdsound );
 	Cfg_CheckRules( &c );
+	if ( delayCmd >= 0 ) {
+		// what the game starts with: the settings as they are at the wait
+		// that holds the rest back (Cfg_DelayCmd), which its hunk, sound and
+		// renderer take, and keep all the first game when latched
+		atWaitPhase = 1;
+		Cfg_CheckSettings( &c, compress, hdsound );
+		Cfg_CheckRules( &c );
+		atWaitPhase = 0;
+	}
 	Cfg_CheckNotes( &c );
 
 	// with Windows line ends; when that is over what WolfOSP runs, or it
