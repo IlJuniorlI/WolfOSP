@@ -1169,7 +1169,7 @@ static int Cmd_RetailCopy( const char *dir, const char *destMain, const char *li
 			U_Remove( dest );
 			failed++;
 		} else if ( existed ) {
-			Say( "  %s: the one there before is replaced (the uninstaller leaves this one)\n", retailPaks[i].name );
+			Say( "  %s: the one there before is replaced (the uninstaller removes it only if an earlier run of this setup copied the one before)\n", retailPaks[i].name );
 		} else {
 			T_Printf( &list, "%s\r\n", retailPaks[i].name );
 		}
