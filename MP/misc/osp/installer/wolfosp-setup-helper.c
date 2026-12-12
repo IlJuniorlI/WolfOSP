@@ -3812,7 +3812,7 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			int a = c.cuts[k].start, b = c.cuts[k].resume, made = 0, lost = 0;
 			text_t shown = { 0 }, line = { 0 }, shownLine = { 0 };
 
-			for ( j = 0; j < c.ncmd; j++ ) {
+			for ( j = 0; j < c.ncmd && ran <= CFG_MAX_EXEC; j++ ) {
 				text_t one = { 0 };
 
 				if ( c.cmd[j].start < a || c.cmd[j].start >= b ) {
@@ -3833,8 +3833,11 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			}
 			ShowText( &shown, c.s + a, b - a );
 			ShowText( &shownLine, line.s ? line.s : "", (int)line.len );
+			// (in a file WolfOSP never ran, too big, there is nothing to
+			// keep: what the player wrote is taken out)
 			File_Entry( Cfg_LineOf( &c, a ) + 1, 0, "%s\n  -> %s\n  Longer than the %d characters WolfOSP reads at once (cmd.c Cbuf_Execute, MAX_CMD_LINE): it cuts it there, and runs what follows its %dth character as commands of their own. %s%s",
 				shown.s, made ? shownLine.s : "taken out", CFG_MAX_CMD, CFG_MAX_CMD + 1,
+				ran > CFG_MAX_EXEC ? "WolfOSP never ran the file (too big), so it is taken out." :
 				made ? "Written as the commands WolfOSP made of it, which run as they ran." : "WolfOSP made no command of it.",
 				lost ? " One or more of them couldn't be written so (longer than WolfOSP reads, or with a line end in a word) and are taken out." : "" );
 			T_Free( &shown );
@@ -3901,6 +3904,11 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			File_Entry( 0, 0, "With Windows line ends the copy would be over the %d KB WolfOSP runs of a config (cmd.c MAX_CMD_BUFFER), and it would run none of it: its comments, empty lines and settings set twice are taken out.",
 				(int)( ( CFG_MAX_EXEC + 1 ) >> 10 ) );
 		}
+	} else if ( ran > CFG_MAX_EXEC ) {
+		// smaller without what was taken out (a byte order mark, zero
+		// bytes, over-long lines): the copy runs, the file never did
+		File_Entry( 0, 0, "The file is %d KB, over the %d KB WolfOSP runs of a config (cmd.c MAX_CMD_BUFFER): it ran none of it. The copy is %d KB, so WolfOSP runs it, with the changes listed here.",
+			(int)( ( ran + 1023 ) >> 10 ), (int)( ( CFG_MAX_EXEC + 1 ) >> 10 ), (int)( ( out.len + 1023 ) >> 10 ) );
 	}
 	if ( WriteAll( outPath, out.s ? out.s : "", out.len ) ) {
 		Die( "could not write %s", outPath );
