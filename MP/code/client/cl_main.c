@@ -1826,6 +1826,7 @@ void CL_Connect_f( void ) {
 	const char	*serverString;
 	int argc = Cmd_Argc();
 	netadrtype_t family = NA_UNSPEC;
+	netadr_t serverAddress;
 
 	if ( argc != 2 && argc != 3 ) {
 		Com_Printf( "usage: connect [-4|-6] server\n");
@@ -1844,6 +1845,23 @@ void CL_Connect_f( void ) {
 			Com_Printf( "warning: only -4 or -6 as address type understood.\n");
 		
 		Q_strncpyz( server, Cmd_Argv(2), sizeof( server ) );
+	}
+
+	// WolfOSP: an address that can't be resolved leaves the game as it
+	// was. It disconnected first, and the menus of the server's osp-bin
+	// stayed on, over the files of the main menu's (FS_PickOspBins).
+	if ( !NET_StringToAdr( server, &serverAddress, family ) ) {
+		Com_Printf( "Bad server address\n" );
+#ifdef USE_CURL
+		// the rejoin after a web download has left the server already: go
+		// back to the menus by the next command (a VM may have run this
+		// one, and going back to the menus frees the VMs)
+		if ( webRejoin ) {
+			webRejoin = qfalse;
+			Cbuf_ExecuteText( EXEC_INSERT, "disconnect" );
+		}
+#endif
+		return;
 	}
 
 #ifdef USE_CURL
@@ -1885,11 +1903,7 @@ void CL_Connect_f( void ) {
 
 	Q_strncpyz( clc.servername, server, sizeof(clc.servername) );
 
-	if (!NET_StringToAdr(clc.servername, &clc.serverAddress, family) ) {
-		Com_Printf( "Bad server address\n" );
-		clc.state = CA_DISCONNECTED;
-		return;
-	}
+	clc.serverAddress = serverAddress;
 	if ( clc.serverAddress.port == 0 ) {
 		clc.serverAddress.port = BigShort( PORT_SERVER );
 	}
@@ -3277,6 +3291,10 @@ void CL_CheckTimeout( void ) {
 		if ( ++cl.timeoutcount > 5 ) {	// timeoutcount saves debugger
 			Com_Printf( "\nServer connection timed out.\n" );
 			CL_Disconnect( qtrue );
+			// WolfOSP: and load the menus again, as when leaving any
+			// other way (Com_Error): the server's list may have picked
+			// another osp-bin than the main menu's (FS_PickOspBins)
+			CL_FlushMemory();
 			return;
 		}
 	} else {

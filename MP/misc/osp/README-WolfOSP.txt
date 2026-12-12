@@ -88,9 +88,10 @@ osp/wolfosp-server.cfg, OSP sample configs and start scripts: if you changed
 them, save yours first, or keep your configs in the server's home folder
 (4.), where no zip replaces them.
 
-OSP 0.9.4's osp-bin10.pk3 replaces osp-bin09.pk3. On a server, delete
-osp/osp-bin09.pk3 (also in its home folder), or players are asked for it
-too: the console names it when a map starts. A player can leave it there.
+OSP 0.9.4's osp-bin10.pk3 replaces osp-bin09.pk3. WolfOSP uses only the
+newest OSP release's osp-bin, so an older one can stay: a server doesn't
+ask its players for it. The server's console names it when a map starts;
+it can be deleted.
 
 With its default renderer 1.0 ignored r_ext_compressed_textures, and
 settings taken over from RtCW 1.41 have it on. If dark walls or the menus
@@ -181,10 +182,10 @@ default, they are downloaded, if the server allows it (sv_allowDownload 1).
 The same goes for maps. Settings taken over from RtCW 1.41 can have it at 0.
 
 A server with OSP 0.9, 0.9.1 or 0.9.3 sends you its osp-bin07, 08 or 09.pk3
-that way, into the home folder's osp/. While it is there, the main menu is
-that version's, without the new video modes and texture settings. Move it
-into the osp/ folder you unzipped: it does no harm there, and you can still
-join those servers.
+that way, into the home folder's osp/. It is used only on the servers that
+need it; everywhere else, the main menu included, the newest is used.
+A pk3 named like a newer osp-bin whose modules WolfOSP doesn't run is not
+taken for a newer OSP.
 
 The packs of sharper textures and clearer sounds are separate downloads. Put
 a pack's pk3 in the main/ folder of your home folder (~/.WolfOSP/main/ or

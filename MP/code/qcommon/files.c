@@ -324,6 +324,9 @@ typedef struct {
 	int hashSize;                               // hash table size (power of 2)
 	fileInPack_t*   *hashTable;                 // hash table
 	fileInPack_t*   buildBuffer;                // buffer with the filenames etc.
+	qboolean unused;                            // WolfOSP: an osp-bin not used (FS_PickOspBins)
+	int ospRelease;                             // WolfOSP: for an osp-bin, 1 when it is an OSP release
+	                                            // (FS_OspBinRelease), -1 when not, 0 not yet looked at
 } pack_t;
 
 typedef struct {
@@ -439,6 +442,11 @@ FS_PakIsPure
 */
 qboolean FS_PakIsPure( pack_t *pack ) {
 	int i;
+
+	// WolfOSP: nothing is taken from an osp-bin that isn't used
+	if ( pack->unused ) {
+		return qfalse;
+	}
 
 	if ( fs_numServerPaks ) {
 		for ( i = 0 ; i < fs_numServerPaks ; i++ ) {
@@ -1337,6 +1345,17 @@ long FS_FOpenFileReadDir(const char *filename, searchpath_t *search, fileHandle_
 		return -1;
 	}
 
+	// WolfOSP: an osp-bin that isn't used (FS_PickOspBins) holds nothing,
+	// also for a look whether a file is there, and for files read from any pak
+	if(search->pack && search->pack->unused)
+	{
+		if(file == NULL)
+			return 0;
+
+		*file = 0;
+		return -1;
+	}
+
 	if(file == NULL)
 	{
 		// just wants to see if file is there
@@ -1699,14 +1718,14 @@ static const char *FS_SearchGameName( const searchpath_t *search ) {
 	return search->pack ? search->pack->pakGamename : search->dir->gamedir;
 }
 
-#if !defined( DEDICATED ) && !defined( STANDALONE )
 /*
 =================
 FS_PakOtherSystemDll
 
 WolfOSP: a dll of the module in a pak's root (name_mp_<arch>.dll,
 name.mp.<arch>.so or .dylib), or NULL: any system's, so it is asked only
-of a pak that holds none for this system.
+of a pak that holds none for this system, or whether a pak holds the
+module for any system.
 =================
 */
 static const char *FS_PakOtherSystemDll( const pack_t *pack, const char *name ) {
@@ -1730,7 +1749,6 @@ static const char *FS_PakOtherSystemDll( const pack_t *pack, const char *name ) 
 	}
 	return NULL;
 }
-#endif
 
 /*
 =================
@@ -2250,10 +2268,12 @@ FS_CL_IsSignedModule
 
 WolfOSP: qtrue when the pak's wolfosp.sig holds a signature for the
 module filename, the len bytes at data, by one of wolfosp_module_keys.
-Otherwise adds why to fs_moduleRefusal (and mostly says it in the console).
+Otherwise adds why to fs_moduleRefusal (and, unless quiet, mostly says it
+in the console). The signature file is read from the pak whether or not a
+pure server lists it: the caller decides whether the pak may be used.
 ==================
 */
-static qboolean FS_CL_IsSignedModule( searchpath_t *search, const char *filename, const byte *data, int len ) {
+static qboolean FS_CL_IsSignedModule( searchpath_t *search, const char *filename, const byte *data, int len, qboolean quiet ) {
 	char *text;
 	char name[MAX_QPATH];
 	byte sig[64];
@@ -2262,22 +2282,22 @@ static qboolean FS_CL_IsSignedModule( searchpath_t *search, const char *filename
 	long textLength;
 	qboolean good;
 
-	textLength = FS_ReadFileDir( WOLFOSP_SIG_FILE, search, qfalse, NULL );
+	textLength = FS_ReadFileDir( WOLFOSP_SIG_FILE, search, qtrue, NULL );
 	if ( textLength == -1 ) {
-		Com_Printf( "%s in %s: it is from no release WolfOSP knows and the pak has no %s, so it "
+		if ( !quiet ) Com_Printf( "%s in %s: it is from no release WolfOSP knows and the pak has no %s, so it "
 			"is not loaded\n", filename, search->pack->pakFilename, WOLFOSP_SIG_FILE );
 		Q_strcat( fs_moduleRefusal, sizeof( fs_moduleRefusal ), "is not signed for WolfOSP (the pak has no "
 			WOLFOSP_SIG_FILE "), so WolfOSP does not run it" );
 		return qfalse;
 	}
 	if ( textLength < 0 || textLength > WOLFOSP_SIG_MAX_FILE ) {
-		Com_Printf( S_COLOR_YELLOW "%s in %s: its %s is too large, so it is not loaded\n",
+		if ( !quiet ) Com_Printf( S_COLOR_YELLOW "%s in %s: its %s is too large, so it is not loaded\n",
 			filename, search->pack->pakFilename, WOLFOSP_SIG_FILE );
 		Q_strcat( fs_moduleRefusal, sizeof( fs_moduleRefusal ), "is not signed for WolfOSP (the pak's "
 			WOLFOSP_SIG_FILE " is too large), so WolfOSP does not run it" );
 		return qfalse;
 	}
-	if ( FS_ReadFileDir( WOLFOSP_SIG_FILE, search, qfalse, (void **)&text ) < 0 ) {
+	if ( FS_ReadFileDir( WOLFOSP_SIG_FILE, search, qtrue, (void **)&text ) < 0 ) {
 		Q_strcat( fs_moduleRefusal, sizeof( fs_moduleRefusal ), "cannot be checked (its pak's "
 			WOLFOSP_SIG_FILE " cannot be read)" );
 		return qfalse;
@@ -2285,7 +2305,7 @@ static qboolean FS_CL_IsSignedModule( searchpath_t *search, const char *filename
 	good = FS_CL_FindModuleSignature( text, filename, name, sizeof( name ), sig );
 	FS_FreeFile( text );
 	if ( !good ) {
-		Com_Printf( S_COLOR_YELLOW "%s in %s: %s has no signature for it, so it is not loaded\n",
+		if ( !quiet ) Com_Printf( S_COLOR_YELLOW "%s in %s: %s has no signature for it, so it is not loaded\n",
 			filename, search->pack->pakFilename, WOLFOSP_SIG_FILE );
 		Q_strcat( fs_moduleRefusal, sizeof( fs_moduleRefusal ), "is not signed for WolfOSP (the pak's "
 			WOLFOSP_SIG_FILE " has no signature for it), so WolfOSP does not run it" );
@@ -2311,7 +2331,7 @@ static qboolean FS_CL_IsSignedModule( searchpath_t *search, const char *filename
 	free( msg );
 
 	if ( !good ) {
-		Com_Printf( S_COLOR_YELLOW "%s in %s: its signature doesn't match it, so it is not loaded\n",
+		if ( !quiet ) Com_Printf( S_COLOR_YELLOW "%s in %s: its signature doesn't match it, so it is not loaded\n",
 			filename, search->pack->pakFilename );
 		Q_strcat( fs_moduleRefusal, sizeof( fs_moduleRefusal ), "has a WolfOSP signature that doesn't "
 			"match it (it was changed after it was signed, or signed with another key), so WolfOSP "
@@ -2319,7 +2339,7 @@ static qboolean FS_CL_IsSignedModule( searchpath_t *search, const char *filename
 		return qfalse;
 	}
 
-	Com_Printf( "%s in %s is signed for WolfOSP\n", filename, search->pack->pakFilename );
+	if ( !quiet ) Com_Printf( "%s in %s is signed for WolfOSP\n", filename, search->pack->pakFilename );
 	return qtrue;
 }
 
@@ -2356,7 +2376,7 @@ static qboolean FS_CL_ExtractTrustedFromPakFile( searchpath_t *search, const cha
 	release = FS_CL_KnownModuleRelease( filename, data, dataLength );
 	if ( release ) {
 		Com_Printf( "%s in %s is %s's\n", filename, search->pack->pakFilename, release );
-	} else if ( !FS_CL_IsSignedModule( search, filename, data, dataLength ) ) {
+	} else if ( !FS_CL_IsSignedModule( search, filename, data, dataLength, qfalse ) ) {
 		FS_FreeFile( data );
 		return qfalse;
 	}
@@ -2369,6 +2389,42 @@ static qboolean FS_CL_ExtractTrustedFromPakFile( searchpath_t *search, const cha
 	}
 	fs_moduleRefusal[0] = 0;
 	return qtrue;
+}
+
+/*
+==================
+FS_CL_PakModuleTrusted
+
+WolfOSP: whether a pak's dll filename would be run, checked as
+FS_CL_ExtractTrustedFromPakFile checks it, but quietly, without extracting
+it, and leaving the pak as it was: not marked as read from (it is asked
+while the paks are sorted, before a server's game reads from them), used
+or not, and fs_moduleRefusal as it was.
+==================
+*/
+static qboolean FS_CL_PakModuleTrusted( searchpath_t *search, const char *filename ) {
+	pack_t *pack = search->pack;
+	char refusal[MAX_STRING_CHARS];
+	int referenced = pack->referenced;
+	qboolean unused = pack->unused, trusted = qfalse;
+	long dataLength;
+	byte *data;
+
+	Q_strncpyz( refusal, fs_moduleRefusal, sizeof( refusal ) );
+	pack->unused = qfalse;
+
+	dataLength = FS_ReadFileDir( filename, search, qtrue, NULL );
+	if ( dataLength > 0 && dataLength <= WOLFOSP_MAX_MODULE
+			&& FS_ReadFileDir( filename, search, qtrue, (void **)&data ) == dataLength ) {
+		trusted = FS_CL_KnownModuleRelease( filename, data, dataLength )
+			|| FS_CL_IsSignedModule( search, filename, data, dataLength, qtrue );
+		FS_FreeFile( data );
+	}
+
+	pack->unused = unused;
+	pack->referenced = referenced;
+	Q_strncpyz( fs_moduleRefusal, refusal, sizeof( fs_moduleRefusal ) );
+	return trusted;
 }
 #endif
 
@@ -3729,7 +3785,9 @@ void FS_Path_f( void ) {
 	for ( s = fs_searchpaths; s; s = s->next ) {
 		if ( s->pack ) {
 			Com_Printf( "%s (%i files)\n", s->pack->pakFilename, s->pack->numfiles );
-			if ( fs_numServerPaks ) {
+			if ( s->pack->unused ) {
+				Com_Printf( "    not used: only the newest osp-bin, or the server's, is\n" );
+			} else if ( fs_numServerPaks ) {
 				if ( !FS_PakIsPure( s->pack ) ) {
 					Com_Printf( "    not on the pure list\n" );
 				} else {
@@ -4254,6 +4312,8 @@ static void FS_ReorderPurePaks( void ) {
 
 }
 
+static void FS_PickOspBins( void );
+
 /*
 ================
 FS_Startup
@@ -4385,6 +4445,8 @@ static void FS_Startup( const char *gameName ) {
 	Cmd_AddCommand( "fdir", FS_NewDir_f );
 	Cmd_AddCommand( "touchFile", FS_TouchFile_f );
 	Cmd_AddCommand ("which", FS_Which_f );
+
+	FS_PickOspBins();
 
 	// show_bug.cgi?id=506
 	// reorder the pure pk3 files according to server order
@@ -4681,8 +4743,8 @@ const char *FS_LoadedPakChecksums( void ) {
 	info[0] = 0;
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
-		// is the element a pak file?
-		if ( !search->pack ) {
+		// is the element a pak file? (WolfOSP: one that is used)
+		if ( !search->pack || search->pack->unused ) {
 			continue;
 		}
 
@@ -4707,8 +4769,8 @@ const char *FS_LoadedPakNames( void ) {
 	info[0] = 0;
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
-		// is the element a pak file?
-		if ( !search->pack ) {
+		// is the element a pak file? (WolfOSP: one that is used)
+		if ( !search->pack || search->pack->unused ) {
 			continue;
 		}
 
@@ -4737,8 +4799,8 @@ const char *FS_LoadedPakPureChecksums( void ) {
 	info[0] = 0;
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
-		// is the element a pak file?
-		if ( !search->pack ) {
+		// is the element a pak file? (WolfOSP: one that is used)
+		if ( !search->pack || search->pack->unused ) {
 			continue;
 		}
 
@@ -4763,8 +4825,8 @@ const char *FS_ReferencedPakChecksums( void ) {
 	info[0] = 0;
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
-		// is the element a pak file?
-		if ( search->pack ) {
+		// is the element a pak file? (WolfOSP: one that is used)
+		if ( search->pack && !search->pack->unused ) {
 			if (search->pack->referenced || Q_stricmpn(search->pack->pakGamename, com_basegame->string, strlen(com_basegame->string))) {
 				Q_strcat( info, sizeof( info ), va( "%i ", search->pack->checksum ) );
 			}
@@ -4791,8 +4853,8 @@ const char *FS_ReferencedPakNames( void ) {
 	// we want to return ALL pk3's from the fs_game path
 	// and referenced one's from baseq3
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
-		// is the element a pak file?
-		if ( search->pack ) {
+		// is the element a pak file? (WolfOSP: one that is used)
+		if ( search->pack && !search->pack->unused ) {
 			if (search->pack->referenced || Q_stricmpn(search->pack->pakGamename, com_basegame->string, strlen(com_basegame->string))) {
 				if (*info) {
 					Q_strcat(info, sizeof( info ), " " );
@@ -4816,39 +4878,203 @@ The number in an osp-binXX.pk3's name, 0 for any other pk3
 */
 static int FS_OspBinVersion( const pack_t *pack ) {
 	static const char prefix[] = "osp-bin";
+	int version;
 
 	if ( !pack || Q_stricmp( pack->pakGamename, fs_gamedir ) || Q_stricmpn( pack->pakBasename, prefix, strlen( prefix ) ) ) {
 		return 0;
 	}
 
-	return atoi( pack->pakBasename + strlen( prefix ) );
+	version = atoi( pack->pakBasename + strlen( prefix ) );
+	return MAX( version, 0 );
 }
 
 /*
 =====================
-FS_WarnOldOspPaks
+FS_PakNamedByServer
 
-WolfOSP: each OSP brings its osp-bin under a new name, so an upgrade leaves
-the last one in the folder. Every pk3 there goes to the clients as needed
-(FS_ReferencedPakNames), so players are told that they miss the old one too,
-and may not get in when they can't download it. Names the old ones.
+Whether the server lists the pak, as a pak it is pure with or as one its
+clients need
 =====================
 */
-void FS_WarnOldOspPaks( void ) {
+static qboolean FS_PakNamedByServer( const pack_t *pack ) {
+	int i;
+
+	for ( i = 0 ; i < fs_numServerPaks ; i++ ) {
+		if ( pack->checksum == fs_serverPaks[i] ) {
+			return qtrue;
+		}
+	}
+
+	for ( i = 0 ; i < fs_numServerReferencedPaks ; i++ ) {
+		if ( pack->checksum == fs_serverReferencedPaks[i] ) {
+			return qtrue;
+		}
+	}
+
+	return qfalse;
+}
+
+/*
+=====================
+FS_OspBinRelease
+
+WolfOSP: whether an osp-bin is an OSP release: one that holds a cgame and a
+ui, which a client must also be willing to run (FS_CL_PakModuleTrusted). Any
+other pak under such a name (someone's own build, or a pak a server sent) is
+an ordinary pak, not taken for a newer OSP, which would set the release
+aside, its menus and game code with it.
+
+Looked at once for each pak file (of the last 32): the answers are kept
+across file system restarts (a remote server's every map restarts it), by
+the pak's path and checksum, so its modules aren't read again for every
+map. FS_PickOspBins looks at the paks while joining a server, so leaving
+it, inside Com_Error, finds them looked at already (but for a pak that
+arrived while joining, if the player leaves before the restart that loads
+it).
+=====================
+*/
+#define MAX_OSPBIN_ANSWERS 32
+static struct {
+	char path[MAX_OSPATH];
+	int checksum;
+	qboolean release;
+} fs_ospBinAnswers[MAX_OSPBIN_ANSWERS];
+static int fs_numOspBinAnswers;
+
+static qboolean FS_OspBinRelease( searchpath_t *search ) {
+	pack_t *pack = search->pack;
+	qboolean release;
+	int i;
+
+	if ( pack->ospRelease ) {
+		return pack->ospRelease > 0;
+	}
+
+	for ( i = 0 ; i < MIN( fs_numOspBinAnswers, MAX_OSPBIN_ANSWERS ) ; i++ ) {
+		if ( fs_ospBinAnswers[i].checksum == pack->checksum && !strcmp( fs_ospBinAnswers[i].path, pack->pakFilename ) ) {
+			break;
+		}
+	}
+
+	if ( i < MIN( fs_numOspBinAnswers, MAX_OSPBIN_ANSWERS ) ) {
+		release = fs_ospBinAnswers[i].release;
+	} else {
+#if !defined( DEDICATED ) && !defined( STANDALONE )
+		release = FS_CL_PakModuleTrusted( search, Sys_GetDLLName( "cgame" ) )
+			&& FS_CL_PakModuleTrusted( search, Sys_GetDLLName( "ui" ) );
+#else
+		release = FS_PakOtherSystemDll( pack, "cgame" ) && FS_PakOtherSystemDll( pack, "ui" );
+#endif
+		i = fs_numOspBinAnswers++ % MAX_OSPBIN_ANSWERS;
+		Q_strncpyz( fs_ospBinAnswers[i].path, pack->pakFilename, sizeof( fs_ospBinAnswers[i].path ) );
+		fs_ospBinAnswers[i].checksum = pack->checksum;
+		fs_ospBinAnswers[i].release = release;
+	}
+
+	pack->ospRelease = release ? 1 : -1;
+	return release;
+}
+
+/*
+=====================
+FS_NewestOspBin
+
+WolfOSP: the number of the newest osp-bin that is an OSP release, of all or
+of those the server names, 0 if none. A pak's modules are looked at only
+when it would be the newest, so every osp-bin numbered above the newest
+release has been, and is not one.
+=====================
+*/
+static int FS_NewestOspBin( qboolean named ) {
+	searchpath_t *search, *newest;
+	int version, newestVersion;
+
+	do {
+		newest = NULL;
+		newestVersion = 0;
+		for ( search = fs_searchpaths ; search ; search = search->next ) {
+			version = FS_OspBinVersion( search->pack );
+			if ( version > newestVersion && search->pack->ospRelease >= 0
+					&& ( !named || FS_PakNamedByServer( search->pack ) ) ) {
+				newest = search;
+				newestVersion = version;
+			}
+		}
+	} while ( newest && !FS_OspBinRelease( newest ) );
+
+	return newestVersion;
+}
+
+/*
+=====================
+FS_PickOspBins
+
+WolfOSP: each OSP brings its menus and client modules in an osp-bin under a
+new name, so an upgrade leaves the last one in the game folder, and a server
+of an older OSP sends its own into the home folder. They hold the same files,
+and the home folder's paks come first: an older osp-bin there gave the main
+menu, and a server told its players that they need every osp-bin it had.
+
+Only the newest OSP release (FS_OspBinRelease) of the game folder is used,
+or, on a server that lists osp-bins, the newest it lists: an older OSP's
+server needs its own, and a server that still has an older one beside the
+newest lists both. A pure server checks the client's cgame and ui against
+the first osp-bin in its own order, which the client takes over
+(FS_ReorderPurePaks), so there all it lists stay used. An osp-bin numbered
+above the newest release isn't one: it is an ordinary pak.
+
+The others are marked unused: nothing is read from them and no list names
+them, but they stay in the search path, so a later server's list can still
+pick one, and one that is there isn't downloaded again.
+=====================
+*/
+static void FS_PickOspBins( void ) {
 	searchpath_t *search;
-	int newest = 0;
+	qboolean pureNamed = qfalse;
+	int newest = 0, newestNamed = 0;
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
-		newest = MAX( newest, FS_OspBinVersion( search->pack ) );
+		if ( fs_numServerPaks && FS_OspBinVersion( search->pack ) && FS_PakNamedByServer( search->pack ) ) {
+			pureNamed = qtrue;
+		}
 	}
+	// also when a pure server's list decides, so that the paks are looked
+	// at while joining, not while leaving (FS_OspBinRelease)
+	newest = FS_NewestOspBin( qfalse );
+	newestNamed = FS_NewestOspBin( qtrue );
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
 		int version = FS_OspBinVersion( search->pack );
 
-		if ( version && version < newest ) {
-			Com_Printf( S_COLOR_YELLOW "WARNING: %s is from an older OSP than osp-bin%02d.pk3. Players are asked for it too, "
-				"and may not get in without it. Delete it and start the server again.\n",
-				search->pack->pakFilename, newest );
+		if ( !version ) {
+			continue;
+		}
+
+		if ( pureNamed ) {
+			search->pack->unused = !FS_PakNamedByServer( search->pack );
+		} else if ( version > newest ) {
+			search->pack->unused = qfalse;
+		} else if ( newestNamed ) {
+			search->pack->unused = version != newestNamed || !FS_PakNamedByServer( search->pack );
+		} else {
+			search->pack->unused = version < newest;
+		}
+	}
+}
+
+/*
+=====================
+FS_NoteUnusedOspPaks
+
+WolfOSP: names the osp-bins a server doesn't use, which can be deleted
+=====================
+*/
+void FS_NoteUnusedOspPaks( void ) {
+	searchpath_t *search;
+
+	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		if ( search->pack && search->pack->unused ) {
+			Com_Printf( "%s is not used: it is from an older OSP. It can be deleted.\n", search->pack->pakFilename );
 		}
 	}
 }
@@ -4885,7 +5111,8 @@ const char *FS_ReferencedPakPureChecksums( void ) {
 		}
 		for ( search = fs_searchpaths ; search ; search = search->next ) {
 			// is the element a pak file and has it been referenced based on flag?
-			if ( search->pack && ( search->pack->referenced & nFlags ) ) {
+			// (WolfOSP: an osp-bin that isn't used may hold marks from when it was)
+			if ( search->pack && !search->pack->unused && ( search->pack->referenced & nFlags ) ) {
 				Q_strcat( info, sizeof( info ), va( "%i ", search->pack->pure_checksum ) );
 				if ( nFlags & ( FS_CGAME_REF | FS_UI_REF ) ) {
 					break;
@@ -4980,6 +5207,8 @@ void FS_PureServerSetLoadedPaks( const char *pakSums, const char *pakNames ) {
 			fs_serverPakNames[i] = CopyString( Cmd_Argv( i ) );
 		}
 	}
+
+	FS_PickOspBins();
 }
 
 /*
@@ -5030,6 +5259,8 @@ void FS_PureServerSetReferencedPaks( const char *pakSums, const char *pakNames )
 		c = d;
 	
 	fs_numServerReferencedPaks = c;
+
+	FS_PickOspBins();
 }
 
 /*
@@ -5279,7 +5510,7 @@ qboolean FS_VerifyPak( const char *pak ) {
 	searchpath_t    *search;
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
-		if ( search->pack ) {
+		if ( search->pack && !search->pack->unused ) {
 			Q_strncpyz( teststring, search->pack->pakGamename, sizeof( teststring ) );
 			Q_strcat( teststring, sizeof( teststring ), "/" );
 			Q_strcat( teststring, sizeof( teststring ), search->pack->pakBasename );
