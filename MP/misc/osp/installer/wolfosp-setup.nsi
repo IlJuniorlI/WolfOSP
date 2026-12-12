@@ -1,0 +1,800 @@
+; WolfOSP's Windows installer (NSIS 3, Unicode). make-installer.sh builds
+; it, from the folder make-release.sh stages the win32 zip from:
+;
+;   makensis -DVERSION= -DVIVERSION= -DDATE= -DSTAGE= -DWORK= -DOUTFILE=
+;            -DPACK_URL= -DICON= wolfosp-setup.nsi
+;
+; It installs the zip's files (STAGE) for the current user, without
+; administrator rights, and as the player chooses:
+;   - copies RtCW 1.41's pak files from their own RtCW (CD, Steam, GOG)
+;     into WolfOSP's main folder; it holds none itself;
+;   - puts a config of theirs (an older wolfconfig_mp.cfg), checked and
+;     fixed for WolfOSP, where WolfOSP reads it first:
+;     Documents\WolfOSP\osp\wolfconfig_mp.cfg (WolfOSP's home folder,
+;     sys_win32.c Sys_DefaultHomePath; a config there goes before one in
+;     the install folder, README-WolfOSP.txt 2.);
+;   - downloads the HD packs over HTTPS into Documents\WolfOSP\main, each
+;     kept only when it is the pack the release's key file allows, and
+;     turns texture compression on for the texture packs (README 3.).
+; The helper (wolfosp-setup-helper.c) does the checks, the copies and the
+; downloads, from the installer's temporary folder.
+
+Unicode true
+ManifestDPIAware true
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+CRCCheck on
+
+!ifndef VERSION | VIVERSION | DATE | STAGE | WORK | OUTFILE | PACK_URL | ICON
+  !error "build it with make-installer.sh"
+!endif
+
+!include MUI2.nsh
+!include nsDialogs.nsh
+!include LogicLib.nsh
+!include FileFunc.nsh
+!include WordFunc.nsh
+!include TextFunc.nsh
+!include Sections.nsh
+!include WinMessages.nsh
+
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\WolfOSP"
+!define RTCW_FILES "pak0.pk3, mp_pak0.pk3 to mp_pak5.pk3, mp_bin.pk3 and mp_pakmaps0.pk3 to mp_pakmaps6.pk3"
+
+Name "WolfOSP ${VERSION}"
+OutFile "${OUTFILE}"
+InstallDir "$LOCALAPPDATA\Programs\WolfOSP"
+InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
+ShowInstDetails show
+ShowUninstDetails show
+BrandingText "WolfOSP ${VERSION} (${DATE})"
+
+VIProductVersion "${VIVERSION}"
+VIAddVersionKey /LANG=1033 "ProductName" "WolfOSP"
+VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"
+VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=1033 "FileDescription" "WolfOSP ${VERSION} setup"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "GNU General Public License version 3"
+VIAddVersionKey /LANG=1033 "Comments" "https://github.com/IlJuniorlI/WolfOSP"
+
+Var Helper		; the helper, in $PLUGINSDIR
+Var HomeDir		; Documents\WolfOSP: WolfOSP's home folder
+Var HomeCfg		; the config WolfOSP reads first
+Var Dialog
+Var RetailList
+Var RetailText
+Var RetailSkipBox
+Var RetailDir		; the RtCW folder chosen
+Var RetailState		; the helper's answer for it: 0-3, "" none checked
+Var RetailSkip		; 1: copy nothing
+Var CfgKeepRadio
+Var CfgFileRadio
+Var CfgNoneRadio
+Var CfgList
+Var CfgMode		; keep, file or none
+Var CfgFile		; the config chosen (file)
+Var CfgIn		; the config checked
+Var CfgResult		; the helper's answer: 0 unchanged, 1 changed, 2 not used, "" none checked
+Var CfgReportText
+Var Compress		; --compress when a texture pack is chosen
+Var SoundPack		; --hdsound when the sound pack is chosen
+Var PacksProbed
+Var PacksFailed
+
+;--------------------------------
+; Pages
+
+!define MUI_ICON "${ICON}"
+!define MUI_UNICON "${ICON}"
+!define MUI_ABORTWARNING
+!define MUI_COMPONENTSPAGE_SMALLDESC
+
+!define MUI_WELCOMEPAGE_TITLE "WolfOSP ${VERSION}"
+!define MUI_WELCOMEPAGE_TEXT "WolfOSP is a Return to Castle Wolfenstein engine made to run OSP, with servers above 20 ticks a second and movement the same at any frame rate.$\r$\n$\r$\nIt needs RtCW 1.41's game files: this setup copies them from your own RtCW (the CD version patched to 1.41, or the Steam or GOG version). It can also bring your settings from an older RtCW or OSP config, and download the HD texture and sound packs.$\r$\n$\r$\nNo administrator rights are needed."
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_LICENSE "${WORK}\licence.txt"
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE DirLeave
+!insertmacro MUI_PAGE_DIRECTORY
+!define MUI_PAGE_CUSTOMFUNCTION_PRE ComponentsPre
+!define MUI_COMPONENTSPAGE_TEXT_TOP "The HD packs are downloaded from ${PACK_URL} into Documents\WolfOSP\main. Each is checked against its key file in this release, the one WolfOSP servers allow."
+!insertmacro MUI_PAGE_COMPONENTS
+Page custom RetailPage RetailLeave
+Page custom CfgPage CfgLeave
+Page custom ReportPage ReportLeave
+!insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_RUN "$INSTDIR\WolfOSP.x86.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Start WolfOSP"
+!define MUI_FINISHPAGE_RUN_NOTCHECKED
+!define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\README-WolfOSP.txt"
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "Show the README"
+!insertmacro MUI_PAGE_FINISH
+
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "WolfOSP's files are removed from the folder below, with RtCW's pak files this setup copied there. Your settings, downloads and HD packs in Documents\WolfOSP stay."
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+
+!insertmacro MUI_LANGUAGE "English"
+
+!include "${WORK}\rules.nsh"
+
+;--------------------------------
+; Helpers
+
+; LoadReport CONTROL FILE: a report of the helper's (UTF-16LE) into an edit control
+!macro LoadReport CONTROL FILE
+  Push "${CONTROL}"
+  Push "${FILE}"
+  Call LoadReport
+!macroend
+Function LoadReport
+  Exch $0	; the file
+  Exch
+  Exch $1	; the control
+  Push $2
+  Push $3
+  Push $4
+  SendMessage $1 ${WM_SETTEXT} 0 "STR:"
+  ClearErrors
+  FileOpen $2 $0 r
+  ${IfNot} ${Errors}
+    FileReadWord $2 $3
+    ${If} $3 <> 0xFEFF
+      FileSeek $2 0 SET
+    ${EndIf}
+    ${Do}
+      ClearErrors
+      FileReadUTF16LE $2 $3
+      ${If} ${Errors}
+        ${ExitDo}
+      ${EndIf}
+      SendMessage $1 ${WM_GETTEXTLENGTH} 0 0 $4
+      SendMessage $1 ${EM_SETSEL} $4 $4
+      SendMessage $1 ${EM_REPLACESEL} 0 "STR:$3"
+    ${Loop}
+    FileClose $2
+  ${EndIf}
+  SendMessage $1 ${EM_SETSEL} 0 0
+  SendMessage $1 ${EM_SCROLLCARET} 0 0
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; a read-only text box for a report
+!macro ReportBox VAR X Y W H
+  nsDialogs::CreateControl EDIT ${DEFAULT_STYLES}|${WS_TABSTOP}|${ES_AUTOVSCROLL}|${ES_MULTILINE}|${ES_READONLY}|${WS_VSCROLL} ${WS_EX_CLIENTEDGE} ${X} ${Y} ${W} ${H} ""
+  Pop ${VAR}
+!macroend
+
+; a folder RtCW may be in, from $R9, onto the list when RtCW's files are there
+Function AddRetailCandidate
+  ${If} $R9 == ""
+    Return
+  ${EndIf}
+  ${WordReplace} "$R9" "/" "\" "+" $R9
+  ${If} ${FileExists} "$R9\Main\pak0.pk3"
+  ${OrIf} ${FileExists} "$R9\Main\mp_pak0.pk3"
+  ${OrIf} ${FileExists} "$R9\pak0.pk3"
+  ${OrIf} ${FileExists} "$R9\mp_pak0.pk3"
+    SendMessage $RetailList ${CB_FINDSTRINGEXACT} -1 "STR:$R9" $0
+    ${If} $0 = ${CB_ERR}
+      ${NSD_CB_AddString} $RetailList "$R9"
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+; a config onto the list when it is there, from $R9
+Function AddCfgCandidate
+  ${If} $R9 == ""
+    Return
+  ${EndIf}
+  ${If} ${FileExists} "$R9"
+  ${AndIf} $R9 != $HomeCfg
+    SendMessage $CfgList ${CB_FINDSTRINGEXACT} -1 "STR:$R9" $0
+    ${If} $0 = ${CB_ERR}
+      ${NSD_CB_AddString} $CfgList "$R9"
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+;--------------------------------
+; Start
+
+Function .onInit
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File "${WORK}\wolfosp-setup-helper.exe"
+  File "${WORK}\newplayer.cfg"
+  File "${WORK}\cvars.txt"
+  File "${WORK}\cvars-removed.txt"
+  !insertmacro EXTRACT_RULES
+  StrCpy $Helper "$PLUGINSDIR\wolfosp-setup-helper.exe"
+  StrCpy $HomeDir "$DOCUMENTS\WolfOSP"
+  StrCpy $HomeCfg "$HomeDir\osp\wolfconfig_mp.cfg"
+  StrCpy $RetailState ""
+  StrCpy $CfgResult ""
+  StrCpy $PacksProbed 0
+FunctionEnd
+
+Function DirLeave
+  ; a folder this user can write to: Program Files needs an administrator
+  ClearErrors
+  CreateDirectory "$INSTDIR"
+  FileOpen $0 "$INSTDIR\wolfosp-setup.tmp" w
+  ${If} ${Errors}
+    MessageBox MB_ICONEXCLAMATION|MB_OK "This setup can't write to $INSTDIR (it runs without administrator rights). Choose another folder, such as the one it suggests."
+    Abort
+  ${EndIf}
+  FileClose $0
+  Delete "$INSTDIR\wolfosp-setup.tmp"
+  ${If} ${FileExists} "$INSTDIR\Main\pak0.pk3"
+  ${OrIf} ${FileExists} "$INSTDIR\WolfMP.exe"
+    MessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "$INSTDIR holds RtCW. WolfOSP can go there, but is better in a folder of its own: this setup copies the RtCW files it needs.$\r$\n$\r$\nInstall into RtCW's folder all the same?" IDYES +2
+    Abort
+  ${EndIf}
+FunctionEnd
+
+; the packs' sizes from the site, once, onto the list
+!macro SetPackSize SEC TITLE
+  ${If} $R1 > 0
+    IntOp $R3 $R1 / 1024
+    SectionSetSize ${SEC} $R3
+    IntOp $R3 $R1 / 1048576
+    ${If} $R3 = 0
+      SectionSetText ${SEC} "${TITLE} (under 1 MB)"
+    ${Else}
+      SectionSetText ${SEC} "${TITLE} ($R3 MB)"
+    ${EndIf}
+  ${Else}
+    SectionSetText ${SEC} "${TITLE} (size not known: no answer from the site)"
+  ${EndIf}
+!macroend
+
+;--------------------------------
+; RtCW's files
+
+Function RetailCheck
+  ${NSD_GetText} $RetailList $RetailDir
+  ${If} $RetailDir == ""
+    StrCpy $RetailState ""
+    SendMessage $RetailText ${WM_SETTEXT} 0 "STR:No RtCW was found on this PC. Choose its folder with Folder..., or a file of it with File... (Main\pak0.pk3, for example)."
+    Return
+  ${EndIf}
+  nsExec::Exec '"$Helper" retail "$PLUGINSDIR\retail.txt" "$RetailDir"'
+  Pop $RetailState
+  !insertmacro LoadReport $RetailText "$PLUGINSDIR\retail.txt"
+FunctionEnd
+
+Function RetailChanged
+  Pop $0
+  Call RetailCheck
+FunctionEnd
+
+Function RetailUse	; $R9: a folder chosen
+  SendMessage $RetailList ${CB_FINDSTRINGEXACT} -1 "STR:$R9" $0
+  ${If} $0 = ${CB_ERR}
+    ${NSD_CB_AddString} $RetailList "$R9"
+  ${EndIf}
+  ${NSD_CB_SelectString} $RetailList "$R9"
+  Call RetailCheck
+FunctionEnd
+
+Function RetailBrowseFolder
+  Pop $0
+  ${NSD_GetText} $RetailList $1
+  nsDialogs::SelectFolderDialog "Choose the folder RtCW is installed in (or its Main folder)" "$1"
+  Pop $R9
+  ${If} $R9 != "error"
+  ${AndIf} $R9 != ""
+    Call RetailUse
+  ${EndIf}
+FunctionEnd
+
+Function RetailBrowseFile
+  Pop $0
+  nsDialogs::SelectFileDialog open "" "RtCW's files (*.pk3;*.exe)|*.pk3;*.exe|All files|*.*"
+  Pop $R9
+  ${If} $R9 != "error"
+  ${AndIf} $R9 != ""
+    ${GetParent} "$R9" $R9
+    Call RetailUse
+  ${EndIf}
+FunctionEnd
+
+Function RetailSkipClicked
+  Pop $0
+  ${NSD_GetState} $RetailSkipBox $RetailSkip
+  ${If} $RetailSkip = ${BST_CHECKED}
+    EnableWindow $RetailList 0
+  ${Else}
+    EnableWindow $RetailList 1
+  ${EndIf}
+FunctionEnd
+
+Function RetailPage
+  !insertmacro MUI_HEADER_TEXT "RtCW's game files" "WolfOSP needs RtCW 1.41's pak files. This setup has none: it copies them from your RtCW."
+  nsDialogs::Create 1018
+  Pop $Dialog
+  ${If} $Dialog == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 20u "Your RtCW (the CD version patched to 1.41, or the Steam or GOG version). WolfOSP needs ${RTCW_FILES} from its Main folder."
+  Pop $0
+  ${NSD_CreateDropList} 0 22u 62% 12u ""
+  Pop $RetailList
+  ${NSD_OnChange} $RetailList RetailChanged
+  ${NSD_CreateButton} 63% 21u 18% 14u "Folder..."
+  Pop $0
+  ${NSD_OnClick} $0 RetailBrowseFolder
+  ${NSD_CreateButton} 82% 21u 18% 14u "File..."
+  Pop $0
+  ${NSD_OnClick} $0 RetailBrowseFile
+  !insertmacro ReportBox $RetailText 0 39u 100% 74u
+  ${NSD_CreateCheckbox} 0 117u 100% 12u "Copy nothing now: I'll copy RtCW's pak files into WolfOSP's main folder myself"
+  Pop $RetailSkipBox
+  ${NSD_OnClick} $RetailSkipBox RetailSkipClicked
+
+  ; where RtCW is: the folder chosen before, then as WolfOSP itself looks
+  ; for Steam's and GOG's (sys_win32.c Sys_SteamPath, Sys_GogPath), then the
+  ; CD version's key (Activision's; the value's name isn't documented, so
+  ; the usual ones are tried), then the usual folders
+  StrCpy $R9 $RetailDir
+  Call AddRetailCandidate
+  ReadRegStr $R9 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 9010" "InstallLocation"
+  Call AddRetailCandidate
+  ReadRegStr $R8 HKCU "Software\Valve\Steam" "SteamPath"
+  ${If} $R8 == ""
+    ReadRegStr $R8 HKCU "Software\Valve\Steam" "InstallPath"
+  ${EndIf}
+  ${If} $R8 != ""
+    StrCpy $R9 "$R8\SteamApps\common\Return To Castle Wolfenstein"
+    Call AddRetailCandidate
+  ${EndIf}
+  ReadRegStr $R9 HKLM "SOFTWARE\GOG.com\Games\1441704976" "PATH"
+  Call AddRetailCandidate
+  ReadRegStr $R9 HKLM "SOFTWARE\Activision\Return to Castle Wolfenstein" "InstallPath"
+  Call AddRetailCandidate
+  ReadRegStr $R9 HKLM "SOFTWARE\Activision\Return to Castle Wolfenstein" "InstallDir"
+  Call AddRetailCandidate
+  ReadRegStr $R9 HKLM "SOFTWARE\Activision\Return to Castle Wolfenstein" "Path"
+  Call AddRetailCandidate
+  StrCpy $R9 "$PROGRAMFILES32\Return to Castle Wolfenstein"
+  Call AddRetailCandidate
+  StrCpy $R9 "$PROGRAMFILES64\Return to Castle Wolfenstein"
+  Call AddRetailCandidate
+  StrCpy $R9 "$PROGRAMFILES32\Steam\steamapps\common\Return To Castle Wolfenstein"
+  Call AddRetailCandidate
+  StrCpy $R9 "$PROGRAMFILES32\GOG Galaxy\Games\Return to Castle Wolfenstein"
+  Call AddRetailCandidate
+  StrCpy $R9 "C:\GOG Games\Return to Castle Wolfenstein"
+  Call AddRetailCandidate
+
+  ${NSD_CB_GetCount} $RetailList $0
+  ${If} $0 > 0
+    SendMessage $RetailList ${CB_SETCURSEL} 0 0
+  ${EndIf}
+  ${If} $RetailSkip = ${BST_CHECKED}
+    ${NSD_Check} $RetailSkipBox
+    EnableWindow $RetailList 0
+  ${EndIf}
+  Call RetailCheck
+  nsDialogs::Show
+FunctionEnd
+
+Function RetailLeave
+  ${NSD_GetState} $RetailSkipBox $RetailSkip
+  ${If} $RetailSkip = ${BST_CHECKED}
+    Return
+  ${EndIf}
+  ${If} $RetailState == ""
+  ${OrIf} $RetailState = 3
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Choose your RtCW's folder, or tick Copy nothing now."
+    Abort
+  ${EndIf}
+  ${If} $RetailState = 2
+    MessageBox MB_ICONEXCLAMATION|MB_YESNO|MB_DEFBUTTON2 "WolfOSP can't start without the files the box below the list names: it would stop at once with that message.$\r$\n$\r$\nGo on, and copy the files there are?" IDYES +2
+    Abort
+  ${EndIf}
+FunctionEnd
+
+;--------------------------------
+; The player's config
+
+Function CfgSetMode
+  ${NSD_GetState} $CfgFileRadio $0
+  ${If} $0 = ${BST_CHECKED}
+    EnableWindow $CfgList 1
+  ${Else}
+    EnableWindow $CfgList 0
+  ${EndIf}
+FunctionEnd
+
+Function CfgRadioClicked
+  Pop $0
+  Call CfgSetMode
+FunctionEnd
+
+Function CfgBrowse
+  Pop $0
+  nsDialogs::SelectFileDialog open "" "Configs (*.cfg)|*.cfg|All files|*.*"
+  Pop $R9
+  ${If} $R9 != "error"
+  ${AndIf} $R9 != ""
+    SendMessage $CfgList ${CB_FINDSTRINGEXACT} -1 "STR:$R9" $0
+    ${If} $0 = ${CB_ERR}
+      ${NSD_CB_AddString} $CfgList "$R9"
+    ${EndIf}
+    ${NSD_CB_SelectString} $CfgList "$R9"
+    ${NSD_Check} $CfgFileRadio
+    ${If} $CfgKeepRadio != ""
+      ${NSD_Uncheck} $CfgKeepRadio
+    ${EndIf}
+    ${If} $CfgNoneRadio != ""
+      ${NSD_Uncheck} $CfgNoneRadio
+    ${EndIf}
+    Call CfgSetMode
+  ${EndIf}
+FunctionEnd
+
+Function CfgPage
+  !insertmacro MUI_HEADER_TEXT "Your settings" "Bring your keys and settings from an older RtCW or OSP config."
+  nsDialogs::Create 1018
+  Pop $Dialog
+  ${If} $Dialog == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 36u "WolfOSP keeps your settings in Documents\WolfOSP\osp\wolfconfig_mp.cfg. It can start with those of an older config (wolfconfig_mp.cfg in an RtCW, OSP or iortcw folder): this setup checks it for WolfOSP first, fixes what wouldn't work there, keeps your keys and other settings, and shows you what it changed. The config you choose stays as it is."
+  Pop $0
+  StrCpy $CfgKeepRadio ""
+  ${If} ${FileExists} "$HomeCfg"
+    ${NSD_CreateRadioButton} 0 40u 100% 12u "Keep my WolfOSP settings (Documents\WolfOSP\osp\wolfconfig_mp.cfg)"
+    Pop $CfgKeepRadio
+    ${NSD_OnClick} $CfgKeepRadio CfgRadioClicked
+  ${EndIf}
+  ${NSD_CreateRadioButton} 0 54u 100% 12u "Use this config instead:"
+  Pop $CfgFileRadio
+  ${NSD_OnClick} $CfgFileRadio CfgRadioClicked
+  ${NSD_CreateDropList} 12u 68u 70% 12u ""
+  Pop $CfgList
+  ${NSD_CreateButton} 82% 67u 18% 14u "Browse..."
+  Pop $0
+  ${NSD_OnClick} $0 CfgBrowse
+  ; with WolfOSP settings there, keeping them is the "none"
+  StrCpy $CfgNoneRadio ""
+  ${If} $CfgKeepRadio == ""
+    ${NSD_CreateRadioButton} 0 86u 100% 12u "None: start with WolfOSP's settings for a new player"
+    Pop $CfgNoneRadio
+    ${NSD_OnClick} $CfgNoneRadio CfgRadioClicked
+  ${EndIf}
+
+  ; older configs: the one chosen before, the RtCW chosen (OSP's, then
+  ; RtCW's own: WolfOSP's own order, osp before main), the install folder's
+  ; (what WolfOSP would take over itself), and iortcw's home folder
+  StrCpy $R9 $CfgFile
+  Call AddCfgCandidate
+  ${If} $RetailDir != ""
+    StrCpy $R9 "$RetailDir\osp\wolfconfig_mp.cfg"
+    Call AddCfgCandidate
+    StrCpy $R9 "$RetailDir\Main\wolfconfig_mp.cfg"
+    Call AddCfgCandidate
+    StrCpy $R9 "$RetailDir\wolfconfig_mp.cfg"
+    Call AddCfgCandidate
+  ${EndIf}
+  StrCpy $R9 "$INSTDIR\osp\wolfconfig_mp.cfg"
+  Call AddCfgCandidate
+  StrCpy $R9 "$INSTDIR\main\wolfconfig_mp.cfg"
+  Call AddCfgCandidate
+  StrCpy $R9 "$DOCUMENTS\RTCW\osp\wolfconfig_mp.cfg"
+  Call AddCfgCandidate
+  StrCpy $R9 "$DOCUMENTS\RTCW\main\wolfconfig_mp.cfg"
+  Call AddCfgCandidate
+
+  ${NSD_CB_GetCount} $CfgList $1
+  ${If} $1 > 0
+    SendMessage $CfgList ${CB_SETCURSEL} 0 0
+  ${EndIf}
+  ; what was chosen before, else: keep WolfOSP's settings, else an older
+  ; config found, else none
+  ${If} $CfgMode == ""
+    ${If} $CfgKeepRadio != ""
+      StrCpy $CfgMode keep
+    ${ElseIf} $1 > 0
+      StrCpy $CfgMode file
+    ${Else}
+      StrCpy $CfgMode none
+    ${EndIf}
+  ${EndIf}
+  ${If} $CfgMode == keep
+  ${AndIf} $CfgKeepRadio != ""
+    ${NSD_Check} $CfgKeepRadio
+  ${ElseIf} $CfgMode == file
+    ${NSD_Check} $CfgFileRadio
+    ${If} $CfgFile != ""
+      ${NSD_CB_SelectString} $CfgList "$CfgFile"
+    ${EndIf}
+  ${ElseIf} $CfgKeepRadio != ""
+    ${NSD_Check} $CfgKeepRadio
+  ${Else}
+    ${NSD_Check} $CfgNoneRadio
+  ${EndIf}
+  Call CfgSetMode
+  nsDialogs::Show
+FunctionEnd
+
+Function CfgLeave
+  StrCpy $CfgMode none
+  ${If} $CfgKeepRadio != ""
+    ${NSD_GetState} $CfgKeepRadio $0
+    ${If} $0 = ${BST_CHECKED}
+      StrCpy $CfgMode keep
+    ${EndIf}
+  ${EndIf}
+  ${NSD_GetState} $CfgFileRadio $0
+  ${If} $0 = ${BST_CHECKED}
+    ${NSD_GetText} $CfgList $CfgFile
+    ${If} $CfgFile == ""
+      MessageBox MB_ICONEXCLAMATION|MB_OK "Choose a config with Browse..., or another choice."
+      Abort
+    ${EndIf}
+    ${If} $CfgFile == $HomeCfg
+      StrCpy $CfgMode keep
+    ${Else}
+      StrCpy $CfgMode file
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+
+;--------------------------------
+; Installing
+
+Section "WolfOSP" SecMain
+  SectionIn RO
+  !include "${WORK}\files.nsh"
+
+  ; RtCW's pak files, and which were copied (the uninstaller removes those,
+  ; never others: WolfOSP may be in RtCW's own folder)
+  ${If} $RetailSkip <> ${BST_CHECKED}
+  ${AndIf} $RetailDir != ""
+    DetailPrint "Copying RtCW's pak files from $RetailDir"
+    nsExec::ExecToLog '"$Helper" retail-copy "$RetailDir" "$INSTDIR\main" "$PLUGINSDIR\copied.txt"'
+    Pop $0
+    ClearErrors
+    FileOpen $1 "$PLUGINSDIR\copied.txt" r
+    ${IfNot} ${Errors}
+      ${Do}
+        ClearErrors
+        FileRead $1 $3
+        ${If} ${Errors}
+          ${ExitDo}
+        ${EndIf}
+        ${TrimNewLines} "$3" $3
+        ${If} $3 != ""
+          WriteRegDWORD HKCU "${UNINST_KEY}\CopiedRtCWFiles" "$3" 1
+        ${EndIf}
+      ${Loop}
+      FileClose $1
+    ${EndIf}
+    ${If} $0 = 2
+      MessageBox MB_ICONEXCLAMATION|MB_OK "Some of RtCW's pak files could not be copied: the list of what was done says which. Copy them into $INSTDIR\main yourself."
+    ${EndIf}
+  ${EndIf}
+
+  WriteUninstaller "$INSTDIR\Uninstall WolfOSP.exe"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "WolfOSP"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\WolfOSP.x86.exe"
+  WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "https://github.com/IlJuniorlI/WolfOSP"
+  WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\Uninstall WolfOSP.exe"'
+  WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
+  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" $0
+SectionEnd
+
+Section "Start menu and desktop shortcuts" SecShortcuts
+  SetOutPath "$INSTDIR"
+  CreateDirectory "$SMPROGRAMS\WolfOSP"
+  CreateShortcut "$SMPROGRAMS\WolfOSP\WolfOSP.lnk" "$INSTDIR\WolfOSP.x86.exe"
+  CreateShortcut "$SMPROGRAMS\WolfOSP\README.lnk" "$INSTDIR\README-WolfOSP.txt"
+  CreateShortcut "$SMPROGRAMS\WolfOSP\Uninstall WolfOSP.lnk" "$INSTDIR\Uninstall WolfOSP.exe"
+  CreateShortcut "$DESKTOP\WolfOSP.lnk" "$INSTDIR\WolfOSP.x86.exe"
+SectionEnd
+
+; the player's config, checked (before the packs, which can take long)
+Section "-Config" SecConfig
+  ${If} $CfgResult != 1
+  ${AndIf} $CfgResult != 0
+    Return	; none, or not used
+  ${EndIf}
+  ${If} $CfgResult == 0
+  ${AndIf} $CfgMode == keep
+    Return	; nothing to change
+  ${EndIf}
+  CreateDirectory "$HomeDir\osp"
+  ${If} ${FileExists} "$HomeCfg"
+    ${GetTime} "" "L" $0 $1 $2 $3 $4 $5 $6
+    StrCpy $7 "$HomeDir\osp\wolfconfig_mp.cfg.$2$1$0-$4$5$6.bak"
+    CopyFiles /SILENT /FILESONLY "$HomeCfg" "$7"
+    ${IfNot} ${FileExists} "$7"
+      MessageBox MB_ICONEXCLAMATION|MB_OK "Your WolfOSP settings could not be saved to $7, so they are left as they are."
+      Return
+    ${EndIf}
+    DetailPrint "Your WolfOSP settings were kept as $7"
+  ${EndIf}
+  ClearErrors
+  CopyFiles /SILENT /FILESONLY "$PLUGINSDIR\wolfconfig_mp.cfg" "$HomeCfg"
+  ${If} ${Errors}
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Your settings could not be written to $HomeCfg."
+    Return
+  ${EndIf}
+  CopyFiles /SILENT /FILESONLY "$PLUGINSDIR\cfgreport.txt" "$HomeDir\osp\wolfconfig_mp-setup-report.txt"
+  ${If} $CfgMode == file
+    CopyFiles /SILENT /FILESONLY "$CfgFile" "$HomeDir\osp\wolfconfig_mp.cfg.original"
+    DetailPrint "Your settings from $CfgFile, checked for WolfOSP, are in $HomeCfg (the original is next to it as wolfconfig_mp.cfg.original, and what was changed in wolfconfig_mp-setup-report.txt)"
+  ${Else}
+    DetailPrint "Your settings, checked for WolfOSP, are in $HomeCfg (what was changed: wolfconfig_mp-setup-report.txt)"
+  ${EndIf}
+SectionEnd
+
+; FetchPack, $R0 the pack's name: from the site into the home folder's main
+Function FetchPack
+  CreateDirectory "$HomeDir\main"
+  DetailPrint "Downloading $R0.pk3 from ${PACK_URL}"
+  nsExec::ExecToLog '"$Helper" fetch "${PACK_URL}$R0.pk3" "$INSTDIR\main\$R0.pakkey" "$HomeDir\main\$R0.pk3"'
+  Pop $0
+  ${If} $0 != 0
+    StrCpy $PacksFailed "$PacksFailed $R0.pk3"
+  ${EndIf}
+FunctionEnd
+
+SectionGroup "HD packs (downloads)" SecPacks
+  !include "${WORK}\packs.nsh"
+SectionGroupEnd
+
+Section "-Done"
+  ${If} $PacksFailed != ""
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Not downloaded:$PacksFailed.$\r$\n$\r$\nThe list of what was done says why. Run this setup again to try once more, or download them from ${PACK_URL} into Documents\WolfOSP\main yourself."
+  ${EndIf}
+SectionEnd
+
+!include "${WORK}\packs-more.nsh"
+
+; (after the sections: these use their names)
+
+Function ComponentsPre
+  ${If} $PacksProbed = 1
+    Return
+  ${EndIf}
+  StrCpy $PacksProbed 1
+  Banner::show "Asking ${PACK_URL} for the packs' sizes..."
+  nsExec::Exec '"$Helper" probe "$PLUGINSDIR\sizes.txt" ${PACK_URL_ARGS}'
+  Pop $0
+  Banner::destroy
+  ClearErrors
+  FileOpen $R4 "$PLUGINSDIR\sizes.txt" r
+  ${If} ${Errors}
+    Return
+  ${EndIf}
+  FileReadWord $R4 $R5
+  ${If} $R5 <> 0xFEFF
+    FileSeek $R4 0 SET
+  ${EndIf}
+  StrCpy $R2 0
+  ${Do}
+    ClearErrors
+    FileReadUTF16LE $R4 $R1
+    ${If} ${Errors}
+      ${ExitDo}
+    ${EndIf}
+    IntOp $R2 $R2 + 1
+    IntOp $R1 $R1 + 0
+    !insertmacro PACK_SIZE_SET
+  ${Loop}
+  FileClose $R4
+FunctionEnd
+
+;--------------------------------
+; The check of the config
+
+Function ReportPage
+  !insertmacro PACKS_CHOSEN
+  StrCpy $Compress ""
+  ${If} $R0 = 1
+    StrCpy $Compress "--compress"
+  ${EndIf}
+  StrCpy $SoundPack ""
+  ${If} $R1 = 1
+    StrCpy $SoundPack "--hdsound"
+  ${EndIf}
+  StrCpy $CfgResult ""
+  ${If} $CfgMode == keep
+    StrCpy $CfgIn $HomeCfg
+  ${ElseIf} $CfgMode == file
+    StrCpy $CfgIn $CfgFile
+  ${ElseIf} $Compress != ""
+    ; no config, but the texture packs need compression on: a new player's
+    ; config with it (the game would otherwise make one without)
+    StrCpy $CfgIn "$PLUGINSDIR\newplayer.cfg"
+  ${Else}
+    Abort	; nothing to check: the game makes the config at its first start
+  ${EndIf}
+  nsExec::Exec '"$Helper" cfgcheck "$CfgIn" "$PLUGINSDIR\wolfconfig_mp.cfg" "$PLUGINSDIR\cfgreport.txt" $Compress $SoundPack ${RULES_ARGS} --cvars "$PLUGINSDIR\cvars.txt" --removed "$PLUGINSDIR\cvars-removed.txt"'
+  Pop $CfgResult
+
+  !insertmacro MUI_HEADER_TEXT "Your settings, checked" "What this setup changes in the config for WolfOSP."
+  nsDialogs::Create 1018
+  Pop $Dialog
+  ${If} $Dialog == error
+    Abort
+  ${EndIf}
+  ${If} $CfgMode == none
+    ${NSD_CreateLabel} 0 0 100% 20u "You chose no config: you start with WolfOSP's settings for a new player, and these:"
+  ${Else}
+    ${NSD_CreateLabel} 0 0 100% 20u "$CfgIn"
+  ${EndIf}
+  Pop $0
+  !insertmacro ReportBox $CfgReportText 0 22u 100% 92u
+  !insertmacro LoadReport $CfgReportText "$PLUGINSDIR\cfgreport.txt"
+  ${If} $CfgResult == 2
+    ${NSD_CreateLabel} 0 118u 100% 22u "This file is not used: go Back to choose another, or Next to go on without it."
+  ${ElseIf} $CfgResult == 0
+  ${AndIf} $CfgMode == keep
+    ${NSD_CreateLabel} 0 118u 100% 22u "Your WolfOSP settings stay as they are."
+  ${ElseIf} ${FileExists} "$HomeCfg"
+    ${NSD_CreateLabel} 0 118u 100% 22u "It goes to Documents\WolfOSP\osp\wolfconfig_mp.cfg. The config there now is kept next to it, with the time in its name."
+  ${Else}
+    ${NSD_CreateLabel} 0 118u 100% 22u "It goes to Documents\WolfOSP\osp\wolfconfig_mp.cfg."
+  ${EndIf}
+  Pop $0
+  ${If} $CfgResult != 0
+  ${AndIf} $CfgResult != 1
+  ${AndIf} $CfgResult != 2
+    SendMessage $CfgReportText ${WM_SETTEXT} 0 "STR:The config could not be checked (the helper answered $CfgResult): it is not used."
+    StrCpy $CfgResult 2
+  ${EndIf}
+  nsDialogs::Show
+FunctionEnd
+
+Function ReportLeave
+FunctionEnd
+
+!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "The game, the server, OSP and the README: the files of the win32 zip."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecShortcuts} "WolfOSP in the Start menu and on the desktop."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecPacks} "Sharper textures and clearer sounds, downloaded from ${PACK_URL}. On a pure server a pack works when the server allows it, as WolfOSP servers do."
+  !insertmacro PACK_DESCRIPTIONS
+!insertmacro MUI_FUNCTION_DESCRIPTION_END
+
+;--------------------------------
+; Uninstalling
+
+Section "Uninstall"
+  !include "${WORK}\uninstall.nsh"
+  ; the RtCW files this setup copied, and no others
+  StrCpy $1 0
+  ${Do}
+    ClearErrors
+    EnumRegValue $2 HKCU "${UNINST_KEY}\CopiedRtCWFiles" $1
+    ${If} ${Errors}
+    ${OrIf} $2 == ""
+      ${ExitDo}
+    ${EndIf}
+    ${If} ${FileExists} "$INSTDIR\main\$2"
+      Delete "$INSTDIR\main\$2"
+    ${EndIf}
+    IntOp $1 $1 + 1
+  ${Loop}
+  Delete "$INSTDIR\Uninstall WolfOSP.exe"
+  RMDir "$INSTDIR\main"
+  RMDir "$INSTDIR"
+  Delete "$SMPROGRAMS\WolfOSP\WolfOSP.lnk"
+  Delete "$SMPROGRAMS\WolfOSP\README.lnk"
+  Delete "$SMPROGRAMS\WolfOSP\Uninstall WolfOSP.lnk"
+  RMDir "$SMPROGRAMS\WolfOSP"
+  Delete "$DESKTOP\WolfOSP.lnk"
+  DeleteRegKey HKCU "${UNINST_KEY}"
+SectionEnd
