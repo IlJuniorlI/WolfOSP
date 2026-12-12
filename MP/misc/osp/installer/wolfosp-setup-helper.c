@@ -2150,6 +2150,9 @@ static void Cfg_Tokenize( const char *s, int start, int end, ccmd_t *cmd ) {
 		char *word;
 
 		if ( cmd->ntok == CFG_MAX_TOKENS ) {
+			// the engine reads no more words (MAX_STRING_TOKENS): the rest
+			// is the command's too, taken out or replaced with it
+			cmd->core1 = end;
 			break;
 		}
 		for ( ;; ) {
