@@ -142,6 +142,7 @@ static void T_Reserve( text_t *t, size_t more ) {
 			Die( "out of memory" );
 		}
 		t->size = size;
+		t->s[t->len] = 0;	// (a text nothing was added to is "")
 	}
 }
 
