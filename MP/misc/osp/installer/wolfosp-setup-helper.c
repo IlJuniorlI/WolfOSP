@@ -2250,7 +2250,9 @@ static void Cfg_Split( cfg_t *c, int *unclosedStar ) {
 						inSlash = 1;
 					} else if ( !inSlash && t[i] == '/' && t[i + 1] == '*' ) {
 						if ( !inStar ) {
-							const char *e = strstr( t + i + 2, "*/" );
+							// (from its *: "/*/" is a comment, its */ the
+							// /*'s * and a /, for both)
+							const char *e = strstr( t + i + 1, "*/" );
 
 							starAt = pos + i;
 							c->starCmdStart = pos;
@@ -4023,7 +4025,7 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 		// it went into the same command; Cmd_TokenizeString2 skips the
 		// comment to its */ and makes words of them. A quote in a comment
 		// is no use: it becomes a '
-		int at = c.starQuote, end = (int)( strstr( c.s + at + 2, "*/" ) - c.s ), j, quotes = 0;
+		int at = c.starQuote, end = (int)( strstr( c.s + at + 1, "*/" ) - c.s ), j, quotes = 0;
 
 		for ( j = at + 2; j < end; j++ ) {
 			if ( c.s[j] == '"' ) {
