@@ -1988,6 +1988,8 @@ typedef struct {
 	int *lineStart;		// where each line starts
 	int nlines;
 	char *joined;		// per line: in a command that a /* comment takes past a line's end
+	int starQuote;		// a /* comment with an odd number of quotes before its */ (-1: none)
+	int starCmdStart;	// where the command of an unclosed /* starts
 } cfg_t;
 
 typedef struct {
@@ -2151,6 +2153,8 @@ static void Cfg_Split( cfg_t *c, int *unclosedStar ) {
 		Die( "out of memory" );
 	}
 	*unclosedStar = -1;
+	c->starQuote = -1;
+	c->starCmdStart = 0;
 	while ( pos < size ) {
 		int i, quotes = 0, n = size - pos;
 		const char *t = text + pos;
@@ -2166,7 +2170,24 @@ static void Cfg_Split( cfg_t *c, int *unclosedStar ) {
 						inSlash = 1;
 					} else if ( !inSlash && t[i] == '/' && t[i + 1] == '*' ) {
 						if ( !inStar ) {
+							const char *e = strstr( t + i + 2, "*/" );
+
 							starAt = pos + i;
+							c->starCmdStart = pos;
+							// Cmd_TokenizeString2 ends the comment at its
+							// first */; this split sees that only after an
+							// even number of quotes
+							if ( e && c->starQuote < 0 ) {
+								const char *q;
+								int odd = 0;
+
+								for ( q = t + i + 2; q < e; q++ ) {
+									odd ^= *q == '"';
+								}
+								if ( odd ) {
+									c->starQuote = pos + i;
+								}
+							}
 						}
 						inStar = 1;
 					} else if ( inStar && t[i] == '*' && t[i + 1] == '/' ) {
@@ -3716,6 +3737,24 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 	c.len = (int)txt.len;
 	Cfg_FindLines( &c );
 	Cfg_Split( &c, &unclosed );
+	while ( c.starQuote >= 0 ) {
+		// a quote in a /* comment: Cbuf_Execute counts it, and doesn't see
+		// the comment's */ after an odd number of them, so the lines after
+		// it went into the same command; Cmd_TokenizeString2 skips the
+		// comment to its */ and makes words of them. A quote in a comment
+		// is no use: it becomes a '
+		int at = c.starQuote, end = (int)( strstr( c.s + at + 2, "*/" ) - c.s ), j, quotes = 0;
+
+		for ( j = at + 2; j < end; j++ ) {
+			if ( c.s[j] == '"' ) {
+				c.s[j] = '\'';
+				quotes++;
+			}
+		}
+		File_Entry( Cfg_LineOf( &c, at ) + 1, 0, "a /* comment with %d quote%s (\") in it: as WolfOSP splits the config into commands it counts %s, doesn't see the comment's */, and takes the lines after it into the same command (cmd.c Cbuf_Execute). %s ' now, so the comment ends at its */.",
+			quotes, quotes == 1 ? "" : "s", quotes == 1 ? "it" : "them", quotes == 1 ? "It is a" : "They are" );
+		Cfg_Split( &c, &unclosed );
+	}
 	while ( unclosed >= 0 ) {
 		// what follows an unclosed /* is the player's too: the /* becomes //
 		// (each one: a later one is open once this one is gone)
@@ -3725,8 +3764,14 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			lines--;	// the file ends with a line end: no line after it
 		}
 		c.s[unclosed + 1] = '/';
-		File_Entry( line + 1, 0, "a /* comment that is never closed: WolfOSP took every line after it for the comment (cmd.c Cbuf_Execute), %d of them. It is a // comment now, so they are read.",
-			lines - line - 1 );
+		if ( c.len - c.starCmdStart > CFG_MAX_CMD ) {
+			// (its command cut: the rest runs in pieces, read without the comment)
+			File_Entry( line + 1, 0, "a /* comment that is never closed: WolfOSP read the lines after it (%d) as part of its command, which it cuts every 1023 characters (cmd.c Cbuf_Execute, MAX_CMD_LINE), so it ran them as commands in pieces of 1023 characters. It is a // comment now, so they are read line by line.",
+				lines - line - 1 );
+		} else {
+			File_Entry( line + 1, 0, "a /* comment that is never closed: WolfOSP took every line after it for the comment (cmd.c Cbuf_Execute), %d of them. It is a // comment now, so they are read.",
+				lines - line - 1 );
+		}
 		Cfg_Split( &c, &unclosed );
 	}
 	if ( c.ncuts ) {
