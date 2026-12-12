@@ -630,7 +630,18 @@ SectionEnd
 Section "-Config" SecConfig
   ${If} $CfgResult != 1
   ${AndIf} $CfgResult != 0
-    Return	; none, or not used
+    ; the config chosen is not used: with none in Documents, a new player's,
+    ; else WolfOSP would take an older one (ReportPage)
+    ${If} ${FileExists} "$HomeCfg"
+      Return
+    ${EndIf}
+    StrCpy $CfgMode none
+    nsExec::Exec '"$Helper" cfgcheck "$PLUGINSDIR\newplayer.cfg" "$PLUGINSDIR\wolfconfig_mp.cfg" "$PLUGINSDIR\cfgreport.txt" $Compress $SoundPack ${RULES_ARGS} --cvars "$PLUGINSDIR\cvars.txt" --removed "$PLUGINSDIR\cvars-removed.txt"'
+    Pop $CfgResult
+    ${If} $CfgResult != 1
+    ${AndIf} $CfgResult != 0
+      Return
+    ${EndIf}
   ${EndIf}
   ${If} $CfgResult == 0
   ${AndIf} $CfgMode == keep
@@ -657,6 +668,8 @@ Section "-Config" SecConfig
   ${If} $CfgMode == file
     CopyFiles /SILENT /FILESONLY "$CfgFile" "$HomeDir\osp\wolfconfig_mp.cfg.original"
     DetailPrint "Your settings from $CfgFile, checked for WolfOSP, are in $HomeCfg (the original is next to it as wolfconfig_mp.cfg.original, and what was changed in wolfconfig_mp-setup-report.txt)"
+  ${ElseIf} $CfgMode == none
+    DetailPrint "WolfOSP's settings for a new player are in $HomeCfg"
   ${Else}
     DetailPrint "Your settings, checked for WolfOSP, are in $HomeCfg (what was changed: wolfconfig_mp-setup-report.txt)"
   ${EndIf}
@@ -737,15 +750,19 @@ Function ReportPage
     StrCpy $CfgIn $HomeCfg
   ${ElseIf} $CfgMode == file
     StrCpy $CfgIn $CfgFile
-  ${ElseIf} $Compress != ""
-    ; no config, but the texture packs need compression on: a new player's
-    ; config with it (the game would otherwise make one without)
-    StrCpy $CfgIn "$PLUGINSDIR\newplayer.cfg"
   ${Else}
-    Abort	; nothing to check: the game makes the config at its first start
+    ; none: a new player's config (with compression on for a texture pack),
+    ; written all the same. With no config in Documents, WolfOSP would take
+    ; an older one unchecked: its install folder's, or Steam's or GOG's RtCW's
+    ; (files.c FS_Startup's search path, FS_ReadFile)
+    StrCpy $CfgIn "$PLUGINSDIR\newplayer.cfg"
   ${EndIf}
   nsExec::Exec '"$Helper" cfgcheck "$CfgIn" "$PLUGINSDIR\wolfconfig_mp.cfg" "$PLUGINSDIR\cfgreport.txt" $Compress $SoundPack ${RULES_ARGS} --cvars "$PLUGINSDIR\cvars.txt" --removed "$PLUGINSDIR\cvars-removed.txt"'
   Pop $CfgResult
+  ${If} $CfgMode == none
+  ${AndIf} $CfgResult == 0
+    Abort	; nothing to show: a new player's keys as they are
+  ${EndIf}
 
   !insertmacro MUI_HEADER_TEXT "Your settings, checked" "What this setup changes in the config for WolfOSP."
   nsDialogs::Create 1018
@@ -762,7 +779,10 @@ Function ReportPage
   !insertmacro ReportBox $CfgReportText 0 22u 100% 92u
   !insertmacro LoadReport $CfgReportText "$PLUGINSDIR\cfgreport.txt"
   ${If} $CfgResult == 2
-    ${NSD_CreateLabel} 0 118u 100% 22u "This file is not used: go Back to choose another, or Next to go on without it."
+  ${AndIf} ${FileExists} "$HomeCfg"
+    ${NSD_CreateLabel} 0 118u 100% 22u "This file is not used: go Back to choose another, or Next to go on with your WolfOSP settings as they are."
+  ${ElseIf} $CfgResult == 2
+    ${NSD_CreateLabel} 0 118u 100% 22u "This file is not used: go Back to choose another, or Next to start with WolfOSP's settings for a new player."
   ${ElseIf} $CfgResult == 0
   ${AndIf} $CfgMode == keep
     ${NSD_CreateLabel} 0 118u 100% 22u "Your WolfOSP settings stay as they are."

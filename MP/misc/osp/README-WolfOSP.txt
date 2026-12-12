@@ -59,7 +59,9 @@ uninstaller (Windows' Apps list). Then it:
     wolfconfig_mp.cfg, next to wolfconfig_mp-setup-report.txt (what was
     changed) and wolfconfig_mp.cfg.original (the config you chose, which
     itself stays as it is). A wolfconfig_mp.cfg there already is kept as
-    wolfconfig_mp.cfg.<date>-<time>.bak.
+    wolfconfig_mp.cfg.<date>-<time>.bak. With no config chosen (or one
+    that can't be used) and none there yet, it puts a new player's there,
+    so that WolfOSP doesn't take an older one unchecked (see below).
   - can download the HD packs (3.) from https://download.wolfmp.info/wolfosp/
     into Documents\WolfOSP\main\, each kept only when it is the pack this
     release's key file allows, and turns texture compression on for the
