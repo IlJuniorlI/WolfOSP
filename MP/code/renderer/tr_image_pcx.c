@@ -102,9 +102,11 @@ void R_LoadPCX ( const char *filename, byte **pic, int *width, int *height)
 		|| pcx->color_planes != 1
 		|| pcx->bits_per_pixel != 8
 		|| w >= 1024
-		|| h >= 1024)
+		|| h >= 1024
+		|| !w || !h)	// WolfOSP: a xmax or ymax of 65535 made 0, and an empty image
 	{
 		ri.Printf (PRINT_ALL, "Bad or unsupported pcx file %s (%dx%d@%d)\n", filename, w, h, pcx->bits_per_pixel);
+		ri.FS_FreeFile (raw.v);	// WolfOSP: it leaked
 		return;
 	}
 
@@ -144,9 +146,15 @@ void R_LoadPCX ( const char *filename, byte **pic, int *width, int *height)
 		ri.Printf (PRINT_ALL, "PCX file truncated: %s\n", filename);
 		ri.FS_FreeFile (pcx);
 		ri.Free (pic8);
+		return;	// WolfOSP: it read and freed both again, and ended the game
 	}
 
-	if (raw.b-(byte*)pcx >= end - (byte*)769 || end[-769] != 0x0c)
+	// WolfOSP: the palette is the file's last 769 bytes (0x0c, then 768),
+	// after the image's data. This compared the data's length with the
+	// address of the file's end, less 769: a 32-bit build refused every PCX
+	// above 2 GB in memory, never checked below, and read before a short
+	// file
+	if ((unsigned)len < sizeof(pcx_t) + 769 || raw.b > end - 769 || end[-769] != 0x0c)
 	{
 		ri.Printf (PRINT_ALL, "PCX missing palette: %s\n", filename);
 		ri.FS_FreeFile (pcx);
