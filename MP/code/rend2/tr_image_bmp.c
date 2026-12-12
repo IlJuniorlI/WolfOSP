@@ -121,7 +121,10 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 		Com_Memcpy( bmpHeader.palette, buf_p, sizeof( bmpHeader.palette ) );
 	}
 
-	if (buffer.b + bmpHeader.bitmapDataOffset > end)
+	// WolfOSP: as a number, not as buffer.b + the offset, which a large
+	// one wrapped round in a 32-bit game, and the pixels were read from
+	// outside the file
+	if (bmpHeader.bitmapDataOffset > (unsigned)length)
 	{
 		ri.Error( ERR_DROP, "LoadBMP: invalid offset value in header (%s)", name );
 	}
@@ -168,7 +171,9 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 	{
 	  ri.Error (ERR_DROP, "LoadBMP: %s has an invalid image size", name);
 	}
-	if(buf_p + numPixels*bmpHeader.bitsPerPixel/8 > end)
+	// WolfOSP: against what is left of the file, in 64 bits: buf_p + the
+	// size could wrap round, and numPixels * 32 overflow
+	if((int64_t)numPixels * bmpHeader.bitsPerPixel / 8 > end - buf_p)
 	{
 	  ri.Error (ERR_DROP, "LoadBMP: file truncated (%s)", name);
 	}
