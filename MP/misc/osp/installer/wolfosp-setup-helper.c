@@ -1796,7 +1796,8 @@ static int Fetch_Begin( void *ctx, int status, int64_t length, int64_t rangeStar
 	int64_t total, space;
 
 	if ( status == 206 && f->done > 0 && rangeStart == f->done ) {
-		total = rangeTotal;	// "bytes N-M/*" gives none: refused below
+		// ("bytes N-M/*" gives none: the size it gave before, if any)
+		total = rangeTotal > 0 ? rangeTotal : f->total;
 	} else if ( status == 206 ) {
 		snprintf( f->err, sizeof( f->err ), "the site went on from another place than asked (byte %lld, not %lld)", (long long)rangeStart, (long long)f->done );
 		return -1;
@@ -1806,6 +1807,7 @@ static int Fetch_Begin( void *ctx, int status, int64_t length, int64_t rangeStar
 			fclose( f->out );
 			f->out = U_Open( f->part, "wb" );
 			f->done = 0;
+			f->nextSay = 0;
 			if ( !f->out ) {
 				snprintf( f->err, sizeof( f->err ), "can't write %s", f->part );
 				return -1;
@@ -1815,7 +1817,11 @@ static int Fetch_Begin( void *ctx, int status, int64_t length, int64_t rangeStar
 	} else {
 		return -1;
 	}
-	if ( total <= 0 ) {
+	if ( total == 0 ) {
+		snprintf( f->err, sizeof( f->err ), "the site sent an empty file" );
+		return -1;
+	}
+	if ( total < 0 ) {
 		snprintf( f->err, sizeof( f->err ), "the site didn't say how big the file is" );
 		return -1;
 	}
