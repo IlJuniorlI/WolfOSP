@@ -1073,9 +1073,12 @@ static int Cmd_RetailCopy( const char *dir, const char *destMain, const char *li
 			continue;
 		}
 		dest = Join( destMain, retailPaks[i].name );
-		// there already (WolfOSP installed into RtCW's folder, or again)
-		if ( U_Kind( dest ) == 2 && !PakChecksum( dest, &sum, err, sizeof( err ) ) && sum == st[i].checksum ) {
-			Say( "  %s: there already\n", retailPaks[i].name );
+		// there already (WolfOSP installed again), or RtCW 1.41's there
+		// already, which another version from the folder chosen doesn't
+		// replace (nor is it listed, so the uninstaller keeps it)
+		if ( U_Kind( dest ) == 2 && !PakChecksum( dest, &sum, err, sizeof( err ) ) &&
+		     ( sum == st[i].checksum || sum == retailPaks[i].checksum ) ) {
+			Say( "  %s: there already%s\n", retailPaks[i].name, sum == st[i].checksum ? "" : " (RtCW 1.41's, kept)" );
 			free( dest );
 			continue;
 		}
