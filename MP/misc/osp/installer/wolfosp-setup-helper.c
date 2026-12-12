@@ -194,16 +194,22 @@ static void Report( const char *fmt, ... ) {
 // to the console, as ASCII (nsExec shows the lines in the installer's log)
 static void Say( const char *fmt, ... ) {
 	va_list ap;
-	char buf[4096], *p;
+	char buf[4096], *p, *q;
 
 	va_start( ap, fmt );
 	vsnprintf( buf, sizeof( buf ), fmt, ap );
 	va_end( ap );
-	for ( p = buf; *p; p++ ) {
-		if ( (unsigned char)*p >= 0x80 || ( (unsigned char)*p < 0x20 && *p != '\n' ) ) {
-			*p = '?';
+	// ASCII only (the installer's log reads it in the ANSI code page): a
+	// ? for each other character, of however many UTF-8 bytes
+	for ( p = q = buf; *p; p++ ) {
+		unsigned char ch = (unsigned char)*p;
+
+		if ( ( ch & 0xc0 ) == 0x80 ) {
+			continue;
 		}
+		*q++ = ch >= 0x80 || ( ch < 0x20 && ch != '\n' ) ? '?' : (char)ch;
 	}
+	*q = 0;
 	fputs( buf, stdout );
 	fflush( stdout );
 }
