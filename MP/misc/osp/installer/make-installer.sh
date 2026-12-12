@@ -192,8 +192,11 @@ with open(os.path.join(work, 'files.nsh'), 'w', newline='\r\n') as out:
 
 with open(os.path.join(work, 'uninstall.nsh'), 'w', newline='\r\n') as out:
     out.write('; made by make-installer.sh: the files of the win32 zip\n')
+    out.write('; ($R1 1: one that is there could not be removed, in use)\n')
+    out.write('ClearErrors\n')
     for p in files:
         out.write('Delete "$INSTDIR\\%s"\n' % win(p))
+    out.write('${If} ${Errors}\n  StrCpy $R1 1\n${EndIf}\n')
     for d in sorted(dirs, key=lambda d: -d.count('/')):
         out.write('RMDir "$INSTDIR\\%s"\n' % win(d))
 
