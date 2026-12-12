@@ -69,7 +69,7 @@ Var RetailText
 Var RetailSkipBox
 Var RetailDir		; the RtCW folder chosen
 Var RetailArg		; it on the helper's command line ("X:\" as "X:\\": a \ before " escapes it)
-Var RetailState		; the helper's answer for it: 0-3, "" none checked
+Var RetailState		; the helper's answer for it: 0-3, "" none checked, "fail" it didn't run
 Var RetailSkip		; 1: copy nothing
 Var CfgKeepRadio
 Var CfgFileRadio
@@ -308,6 +308,16 @@ Function RetailCheck
   ${EndIf}
   nsExec::Exec '"$Helper" retail "$PLUGINSDIR\retail.txt" "$RetailArg"'
   Pop $RetailState
+  ; nsExec gives "error" when the program can't start (an antivirus, a
+  ; policy against programs in the temporary folder), else its exit code
+  ${If} $RetailState != 0
+  ${AndIf} $RetailState != 1
+  ${AndIf} $RetailState != 2
+  ${AndIf} $RetailState != 3
+    SendMessage $RetailText ${WM_SETTEXT} 0 "STR:This setup's helper could not check the folder (it answered $RetailState): an antivirus may have stopped it."
+    StrCpy $RetailState fail
+    Return
+  ${EndIf}
   !insertmacro LoadReport $RetailText "$PLUGINSDIR\retail.txt"
 FunctionEnd
 
@@ -433,12 +443,16 @@ Function RetailLeave
   ${If} $RetailSkip = ${BST_CHECKED}
     Return
   ${EndIf}
+  ${If} $RetailState == fail
+    MessageBox MB_ICONEXCLAMATION|MB_OK "This setup's helper doesn't run on this PC, so it can't copy RtCW's files: tick Copy nothing now, and copy them into WolfOSP's main folder yourself."
+    Abort
+  ${EndIf}
   ${If} $RetailState == ""
-  ${OrIf} $RetailState = 3
+  ${OrIf} $RetailState == 3
     MessageBox MB_ICONEXCLAMATION|MB_OK "Choose your RtCW's folder, or tick Copy nothing now."
     Abort
   ${EndIf}
-  ${If} $RetailState = 2
+  ${If} $RetailState == 2
     MessageBox MB_ICONEXCLAMATION|MB_YESNO|MB_DEFBUTTON2 "WolfOSP can't start without the files the box below the list names: it would stop at once with that message.$\r$\n$\r$\nGo on, and copy the files there are?" IDYES +2
     Abort
   ${EndIf}
@@ -630,8 +644,11 @@ Section "WolfOSP" SecMain
       ${EndIf}
       FileClose $1
     ${EndIf}
-    ${If} $0 = 2
+    ${If} $0 == 2
       MessageBox MB_ICONEXCLAMATION|MB_OK "Some of RtCW's pak files could not be copied: the list of what was done says which. Copy them into $INSTDIR\main yourself."
+    ${ElseIf} $0 != 0
+    ${AndIf} $0 != 1
+      MessageBox MB_ICONEXCLAMATION|MB_OK "RtCW's pak files could not be copied (this setup's helper answered $0). Copy them into $INSTDIR\main yourself."
     ${EndIf}
   ${EndIf}
 
@@ -790,6 +807,13 @@ Function ReportPage
   ${EndIf}
   nsExec::Exec '"$Helper" cfgcheck "$CfgIn" "$PLUGINSDIR\wolfconfig_mp.cfg" "$PLUGINSDIR\cfgreport.txt" $Compress $SoundPack ${RULES_ARGS} --cvars "$PLUGINSDIR\cvars.txt" --removed "$PLUGINSDIR\cvars-removed.txt"'
   Pop $CfgResult
+  StrCpy $R2 ""
+  ${If} $CfgResult != 0
+  ${AndIf} $CfgResult != 1
+  ${AndIf} $CfgResult != 2
+    StrCpy $R2 "The config could not be checked (this setup's helper answered $CfgResult): it is not used."
+    StrCpy $CfgResult 2
+  ${EndIf}
   ${If} $CfgMode == none
   ${AndIf} $CfgResult == 0
     Abort	; nothing to show: a new player's keys as they are
@@ -808,7 +832,11 @@ Function ReportPage
   ${EndIf}
   Pop $0
   !insertmacro ReportBox $CfgReportText 0 22u 100% 92u
-  !insertmacro LoadReport $CfgReportText "$PLUGINSDIR\cfgreport.txt"
+  ${If} $R2 == ""
+    !insertmacro LoadReport $CfgReportText "$PLUGINSDIR\cfgreport.txt"
+  ${Else}
+    SendMessage $CfgReportText ${WM_SETTEXT} 0 "STR:$R2"
+  ${EndIf}
   ${If} $CfgResult == 2
   ${AndIf} ${FileExists} "$HomeCfg"
     ${NSD_CreateLabel} 0 118u 100% 22u "This file is not used: go Back to choose another, or Next to go on with your WolfOSP settings as they are."
@@ -823,12 +851,6 @@ Function ReportPage
     ${NSD_CreateLabel} 0 118u 100% 22u "It goes to Documents\WolfOSP\osp\wolfconfig_mp.cfg."
   ${EndIf}
   Pop $0
-  ${If} $CfgResult != 0
-  ${AndIf} $CfgResult != 1
-  ${AndIf} $CfgResult != 2
-    SendMessage $CfgReportText ${WM_SETTEXT} 0 "STR:The config could not be checked (the helper answered $CfgResult): it is not used."
-    StrCpy $CfgResult 2
-  ${EndIf}
   nsDialogs::Show
 FunctionEnd
 
