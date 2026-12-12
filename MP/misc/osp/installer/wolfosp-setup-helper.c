@@ -725,7 +725,7 @@ static int Zip_ReadDir( FILE *f, zipdir_t *z, char *err, size_t errSize ) {
 	}
 	if ( count == 0xffff || dirSize == 0xffffffff || dirOffset == 0xffffffff ) {
 		free( tail );
-		snprintf( err, errSize, "it is a ZIP64 file, which RtCW doesn't read" );
+		snprintf( err, errSize, "it is a ZIP64 zip, which no RtCW pak or WolfOSP pack is" );
 		return -1;
 	}
 	free( tail );
