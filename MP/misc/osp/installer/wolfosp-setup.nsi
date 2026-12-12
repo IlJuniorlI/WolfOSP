@@ -166,6 +166,15 @@ Function LoadReport
   Pop $0
 FunctionEnd
 
+; SelectExact LIST TEXT: selects the item that is TEXT (NSD_CB_SelectString
+; takes the first that starts with it, case ignored: "x.cfg.old" for "x.cfg")
+!macro SelectExact LIST TEXT
+  SendMessage ${LIST} ${CB_FINDSTRINGEXACT} -1 "STR:${TEXT}" $0
+  ${If} $0 <> ${CB_ERR}
+    SendMessage ${LIST} ${CB_SETCURSEL} $0 0
+  ${EndIf}
+!macroend
+
 ; a read-only text box for a report
 !macro ReportBox VAR X Y W H
   nsDialogs::CreateControl EDIT ${DEFAULT_STYLES}|${WS_TABSTOP}|${ES_AUTOVSCROLL}|${ES_MULTILINE}|${ES_READONLY}|${WS_VSCROLL} ${WS_EX_CLIENTEDGE} ${X} ${Y} ${W} ${H} ""
@@ -332,7 +341,7 @@ Function RetailUse	; $R9: a folder chosen
   ${If} $0 = ${CB_ERR}
     ${NSD_CB_AddString} $RetailList "$R9"
   ${EndIf}
-  ${NSD_CB_SelectString} $RetailList "$R9"
+  !insertmacro SelectExact $RetailList "$R9"
   Call RetailCheck
 FunctionEnd
 
@@ -485,7 +494,7 @@ Function CfgBrowse
     ${If} $0 = ${CB_ERR}
       ${NSD_CB_AddString} $CfgList "$R9"
     ${EndIf}
-    ${NSD_CB_SelectString} $CfgList "$R9"
+    !insertmacro SelectExact $CfgList "$R9"
     ${NSD_Check} $CfgFileRadio
     ${If} $CfgKeepRadio != ""
       ${NSD_Uncheck} $CfgKeepRadio
@@ -571,7 +580,7 @@ Function CfgPage
   ${ElseIf} $CfgMode == file
     ${NSD_Check} $CfgFileRadio
     ${If} $CfgFile != ""
-      ${NSD_CB_SelectString} $CfgList "$CfgFile"
+      !insertmacro SelectExact $CfgList "$CfgFile"
     ${EndIf}
   ${ElseIf} $CfgKeepRadio != ""
     ${NSD_Check} $CfgKeepRadio
