@@ -517,7 +517,7 @@ Function CfgPage
   Pop $0
   StrCpy $CfgKeepRadio ""
   ${If} ${FileExists} "$HomeCfg"
-    ${NSD_CreateRadioButton} 0 40u 100% 12u "Keep my WolfOSP settings (Documents\WolfOSP\osp\wolfconfig_mp.cfg)"
+    ${NSD_CreateRadioButton} 0 40u 100% 12u "Keep my WolfOSP settings, checked as well (Documents\WolfOSP\osp\wolfconfig_mp.cfg)"
     Pop $CfgKeepRadio
     ${NSD_OnClick} $CfgKeepRadio CfgRadioClicked
   ${EndIf}
@@ -826,10 +826,6 @@ Function ReportPage
   ${AndIf} $CfgResult != 2
     StrCpy $R2 "The config could not be checked (this setup's helper answered $CfgResult): it is not used."
     StrCpy $CfgResult 2
-  ${EndIf}
-  ${If} $CfgMode == none
-  ${AndIf} $CfgResult == 0
-    Abort	; nothing to show: a new player's keys as they are
   ${EndIf}
 
   !insertmacro MUI_HEADER_TEXT "Your settings, checked" "What this setup changes in the config for WolfOSP."
