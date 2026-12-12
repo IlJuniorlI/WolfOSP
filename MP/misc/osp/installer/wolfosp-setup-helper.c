@@ -1970,6 +1970,7 @@ typedef struct {
 	int unclosedQuote;	// its last word's quote isn't closed
 	char *replace;		// what it becomes (NULL: as it is)
 	int drop;		// taken out
+	int lost;		// a bare "name value" that does nothing: the cvar isn't made yet (Cfg_FindLost)
 } ccmd_t;
 
 // a command longer than the engine reads, with what it makes of the rest:
@@ -2601,25 +2602,91 @@ static int IsKnownCvar( const char *name ) {
 	return InList( engineCvars, numEngineCvars, name ) || !Q_strnicmp( name, "cg_", 3 ) || !Q_strnicmp( name, "ui_", 3 );
 }
 
-// whether a set command (or toggle) before command IDX made NAME, and no
-// unset took it away since: then a bare "NAME value" works (Cvar_Command)
-static int CreatedBefore( const cfg_t *c, int idx, const char *name ) {
+// which bare "NAME value" lines do nothing: those of a cvar no set
+// command (or toggle) before it made, or an unset took away since (a bare
+// one works once it is made: Cvar_Command). One pass, the names made in
+// a hash set (case ignored, as Cvar_FindVar has them); again after
+// commands are taken out
+static unsigned NameHash( const char *s ) {
+	unsigned h = 5381;
+
+	for ( ; *s; s++ ) {
+		h = h * 33 + (unsigned)tolower( (unsigned char)*s );
+	}
+	return h;
+}
+
+typedef struct {
+	const char **names;
+	char *made;
+	int size;
+} made_t;
+
+static void Made_Init( made_t *m, int ncmd ) {
+	m->size = 64;
+	while ( m->size < 2 * ncmd + 64 ) {
+		m->size *= 2;
+	}
+	m->names = calloc( m->size, sizeof( *m->names ) );
+	m->made = calloc( m->size, 1 );
+	if ( !m->names || !m->made ) {
+		Die( "out of memory" );
+	}
+}
+
+static void Made_Free( made_t *m ) {
+	free( m->names );
+	free( m->made );
+}
+
+static int Made_Slot( const made_t *m, const char *name ) {
+	unsigned k;
+
+	for ( k = NameHash( name ) & ( m->size - 1 ); m->names[k] && !StrCaseEq( m->names[k], name ); k = ( k + 1 ) & ( m->size - 1 ) ) {
+	}
+	return (int)k;
+}
+
+// a bare line: whether it is lost (cmd->lost)
+static void Made_Look( const made_t *m, ccmd_t *cmd ) {
+	int k;
+
+	cmd->lost = 0;
+	if ( !cmd->drop && cmd->ntok >= 2 && !IsSetCommand( cmd->tok[0] ) && IsKnownCvar( cmd->tok[0] ) ) {
+		k = Made_Slot( m, cmd->tok[0] );
+		cmd->lost = !m->names[k] || !m->made[k];
+	}
+}
+
+// a command kept that makes a cvar or takes it away
+static void Made_Record( made_t *m, const ccmd_t *cmd ) {
+	int set, k;
+
+	if ( cmd->drop ) {
+		return;
+	}
+	if ( ( IsSetCommand( cmd->tok[0] ) && cmd->ntok >= 3 ) || ( StrCaseEq( cmd->tok[0], "toggle" ) && cmd->ntok >= 2 && cmd->ntok != 3 ) ) {
+		set = 1;
+	} else if ( StrCaseEq( cmd->tok[0], "unset" ) && cmd->ntok == 2 ) {
+		set = 0;
+	} else {
+		return;
+	}
+	k = Made_Slot( m, cmd->tok[1] );
+	m->names[k] = cmd->tok[1];
+	m->made[k] = (char)set;
+}
+
+static void Cfg_FindLost( cfg_t *c ) {
+	made_t m;
 	int i;
 
-	for ( i = idx - 1; i >= 0; i-- ) {
-		const ccmd_t *cmd = &c->cmd[i];
-
-		if ( cmd->drop || cmd->ntok < 2 || !StrCaseEq( cmd->tok[1], name ) ) {
-			continue;
-		}
-		if ( ( IsSetCommand( cmd->tok[0] ) && cmd->ntok >= 3 ) || ( StrCaseEq( cmd->tok[0], "toggle" ) && cmd->ntok != 3 ) ) {
-			return 1;
-		}
-		if ( StrCaseEq( cmd->tok[0], "unset" ) && cmd->ntok == 2 ) {
-			return 0;
-		}
+	Made_Init( &m, c->ncmd );
+	for ( i = 0; i < c->ncmd; i++ ) {
+		Made_Look( &m, &c->cmd[i] );
+		Made_Record( &m, &c->cmd[i] );
 	}
-	return 0;
+	Made_Free( &m );
 }
 
 // the setting a command makes: NAME of set/seta/sets/setu NAME VALUE, or of
@@ -2635,7 +2702,7 @@ static const char *SettingOf( const cfg_t *c, int idx, int *from, int *lost ) {
 	}
 	if ( cmd->ntok >= 2 && IsKnownCvar( cmd->tok[0] ) ) {
 		*from = 1;
-		*lost = !CreatedBefore( c, idx, cmd->tok[0] );
+		*lost = cmd->lost;
 		return cmd->tok[0];
 	}
 	return NULL;
@@ -2673,9 +2740,10 @@ static cset_t *NewSet( const char *name ) {
 // is the one it was made with (cvar.c Cvar_Get), unset takes it away
 // (Cvar_Unset_f), toggle reads its value now ("" and 0 when not made yet:
 // most of WolfOSP's are made only after the config)
-static void Cfg_CollectSets( const cfg_t *c ) {
+static void Cfg_CollectSets( cfg_t *c ) {
 	int i;
 
+	Cfg_FindLost( c );
 	for ( i = 0; i < numSets; i++ ) {
 		free( sets[i].name );
 		free( sets[i].value );
@@ -3219,12 +3287,20 @@ static void Cfg_CheckRules( cfg_t *c ) {
 static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 	const char *v;
 	int i, waits = 0, waitedLong = 0;
+	made_t made;
 
-	// commands that do harm when a config runs them at the start
+	// commands that do harm when a config runs them at the start (which
+	// bare lines are lost follows what is taken out: the one before is
+	// recorded as it was decided)
+	Made_Init( &made, c->ncmd );
 	for ( i = 0; i < c->ncmd; i++ ) {
 		ccmd_t *cmd = &c->cmd[i];
 		const char *w = cmd->tok[0];
 
+		if ( i ) {
+			Made_Record( &made, &c->cmd[i - 1] );
+		}
+		Made_Look( &made, cmd );
 		if ( cmd->drop ) {
 			continue;
 		}
@@ -3300,6 +3376,7 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 			free( value );
 		}
 	}
+	Made_Free( &made );
 	Cfg_CollectSets( c );
 	// a config iortcw or WolfOSP wrote (cl_renderer is theirs, not RtCW
 	// 1.41's): what RtCW 1.41 had by default there is the player's choice
