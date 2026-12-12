@@ -2408,8 +2408,11 @@ The settings the file makes
 typedef struct {
 	char *name;	// as the file writes it
 	char *value;
-	int cmd;	// the command that set it last
-	int bare;	// "name value", not set/seta
+	int cmd;	// the command that gives it its value (-1: none, WolfOSP's own)
+	int exists;	// made by the file at this point, and not unset
+	char *first;	// the value it was made with, which reset gives back
+	int firstCmd;
+	int keepAll;	// a toggle, reset, unset or vstr reads it: no set of it is extra
 } cset_t;
 
 static cset_t *sets;
@@ -2511,7 +2514,7 @@ static int CreatedBefore( const cfg_t *c, int idx, const char *name ) {
 		if ( cmd->drop || cmd->ntok < 2 || !StrCaseEq( cmd->tok[1], name ) ) {
 			continue;
 		}
-		if ( ( IsSetCommand( cmd->tok[0] ) && cmd->ntok >= 3 ) || StrCaseEq( cmd->tok[0], "toggle" ) ) {
+		if ( ( IsSetCommand( cmd->tok[0] ) && cmd->ntok >= 3 ) || ( StrCaseEq( cmd->tok[0], "toggle" ) && cmd->ntok != 3 ) ) {
 			return 1;
 		}
 		if ( StrCaseEq( cmd->tok[0], "unset" ) ) {
@@ -2540,52 +2543,117 @@ static const char *SettingOf( const cfg_t *c, int idx, int *from, int *lost ) {
 	return NULL;
 }
 
+// the longest of a command's words from FROM on
+static size_t LongestFrom( const ccmd_t *cmd, int from ) {
+	size_t most = 0;
+
+	for ( ; from < cmd->ntok; from++ ) {
+		if ( strlen( cmd->tok[from] ) > most ) {
+			most = strlen( cmd->tok[from] );
+		}
+	}
+	return most;
+}
+
+static cset_t *NewSet( const char *name ) {
+	cset_t *s;
+
+	sets = realloc( sets, ( numSets + 1 ) * sizeof( *sets ) );
+	if ( !sets ) {
+		Die( "out of memory" );
+	}
+	s = &sets[numSets++];
+	memset( s, 0, sizeof( *s ) );
+	s->name = Dup( name );
+	s->cmd = -1;
+	return s;
+}
+
+// the settings' values as the file leaves them, as the engine works them
+// out at the start. A cvar the file makes is a user cvar until WolfOSP
+// makes its own after the config (which keeps the value): its reset value
+// is the one it was made with (cvar.c Cvar_Get), unset takes it away
+// (Cvar_Unset_f), toggle reads its value now ("" and 0 when not made yet:
+// most of WolfOSP's are made only after the config)
 static void Cfg_CollectSets( const cfg_t *c ) {
 	int i;
 
 	for ( i = 0; i < numSets; i++ ) {
 		free( sets[i].name );
 		free( sets[i].value );
+		free( sets[i].first );
 	}
 	free( sets );
 	sets = NULL;
 	numSets = 0;
 	for ( i = 0; i < c->ncmd; i++ ) {
 		const ccmd_t *cmd = &c->cmd[i];
-		const char *name;
+		const char *name, *w = cmd->tok[0];
 		char *value;
-		int bare = 0, from;
+		int lost, from;
 		cset_t *s;
 
 		if ( cmd->drop ) {
 			continue;
 		}
-		if ( ( StrCaseEq( cmd->tok[0], "reset" ) || StrCaseEq( cmd->tok[0], "unset" ) ) && cmd->ntok >= 2 ) {
+		if ( ( StrCaseEq( w, "reset" ) || StrCaseEq( w, "unset" ) || StrCaseEq( w, "vstr" ) ) && cmd->ntok >= 2 ) {
 			s = FindSet( cmd->tok[1] );
-			if ( s ) {
-				s->cmd = -1;	// back to WolfOSP's own value
+			if ( !s || !s->exists ) {
+				continue;	// (no such cvar yet: nothing happens)
+			}
+			s->keepAll = 1;
+			if ( StrCaseEq( w, "reset" ) ) {
+				free( s->value );
+				s->value = Dup( s->first );
+				s->cmd = s->firstCmd;
+			} else if ( StrCaseEq( w, "unset" ) ) {
+				s->exists = 0;
+				s->cmd = -1;	// WolfOSP's own value, when it makes it
 			}
 			continue;
 		}
-		name = SettingOf( c, i, &from, &bare );
-		if ( !name ) {
-			continue;
-		}
-		value = JoinFrom( cmd, from );
-		s = FindSet( name );
-		if ( !s ) {
-			sets = realloc( sets, ( numSets + 1 ) * sizeof( *sets ) );
-			if ( !sets ) {
-				Die( "out of memory" );
+		if ( StrCaseEq( w, "toggle" ) && cmd->ntok >= 2 ) {
+			const char *cur;
+			int k;
+
+			if ( cmd->ntok == 3 ) {
+				continue;	// "nothing to toggle to"
 			}
-			s = &sets[numSets++];
-			s->name = Dup( name );
-			s->value = NULL;
+			name = cmd->tok[1];
+			s = FindSet( name );
+			cur = s && s->exists ? s->value : "";
+			if ( cmd->ntok == 2 ) {
+				value = Dup( atof( cur ) == 0 ? "1" : "0" );	// !Cvar_VariableValue
+			} else {
+				for ( k = 2; k + 1 < cmd->ntok && strcmp( cur, cmd->tok[k] ); k++ ) {
+				}
+				value = Dup( cmd->tok[k + 1 < cmd->ntok ? k + 1 : 2] );
+			}
+			if ( !s ) {
+				s = NewSet( name );
+			}
+			s->keepAll = 1;
+		} else {
+			name = SettingOf( c, i, &from, &lost );
+			if ( !name ) {
+				continue;
+			}
+			value = JoinFrom( cmd, from );
+			s = FindSet( name );
+			if ( !s ) {
+				s = NewSet( name );
+			}
+		}
+		if ( !s->exists ) {
+			// made here (a bare one too: it is made a seta)
+			s->exists = 1;
+			free( s->first );
+			s->first = Dup( value );
+			s->firstCmd = i;
 		}
 		free( s->value );
 		s->value = value;
 		s->cmd = i;
-		s->bare = bare;
 	}
 }
 
@@ -2619,15 +2687,12 @@ static void Cfg_SetTo( cfg_t *c, const char *name, const char *value, const char
 		line = Fmt( "seta %s \"%s\"", name, value );
 		Cfg_Change( c, NULL, line, "%s", buf );
 		// added at the end (Cfg_Write)
-		sets = realloc( sets, ( numSets + 1 ) * sizeof( *sets ) );
-		if ( !sets ) {
-			Die( "out of memory" );
+		if ( !s ) {
+			s = NewSet( name );
 		}
-		s = &sets[numSets++];
-		s->name = Dup( name );
+		free( s->value );
 		s->value = Dup( value );
 		s->cmd = -2;	// added
-		s->bare = 0;
 		free( line );
 	}
 }
@@ -3053,7 +3118,6 @@ static void Cfg_CheckRules( cfg_t *c ) {
 
 static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 	const char *v;
-	cset_t *s;
 	int i;
 
 	// commands that do harm when a config runs them at the start
@@ -3072,6 +3136,16 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 			cmd->drop = 1;
 		} else if ( ( StrCaseEq( w, "exec" ) || StrCaseEq( w, "execq" ) ) && cmd->ntok >= 2 ) {
 			Cfg_Note( c, cmd, "Copy %s into Documents\\WolfOSP\\osp too, where WolfOSP looks first (files.c), or its settings are missing.", cmd->tok[1] );
+		} else if ( StrCaseEq( w, "toggle" ) && cmd->ntok >= 2 && cmd->ntok != 3 &&
+			    ( StrCaseEq( cmd->tok[1], "dedicated" ) || StrCaseEq( cmd->tok[1], "com_gamename" ) ||
+			      StrCaseEq( cmd->tok[1], "com_protocol" ) || StrCaseEq( cmd->tok[1], "com_legacyprotocol" ) ) ) {
+			Cfg_Change( c, cmd, NULL, "It would set %s at the start, which WolfOSP takes from the config (common.c Com_Init)%s.", cmd->tok[1],
+				StrCaseEq( cmd->tok[1], "dedicated" ) ? ": the game would start as a dedicated server, without a window" : ", and needs its own to find and join servers" );
+			cmd->drop = 1;
+		} else if ( StrCaseEq( w, "toggle" ) && cmd->ntok >= 4 &&
+			    ( !Q_strnicmp( cmd->tok[1], "cg_", 3 ) || !Q_strnicmp( cmd->tok[1], "ui_", 3 ) ) && LongestFrom( cmd, 2 ) > CFG_MAX_VALUE ) {
+			Cfg_Change( c, cmd, NULL, "A value longer than the %d characters a game module's setting holds (q_shared.h MAX_CVAR_VALUE_STRING): OSP would leave every game at once with an error (cvar.c Cvar_Update).", CFG_MAX_VALUE );
+			cmd->drop = 1;
 		} else if ( StrCaseEq( w, "wait" ) ) {
 			Cfg_Note( c, cmd, "The lines after it run a frame later (cmd.c Cmd_Wait_f), after the game has set itself up: a latched setting among them (com_maxfps, r_mode, ...) applies only at the next start." );
 		} else {
@@ -3111,17 +3185,23 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 	// 1.41's): what RtCW 1.41 had by default there is the player's choice
 	iortcw = FindSet( "cl_renderer" ) != NULL;	// (before any is added)
 
-	// "name value": lost at the start, when the settings aren't there yet
-	for ( i = 0; i < numSets; i++ ) {
-		s = &sets[i];
-		if ( s->bare && s->cmd >= 0 ) {
-			ccmd_t *cmd = &c->cmd[s->cmd];
-			char *line = Fmt( "seta %s \"%s\"", s->name, s->value );
+	// "name value": lost at the start, when the setting isn't made yet
+	// (each one: a toggle or reset may read an earlier one)
+	for ( i = 0; i < c->ncmd; i++ ) {
+		ccmd_t *cmd = &c->cmd[i];
+		const char *name;
+		char *value, *line;
+		int from, lost;
 
-			Cfg_Change( c, cmd, line, "Without set or seta the line is lost: WolfOSP reads the config before it makes %s (common.c Com_Init), and says \"Unknown command\".", s->name );
-			free( cmd->replace );
-			cmd->replace = line;
+		if ( cmd->drop || !( name = SettingOf( c, i, &from, &lost ) ) || !lost ) {
+			continue;
 		}
+		value = JoinFrom( cmd, from );
+		line = Fmt( "seta %s \"%s\"", name, value );
+		Cfg_Change( c, cmd, line, "Without set or seta the line is lost: WolfOSP reads the config before it makes %s (common.c Com_Init), and says \"Unknown command\".", name );
+		free( cmd->replace );
+		cmd->replace = line;
+		free( value );
 	}
 
 	// the display (tr_init.c r_vidModes: -2 the desktop, -1 custom, 0 to 29)
@@ -3192,6 +3272,31 @@ static void Cfg_CheckNotes( cfg_t *c ) {
 	const char *v;
 	int i;
 
+	// what the game doesn't write back (common.c Com_WriteConfiguration)
+	{
+		text_t lines = { 0 };
+		int n = 0;
+
+		for ( i = 0; i < c->ncmd; i++ ) {
+			const char *w = c->cmd[i].tok[0];
+
+			if ( !c->cmd[i].drop && !c->cmd[i].replace && ( StrCaseEq( w, "exec" ) || StrCaseEq( w, "execq" ) || StrCaseEq( w, "vstr" ) ||
+				StrCaseEq( w, "wait" ) || StrCaseEq( w, "echo" ) || StrCaseEq( w, "toggle" ) ) ) {
+				if ( n < 12 ) {
+					T_Printf( &lines, "%s%d", n ? ", " : "", Cfg_LineOf( c, c->cmd[i].core0 ) + 1 );
+				} else if ( n == 12 ) {
+					T_Puts( &lines, ", ..." );
+				}
+				n++;
+			}
+		}
+		if ( n ) {
+			Cfg_Note( c, NULL, "line%s %s: WolfOSP writes this file anew when it quits, with your keys and settings only (common.c Com_WriteConfiguration), so such lines are gone after the first game. Put them in an autoexec.cfg in Documents\\WolfOSP\\osp, which runs after it (common.c Com_ExecuteCfg).",
+				n == 1 ? "" : "s", lines.s );
+		}
+		T_Free( &lines );
+	}
+
 	v = SetValue( "com_maxfps" );
 	if ( v ) {
 		const ccmd_t *cmd = &c->cmd[FindSet( "com_maxfps" )->cmd];
@@ -3220,31 +3325,6 @@ static void Cfg_CheckNotes( cfg_t *c ) {
 	v = SetValue( "snaps" );
 	if ( v && IntOf( v ) < 20 ) {
 		Cfg_Note( c, &c->cmd[FindSet( "snaps" )->cmd], "Fewer updates a second than a WolfOSP server sends by default; WolfOSP's own is 40 (cl_main.c)." );
-	}
-
-	// what the game doesn't write back (common.c Com_WriteConfiguration)
-	{
-		text_t lines = { 0 };
-		int n = 0;
-
-		for ( i = 0; i < c->ncmd; i++ ) {
-			const char *w = c->cmd[i].tok[0];
-
-			if ( !c->cmd[i].drop && ( StrCaseEq( w, "exec" ) || StrCaseEq( w, "execq" ) || StrCaseEq( w, "vstr" ) ||
-				StrCaseEq( w, "wait" ) || StrCaseEq( w, "echo" ) || StrCaseEq( w, "toggle" ) ) ) {
-				if ( n < 12 ) {
-					T_Printf( &lines, "%s%d", n ? ", " : "", Cfg_LineOf( c, c->cmd[i].core0 ) + 1 );
-				} else if ( n == 12 ) {
-					T_Puts( &lines, ", ..." );
-				}
-				n++;
-			}
-		}
-		if ( n ) {
-			Cfg_Note( c, NULL, "line%s %s: WolfOSP writes this file anew when it quits, with your keys and settings only (common.c Com_WriteConfiguration), so such lines are gone after the first game. Put them in an autoexec.cfg in Documents\\WolfOSP\\osp, which runs after it (common.c Com_ExecuteCfg).",
-				n == 1 ? "" : "s", lines.s );
-		}
-		T_Free( &lines );
 	}
 
 	// settings WolfOSP doesn't have (cvars-removed.txt)
@@ -3281,7 +3361,7 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact ) {
 			if ( !cmd->drop && !cmd->replace && IsSetCommand( cmd->tok[0] ) && cmd->ntok >= 3 ) {
 				cset_t *s = FindSet( cmd->tok[1] );
 
-				if ( s && s->cmd != i ) {
+				if ( s && s->cmd != i && !s->keepAll ) {
 					cmd->drop = 1;
 				}
 			}
