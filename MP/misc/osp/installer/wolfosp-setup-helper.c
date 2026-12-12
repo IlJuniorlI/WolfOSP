@@ -1008,6 +1008,10 @@ static int Cmd_Retail( const char *reportPath, const char *dir ) {
 				(unsigned)st[i].checksum, (unsigned)retailPaks[i].checksum );
 			if ( retailPaks[i].need == NEED_EXACT ) {
 				Report( ": WolfOSP doesn't start with it. Copy it from your RtCW CD, or the Steam or GOG version.\n" );
+			} else if ( retailPaks[i].need == NEED && !strcmp( retailPaks[i].name, "mp_pak0.pk3" ) ) {
+				// mp_pak0 comes with RtCW, not its patches (files.c
+				// FS_CheckMPPaks says so too)
+				Report( ": WolfOSP starts, with a warning. Copy it from your RtCW CD, or the Steam or GOG version.\n" );
 			} else if ( retailPaks[i].need == NEED ) {
 				Report( ": WolfOSP starts, with a warning. Install RtCW's 1.41 patch.\n" );
 			} else {
