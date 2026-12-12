@@ -207,8 +207,10 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 				*pixbuf++ = 0xff;
 				break;
 			case 16:
-				shortPixel = * ( unsigned short * ) pixbuf;
-				pixbuf += 2;
+				// WolfOSP: from the file, not from the image it makes, which
+				// it stepped 2 bytes on per pixel, and wrote past the end of
+				shortPixel = buf_p[0] | ( buf_p[1] << 8 );
+				buf_p += 2;
 				*pixbuf++ = ( shortPixel & ( 31 << 10 ) ) >> 7;
 				*pixbuf++ = ( shortPixel & ( 31 << 5 ) ) >> 2;
 				*pixbuf++ = ( shortPixel & ( 31 ) ) << 3;
