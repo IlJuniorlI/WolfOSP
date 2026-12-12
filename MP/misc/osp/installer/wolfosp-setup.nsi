@@ -255,6 +255,34 @@ FunctionEnd
 ;--------------------------------
 ; Start
 
+; a WolfOSP that runs (an older one too) writes its config when it quits,
+; over the one this setup puts in place, and its files are in use: it asks
+; to quit it until it isn't running (its window: SDL's class, the game's
+; title). $0: 0, or 1 when the player cancelled
+!macro WAIT_NOT_RUNNING UN TEXT
+Function ${UN}WaitNotRunning
+  ${Do}
+    FindWindow $0 "SDL_app" "WolfOSP"
+    ${If} $0 = 0
+      Return
+    ${EndIf}
+    MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "${TEXT}" IDRETRY wait_retry
+    StrCpy $0 1
+    Return
+  wait_retry:
+  ${Loop}
+FunctionEnd
+!macroend
+!insertmacro WAIT_NOT_RUNNING "" "WolfOSP is running. Quit it first: when it quits it writes its settings over the config this setup puts in place, and its files are in use. Then click Retry."
+!insertmacro WAIT_NOT_RUNNING "un." "WolfOSP is running. Quit it first: its files are in use, and the uninstaller would leave them behind. Then click Retry."
+
+Function un.onInit
+  Call un.WaitNotRunning
+  ${If} $0 = 1
+    Quit
+  ${EndIf}
+FunctionEnd
+
 Function .onInit
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
@@ -658,6 +686,12 @@ Function CfgLeave
       StrCpy $CfgMode file
     ${EndIf}
   ${EndIf}
+  ; before the config is read: one changed in the game after it would be
+  ; written over
+  Call WaitNotRunning
+  ${If} $0 = 1
+    Abort
+  ${EndIf}
 FunctionEnd
 
 
@@ -972,18 +1006,11 @@ Function CfgCheckRun
 FunctionEnd
 
 Function ReportLeave
-  ; a WolfOSP that runs (an older one too) writes its config when it
-  ; quits, over the one this setup puts in place, and its files are in
-  ; use (its window: SDL's class, the game's title)
-  ${Do}
-    FindWindow $0 "SDL_app" "WolfOSP"
-    ${If} $0 = 0
-      ${ExitDo}
-    ${EndIf}
-    MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "WolfOSP is running. Quit it first: when it quits it writes its settings over the config this setup puts in place, and its files are in use. Then click Retry." IDRETRY report_retry
+  ; (again: it may have been started since the config was read)
+  Call WaitNotRunning
+  ${If} $0 = 1
     Abort
-  report_retry:
-  ${Loop}
+  ${EndIf}
 FunctionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
