@@ -125,6 +125,8 @@ typedef struct {
 									// this value changes as net lag varies
 	qboolean extrapolatedSnapshot;      // set if any cgame frame has been forced to extrapolate
 	// cleared when CL_AdjustTimeDelta's slow drift looks at it
+	qboolean nearSnapshot;              // WolfOSP: set if any cgame frame came within
+	// TIME_DRIFT_NEAR_MSEC of the latest snapshot; cleared by every slow drift step
 	int nextTimeDrift;              // snapshot server time from which the next slow drift may run
 	qboolean newSnapshots;          // set on parse of any valid packet
 

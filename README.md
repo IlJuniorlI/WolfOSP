@@ -295,6 +295,8 @@ On a server above sv_fps 20, set:
 
 New installs start with com_maxfps 125, cl_maxpackets 125, snaps 40 and rate 90000; saved configs keep their values. When you connect to a server whose sv_fps your settings can't keep up with, the console says which of them to change. The main menu's LAN/CABLE/xDSL connection type sets rate 90000 and cl_maxpackets 125; the in-game System menu's sets only the rate.
 
+On a steady connection the client keeps its clock where it is. RtCW's moved it 1 or 2 ms forward or back 20 times a second, and everything drawn skipped a little each time, which showed at high frame rates. The price is a little more delay: what you see is a few ms older than with RtCW's clock, up to about 10 ms after lag spikes or lost packets.
+
 ###### Using shared libraries instead of qvm:
 
 To force RTCW-MP to use shared libraries, run it with the following

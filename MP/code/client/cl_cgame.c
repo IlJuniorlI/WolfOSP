@@ -1395,6 +1395,7 @@ void CL_CGameRendering( stereoFrame_t stereo ) {
 
 
 #define TIME_DRIFT_MSEC 50
+#define TIME_DRIFT_NEAR_MSEC 15     // WolfOSP: no drift forward from this close
 
 /*
 =================
@@ -1444,6 +1445,16 @@ that came late can be followed by the next one a snapshot later. Above
 20 snapshots/s, drifting on every snapshot would speed the clock up or
 slow it down several times as often, and interpolated motion would
 change speed with it.
+
+WolfOSP: a step doesn't drift forward when a frame since the last step
+came within TIME_DRIFT_NEAR_MSEC of the latest snapshot. Each step adds
+or takes 1 or 2 msec to one frame, so in that frame everything drawn
+moves too far or too short. The clock drifted +1, +1, -2 without end,
+20 times a second, a small steady skip that showed at high frame rates
+(a frame is 4 msec at 250 fps); now it stays put on a steady
+connection, a few msec further behind. It still goes back 2 msec when a
+frame came within 5 msec, and drifts forward again when the snapshots
+start to arrive sooner.
 =================
 */
 
@@ -1487,11 +1498,13 @@ void CL_AdjustTimeDelta( void ) {
 			if ( cl.extrapolatedSnapshot ) {
 				cl.extrapolatedSnapshot = qfalse;
 				cl.serverTimeDelta -= 2;
-			} else {
-				// otherwise, move our sense of time forward to minimize total latency
+			} else if ( !cl.nearSnapshot ) {
+				// otherwise, unless it is already close, move our sense of
+				// time forward to minimize total latency
 				cl.serverTimeDelta++;
 			}
 		}
+		cl.nearSnapshot = qfalse;
 	}
 
 	if ( cl_showTimeDelta->integer ) {
@@ -1649,6 +1662,10 @@ void CL_SetCGameTime( void ) {
 		// so we will try and adjust back a bit when the next snapshot arrives
 		if ( cls.realtime + cl.serverTimeDelta >= cl.snap.serverTime - 5 ) {
 			cl.extrapolatedSnapshot = qtrue;
+		}
+		// and if we came close enough not to drift forward
+		if ( cls.realtime + cl.serverTimeDelta >= cl.snap.serverTime - TIME_DRIFT_NEAR_MSEC ) {
+			cl.nearSnapshot = qtrue;
 		}
 	}
 
