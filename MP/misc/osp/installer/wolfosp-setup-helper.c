@@ -3508,9 +3508,10 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 			value = JoinFrom( cmd, from );
 			snprintf( without, sizeof( without ), "Without set it does nothing (%s is made only after the config is read, common.c Com_Init); made a seta, ", name );
 			// (dedicated 0 to 2, made after the config: a value not a number
-			// becomes 0, one between two whole numbers the lower one;
-			// cvar.c Cvar_Validate)
-			if ( StrCaseEq( name, "dedicated" ) && IsANumber( value ) && atof( value ) >= 1 ) {
+			// becomes 0, one between two whole numbers the lower one, and
+			// one from 2^31 on, inf too, 0: its (int) of the float is
+			// INT_MIN there, below the least; cvar.c Cvar_Validate)
+			if ( StrCaseEq( name, "dedicated" ) && IsANumber( value ) && FloatOf( value ) >= 1 && FloatOf( value ) < 2147483648.0f ) {
 				Cfg_Change( c, cmd, NULL, "%s%s.", lost ? without : "",
 					lost ? "the game would start as a dedicated server, without a window" :
 					"The game would start as a dedicated server, without a window (common.c: dedicated is read after the config)" );
