@@ -700,6 +700,18 @@ FunctionEnd
 
 Section "WolfOSP" SecMain
   SectionIn RO
+  ; the uninstaller first: if copying a file fails and the player stops
+  ; there, what was copied can still be removed
+  SetOutPath "$INSTDIR"
+  WriteUninstaller "$INSTDIR\Uninstall WolfOSP.exe"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "WolfOSP"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\WolfOSP.x86.exe"
+  WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "https://github.com/IlJuniorlI/WolfOSP"
+  WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\Uninstall WolfOSP.exe"'
+  WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
   !include "${WORK}\files.nsh"
 
   ; RtCW's pak files, and which were copied: added to the folder's list,
@@ -741,15 +753,6 @@ Section "WolfOSP" SecMain
     ${EndIf}
   ${EndIf}
 
-  WriteUninstaller "$INSTDIR\Uninstall WolfOSP.exe"
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "WolfOSP"
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\WolfOSP.x86.exe"
-  WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "https://github.com/IlJuniorlI/WolfOSP"
-  WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\Uninstall WolfOSP.exe"'
-  WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
-  WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" $0
 SectionEnd
