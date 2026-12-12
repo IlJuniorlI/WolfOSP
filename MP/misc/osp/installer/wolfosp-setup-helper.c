@@ -3760,7 +3760,9 @@ static int VerbFlag( const ccmd_t *cmd ) {
 	if ( !IsSetCommand( w ) ) {
 		return cmd->replace && !Q_strnicmp( cmd->replace, "seta ", 5 ) ? 1 : 0;
 	}
-	return StrCaseEq( w, "seta" ) ? 1 : StrCaseEq( w, "sets" ) ? 2 : StrCaseEq( w, "setu" ) ? 4 : 0;
+	// (Cvar_Set_f looks at its 4th letter as written: SETA runs, but gives
+	// no flag)
+	return w[3] == 'a' ? 1 : w[3] == 's' ? 2 : w[3] == 'u' ? 4 : 0;
 }
 
 // a line's end in the copy: EOL, but as the file has it inside a command
