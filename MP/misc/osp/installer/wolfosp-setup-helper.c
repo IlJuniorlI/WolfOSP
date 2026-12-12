@@ -942,7 +942,7 @@ static int IsPatchPak( size_t i ) {
 static int Cmd_Retail( const char *reportPath, const char *dir ) {
 	pakstate_t st[ARRAY_LEN( retailPaks )];
 	char *main = FindRetailMain( dir );
-	int fatal = 0, warn = 0, missing = 0, missingPatch = 0, missingPatchNeeded = 0;
+	int fatal = 0, warn = 0, missing = 0, missingPatch = 0, unpatched = 0;
 	size_t i;
 	text_t names = { 0 };
 
@@ -957,7 +957,6 @@ static int Cmd_Retail( const char *reportPath, const char *dir ) {
 			missing++;
 			if ( IsPatchPak( i ) ) {
 				missingPatch++;
-				missingPatchNeeded += retailPaks[i].need == NEED;
 			}
 		}
 		if ( retailPaks[i].need <= NEED && st[i].state != PAK_OK &&
@@ -965,6 +964,17 @@ static int Cmd_Retail( const char *reportPath, const char *dir ) {
 			fatal = 1;
 		} else if ( st[i].state != PAK_OK ) {
 			warn = 1;
+		}
+	}
+	// an RtCW patched only so far: each patch brings the next mp_pak, so
+	// the ones missing are the last of mp_pak3 to mp_pak5 (one missing
+	// before one that is there: the files are gone, not the patch)
+	for ( i = 4; i <= 6; i++ ) {
+		if ( st[i].state == PAK_MISSING ) {
+			unpatched = 1;
+		} else if ( unpatched ) {
+			unpatched = 0;
+			break;
 		}
 	}
 	Report( "RtCW's pak files in %s:\n", main );
@@ -976,9 +986,7 @@ static int Cmd_Retail( const char *reportPath, const char *dir ) {
 		ListNames( &names, st, PAK_MISSING, NEED_EXACT, WANT );
 		Report( "\nMissing: %s.\n", names.s );
 		T_Free( &names );
-		// (one an unpatched RtCW has missing: not the patch, the files
-		// are gone)
-		if ( missingPatchNeeded && st[0].state != PAK_MISSING && st[1].state != PAK_MISSING ) {
+		if ( unpatched && st[0].state != PAK_MISSING && st[1].state != PAK_MISSING ) {
 			Report( "RtCW's patches bring %s: this RtCW doesn't look patched to 1.41. Install RtCW's 1.41 patch into it, then choose it again (RtCW from Steam or GOG is 1.41 already).\n",
 				missingPatch < missing ? "some of these" : "these" );
 		} else if ( missingPatch && st[0].state != PAK_MISSING && st[1].state != PAK_MISSING ) {
