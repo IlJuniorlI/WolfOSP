@@ -25,6 +25,8 @@
 set -e
 umask 022
 export TZ=UTC
+# the same order of files (globs) on any machine
+export LC_ALL=C
 
 die() { echo "make-installer: $*" >&2; exit 1; }
 
@@ -33,6 +35,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 MP=$(cd "$HERE/../../.." && pwd)
 [ -d "$1" ] || die "$1: no such folder"
 STAGE=$(cd "$1" && pwd)
+[ -d "$(dirname "$2")" ] || die "$(dirname "$2"): no such folder"
 OUTEXE=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 case "$OUTEXE" in *.exe) ;; *) die "$2: the installer's name must end in .exe" ;; esac
 PACK_URL=${PACK_URL:-https://download.wolfmp.info/wolfosp/}
@@ -142,8 +145,9 @@ cp "$MP/../cvars-removed.txt" "$WORK/cvars-removed.txt"
 
 # --- the server configs whose cvar rules a player's config is checked against
 RULES=()
-for f in $(cd "$STAGE/osp" && ls | LC_ALL=C sort); do
-	case "$f" in *.cfg) ;; *) continue ;; esac
+for p in "$STAGE"/osp/*.cfg; do
+	[ -f "$p" ] || continue
+	f=${p##*/}
 	if grep -qiE '^[[:space:]]*(set[as]?[[:space:]]+)?sv_cvar[[:space:]]' "$STAGE/osp/$f"; then
 		RULES+=("$f")
 	fi
@@ -217,8 +221,9 @@ pack_info() {
 	esac
 }
 PACKS=()
-for f in $(cd "$STAGE/main" && ls | LC_ALL=C sort); do
-	case "$f" in *.pakkey) ;; *) continue ;; esac
+for p in "$STAGE"/main/*.pakkey; do
+	[ -f "$p" ] || continue
+	f=${p##*/}
 	n=${f%.pakkey}
 	[[ $n =~ ^[A-Za-z0-9_-]+$ ]] || die "$f: a pack name of letters, digits, _ and - only"
 	pack_info "$n" > /dev/null || die "$f: no title for this pack in make-installer.sh's pack_info: add one"
@@ -284,7 +289,7 @@ done
 # --- the installer: every file in it dated as the release, so that each
 # build makes the same installer (NSIS keeps the files' times)
 find "$WORK" -type f -exec touch -d "$DATE 12:00" {} +
-makensis -V2 -NOCD -INPUTCHARSET UTF8 \
+makensis -V2 -WX -NOCD -INPUTCHARSET UTF8 \
 	"-DVERSION=$VERSION" "-DVIVERSION=$VIVERSION" "-DDATE=$DATE" \
 	"-DSTAGE=$STAGE" "-DWORK=$WORK" "-DOUTFILE=$OUTEXE" "-DPACK_URL=$PACK_URL" \
 	"-DICON=$MP/misc/wolf.ico" \
