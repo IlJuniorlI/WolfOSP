@@ -1453,9 +1453,20 @@ static void WinHttpError( const char *what, char *err, size_t errSize ) {
 	case 12007: why = "the server's name could not be looked up: is this PC on the internet?"; break;
 	case 12029: why = "no connection to the server could be made: is this PC on the internet, or is a firewall in the way?"; break;
 	case 12030: why = "the connection broke off"; break;
-	case 12037: case 12038: case 12044: case 12045: case 12169: case 12179:
-		why = "the server's certificate was not accepted (is the PC's clock right?)"; break;
-	case 12175: why = "the secure connection failed (TLS 1.2 may be off: on Windows 7 it needs Windows' update KB3140245)"; break;
+	case 12037:	// ERROR_WINHTTP_SECURE_CERT_DATE_INVALID
+		why = "the server's certificate is not valid at this PC's date: is the PC's clock right?"; break;
+	case 12045:	// ERROR_WINHTTP_SECURE_INVALID_CA
+		why = "Windows doesn't trust the server's certificate (Windows may lack the root certificate, or an antivirus or proxy that looks into secure connections is in the way)"; break;
+	case 12057:	// ERROR_WINHTTP_SECURE_CERT_REV_FAILED
+		why = "Windows couldn't check whether the server's certificate was revoked (is a firewall in the way?)"; break;
+	case 12038: case 12169: case 12170: case 12179:	// CN_INVALID, INVALID_CERT, CERT_REVOKED, WRONG_USAGE
+		why = "the server's certificate was not accepted (an antivirus or proxy that looks into secure connections may be in the way)"; break;
+	case 12044: case 12187:	// ERROR_WINHTTP_CLIENT_AUTH_CERT_NEEDED (_PROXY)
+		why = "the server or a proxy asked for a certificate of this PC's (an antivirus or proxy that looks into secure connections may be in the way)"; break;
+	case 12157: case 12175: case 12188:	// SECURE_CHANNEL_ERROR, SECURE_FAILURE (_PROXY)
+		// (a Windows that has TLS 1.3, tried without it too, is not Windows 7)
+		why = tls12Only ? "the secure connection failed (an antivirus, proxy or firewall may be in the way)" :
+			"the secure connection failed (TLS 1.2 may be off: on Windows 7 it needs Windows' update KB3140245)"; break;
 	default: why = NULL;
 	}
 	if ( why ) {
@@ -1569,7 +1580,8 @@ again:
 		}
 	}
 	if ( h->begin( h->ctx, (int)status, length, rangeStart, rangeTotal ) ) {
-		snprintf( err, errSize, "the server answered HTTP %lu", (unsigned long)status );
+		snprintf( err, errSize, "the server answered HTTP %lu%s", (unsigned long)status,
+			status == 407 ? ": a proxy wants a login, which this setup can't give it (download the packs in a browser into Documents\\WolfOSP\\main: README, 3.)" : "" );
 		goto done;
 	}
 	if ( !head ) {
