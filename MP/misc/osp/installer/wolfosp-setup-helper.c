@@ -65,14 +65,17 @@ never installed.
         1 changed, 2 not a config WolfOSP can use (OUT not written).
     probe REPORT URL...
         Writes the size of the file at each URL (https only) to REPORT, a
-        line each, -1 when not known.
+        line each, -1 when not known. Exit status: 0, or 1 when a
+        connection failed (the URLs after it are not tried).
     fetch URL PAKKEY DEST
         Downloads URL (https only) to DEST, through DEST.part, and keeps it
         only when it is exactly the pack PAKKEY was made from (make-pakkey.py:
         the same list of files, and each file's data the checksum the list
         gives). A DEST that is that pack already is not downloaded again.
+        Exit status: 0 DEST is the pack, 2 it is not (not downloaded, not
+        that pack, DEST not writable, or PAKKEY unreadable).
     verify PK3 PAKKEY
-        Only the check.
+        Only the check. Exit status: 0 it is the pack, 1 not.
 
 The helper itself failing (out of memory, a file it must write, a wrong
 command line) exits 9, which no command gives as its answer.
@@ -4248,7 +4251,7 @@ int wmain( int argc, wchar_t **wargv ) {
 	int i;
 
 	if ( !argv ) {
-		return 2;
+		return HELPER_FAILED;
 	}
 	for ( i = 0; i < argc; i++ ) {
 		argv[i] = Narrow( wargv[i] );
