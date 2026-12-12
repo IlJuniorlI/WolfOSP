@@ -389,17 +389,19 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 
 	R_IssuePendingRenderCommands();
 
-	if ( registeredFontCount >= MAX_FONTS ) {
-		ri.Printf( PRINT_WARNING, "RE_RegisterFont: Too many fonts registered already.\n" );
-		return;
-	}
-
 	Com_sprintf( name, sizeof( name ), "fonts/fontImage_%i.dat",pointSize );
 	for ( i = 0; i < registeredFontCount; i++ ) {
 		if ( Q_stricmp( name, registeredFont[i].name ) == 0 ) {
 			Com_Memcpy( font, &registeredFont[i], sizeof( fontInfo_t ) );
 			return;
 		}
+	}
+
+	// WolfOSP: after the search: once all were taken, a font registered
+	// already was refused too, and its text not drawn
+	if ( registeredFontCount >= MAX_FONTS ) {
+		ri.Printf( PRINT_WARNING, "RE_RegisterFont: Too many fonts registered already.\n" );
+		return;
 	}
 
 	len = ri.FS_ReadFile( name, NULL );
