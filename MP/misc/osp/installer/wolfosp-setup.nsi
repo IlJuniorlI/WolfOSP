@@ -727,6 +727,9 @@ Section "Start menu and desktop shortcuts" SecShortcuts
   CreateShortcut "$SMPROGRAMS\WolfOSP\README.lnk" "$INSTDIR\README-WolfOSP.txt"
   CreateShortcut "$SMPROGRAMS\WolfOSP\Uninstall WolfOSP.lnk" "$INSTDIR\Uninstall WolfOSP.exe"
   CreateShortcut "$DESKTOP\WolfOSP.lnk" "$INSTDIR\WolfOSP.x86.exe"
+  ; which folder's they are, for the uninstaller (another install without
+  ; shortcuts leaves them to this one)
+  WriteRegStr HKCU "Software\WolfOSP" "Shortcuts" "$INSTDIR"
 SectionEnd
 
 ; the player's config, checked (before the packs, which can take long)
@@ -1024,16 +1027,21 @@ Section "Uninstall"
   Delete "$INSTDIR\Uninstall WolfOSP.exe"
   RMDir "$INSTDIR\main"
   RMDir "$INSTDIR"
-  ; the shortcuts and Windows' entry, when they are this folder's: one in
-  ; another folder, installed later, has them now
-  ReadRegStr $0 HKCU "${UNINST_KEY}" "InstallLocation"
-  ${If} $0 == ""
-  ${OrIf} $0 == $INSTDIR
+  ; the shortcuts and Windows' entry, each when it is this folder's: one
+  ; in another folder, installed later, may have them now
+  ReadRegStr $0 HKCU "Software\WolfOSP" "Shortcuts"
+  ${If} $0 == $INSTDIR
     Delete "$SMPROGRAMS\WolfOSP\WolfOSP.lnk"
     Delete "$SMPROGRAMS\WolfOSP\README.lnk"
     Delete "$SMPROGRAMS\WolfOSP\Uninstall WolfOSP.lnk"
     RMDir "$SMPROGRAMS\WolfOSP"
     Delete "$DESKTOP\WolfOSP.lnk"
+    DeleteRegValue HKCU "Software\WolfOSP" "Shortcuts"
+    DeleteRegKey /ifempty HKCU "Software\WolfOSP"
+  ${EndIf}
+  ReadRegStr $0 HKCU "${UNINST_KEY}" "InstallLocation"
+  ${If} $0 == ""
+  ${OrIf} $0 == $INSTDIR
     DeleteRegKey HKCU "${UNINST_KEY}"
   ${EndIf}
 SectionEnd
