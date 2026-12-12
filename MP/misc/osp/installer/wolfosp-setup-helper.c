@@ -3528,8 +3528,9 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 	}
 	if ( binary ) {
 		// as WolfOSP reads it: up to the first zero byte (Cbuf_InsertText
-		// takes the text as a C string), and other control characters are
-		// spaces between words (Cmd_TokenizeString2: all up to ' ' is)
+		// takes the text as a C string). Other control characters stay: they
+		// are spaces between words (Cmd_TokenizeString2: all up to ' ' is),
+		// and kept as they are inside quotes
 		int controls = 0, line = 1;
 
 		for ( i = 0; i < (int)txt.len; i++ ) {
@@ -3544,13 +3545,12 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			if ( b == '\n' || ( b == '\r' && txt.s[i + 1] != '\n' ) ) {
 				line++;
 			} else if ( b < ' ' && b != '\t' && b != '\r' ) {
-				txt.s[i] = ' ';
 				controls++;
 			}
 		}
 		txt.s[txt.len] = 0;
 		if ( controls ) {
-			File_Entry( 0, 1, "%d control character(s) made spaces, which is what WolfOSP reads them as (cmd.c Cmd_TokenizeString).", controls );
+			File_Entry( 0, 1, "%d control character(s) in it, which stay: WolfOSP reads them as spaces between words, and as they are inside quotes (cmd.c Cmd_TokenizeString).", controls );
 		}
 	}
 	if ( crOnly && !lf && !crlf ) {
