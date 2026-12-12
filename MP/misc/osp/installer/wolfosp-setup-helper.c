@@ -2643,7 +2643,11 @@ typedef struct {
 	int firstCmd;
 	int keepAll;	// a toggle, reset, unset or vstr reads it: no set of it is extra
 	int verbs;	// Cfg_Write compacting: the flags kept of it (VerbFlag)
+	int atWait;	// cmd as it was at the wait holding the rest back (delayCmd), with which the game starts
+	int addAtWait;	// Cfg_SetTo: its value set before that wait too (Cfg_AddedAt)
 } cset_t;
+
+static int delayCmd = -1;	// Cfg_DelayCmd, for the sets
 
 static cset_t *sets;
 static int numSets;
@@ -2903,6 +2907,7 @@ static cset_t *NewSet( const char *name ) {
 	memset( s, 0, sizeof( *s ) );
 	s->name = Dup( name );
 	s->cmd = -1;
+	s->atWait = -1;
 	if ( 2 * numSets > setIndexSize ) {
 		int i;
 
@@ -2970,13 +2975,19 @@ static void Cfg_CollectSets( cfg_t *c ) {
 	free( setIndex );
 	setIndex = NULL;
 	setIndexSize = 0;
+	delayCmd = Cfg_DelayCmd( c );
 	for ( i = 0; i < c->ncmd; i++ ) {
 		const ccmd_t *cmd = &c->cmd[i];
 		const char *name, *w = cmd->tok[0];
 		char *value;
-		int lost, from;
+		int lost, from, k;
 		cset_t *s;
 
+		if ( i == delayCmd ) {
+			for ( k = 0; k < numSets; k++ ) {
+				sets[k].atWait = sets[k].cmd;
+			}
+		}
 		if ( cmd->drop ) {
 			continue;
 		}
@@ -3984,8 +3995,9 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 	if ( compact ) {
 		// a setting set again later: only the last stays, with the set
 		// that made the cvar when the last is a line without set (which
-		// works only once it is made), and the last of each other flag it
-		// had (Cvar_Set_f adds it to the cvar's)
+		// works only once it is made), the last of each other flag it had
+		// (Cvar_Set_f adds it to the cvar's), and the one the game starts
+		// with when the last is after a wait that holds it back
 		for ( i = 0; i < numSets; i++ ) {
 			sets[i].verbs = sets[i].cmd >= 0 ? VerbFlag( &c->cmd[sets[i].cmd] ) : 0;
 		}
@@ -4001,6 +4013,10 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 			s = FindSet( name );
 			if ( !s || s->keepAll || s->cmd == i ) {
 				continue;
+			}
+			if ( i == s->atWait && s->cmd > delayCmd ) {
+				s->verbs |= VerbFlag( cmd );
+				continue;	// what the game starts with (Cfg_DelayCmd)
 			}
 			if ( i == s->firstCmd && s->cmd > i && !IsSetCommand( c->cmd[s->cmd].tok[0] ) && !c->cmd[s->cmd].lost ) {
 				continue;
