@@ -990,6 +990,7 @@ static int CopyFile_( const char *src, const char *dest, int64_t size, char *err
 	static unsigned char buf[1 << 20];
 	size_t n;
 	int64_t done = 0, nextSay = 64 << 20;
+	int readFailed, writeFailed;
 
 	if ( !tmp ) {
 		Die( "out of memory" );
@@ -1018,14 +1019,17 @@ static int CopyFile_( const char *src, const char *dest, int64_t size, char *err
 			nextSay += 64 << 20;
 		}
 	}
-	if ( ferror( in ) || ferror( out ) | fclose( out ) || done != size ) {
-		fclose( in );
+	// out is closed first in any case: Windows doesn't delete an open file
+	readFailed = ferror( in ) != 0;
+	writeFailed = ferror( out ) != 0;
+	writeFailed |= fclose( out ) != 0;
+	fclose( in );
+	if ( readFailed || writeFailed || done != size ) {
 		U_Remove( tmp );
-		snprintf( err, errSize, "the copy failed (is the disk full?)" );
+		snprintf( err, errSize, writeFailed ? "the copy failed (is the disk full?)" : "it could not be read whole" );
 		free( tmp );
 		return -1;
 	}
-	fclose( in );
 	if ( U_Rename( tmp, dest ) ) {
 		U_Remove( tmp );
 		snprintf( err, errSize, "can't replace %s", dest );
