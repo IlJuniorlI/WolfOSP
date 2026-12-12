@@ -213,7 +213,71 @@ typedef enum DXGI_FORMAT {
                          (((ui32_t)((x)[3])) << 24) )
 
 
-void R_LoadDDS ( const char *filename, byte **pic, int *width, int *height, GLenum *picFormat, int *numMips )
+/*
+WolfOSP: how many of an image's NUMMIPS levels there are, down to 1x1 at
+most, when LEN bytes hold FACES of them of WIDTH x HEIGHT in FORMAT,
+counted as CalculateMipSize (tr_image.c) counts them, without its
+overflow; 0 when they don't
+*/
+static int R_DDSLevels( uint64_t width, uint64_t height, uint64_t numMips, GLenum format, int faces, int len )
+{
+	uint64_t need = 0, level, i;
+
+	// no texture is bigger, and the counts below can't overflow
+	if (!width || !height || width > 32768 || height > 32768)
+		return 0;
+
+	for (i = 0; i < numMips || i == 0; i++)
+	{
+		uint64_t blocks = ((width + 3) / 4) * ((height + 3) / 4);
+
+		switch (format)
+		{
+			case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
+			case GL_COMPRESSED_SRGB_S3TC_DXT1_EXT:
+			case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
+			case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT:
+			case GL_COMPRESSED_RED_RGTC1:
+			case GL_COMPRESSED_SIGNED_RED_RGTC1:
+				level = blocks * 8;
+				break;
+
+			case GL_COMPRESSED_RGBA_S3TC_DXT3_EXT:
+			case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT:
+			case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
+			case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT:
+			case GL_COMPRESSED_RG_RGTC2:
+			case GL_COMPRESSED_SIGNED_RG_RGTC2:
+			case GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT_ARB:
+			case GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT_ARB:
+			case GL_COMPRESSED_RGBA_BPTC_UNORM_ARB:
+			case GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM_ARB:
+				level = blocks * 16;
+				break;
+
+			case GL_RGBA8:
+			case GL_SRGB8_ALPHA8_EXT:
+				level = width * height * 4;
+				break;
+
+			default:
+				return 0;
+		}
+
+		need += level * faces;
+		if (need > (uint64_t)len)
+			return 0;
+
+		if (width == 1 && height == 1)
+			break;
+		width = MAX(1, width >> 1);
+		height = MAX(1, height >> 1);
+	}
+
+	return i < numMips ? i + 1 : MAX(numMips, 1);
+}
+
+void R_LoadDDS ( const char *filename, byte **pic, int *width, int *height, GLenum *picFormat, int *numMips, int faces )
 {
 	union {
 		byte *b;
@@ -444,6 +508,34 @@ void R_LoadDDS ( const char *filename, byte **pic, int *width, int *height, GLen
 			ri.FS_FreeFile(buffer.v);
 			return;
 		}
+	}
+
+	// WolfOSP: not one shorter than its size, mipmaps and FACES take: the
+	// upload (Upload32, RawImage_UploadTexture, R_CreateImage2's picmip)
+	// reads them all, and rend2's normal maps (r_genNormalMaps) width *
+	// height * 4 bytes of an RGBA one, which could overflow, past the end of
+	// the image. A server's pk3 can carry one. Nor a cube map (FACES 6) not
+	// made as one. Its mipmaps are no more than those down to 1x1, which the
+	// upload's loops count to.
+	{
+		ui32_t mips = (ddsHeader->flags & _DDSFLAGS_MIPMAPCOUNT) ? ddsHeader->numMips : 1;
+		int levels = R_DDSLevels(ddsHeader->width, ddsHeader->height, mips, *picFormat, faces, len);
+
+		if (faces == 6 && (ddsHeader->caps2 & DDSCAPS2_CUBEMAP) != DDSCAPS2_CUBEMAP)
+		{
+			ri.Printf(PRINT_WARNING, "WARNING: DDS file %s is not a cube map\n", filename);
+			ri.FS_FreeFile(buffer.v);
+			return;
+		}
+		if (!levels)
+		{
+			ri.Printf(PRINT_WARNING, "WARNING: DDS file %s is too short for its image (%ux%u, mipmap count %u%s)\n", filename,
+				ddsHeader->width, ddsHeader->height, mips, faces == 6 ? ", 6 faces" : "");
+			ri.FS_FreeFile(buffer.v);
+			return;
+		}
+		if (numMips)
+			*numMips = levels;
 	}
 
 	*pic = R_ImageMalloc(filename, len);	// WolfOSP: not Z_Malloc (see R_ImageMalloc)

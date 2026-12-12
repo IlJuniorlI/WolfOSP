@@ -2216,7 +2216,19 @@ image_t *R_CreateImage2( const char *name, byte *pic, int width, int height, GLe
 	if (!cubemap)
 	{
 		if (rgba8)
+		{
+			byte *unscaled = pic;
+			int unscaledWidth = width, unscaledHeight = height;
+
 			scaled = RawImage_ScaleToPower2(&pic, &width, &height, type, flags, &resampledBuffer);
+
+			// WolfOSP: resampled into a new buffer, or shrunk in place
+			// (picmip), it holds one level of its new size: a DDS's other
+			// mipmaps are made again, not read past the buffer, or from the
+			// wrong place in it
+			if (pic != unscaled || width != unscaledWidth || height != unscaledHeight)
+				numMips = 1;
+		}
 		else if (pic && picmip)
 		{
 			for (miplevel = r_picmip->integer; miplevel > 0 && numMips > 1; miplevel--, numMips--)
@@ -2330,7 +2342,7 @@ void R_UpdateSubImage( image_t *image, byte *pic, int x, int y, int width, int h
 //===================================================================
 
 // Prototype for dds loader function which isn't common to both renderers
-void R_LoadDDS(const char *filename, byte **pic, int *width, int *height, GLenum *picFormat, int *numMips);
+void R_LoadDDS(const char *filename, byte **pic, int *width, int *height, GLenum *picFormat, int *numMips, int faces);
 
 typedef struct
 {
@@ -2377,9 +2389,11 @@ R_LoadImage
 
 Loads any of the supported image types into a canonical
 32 bit format.
+
+WolfOSP: FACES 6 for a cube map, which only a DDS made as one holds
 =================
 */
-void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum *picFormat, int *numMips )
+void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum *picFormat, int *numMips, int faces )
 {
 	qboolean orgNameFailed = qfalse;
 	int orgLoader = -1;
@@ -2406,7 +2420,7 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 		COM_StripExtension(name, ddsName, MAX_QPATH);
 		Q_strcat(ddsName, MAX_QPATH, ".dds");
 
-		R_LoadDDS(ddsName, pic, width, height, picFormat, numMips);
+		R_LoadDDS(ddsName, pic, width, height, picFormat, numMips, faces);
 
 		// If loaded, we're done.
 		if (*pic)
@@ -2421,6 +2435,11 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 		*picFormat = GL_RGBA8;
 		*numMips = 0;
 	}
+
+	// WolfOSP: the other files hold one face, and a cube map's upload
+	// (Upload32) read six, past the end of the image
+	if (faces != 1)
+		return;
 
 	if( *ext )
 	{
@@ -2522,7 +2541,7 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	//
 	// load the pic from disk
 	//
-	R_LoadImage( name, &pic, &width, &height, &picFormat, &picNumMips );
+	R_LoadImage( name, &pic, &width, &height, &picFormat, &picNumMips, ( flags & IMGFLAG_CUBEMAP ) ? 6 : 1 );
 	if ( pic == NULL ) {
 		return NULL;
 	}
@@ -3930,7 +3949,7 @@ void    R_CropAndNumberImagesInDirectory( char *dir, char *ext, int maxWidth, in
 		Com_sprintf( filename, sizeof( filename ), "%s/%s", dir, fileList[j] );
 		ri.Printf( PRINT_ALL, "...cropping '%s'.. ", filename );
 
-		R_LoadImage( filename, &pic, &width, &height, &picFormat, &picNumMips );
+		R_LoadImage( filename, &pic, &width, &height, &picFormat, &picNumMips, 1 );
 		if ( !pic ) {
 			ri.Printf( PRINT_ALL, "error reading file, ignoring.\n" );
 			continue;
