@@ -212,10 +212,12 @@ Function RetailNormalize
   ${GetFileName} "$R9" $0
   ${If} $0 == "main"
     ${GetParent} "$R9" $R9
-    StrCpy $1 $R9 1 -1
-    ${If} $1 == ":"
-      StrCpy $R9 "$R9\"
-    ${EndIf}
+  ${EndIf}
+  ; a drive's root is X:\ (X: alone is the current folder on X; GetParent
+  ; of a file at a drive's root gives it)
+  StrCpy $1 $R9 1 -1
+  ${If} $1 == ":"
+    StrCpy $R9 "$R9\"
   ${EndIf}
 FunctionEnd
 
