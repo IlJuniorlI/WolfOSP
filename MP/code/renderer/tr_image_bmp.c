@@ -45,6 +45,8 @@ typedef struct
 void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 {
 	int		columns, rows;
+	int		rowPad = 0;	// WolfOSP: the bytes after each row
+	qboolean	topDown;	// WolfOSP: rows from the top, a negative height
 	unsigned	numPixels;
 	byte	*pixbuf;
 	int		row, column;
@@ -162,6 +164,7 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 
 	columns = bmpHeader.width;
 	rows = bmpHeader.height;
+	topDown = rows < 0;
 	if ( rows < 0 )
 		rows = -rows;
 	numPixels = columns * rows;
@@ -176,6 +179,17 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 	if((int64_t)numPixels * bmpHeader.bitsPerPixel / 8 > end - buf_p)
 	{
 	  ri.Error (ERR_DROP, "LoadBMP: file truncated (%s)", name);
+	}
+
+	// WolfOSP: a BMP's rows are padded to a multiple of 4 bytes, which the
+	// loop didn't skip, and one whose rows aren't came out sheared. A file
+	// too short for them, as no BMP should be, is read without, as before.
+	{
+		int64_t rowBytes = (int64_t)columns * bmpHeader.bitsPerPixel / 8;
+		int64_t pad = ( ( rowBytes + 3 ) & ~3 ) - rowBytes;
+
+		if ( ( rowBytes + pad ) * ( rows - 1 ) + rowBytes <= end - buf_p )
+			rowPad = pad;
 	}
 
 	bmpRGBA = R_ImageMalloc( name, numPixels * 4 );	// WolfOSP: not Z_Malloc (see R_ImageMalloc)
@@ -194,7 +208,9 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 
 	for ( row = rows-1; row >= 0; row-- )
 	{
-		pixbuf = bmpRGBA + row*columns*4;
+		// WolfOSP: a top-down BMP's first row is the image's first too, and
+		// it came out upside down
+		pixbuf = bmpRGBA + ( topDown ? rows - 1 - row : row ) * columns * 4;
 
 		for ( column = 0; column < columns; column++ )
 		{
@@ -243,6 +259,9 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 				break;
 			}
 		}
+
+		if ( row > 0 )
+			buf_p += rowPad;	// WolfOSP
 	}
 
 	ri.FS_FreeFile( buffer.v );
