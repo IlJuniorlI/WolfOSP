@@ -4005,13 +4005,21 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 		// the commands whose words start in this line, changed or taken out
 		for ( ; ci < c->ncmd && c->cmd[ci].core0 < lend; ci++ ) {
 			ccmd_t *cmd = &c->cmd[ci];
+			int before = cmd->core0 - cmd->start;	// spaces before its words (all that can be there: */ ends a command)
 
 			hasCmd = 1;
 			if ( !cmd->drop && !cmd->replace && !cmd->unclosedQuote ) {
 				continue;
 			}
 			edited = 1;
-			T_Add( &t, c->s + from, cmd->core0 - from );
+			if ( !cmd->drop && cmd->replace && from <= cmd->start &&
+			     before + (int)strlen( cmd->replace ) + ( cmd->end - cmd->core1 ) > CFG_MAX_CMD ) {
+				// changed, too long with them: without them
+				T_Add( &t, c->s + from, cmd->start - from );
+				before = 0;
+			} else {
+				T_Add( &t, c->s + from, cmd->core0 - from );
+			}
 			if ( cmd->drop && Cfg_LineOf( c, cmd->core1 - 1 ) != line ) {
 				// its words over several lines: all of it, to the / of the
 				// */ that ends it
@@ -4026,7 +4034,7 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 				// WolfOSP reads of a command, which it would cut and run the
 				// rest of: a ; ends it, and the comment is one of its own
 				// (no longer than it was; the change has its quotes in pairs)
-				if ( ( cmd->core0 - cmd->start ) + (int)strlen( cmd->replace ) + ( cmd->end - cmd->core1 ) > CFG_MAX_CMD ) {
+				if ( before + (int)strlen( cmd->replace ) + ( cmd->end - cmd->core1 ) > CFG_MAX_CMD ) {
 					T_Puts( &t, ";" );
 				}
 			} else {
