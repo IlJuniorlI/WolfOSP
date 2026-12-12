@@ -33,9 +33,12 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
   #include <curl/curl.h>
 #endif
 
-// WolfOSP: curl 8.20's, for older headers (CURLMoption is an enum)
+// WolfOSP: curl 8.20's and 7.87's, for older headers (enums)
 #if LIBCURL_VERSION_NUM < 0x081400
   #define CURLMOPT_QUICK_EXIT ((CURLMoption)21)
+#endif
+#if LIBCURL_VERSION_NUM < 0x075700
+  #define CURLOPT_QUICK_EXIT ((CURLoption)322)
 #endif
 
 #ifdef USE_CURL_DLOPEN

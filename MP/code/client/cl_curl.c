@@ -159,7 +159,7 @@ void CL_cURL_Shutdown( void )
 	// WolfOSP: not once a download used it: a thread of a name lookup it gave
 	// up on may still run in its code, and unloaded, it crashed the game when
 	// the lookup ended (libcurl 7.38 to 7.60 leave such a thread to end on
-	// its own, 8.20 and newer when CL_cURL_BeginDownload asks them to). The
+	// its own, 7.87 and newer when CL_cURL_BeginDownload asks them to). The
 	// next download uses it as it is; a new cl_cURLLib takes effect at the
 	// next start.
 	if(cURLKeepLoaded)
@@ -316,8 +316,10 @@ void CL_cURL_BeginDownload( const char *localName, const char *remoteURL )
 	qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_MAXREDIRS, 5);
 	// WolfOSP: the game server can send the file too, so don't wait minutes
 	// for a site that can't be reached, nor forever for one that went silent.
-	// Not less than 30: libcurl would wait here for its lookup of a name whose
-	// DNS servers don't answer, which takes up to that long, and freeze the game
+	// Not less than 30: libcurl up to 7.37 and from 7.61 to 7.86, which can't
+	// be told to leave a lookup (CURLOPT_QUICK_EXIT below), would wait here
+	// for its lookup of a name whose DNS servers don't answer, which takes up
+	// to that long, and freeze the game
 	qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_CONNECTTIMEOUT, 30);
 	qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_LOW_SPEED_LIMIT, 1);
 	qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_LOW_SPEED_TIME, 30);
@@ -325,6 +327,12 @@ void CL_cURL_BeginDownload( const char *localName, const char *remoteURL )
 		CURLPROTO_HTTP | CURLPROTO_HTTPS | CURLPROTO_FTP | CURLPROTO_FTPS);
 	// WolfOSP: 512 KB, curl 7.60's CURL_MAX_READ_SIZE (8.x's is 10 MB)
 	qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_BUFFERSIZE, 512 * 1024L);
+	// WolfOSP: libcurl 7.87 to 8.19 (a Linux system's) wait in the cleanup for
+	// a name lookup whose DNS servers don't answer, and the game froze at a
+	// disconnect or quit during it, unless the easy handle asks them to leave
+	// the thread (8.20 and newer: CURLMOPT_QUICK_EXIT below). Older ones
+	// answer CURLE_UNKNOWN_OPTION.
+	qcurl_easy_setopt(clc.downloadCURL, CURLOPT_QUICK_EXIT, 1L);
 	clc.downloadCURLM = qcurl_multi_init();	
 	if(!clc.downloadCURLM) {
 		qcurl_easy_cleanup(clc.downloadCURL);
