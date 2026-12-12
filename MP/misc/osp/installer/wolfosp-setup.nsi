@@ -68,6 +68,7 @@ Var RetailList
 Var RetailText
 Var RetailSkipBox
 Var RetailDir		; the RtCW folder chosen
+Var RetailArg		; it on the helper's command line ("X:\" as "X:\\": a \ before " escapes it)
 Var RetailState		; the helper's answer for it: 0-3, "" none checked
 Var RetailSkip		; 1: copy nothing
 Var CfgKeepRadio
@@ -171,12 +172,36 @@ FunctionEnd
   Pop ${VAR}
 !macroend
 
+; $R9, a folder chosen or found: without a \ at its end (but a drive's
+; "X:\"), and RtCW's folder for its Main folder (where its configs are
+; looked for too)
+Function RetailNormalize
+  ${WordReplace} "$R9" "/" "\" "+" $R9
+  ${Do}
+    StrLen $0 $R9
+    StrCpy $1 $R9 1 -1
+    ${If} $1 != "\"
+    ${OrIf} $0 <= 3
+      ${ExitDo}
+    ${EndIf}
+    StrCpy $R9 $R9 -1
+  ${Loop}
+  ${GetFileName} "$R9" $0
+  ${If} $0 == "main"
+    ${GetParent} "$R9" $R9
+    StrCpy $1 $R9 1 -1
+    ${If} $1 == ":"
+      StrCpy $R9 "$R9\"
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
 ; a folder RtCW may be in, from $R9, onto the list when RtCW's files are there
 Function AddRetailCandidate
   ${If} $R9 == ""
     Return
   ${EndIf}
-  ${WordReplace} "$R9" "/" "\" "+" $R9
+  Call RetailNormalize
   ${If} ${FileExists} "$R9\Main\pak0.pk3"
   ${OrIf} ${FileExists} "$R9\Main\mp_pak0.pk3"
   ${OrIf} ${FileExists} "$R9\pak0.pk3"
@@ -276,7 +301,12 @@ Function RetailCheck
     SendMessage $RetailText ${WM_SETTEXT} 0 "STR:No RtCW was found on this PC. Choose its folder with Folder..., or a file of it with File... (Main\pak0.pk3, for example)."
     Return
   ${EndIf}
-  nsExec::Exec '"$Helper" retail "$PLUGINSDIR\retail.txt" "$RetailDir"'
+  StrCpy $RetailArg $RetailDir
+  StrCpy $0 $RetailArg 1 -1
+  ${If} $0 == "\"
+    StrCpy $RetailArg "$RetailArg\"
+  ${EndIf}
+  nsExec::Exec '"$Helper" retail "$PLUGINSDIR\retail.txt" "$RetailArg"'
   Pop $RetailState
   !insertmacro LoadReport $RetailText "$PLUGINSDIR\retail.txt"
 FunctionEnd
@@ -287,6 +317,7 @@ Function RetailChanged
 FunctionEnd
 
 Function RetailUse	; $R9: a folder chosen
+  Call RetailNormalize
   SendMessage $RetailList ${CB_FINDSTRINGEXACT} -1 "STR:$R9" $0
   ${If} $0 = ${CB_ERR}
     ${NSD_CB_AddString} $RetailList "$R9"
@@ -574,7 +605,7 @@ Section "WolfOSP" SecMain
   ${If} $RetailSkip <> ${BST_CHECKED}
   ${AndIf} $RetailDir != ""
     DetailPrint "Copying RtCW's pak files from $RetailDir"
-    nsExec::ExecToLog '"$Helper" retail-copy "$RetailDir" "$INSTDIR\main" "$PLUGINSDIR\copied.txt"'
+    nsExec::ExecToLog '"$Helper" retail-copy "$RetailArg" "$INSTDIR\main" "$PLUGINSDIR\copied.txt"'
     Pop $0
     ClearErrors
     FileOpen $1 "$PLUGINSDIR\copied.txt" r
