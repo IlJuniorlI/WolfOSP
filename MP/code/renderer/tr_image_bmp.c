@@ -115,12 +115,20 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 	bmpHeader.importantColors = LittleLong( * ( int * ) buf_p );
 	buf_p += 4;
 
+	// WolfOSP: the palette follows the header, whose length the file gives
+	// (a V4 or V5 one's is longer than 40), and holds as many colours as it
+	// says, 256 for 0. It was read at 54, 1024 bytes of it: colours from
+	// the wrong place, or "header too short" for a small file.
 	if ( bmpHeader.bitsPerPixel == 8 )
 	{
-		if (buf_p + sizeof(bmpHeader.palette) > end)
+		int64_t start = 14 + (int64_t)MAX( bmpHeader.bitmapHeaderSize, 40 );
+		int64_t colors = ( bmpHeader.colors && bmpHeader.colors < 256 ) ? bmpHeader.colors : 256;
+
+		if (start + colors * 4 > length)
 			ri.Error( ERR_DROP, "LoadBMP: header too short (%s)", name );
 
-		Com_Memcpy( bmpHeader.palette, buf_p, sizeof( bmpHeader.palette ) );
+		Com_Memset( bmpHeader.palette, 0, sizeof( bmpHeader.palette ) );
+		Com_Memcpy( bmpHeader.palette, buffer.b + start, colors * 4 );
 	}
 
 	// WolfOSP: as a number, not as buffer.b + the offset, which a large
