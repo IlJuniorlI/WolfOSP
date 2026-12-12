@@ -2653,6 +2653,8 @@ typedef struct {
 
 static int delayCmd = -1;	// Cfg_DelayCmd, for the sets
 static int atWaitPhase;	// checking the settings as they are at that wait (Cmd_CfgCheck)
+static char **touched;	// the cvars a command after that wait sets, toggles, resets or unsets
+static int numTouched;
 
 static cset_t *sets;
 static int numSets;
@@ -2943,6 +2945,25 @@ static cset_t *NewSet( const char *name ) {
 // is the one it was made with (cvar.c Cvar_Get), unset takes it away
 // (Cvar_Unset_f), toggle reads its value now ("" and 0 when not made yet:
 // most of WolfOSP's are made only after the config)
+static void Touch( const char *name ) {
+	touched = realloc( touched, ( numTouched + 1 ) * sizeof( *touched ) );
+	if ( !touched ) {
+		Die( "out of memory" );
+	}
+	touched[numTouched++] = Dup( name );
+}
+
+static int TouchedAfterWait( const char *name ) {
+	int i;
+
+	for ( i = 0; i < numTouched; i++ ) {
+		if ( StrCaseEq( touched[i], name ) ) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
 // the wait that holds the rest of the file back until the game is up, or
 // -1: a wait of 2 frames or more, or a second one (Cmd_Wait_f: no number,
 // or one below 0, is 1). The config runs in Com_ExecuteCfg, and one frame
@@ -2988,6 +3009,12 @@ static void Cfg_CollectSets( cfg_t *c ) {
 	free( setIndex );
 	setIndex = NULL;
 	setIndexSize = 0;
+	for ( i = 0; i < numTouched; i++ ) {
+		free( touched[i] );
+	}
+	free( touched );
+	touched = NULL;
+	numTouched = 0;
 	for ( i = 0; i < c->ncmd; i++ ) {
 		const ccmd_t *cmd = &c->cmd[i];
 		const char *name, *w = cmd->tok[0];
@@ -3003,6 +3030,16 @@ static void Cfg_CollectSets( cfg_t *c ) {
 		}
 		if ( cmd->drop ) {
 			continue;
+		}
+		if ( delayCmd >= 0 && i > delayCmd && cmd->ntok >= 2 ) {
+			int from2, lost2;
+			const char *n2 = SettingOf( c, i, &from2, &lost2 );
+
+			if ( n2 ) {
+				Touch( n2 );
+			} else if ( StrCaseEq( w, "toggle" ) || StrCaseEq( w, "reset" ) || StrCaseEq( w, "unset" ) ) {
+				Touch( cmd->tok[1] );
+			}
 		}
 		// (each with one word after it, or it does nothing: Cvar_Reset_f,
 		// Cvar_Unset_f, Cmd_Vstr_f)
@@ -3159,16 +3196,23 @@ static void Cfg_SetTo( cfg_t *c, const char *name, const char *value, const char
 	} else {
 		line = Fmt( "seta %s \"%s\"", name, value );
 		Cfg_Change( c, NULL, line, "%s", buf );
-		// added before the wait that holds the rest back, or at the end
-		// (Cfg_Write): what the game starts with too
 		if ( !s ) {
 			s = NewSet( name );
 		}
 		free( s->value );
 		s->value = Dup( value );
-		s->cmd = -2;	// added
-		free( s->atWaitValue );
-		s->atWaitValue = Dup( value );
+		if ( delayCmd >= 0 && TouchedAfterWait( name ) ) {
+			// at the end: a line after the wait that holds the rest back
+			// would take it back (a reset); what the game starts with is
+			// checked as it is at the wait (atWaitPhase)
+			s->cmd = -3;
+		} else {
+			// before that wait, or at the end without one (Cfg_Write): what
+			// the game starts with too
+			s->cmd = -2;
+			free( s->atWaitValue );
+			s->atWaitValue = Dup( value );
+		}
 		free( line );
 	}
 }
@@ -3925,12 +3969,14 @@ static int Cfg_AddedAt( const cfg_t *c ) {
 	return line;
 }
 
-static void Cfg_WriteAdded( text_t *out, const char *eol ) {
+// the settings added before the wait that holds the rest back (Cfg_AddedAt),
+// or with END those added at the end (Cfg_SetTo)
+static void Cfg_WriteAdded( text_t *out, const char *eol, int end ) {
 	int i;
 
 	for ( i = 0; i < numSets; i++ ) {
-		if ( sets[i].cmd == -2 || sets[i].addAtWait ) {
-			T_Printf( out, "seta %s \"%s\"%s", sets[i].name, sets[i].cmd == -2 ? sets[i].value : sets[i].atWaitValue, eol );
+		if ( end ? sets[i].cmd == -3 : sets[i].cmd == -2 || sets[i].addAtWait ) {
+			T_Printf( out, "seta %s \"%s\"%s", sets[i].name, end || sets[i].cmd == -2 ? sets[i].value : sets[i].atWaitValue, eol );
 		}
 	}
 }
@@ -4014,16 +4060,16 @@ static void WList_OfText( wlist_t *l, const char *s, int len, int which, text_t 
 // 0 when WolfOSP runs of the copy OUT what it should, word for word: the
 // commands kept, the changed ones as changed, and the settings added; else
 // 1, and in SHOWN the copy's first command that is not so (or its end)
-static void WList_AddAdded( wlist_t *l ) {
+static void WList_AddAdded( wlist_t *l, int end ) {
 	int i;
 
 	for ( i = 0; i < numSets; i++ ) {
-		if ( sets[i].cmd == -2 || sets[i].addAtWait ) {
+		if ( end ? sets[i].cmd == -3 : sets[i].cmd == -2 || sets[i].addAtWait ) {
 			char *tok[3];
 
 			tok[0] = "seta";
 			tok[1] = sets[i].name;
-			tok[2] = sets[i].cmd == -2 ? sets[i].value : sets[i].atWaitValue;
+			tok[2] = end || sets[i].cmd == -2 ? sets[i].value : sets[i].atWaitValue;
 			WList_Add( l, tok, 3 );
 		}
 	}
@@ -4037,7 +4083,7 @@ static int Cfg_Verify( const cfg_t *c, const text_t *out, text_t *shown ) {
 		const ccmd_t *cmd = &c->cmd[i];
 
 		if ( !added && addedAt < c->nlines && cmd->start >= c->lineStart[addedAt] ) {
-			WList_AddAdded( &want );
+			WList_AddAdded( &want, 0 );
 			added = 1;
 		}
 		if ( cmd->drop ) {
@@ -4050,8 +4096,9 @@ static int Cfg_Verify( const cfg_t *c, const text_t *out, text_t *shown ) {
 		}
 	}
 	if ( !added ) {
-		WList_AddAdded( &want );
+		WList_AddAdded( &want, 0 );
 	}
+	WList_AddAdded( &want, 1 );
 	WList_OfText( &got, out->s ? out->s : "", (int)out->len, -1, NULL );
 	for ( i = 0; i < want.n && i < got.n && !strcmp( want.cmd[i], got.cmd[i] ); i++ ) {
 	}
@@ -4121,7 +4168,7 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 		int ls = c->lineStart[line], le = line + 1 < c->nlines ? c->lineStart[line + 1] : c->len, lend = le;
 
 		if ( line == addedAt ) {
-			Cfg_WriteAdded( out, eol );
+			Cfg_WriteAdded( out, eol, 0 );
 		}
 
 		while ( lend > ls && ( c->s[lend - 1] == '\n' || c->s[lend - 1] == '\r' ) ) {
@@ -4214,8 +4261,9 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 		from = le;
 	}
 	if ( addedAt == c->nlines ) {
-		Cfg_WriteAdded( out, eol );
+		Cfg_WriteAdded( out, eol, 0 );
 	}
+	Cfg_WriteAdded( out, eol, 1 );
 }
 
 // a list, a name a line (# a comment); with MARK, those with that word
