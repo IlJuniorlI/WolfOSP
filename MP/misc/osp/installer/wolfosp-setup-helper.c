@@ -17,7 +17,9 @@ never installed.
     retail-copy DIR MAIN LIST
         Copies the pak files of DIR that WolfOSP can use into MAIN, and
         writes the names of those it copied to LIST, one a line (not those
-        MAIN had already: WolfOSP may be in RtCW's own folder).
+        MAIN had already: WolfOSP may be in RtCW's own folder). Exit
+        status: 0 all copied or there, 1 some missing or of no use, 2 some
+        could not be copied.
     cfgcheck IN OUT REPORT [--compress] [--hdsound] [--rules SERVER.cfg]...
              [--cvars LIST] [--removed LIST]
         Checks a player's config (wolfconfig_mp.cfg) for WolfOSP and writes
@@ -41,6 +43,9 @@ never installed.
         gives). A DEST that is that pack already is not downloaded again.
     verify PK3 PAKKEY
         Only the check.
+
+The helper itself failing (out of memory, a file it must write, a wrong
+command line) exits 9, which no command gives as its answer.
 
 Paths are UTF-8 inside, UTF-16 to Windows. A REPORT is UTF-16LE with a
 byte order mark on Windows (NSIS reads it with FileReadUTF16LE, Notepad
@@ -93,6 +98,8 @@ typedef struct {
 
 static void Die( const char *fmt, ... );
 static int Usage( void );
+
+#define HELPER_FAILED	9	// the helper itself failed: no command's answer
 
 static void T_Reserve( text_t *t, size_t more ) {
 	if ( t->len + more + 1 > t->size ) {
@@ -179,7 +186,7 @@ static void Die( const char *fmt, ... ) {
 	vsnprintf( buf, sizeof( buf ), fmt, ap );
 	va_end( ap );
 	Say( "%s\n", buf );
-	exit( 2 );
+	exit( HELPER_FAILED );
 }
 
 /*
@@ -1105,8 +1112,7 @@ static int Cmd_RetailCopy( const char *dir, const char *destMain, const char *li
 		free( dest );
 	}
 	if ( WriteAll( listPath, list.s ? list.s : "", list.len ) ) {
-		Say( "could not write %s\n", listPath );
-		failed++;
+		Say( "could not write %s: the uninstaller won't know which pak files were copied\n", listPath );
 	}
 	T_Free( &list );
 	for ( i = 0; i < ARRAY_LEN( retailPaks ); i++ ) {
@@ -3816,7 +3822,7 @@ static int Usage( void ) {
 		"  wolfosp-setup-helper probe REPORT URL...\n"
 		"  wolfosp-setup-helper fetch URL PAKKEY DEST\n"
 		"  wolfosp-setup-helper verify PK3 PAKKEY\n" );
-	return 2;
+	return HELPER_FAILED;
 }
 
 static int Main( int argc, char **argv ) {
