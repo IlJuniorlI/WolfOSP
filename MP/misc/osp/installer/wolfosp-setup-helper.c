@@ -4031,7 +4031,8 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 		// that made the cvar when the last is a line without set (which
 		// works only once it is made), the last of each other flag it had
 		// (Cvar_Set_f adds it to the cvar's), and the one the game starts
-		// with when the last is after a wait that holds it back
+		// with when the last is after a wait that holds it back (with the
+		// set that made the cvar, when that one is a line without set)
 		for ( i = 0; i < numSets; i++ ) {
 			sets[i].verbs = sets[i].cmd >= 0 ? VerbFlag( &c->cmd[sets[i].cmd] ) : 0;
 		}
@@ -4054,6 +4055,9 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 			}
 			if ( i == s->firstCmd && s->cmd > i && !IsSetCommand( c->cmd[s->cmd].tok[0] ) && !c->cmd[s->cmd].lost ) {
 				continue;
+			}
+			if ( i == s->firstCmd && s->cmd > delayCmd && s->atWait > i && !IsSetCommand( c->cmd[s->atWait].tok[0] ) && !c->cmd[s->atWait].lost ) {
+				continue;	// (and so the one kept for the start, above)
 			}
 			flag = VerbFlag( cmd );
 			if ( flag && !( s->verbs & flag ) && s->cmd > i ) {
