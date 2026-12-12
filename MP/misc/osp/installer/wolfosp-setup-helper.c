@@ -2533,26 +2533,49 @@ static int Q_strnicmp( const char *a, const char *b, size_t n ) {
 	return 0;
 }
 
-static cset_t *FindSet( const char *name ) {
-	int i;
+// a name's slot in the settings' hash index (case ignored, as
+// Cvar_FindVar has them): the setting's number + 1, or 0 for none
+static int *setIndex;
+static int setIndexSize;
 
-	for ( i = numSets - 1; i >= 0; i-- ) {
-		if ( StrCaseEq( sets[i].name, name ) ) {
-			return &sets[i];
-		}
+static unsigned NameHash( const char *s ) {
+	unsigned h = 5381;
+
+	for ( ; *s; s++ ) {
+		h = h * 33 + (unsigned)tolower( (unsigned char)*s );
 	}
-	return NULL;
+	return h;
+}
+
+static int *SetSlot( const char *name ) {
+	unsigned k;
+
+	for ( k = NameHash( name ) & ( setIndexSize - 1 ); setIndex[k] && !StrCaseEq( sets[setIndex[k] - 1].name, name ); k = ( k + 1 ) & ( setIndexSize - 1 ) ) {
+	}
+	return &setIndex[k];
+}
+
+static cset_t *FindSet( const char *name ) {
+	int *slot;
+
+	if ( !setIndexSize ) {
+		return NULL;
+	}
+	slot = SetSlot( name );
+	return *slot ? &sets[*slot - 1] : NULL;
+}
+
+// a list LoadList read (sorted, case ignored)
+static int CompareNames( const void *a, const void *b ) {
+	const unsigned char *x = *(const unsigned char * const *)a, *y = *(const unsigned char * const *)b;
+
+	for ( ; *x && tolower( *x ) == tolower( *y ); x++, y++ ) {
+	}
+	return tolower( *x ) - tolower( *y );
 }
 
 static int InList( char **list, int n, const char *name ) {
-	int i;
-
-	for ( i = 0; i < n; i++ ) {
-		if ( StrCaseEq( list[i], name ) ) {
-			return 1;
-		}
-	}
-	return 0;
+	return n && bsearch( &name, list, n, sizeof( *list ), CompareNames ) != NULL;
 }
 
 // commands the engine has when it reads the config (common.c Com_Init up
@@ -2606,17 +2629,7 @@ static int IsKnownCvar( const char *name ) {
 // which bare "NAME value" lines do nothing: those of a cvar no set
 // command (or toggle) before it made, or an unset took away since (a bare
 // one works once it is made: Cvar_Command). One pass, the names made in
-// a hash set (case ignored, as Cvar_FindVar has them); again after
-// commands are taken out
-static unsigned NameHash( const char *s ) {
-	unsigned h = 5381;
-
-	for ( ; *s; s++ ) {
-		h = h * 33 + (unsigned)tolower( (unsigned char)*s );
-	}
-	return h;
-}
-
+// a hash set; again after commands are taken out
 typedef struct {
 	const char **names;
 	char *made;
@@ -2732,6 +2745,21 @@ static cset_t *NewSet( const char *name ) {
 	memset( s, 0, sizeof( *s ) );
 	s->name = Dup( name );
 	s->cmd = -1;
+	if ( 2 * numSets > setIndexSize ) {
+		int i;
+
+		free( setIndex );
+		setIndexSize = setIndexSize ? 2 * setIndexSize : 1024;
+		setIndex = calloc( setIndexSize, sizeof( *setIndex ) );
+		if ( !setIndex ) {
+			Die( "out of memory" );
+		}
+		for ( i = 0; i < numSets; i++ ) {
+			*SetSlot( sets[i].name ) = i + 1;
+		}
+	} else {
+		*SetSlot( s->name ) = numSets;
+	}
 	return s;
 }
 
@@ -2753,6 +2781,9 @@ static void Cfg_CollectSets( cfg_t *c ) {
 	free( sets );
 	sets = NULL;
 	numSets = 0;
+	free( setIndex );
+	setIndex = NULL;
+	setIndexSize = 0;
 	for ( i = 0; i < c->ncmd; i++ ) {
 		const ccmd_t *cmd = &c->cmd[i];
 		const char *name, *w = cmd->tok[0];
@@ -3699,6 +3730,9 @@ static char **LoadList( const char *path, int *count ) {
 		}
 	}
 	free( data );
+	if ( n ) {
+		qsort( list, n, sizeof( *list ), CompareNames );	// for InList
+	}
 	*count = n;
 	return list;
 }
