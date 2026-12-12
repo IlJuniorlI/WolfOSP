@@ -17,7 +17,9 @@ never installed.
     retail-copy DIR MAIN LIST
         Copies the pak files of DIR that WolfOSP can use into MAIN, and
         writes the names of those it copied to LIST, one a line (not those
-        MAIN had already: WolfOSP may be in RtCW's own folder). Exit
+        MAIN had already, nor those it replaced there: the uninstaller
+        removes what is listed, and only that). RtCW 1.41's file in MAIN
+        is never replaced. Exit
         status: 0 all copied or there, 1 some missing or of no use, 2 some
         could not be copied.
     cfgcheck IN OUT REPORT [--compress] [--hdsound] [--rules SERVER.cfg]...
@@ -1068,6 +1070,7 @@ static int Cmd_RetailCopy( const char *dir, const char *destMain, const char *li
 		uint32_t sum;
 		FILE *f;
 		int64_t size;
+		int existed;
 
 		if ( st[i].state == PAK_MISSING ) {
 			skipped++;
@@ -1089,6 +1092,9 @@ static int Cmd_RetailCopy( const char *dir, const char *destMain, const char *li
 			free( dest );
 			continue;
 		}
+		// one there before, another version, is replaced but not listed:
+		// the uninstaller removes only what this setup brought
+		existed = U_Kind( dest ) == 2;
 		f = U_Open( st[i].path, "rb" );
 		size = f ? U_Size( f ) : -1;
 		if ( f ) {
@@ -1106,6 +1112,8 @@ static int Cmd_RetailCopy( const char *dir, const char *destMain, const char *li
 			Say( "  %s: the copy isn't the same as the file: removed\n", retailPaks[i].name );
 			U_Remove( dest );
 			failed++;
+		} else if ( existed ) {
+			Say( "  %s: the one there before is replaced (the uninstaller leaves this one)\n", retailPaks[i].name );
 		} else {
 			T_Printf( &list, "%s\r\n", retailPaks[i].name );
 		}
