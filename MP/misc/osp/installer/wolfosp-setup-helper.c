@@ -927,10 +927,16 @@ static void ListNames( text_t *t, const pakstate_t *st, int state, int needMin, 
 	}
 }
 
+// the paks an RtCW not patched to 1.41 lacks (README-WolfOSP.txt):
+// mp_pak3.pk3 on, the ones after it in retailPaks
+static int IsPatchPak( size_t i ) {
+	return i >= 4;
+}
+
 static int Cmd_Retail( const char *reportPath, const char *dir ) {
 	pakstate_t st[ARRAY_LEN( retailPaks )];
 	char *main = FindRetailMain( dir );
-	int fatal = 0, warn = 0, missing = 0, missingPatch = 0;
+	int fatal = 0, warn = 0, missing = 0, missingPatch = 0, missingPatchNeeded = 0;
 	size_t i;
 	text_t names = { 0 };
 
@@ -943,8 +949,9 @@ static int Cmd_Retail( const char *reportPath, const char *dir ) {
 	for ( i = 0; i < ARRAY_LEN( retailPaks ); i++ ) {
 		if ( st[i].state == PAK_MISSING ) {
 			missing++;
-			if ( retailPaks[i].need != NEED_EXACT && strcmp( retailPaks[i].name, "mp_pak0.pk3" ) ) {
+			if ( IsPatchPak( i ) ) {
 				missingPatch++;
+				missingPatchNeeded += retailPaks[i].need == NEED;
 			}
 		}
 		if ( retailPaks[i].need <= NEED && st[i].state != PAK_OK &&
@@ -963,8 +970,14 @@ static int Cmd_Retail( const char *reportPath, const char *dir ) {
 		ListNames( &names, st, PAK_MISSING, NEED_EXACT, WANT );
 		Report( "\nMissing: %s.\n", names.s );
 		T_Free( &names );
-		if ( missingPatch && st[0].state != PAK_MISSING && st[1].state != PAK_MISSING ) {
-			Report( "RtCW's patches bring these: this RtCW doesn't look patched to 1.41. Install RtCW's 1.41 patch into it, then choose it again (RtCW from Steam or GOG is 1.41 already).\n" );
+		// (one an unpatched RtCW has missing: not the patch, the files
+		// are gone)
+		if ( missingPatchNeeded && st[0].state != PAK_MISSING && st[1].state != PAK_MISSING ) {
+			Report( "RtCW's patches bring %s: this RtCW doesn't look patched to 1.41. Install RtCW's 1.41 patch into it, then choose it again (RtCW from Steam or GOG is 1.41 already).\n",
+				missingPatch < missing ? "some of these" : "these" );
+		} else if ( missingPatch && st[0].state != PAK_MISSING && st[1].state != PAK_MISSING ) {
+			Report( "RtCW's 1.41 patch brings %s: install it again, or copy them from an RtCW patched to 1.41 (RtCW from Steam or GOG has them).\n",
+				missingPatch < missing ? "some of these" : "these" );
 		}
 	}
 	for ( i = 0; i < ARRAY_LEN( retailPaks ); i++ ) {
@@ -1004,7 +1017,8 @@ static int Cmd_Retail( const char *reportPath, const char *dir ) {
 			}
 			if ( !strcmp( retailPaks[i].name, "mp_bin.pk3" ) ) {
 				Report( "\nWithout RtCW 1.41's mp_bin.pk3 WolfOSP plays OSP, but can't join a server that runs RtCW's own game or another mod.\n" );
-			} else if ( st[i].state == PAK_MISSING ) {
+			} else if ( st[i].state == PAK_MISSING || st[i].state == PAK_BAD ) {
+				// (one that can't be read isn't loaded: files.c FS_LoadZipFile)
 				Report( "%s%s", n++ ? ", " : "\nWithout the map paks you can't play their maps (", retailPaks[i].what );
 			}
 		}
