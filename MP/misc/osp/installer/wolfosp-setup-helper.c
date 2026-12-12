@@ -1903,7 +1903,7 @@ Everything else, the binds first, stays as the player wrote it.
 */
 
 #define CFG_MAX_FILE	( 16 << 20 )	// larger is no config
-#define CFG_MAX_EXEC	120000		// MAX_CMD_BUFFER (cmd.c, 131072) less room: a larger file runs not at all
+#define CFG_MAX_EXEC	131071		// MAX_CMD_BUFFER (cmd.c, 131072) less the \n Cbuf_InsertText adds: a larger file runs not at all
 #define CFG_MAX_CMD	1023		// MAX_CMD_LINE - 1 (cmd.c)
 #define CFG_MAX_VALUE	255		// MAX_CVAR_VALUE_STRING - 1 (q_shared.h)
 #define CFG_MAX_TOKENS	256		// MAX_STRING_TOKENS
@@ -3118,7 +3118,7 @@ static void Cfg_CheckRules( cfg_t *c ) {
 
 static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 	const char *v;
-	int i;
+	int i, waits = 0, waitedLong = 0;
 
 	// commands that do harm when a config runs them at the start
 	for ( i = 0; i < c->ncmd; i++ ) {
@@ -3128,11 +3128,13 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 		if ( cmd->drop ) {
 			continue;
 		}
-		if ( StrCaseEq( w, "quit" ) || StrCaseEq( w, "cvar_restart" ) || StrCaseEq( w, "game_restart" ) ||
-		     StrCaseEq( w, "error" ) || StrCaseEq( w, "crash" ) || StrCaseEq( w, "freeze" ) ) {
+		if ( StrCaseEq( w, "quit" ) || StrCaseEq( w, "cvar_restart" ) || StrCaseEq( w, "game_restart" ) ) {
 			Cfg_Change( c, cmd, NULL, "WolfOSP runs the config when it starts (common.c Com_ExecuteCfg): %s would %s.", w,
 				StrCaseEq( w, "quit" ) ? "end the game at once" : StrCaseEq( w, "cvar_restart" ) ? "put every setting made before it back to WolfOSP's own" :
-				StrCaseEq( w, "game_restart" ) ? "start the game folders again" : "stop the game" );
+				"start the game folders again" );
+			cmd->drop = 1;
+		} else if ( StrCaseEq( w, "error" ) || StrCaseEq( w, "crash" ) || StrCaseEq( w, "freeze" ) ) {
+			Cfg_Change( c, cmd, NULL, "It would stop the game at its start when WolfOSP is started with developer on, which is when it has %s (common.c Com_Init); otherwise it is an unknown command.", w );
 			cmd->drop = 1;
 		} else if ( ( StrCaseEq( w, "exec" ) || StrCaseEq( w, "execq" ) ) && cmd->ntok >= 2 ) {
 			Cfg_Note( c, cmd, "Copy %s into Documents\\WolfOSP\\osp too, where WolfOSP looks first (files.c), or its settings are missing.", cmd->tok[1] );
@@ -3147,7 +3149,25 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 			Cfg_Change( c, cmd, NULL, "A value longer than the %d characters a game module's setting holds (q_shared.h MAX_CVAR_VALUE_STRING): OSP would leave every game at once with an error (cvar.c Cvar_Update).", CFG_MAX_VALUE );
 			cmd->drop = 1;
 		} else if ( StrCaseEq( w, "wait" ) ) {
-			Cfg_Note( c, cmd, "The lines after it run a frame later (cmd.c Cmd_Wait_f), after the game has set itself up: a latched setting among them (com_maxfps, r_mode, ...) applies only at the next start." );
+			// Cmd_Wait_f: frames to wait (wait 0 none). Com_ExecuteCfg runs
+			// the buffer once after the config and once after autoexec.cfg,
+			// which goes in before what a wait left: one frame and the rest
+			// runs after autoexec.cfg; more, or a second wait, and it runs
+			// once the game is up
+			int frames = cmd->ntok == 2 ? atoi( cmd->tok[1] ) : 1;
+
+			if ( frames < 0 ) {
+				frames = 1;
+			}
+			if ( frames > 0 && !waits && frames == 1 ) {
+				Cfg_Note( c, cmd, "The lines after it run after autoexec.cfg (cmd.c Cmd_Wait_f, common.c Com_ExecuteCfg): what they set wins over autoexec.cfg's." );
+			} else if ( frames > 0 && !waitedLong ) {
+				Cfg_Note( c, cmd, "The lines after it, and autoexec.cfg, run only once the game is up (cmd.c Cmd_Wait_f, common.c Com_ExecuteCfg): a latched setting among them (r_mode, com_hunkMegs, ...) applies only at the next start." );
+				waitedLong = 1;
+			}
+			waits += frames > 0;
+		} else if ( StrCaseEq( w, "vstr" ) && cmd->ntok >= 2 ) {
+			Cfg_Note( c, cmd, "Runs what %s holds as commands when the config is read (cmd.c Cmd_Vstr_f): this setup doesn't check those.", cmd->tok[1] );
 		} else {
 			// settings that do harm, whether with set or without: a bare
 			// "name value" does nothing at the start, and is made a seta
@@ -3206,7 +3226,7 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 
 	// the display (tr_init.c r_vidModes: -2 the desktop, -1 custom, 0 to 29)
 	v = SetValue( "r_mode" );
-	if ( v && ( !IsANumber( v ) || IntOf( v ) < -2 || IntOf( v ) > 29 ) ) {
+	if ( v && ( IntOf( v ) < -2 || IntOf( v ) > 29 ) ) {
 		Cfg_SetTo( c, "r_mode", "-2", "WolfOSP's modes are -2 to 29 (tr_init.c r_vidModes): with another it starts in a 640x480 window every time (sdl_glimp.c). -2 is the desktop's size, as a new install has it." );
 	}
 	v = SetValue( "r_mode" );
@@ -3240,7 +3260,7 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 		Cfg_Note( c, &c->cmd[FindSet( "com_hunkMegs" )->cmd], "WolfOSP takes 128, its least (common.c Com_InitHunkMemory)." );
 	}
 	v = SetValue( "com_soundMegs" );
-	if ( v && ( !IsANumber( v ) || IntOf( v ) <= 0 || IntOf( v ) > 128 ) ) {
+	if ( v && ( IntOf( v ) <= 0 || IntOf( v ) > 128 ) ) {
 		Cfg_SetTo( c, "com_soundMegs", "32", "WolfOSP's own sound mixer (without OpenAL, s_useOpenAL 0) takes com_soundMegs times 1536 blocks of 2 KB (snd_mem.c), and with %s it writes outside its memory or can't get it, and the game crashes. 32 is WolfOSP's own.", v );
 	}
 
@@ -3517,7 +3537,7 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 	const char *in = argv[0], *outPath = argv[1], *reportPath = argv[2];
 	int compress = 0, hdsound = 0, i, unclosed, binary = 0, crOnly = 0, lf = 0, crlf = 0, ret;
 	unsigned char *data;
-	size_t len;
+	size_t len, ran;	// ran: what WolfOSP reads of it (up to a zero byte)
 	text_t txt = { 0 }, out = { 0 };
 	cfg_t c;
 	const char *ruleFiles[16];
@@ -3552,6 +3572,7 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 		return 2;
 	}
 
+	ran = memchr( data, 0, len ) ? (size_t)( (unsigned char *)memchr( data, 0, len ) - data ) : len;
 	// the text, as plain bytes
 	if ( len >= 2 && ( ( data[0] == 0xff && data[1] == 0xfe ) || ( data[0] == 0xfe && data[1] == 0xff ) ) ) {
 		FromUtf16( &txt, data + 2, len - 2, data[0] == 0xfe );
@@ -3719,11 +3740,17 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 		Cfg_Write( &c, &out, 1 );
 		if ( out.len > CFG_MAX_EXEC ) {
 			Report( "%s is %d KB even without its comments and settings set twice: WolfOSP runs no config over %d KB (cmd.c MAX_CMD_BUFFER). It is not used.\n",
-				BaseName( in ), (int)( out.len >> 10 ), (int)( CFG_MAX_EXEC >> 10 ) );
+				BaseName( in ), (int)( ( out.len + 1023 ) >> 10 ), (int)( ( CFG_MAX_EXEC + 1 ) >> 10 ) );
 			WriteReport( reportPath );
 			return 2;
 		}
-		File_Entry( 0, 0, "The file was %d KB, over what WolfOSP runs of a config (cmd.c MAX_CMD_BUFFER: it would have run none of it): its comments, empty lines and settings set twice are taken out.", (int)( txt.len >> 10 ) );
+		if ( ran > CFG_MAX_EXEC ) {
+			File_Entry( 0, 0, "The file is %d KB, over the %d KB WolfOSP runs of a config (cmd.c MAX_CMD_BUFFER): it ran none of it. Its comments, empty lines and settings set twice are taken out.",
+				(int)( ( ran + 1023 ) >> 10 ), (int)( ( CFG_MAX_EXEC + 1 ) >> 10 ) );
+		} else {
+			File_Entry( 0, 0, "With Windows line ends the copy would be over the %d KB WolfOSP runs of a config (cmd.c MAX_CMD_BUFFER), and it would run none of it: its comments, empty lines and settings set twice are taken out.",
+				(int)( ( CFG_MAX_EXEC + 1 ) >> 10 ) );
+		}
 	}
 	if ( WriteAll( outPath, out.s ? out.s : "", out.len ) ) {
 		Die( "could not write %s", outPath );
