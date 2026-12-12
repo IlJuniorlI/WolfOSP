@@ -2364,6 +2364,17 @@ static void Cfg_Split( cfg_t *c, int *unclosedStar ) {
 		}
 		pos += i < n ? i + 1 : n;
 	}
+	if ( cutStart >= 0 ) {
+		// cut at the file's end (its last line without a line end): the
+		// same as with one, the engine's \n after it the character lost
+		c->cuts = realloc( c->cuts, ( c->ncuts + 1 ) * sizeof( *c->cuts ) );
+		if ( !c->cuts ) {
+			Die( "out of memory" );
+		}
+		c->cuts[c->ncuts].start = cutStart;
+		c->cuts[c->ncuts].resume = size;
+		c->ncuts++;
+	}
 	if ( inStar ) {
 		*unclosedStar = starAt;
 	}
