@@ -67,7 +67,8 @@ uninstaller (Windows' Apps list). Then it:
   - can download the HD packs (3.) from https://download.wolfmp.info/wolfosp/
     into Documents\WolfOSP\main\, each kept only when it is the pack this
     release's key file allows, and turns texture compression on for the
-    texture packs (r_ext_compressed_textures 2, 3.).
+    texture packs, the ones it downloads and those there already
+    (r_ext_compressed_textures 2, 3.).
 
 The uninstaller removes WolfOSP's files and the RtCW files the installer
 copied; Documents\WolfOSP stays. The installer isn't signed, so Windows

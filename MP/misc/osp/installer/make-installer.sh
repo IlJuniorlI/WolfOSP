@@ -267,21 +267,27 @@ done
 		echo "  \${EndIf}"
 	done
 	echo "!macroend"
-	# \$R0 set to 1 when a texture pack is chosen, \$R1 when the sound pack
+	# \$R0 set to 1 when a texture pack is chosen or there already (in
+	# the home folder's main or the install's: the game loads it from
+	# either), \$R1 the same for the sound pack
 	echo "!macro PACKS_CHOSEN"
 	echo "  StrCpy \$R0 0"
 	echo "  StrCpy \$R1 0"
 	for i in $(seq 1 ${#PACKS[@]}); do
-		IFS='|' read -r title desc tex <<< "$(pack_info "${PACKS[$((i - 1))]}")"
+		n=${PACKS[$((i - 1))]}
+		IFS='|' read -r title desc tex <<< "$(pack_info "$n")"
 		if [ "$tex" = 1 ]; then
-			echo "  \${If} \${SectionIsSelected} \${SecPack$i}"
-			echo "    StrCpy \$R0 1"
-			echo "  \${EndIf}"
-		elif [ "${PACKS[$((i - 1))]}" = mp_zhdsound ]; then
-			echo "  \${If} \${SectionIsSelected} \${SecPack$i}"
-			echo "    StrCpy \$R1 1"
-			echo "  \${EndIf}"
+			r=R0
+		elif [ "$n" = mp_zhdsound ]; then
+			r=R1
+		else
+			continue
 		fi
+		echo "  \${If} \${SectionIsSelected} \${SecPack$i}"
+		echo "  \${OrIf} \${FileExists} \"\$HomeDir\\main\\$n.pk3\""
+		echo "  \${OrIf} \${FileExists} \"\$INSTDIR\\main\\$n.pk3\""
+		echo "    StrCpy \$$r 1"
+		echo "  \${EndIf}"
 	done
 	echo "!macroend"
 } > "$WORK/packs-more.nsh"
