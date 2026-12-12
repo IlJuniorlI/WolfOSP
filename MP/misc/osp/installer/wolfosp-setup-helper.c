@@ -1340,9 +1340,13 @@ static void ParseContentRange( const char *s, int64_t *start, int64_t *total ) {
 	while ( *s == ' ' ) {
 		s++;
 	}
-	if ( !strncmp( s, "bytes", 5 ) && sscanf( s + 5, " %lld-%lld/%lld", &a, &b, &t ) == 3 ) {
+	// "bytes START-END/*" when the server doesn't know the total
+	if ( !strncmp( s, "bytes", 5 ) && sscanf( s + 5, " %lld-%lld", &a, &b ) == 2 ) {
 		*start = a;
-		*total = t;
+		s = strchr( s, '/' );
+		if ( s && sscanf( s + 1, "%lld", &t ) == 1 ) {
+			*total = t;
+		}
 	}
 }
 
@@ -1459,8 +1463,8 @@ static int Http_Request( const char *url, int64_t from, int head, http_t *h, cha
 		char crs[128];
 
 		len = sizeof( cr );
-		if ( WinHttpQueryHeaders( request, WINHTTP_QUERY_CONTENT_RANGE, WINHTTP_HEADER_NAME_BY_INDEX, cr, &len, WINHTTP_NO_HEADER_INDEX ) ) {
-			WideCharToMultiByte( CP_UTF8, 0, cr, -1, crs, sizeof( crs ), NULL, NULL );
+		if ( WinHttpQueryHeaders( request, WINHTTP_QUERY_CONTENT_RANGE, WINHTTP_HEADER_NAME_BY_INDEX, cr, &len, WINHTTP_NO_HEADER_INDEX ) &&
+		     WideCharToMultiByte( CP_UTF8, 0, cr, -1, crs, sizeof( crs ), NULL, NULL ) > 0 ) {
 			ParseContentRange( crs, &rangeStart, &rangeTotal );
 		}
 	}
@@ -1691,8 +1695,8 @@ static int Fetch_Begin( void *ctx, int status, int64_t length, int64_t rangeStar
 	fetch_t *f = ctx;
 	int64_t total, space;
 
-	if ( status == 206 && f->done > 0 && rangeStart == f->done && rangeTotal > 0 ) {
-		total = rangeTotal;
+	if ( status == 206 && f->done > 0 && rangeStart == f->done ) {
+		total = rangeTotal;	// "bytes N-M/*" gives none: refused below
 	} else if ( status == 206 ) {
 		snprintf( f->err, sizeof( f->err ), "the site went on from another place than asked (byte %lld, not %lld)", (long long)rangeStart, (long long)f->done );
 		return -1;
