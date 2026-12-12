@@ -569,7 +569,7 @@ byte *RB_ReadPixels(int x, int y, int width, int height, size_t *offset, int *pa
 RB_TakeScreenshot
 ================== 
 */  
-void RB_TakeScreenshot(int x, int y, int width, int height, char *fileName)
+void RB_TakeScreenshot(int x, int y, int width, int height, const char *fileName)
 {
 	byte *allbuf, *buffer;
 	byte *srcptr, *destptr;
@@ -631,7 +631,7 @@ RB_TakeScreenshotJPEG
 ================== 
 */
 
-void RB_TakeScreenshotJPEG(int x, int y, int width, int height, char *fileName)
+void RB_TakeScreenshotJPEG(int x, int y, int width, int height, const char *fileName)
 {
 	byte *buffer;
 	size_t offset = 0, memcount;
@@ -676,7 +676,6 @@ R_TakeScreenshot
 ==================
 */
 void R_TakeScreenshot( int x, int y, int width, int height, char *name, qboolean jpeg ) {
-	static char	fileName[MAX_OSPATH]; // bad things if two screenshots per frame?
 	screenshotCommand_t	*cmd;
 
 	cmd = R_GetCommandBuffer( sizeof( *cmd ) );
@@ -689,8 +688,10 @@ void R_TakeScreenshot( int x, int y, int width, int height, char *name, qboolean
 	cmd->y = y;
 	cmd->width = width;
 	cmd->height = height;
-	Q_strncpyz( fileName, name, sizeof(fileName) );
-	cmd->fileName = fileName;
+	// WolfOSP: in the command, not in a static buffer: the commands of a
+	// frame are carried out at its end, and two screenshots in one frame
+	// were both written to the second one's file
+	Q_strncpyz( cmd->fileName, name, sizeof( cmd->fileName ) );
 	cmd->jpeg = jpeg;
 }
 
