@@ -191,6 +191,8 @@ FunctionEnd
 !macro ReportBox VAR X Y W H
   nsDialogs::CreateControl EDIT ${DEFAULT_STYLES}|${WS_TABSTOP}|${ES_AUTOVSCROLL}|${ES_MULTILINE}|${ES_READONLY}|${WS_VSCROLL} ${WS_EX_CLIENTEDGE} ${X} ${Y} ${W} ${H} ""
   Pop ${VAR}
+  ; no limit: what EM_REPLACESEL adds stops at 30000 characters by default
+  SendMessage ${VAR} ${EM_SETLIMITTEXT} 0 0
 !macroend
 
 ; $R9, a folder chosen or found: without a \ at its end (but a drive's
