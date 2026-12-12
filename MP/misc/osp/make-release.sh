@@ -3,7 +3,9 @@
 #
 #   MP/misc/osp/make-release.sh OSP-RELEASE.zip [OUT-DIR]
 #
-# gives OUT-DIR/WolfOSP-<version>-linux-i386.zip and -win32.zip (OUT-DIR:
+# gives OUT-DIR/WolfOSP-<version>-linux-i386.zip and -win32.zip, and the
+# Windows installer WolfOSP-<version>-win32-setup.exe, which installs the
+# win32 zip's files (misc/osp/installer/make-installer.sh) (OUT-DIR:
 # MP/build/wolfosp-release by default), named and dated from
 # MP/wolfosp-version.mk. Each holds the client, the dedicated server and the
 # renderers (and the DLLs they need on Windows), OSP's osp/ folder from the
@@ -14,7 +16,8 @@
 # sound packs every WolfOSP server allows (misc/osp/*.pakkey; make-pakkey.py).
 #
 # It builds Linux i386 (make) and win32 (cross-make-mingw.sh, so MinGW's
-# i686-w64-mingw32 tools must be on the PATH) in OUT-DIR/wolfosp-release-work
+# i686-w64-mingw32 tools must be on the PATH, and makensis, NSIS 3, for the
+# installer) in OUT-DIR/wolfosp-release-work
 # (emptied each run; a failed run leaves its logs there), from scratch and
 # without the git suffix on the version, with the Makefile's own settings
 # (none from the environment, and no Makefile.local), ships WolfOSP's
@@ -46,6 +49,7 @@ for t in make python3 zip unzip git strip; do
 	command -v $t > /dev/null || die "$t is needed"
 done
 command -v i686-w64-mingw32-strip > /dev/null || die "MinGW's i686-w64-mingw32 tools are needed on the PATH"
+command -v makensis > /dev/null || die "makensis (NSIS 3) is needed for the Windows installer"
 
 VERSION=$(sed -n 's/^WOLFOSP_VERSION *= *//p' "$MP/wolfosp-version.mk")
 DATE=$(sed -n 's/^WOLFOSP_DATE *= *//p' "$MP/wolfosp-version.mk")
@@ -76,7 +80,7 @@ else
 	touch "$WORK/.make-release"
 fi
 # no zips of an earlier run under this run's names if this one fails
-rm -f "$OUT/WolfOSP-$VERSION-linux-i386.zip" "$OUT/WolfOSP-$VERSION-win32.zip"
+rm -f "$OUT/WolfOSP-$VERSION-linux-i386.zip" "$OUT/WolfOSP-$VERSION-win32.zip" "$OUT/WolfOSP-$VERSION-win32-setup.exe"
 
 # --- OSP's files, and the signatures of its client modules
 unzip -q "$OSPZIP" -d "$WORK/osp-zip"
@@ -285,3 +289,7 @@ echo "packages:"
 pack "$L" "$OUT/WolfOSP-$VERSION-linux-i386.zip"
 pack "$W" "$OUT/WolfOSP-$VERSION-win32.zip"
 touch -d "$DATE 12:00" "$OUT/WolfOSP-$VERSION-linux-i386.zip" "$OUT/WolfOSP-$VERSION-win32.zip"
+# the installer, from the very files of the win32 zip (its helper is built
+# with MinGW, so with nothing of the environment, as the win32 build)
+build_env cross misc/osp/installer/make-installer.sh "$W" "$OUT/WolfOSP-$VERSION-win32-setup.exe" "$WORK/installer" || \
+	die "the installer could not be made: $WORK/installer has its logs"
