@@ -972,6 +972,18 @@ Function CfgCheckRun
 FunctionEnd
 
 Function ReportLeave
+  ; a WolfOSP that runs (an older one too) writes its config when it
+  ; quits, over the one this setup puts in place, and its files are in
+  ; use (its window: SDL's class, the game's title)
+  ${Do}
+    FindWindow $0 "SDL_app" "WolfOSP"
+    ${If} $0 = 0
+      ${ExitDo}
+    ${EndIf}
+    MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "WolfOSP is running. Quit it first: when it quits it writes its settings over the config this setup puts in place, and its files are in use. Then click Retry." IDRETRY report_retry
+    Abort
+  report_retry:
+  ${Loop}
 FunctionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
