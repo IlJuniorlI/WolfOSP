@@ -2825,13 +2825,19 @@ static void Made_Record( made_t *m, const ccmd_t *cmd ) {
 	m->made[k] = (char)set;
 }
 
-static void Cfg_FindLost( cfg_t *c ) {
+// (after the wait that holds the rest back, Cfg_DelayCmd, the lines run
+// once the game is up, when its cvars are made: none of them is lost)
+static void Cfg_FindLost( cfg_t *c, int delay ) {
 	made_t m;
 	int i;
 
 	Made_Init( &m, c->ncmd );
 	for ( i = 0; i < c->ncmd; i++ ) {
-		Made_Look( &m, &c->cmd[i] );
+		if ( delay >= 0 && i > delay ) {
+			c->cmd[i].lost = 0;
+		} else {
+			Made_Look( &m, &c->cmd[i] );
+		}
 		Made_Record( &m, &c->cmd[i] );
 	}
 	Made_Free( &m );
@@ -2963,7 +2969,8 @@ static int Cfg_DelayCmd( const cfg_t *c ) {
 static void Cfg_CollectSets( cfg_t *c ) {
 	int i;
 
-	Cfg_FindLost( c );
+	delayCmd = Cfg_DelayCmd( c );
+	Cfg_FindLost( c, delayCmd );
 	for ( i = 0; i < numSets; i++ ) {
 		free( sets[i].name );
 		free( sets[i].value );
@@ -2975,7 +2982,6 @@ static void Cfg_CollectSets( cfg_t *c ) {
 	free( setIndex );
 	setIndex = NULL;
 	setIndexSize = 0;
-	delayCmd = Cfg_DelayCmd( c );
 	for ( i = 0; i < c->ncmd; i++ ) {
 		const ccmd_t *cmd = &c->cmd[i];
 		const char *name, *w = cmd->tok[0];
@@ -2999,6 +3005,15 @@ static void Cfg_CollectSets( cfg_t *c ) {
 				continue;	// (no such cvar yet: nothing happens)
 			}
 			s->keepAll = 1;
+			if ( delayCmd >= 0 && i > delayCmd && IsKnownCvar( cmd->tok[1] ) && !StrCaseEq( w, "vstr" ) ) {
+				// once the game is up WolfOSP has made it: it isn't the
+				// player's to unset, and its reset is WolfOSP's own value
+				// (cvar.c Cvar_Unset_f, Cvar_Get)
+				if ( StrCaseEq( w, "reset" ) ) {
+					s->cmd = -1;
+				}
+				continue;
+			}
 			if ( StrCaseEq( w, "reset" ) ) {
 				free( s->value );
 				s->value = Dup( s->first );
