@@ -1973,8 +1973,11 @@ static int Cmd_Fetch( const char *url, const char *key, const char *dest ) {
 		}
 		// a server error or a full disk is not tried again; a connection
 		// that broke off is, from where it stopped
+		// (nor a certificate or secure connection that failed: it fails
+		// again)
 		if ( f.err[0] || !strncmp( err, "the server answered", 19 ) || !strncmp( err, "the file could not", 18 ) ||
-		     strstr( err, "not an https" ) || tries >= 3 || attempts >= 20 ) {
+		     strstr( err, "not an https" ) || strstr( err, "certificate" ) || strstr( err, "secure connection" ) ||
+		     tries >= 3 || attempts >= 20 ) {
 			Say( "  %s: %s\n", f.name, f.err[0] ? f.err : err );
 			if ( f.out ) {
 				fclose( f.out );
