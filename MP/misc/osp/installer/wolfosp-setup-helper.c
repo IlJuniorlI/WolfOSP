@@ -1888,9 +1888,32 @@ static int Cmd_Fetch( const char *url, const char *key, const char *dest ) {
 
 	memset( &f, 0, sizeof( f ) );
 	f.name = BaseName( dest );
-	if ( U_Kind( dest ) == 2 && !VerifyPack( dest, key, err, sizeof( err ), 0 ) ) {
-		Say( "  %s: there already\n", f.name );
-		return 0;
+	{
+		// the key file first: without it no download can be checked
+		FILE *kf = U_Open( key, "rb" );
+		zipdir_t k;
+		char why[256];
+
+		memset( &k, 0, sizeof( k ) );
+		if ( !kf || Zip_ReadDir( kf, &k, why, sizeof( why ) ) ) {
+			Say( "  %s: its key file %s %s%s\n", f.name, key, kf ? "is damaged: " : "can't be read", kf ? why : "" );
+			if ( kf ) {
+				fclose( kf );
+			}
+			Zip_Free( &k );
+			return 2;
+		}
+		fclose( kf );
+		Zip_Free( &k );
+	}
+	if ( U_Kind( dest ) == 2 ) {
+		// (a big pack takes a while to check: with progress lines)
+		Say( "  %s: one is there already: checking it\n", f.name );
+		if ( !VerifyPack( dest, key, err, sizeof( err ), 1 ) ) {
+			Say( "  %s: there already, the pack this release's key file allows\n", f.name );
+			return 0;
+		}
+		Say( "  %s: the one there is not the pack the key file allows (%s): downloading it\n", f.name, err );
 	}
 	destDir = DirOf( dest );
 	if ( !destDir[0] ) {
