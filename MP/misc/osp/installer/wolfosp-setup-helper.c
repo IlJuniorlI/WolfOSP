@@ -2512,6 +2512,7 @@ typedef struct {
 	char *first;	// the value it was made with, which reset gives back
 	int firstCmd;
 	int keepAll;	// a toggle, reset, unset or vstr reads it: no set of it is extra
+	int verbs;	// Cfg_Write compacting: the flags kept of it (VerbFlag)
 } cset_t;
 
 static cset_t *sets;
@@ -3546,22 +3547,52 @@ static void Cfg_CheckNotes( cfg_t *c ) {
 // the file as it will be written: lines with CRLF, the commands changed.
 // FROM goes through the file: a command taken out with its words over
 // several lines (Cmd_CfgCheck) joins what is left of them into one line
+// the flag a set command gives its cvar, which stays with it (cmd.c
+// Cvar_Set_f: seta archive, sets server info, setu user info; a bare line
+// none). A bare one written as a seta gives archive
+static int VerbFlag( const ccmd_t *cmd ) {
+	const char *w = cmd->tok[0];
+
+	if ( !IsSetCommand( w ) ) {
+		return cmd->replace && !Q_strnicmp( cmd->replace, "seta ", 5 ) ? 1 : 0;
+	}
+	return StrCaseEq( w, "seta" ) ? 1 : StrCaseEq( w, "sets" ) ? 2 : StrCaseEq( w, "setu" ) ? 4 : 0;
+}
+
 static void Cfg_Write( cfg_t *c, text_t *out, int compact ) {
 	int line, i, ci = 0, from = 0, edited = 0, hasCmd = 0, keep = 0;
 	text_t t = { 0 };
 
 	if ( compact ) {
-		// a setting set again later: only the last stays
-		for ( i = 0; i < c->ncmd; i++ ) {
+		// a setting set again later: only the last stays, with the set
+		// that made the cvar when the last is a line without set (which
+		// works only once it is made), and the last of each other flag it
+		// had (Cvar_Set_f adds it to the cvar's)
+		for ( i = 0; i < numSets; i++ ) {
+			sets[i].verbs = sets[i].cmd >= 0 ? VerbFlag( &c->cmd[sets[i].cmd] ) : 0;
+		}
+		for ( i = c->ncmd - 1; i >= 0; i-- ) {
 			ccmd_t *cmd = &c->cmd[i];
+			const char *name;
+			cset_t *s;
+			int from, lost, flag;
 
-			if ( !cmd->drop && !cmd->replace && IsSetCommand( cmd->tok[0] ) && cmd->ntok >= 3 ) {
-				cset_t *s = FindSet( cmd->tok[1] );
-
-				if ( s && s->cmd != i && !s->keepAll ) {
-					cmd->drop = 1;
-				}
+			if ( cmd->drop || !( name = SettingOf( c, i, &from, &lost ) ) ) {
+				continue;
 			}
+			s = FindSet( name );
+			if ( !s || s->keepAll || s->cmd == i ) {
+				continue;
+			}
+			if ( i == s->firstCmd && s->cmd > i && !IsSetCommand( c->cmd[s->cmd].tok[0] ) && !c->cmd[s->cmd].lost ) {
+				continue;
+			}
+			flag = VerbFlag( cmd );
+			if ( flag && !( s->verbs & flag ) && s->cmd > i ) {
+				s->verbs |= flag;
+				continue;
+			}
+			cmd->drop = 1;
 		}
 	}
 	for ( line = 0; line < c->nlines; line++ ) {
