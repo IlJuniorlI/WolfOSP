@@ -707,6 +707,10 @@ Section "-Config" SecConfig
   CreateDirectory "$HomeDir\osp"
   ${If} ${FileExists} "$HomeCfg"
     ${GetTime} "" "L" $0 $1 $2 $3 $4 $5 $6
+    StrLen $7 $4	; GetTime gives the hour without a 0 in front
+    ${If} $7 = 1
+      StrCpy $4 "0$4"
+    ${EndIf}
     StrCpy $7 "$HomeDir\osp\wolfconfig_mp.cfg.$2$1$0-$4$5$6.bak"
     CopyFiles /SILENT /FILESONLY "$HomeCfg" "$7"
     ${IfNot} ${FileExists} "$7"
