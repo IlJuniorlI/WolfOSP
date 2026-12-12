@@ -2483,6 +2483,46 @@ static int IsKnownCvar( const char *name ) {
 	return InList( engineCvars, numEngineCvars, name ) || !Q_strnicmp( name, "cg_", 3 ) || !Q_strnicmp( name, "ui_", 3 );
 }
 
+// whether a set command (or toggle) before command IDX made NAME, and no
+// unset took it away since: then a bare "NAME value" works (Cvar_Command)
+static int CreatedBefore( const cfg_t *c, int idx, const char *name ) {
+	int i;
+
+	for ( i = idx - 1; i >= 0; i-- ) {
+		const ccmd_t *cmd = &c->cmd[i];
+
+		if ( cmd->drop || cmd->ntok < 2 || !StrCaseEq( cmd->tok[1], name ) ) {
+			continue;
+		}
+		if ( ( IsSetCommand( cmd->tok[0] ) && cmd->ntok >= 3 ) || StrCaseEq( cmd->tok[0], "toggle" ) ) {
+			return 1;
+		}
+		if ( StrCaseEq( cmd->tok[0], "unset" ) ) {
+			return 0;
+		}
+	}
+	return 0;
+}
+
+// the setting a command makes: NAME of set/seta/sets/setu NAME VALUE, or of
+// a bare "NAME VALUE" of a cvar WolfOSP or OSP makes; *from: the value's
+// first word, *lost: a bare one that does nothing (the cvar isn't made yet)
+static const char *SettingOf( const cfg_t *c, int idx, int *from, int *lost ) {
+	const ccmd_t *cmd = &c->cmd[idx];
+
+	*lost = 0;
+	if ( IsSetCommand( cmd->tok[0] ) && cmd->ntok >= 3 ) {
+		*from = 2;
+		return cmd->tok[1];
+	}
+	if ( cmd->ntok >= 2 && IsKnownCvar( cmd->tok[0] ) ) {
+		*from = 1;
+		*lost = !CreatedBefore( c, idx, cmd->tok[0] );
+		return cmd->tok[0];
+	}
+	return NULL;
+}
+
 static void Cfg_CollectSets( const cfg_t *c ) {
 	int i;
 
@@ -2497,28 +2537,24 @@ static void Cfg_CollectSets( const cfg_t *c ) {
 		const ccmd_t *cmd = &c->cmd[i];
 		const char *name;
 		char *value;
-		int bare = 0;
+		int bare = 0, from;
 		cset_t *s;
 
 		if ( cmd->drop ) {
 			continue;
 		}
-		if ( IsSetCommand( cmd->tok[0] ) && cmd->ntok >= 3 ) {
-			name = cmd->tok[1];
-			value = JoinFrom( cmd, 2 );
-		} else if ( ( StrCaseEq( cmd->tok[0], "reset" ) || StrCaseEq( cmd->tok[0], "unset" ) ) && cmd->ntok >= 2 ) {
+		if ( ( StrCaseEq( cmd->tok[0], "reset" ) || StrCaseEq( cmd->tok[0], "unset" ) ) && cmd->ntok >= 2 ) {
 			s = FindSet( cmd->tok[1] );
 			if ( s ) {
 				s->cmd = -1;	// back to WolfOSP's own value
 			}
 			continue;
-		} else if ( cmd->ntok >= 2 && IsKnownCvar( cmd->tok[0] ) ) {
-			name = cmd->tok[0];
-			value = JoinFrom( cmd, 1 );
-			bare = 1;
-		} else {
+		}
+		name = SettingOf( c, i, &from, &bare );
+		if ( !name ) {
 			continue;
 		}
+		value = JoinFrom( cmd, from );
 		s = FindSet( name );
 		if ( !s ) {
 			sets = realloc( sets, ( numSets + 1 ) * sizeof( *sets ) );
@@ -2554,7 +2590,7 @@ static void Cfg_SetTo( cfg_t *c, const char *name, const char *value, const char
 	va_end( ap );
 	if ( s && s->cmd >= 0 ) {
 		ccmd_t *cmd = &c->cmd[s->cmd];
-		const char *verb = s->bare ? "seta" : cmd->tok[0];
+		const char *verb = IsSetCommand( cmd->tok[0] ) ? cmd->tok[0] : "seta";
 
 		line = Fmt( "%s %s \"%s\"", verb, s->name, value );
 		Cfg_Change( c, cmd, line, "%s", buf );
@@ -3021,25 +3057,33 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 			Cfg_Note( c, cmd, "Copy %s into Documents\\WolfOSP\\osp too, where WolfOSP looks first (files.c), or its settings are missing.", cmd->tok[1] );
 		} else if ( StrCaseEq( w, "wait" ) ) {
 			Cfg_Note( c, cmd, "The lines after it run a frame later (cmd.c Cmd_Wait_f), after the game has set itself up: a latched setting among them (com_maxfps, r_mode, ...) applies only at the next start." );
-		} else if ( IsSetCommand( w ) && cmd->ntok >= 3 ) {
-			const char *name = cmd->tok[1];
+		} else {
+			// settings that do harm, whether with set or without: a bare
+			// "name value" does nothing at the start, and is made a seta
+			// further down, so such a one is taken out instead
+			int from, lost;
+			const char *name = SettingOf( c, i, &from, &lost );
+			char *value, without[160];
 
-			if ( StrCaseEq( name, "dedicated" ) && IntOf( JoinFrom( cmd, 2 ) ) != 0 ) {
-				Cfg_Change( c, cmd, NULL, "The game would start as a dedicated server, without a window (common.c: dedicated is read after the config)." );
+			if ( !name ) {
+				continue;
+			}
+			value = JoinFrom( cmd, from );
+			snprintf( without, sizeof( without ), "Without set it does nothing (%s is made only after the config is read, common.c Com_Init); made a seta, ", name );
+			if ( StrCaseEq( name, "dedicated" ) && IntOf( value ) != 0 ) {
+				Cfg_Change( c, cmd, NULL, "%s%s.", lost ? without : "",
+					lost ? "the game would start as a dedicated server, without a window" :
+					"The game would start as a dedicated server, without a window (common.c: dedicated is read after the config)" );
 				cmd->drop = 1;
 			} else if ( StrCaseEq( name, "com_gamename" ) || StrCaseEq( name, "com_protocol" ) || StrCaseEq( name, "com_legacyprotocol" ) ) {
-				Cfg_Change( c, cmd, NULL, "A config's %s is taken at the start (common.c), and WolfOSP needs its own to find and join servers.", name );
+				Cfg_Change( c, cmd, NULL, "%s%s", lost ? without : "", lost ? "it would take the place of WolfOSP's own, which it needs to find and join servers." :
+					Fmt( "A config's %s is taken at the start (common.c), and WolfOSP needs its own to find and join servers.", name ) );
 				cmd->drop = 1;
-			}
-		}
-		// (a cvar of OSP's own modules: cg_ and ui_ ones; others, such as a
-		// script for vstr, may be longer)
-		if ( !cmd->drop && IsSetCommand( w ) && cmd->ntok >= 3 &&
-		     ( !Q_strnicmp( cmd->tok[1], "cg_", 3 ) || !Q_strnicmp( cmd->tok[1], "ui_", 3 ) ) ) {
-			char *value = JoinFrom( cmd, 2 );
-
-			if ( strlen( value ) > CFG_MAX_VALUE ) {
-				Cfg_Change( c, cmd, NULL, "A value longer than the %d characters a game module's setting holds (q_shared.h MAX_CVAR_VALUE_STRING): OSP would leave every game at once with an error (cvar.c Cvar_Update).", CFG_MAX_VALUE );
+			} else if ( ( !Q_strnicmp( name, "cg_", 3 ) || !Q_strnicmp( name, "ui_", 3 ) ) && strlen( value ) > CFG_MAX_VALUE ) {
+				// (a cvar of OSP's own modules: cg_ and ui_ ones; others, such
+				// as a script for vstr, may be longer)
+				Cfg_Change( c, cmd, NULL, "%s%s than the %d characters a game module's setting holds (q_shared.h MAX_CVAR_VALUE_STRING): OSP would leave every game at once with an error (cvar.c Cvar_Update).",
+					lost ? without : "", lost ? "its value is longer" : "A value longer", CFG_MAX_VALUE );
 				cmd->drop = 1;
 			}
 			free( value );
