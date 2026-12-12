@@ -4079,6 +4079,23 @@ static void FromUtf16( text_t *out, const unsigned char *d, size_t len, int bigE
 	}
 }
 
+// UTF-16 text without a byte order mark (little- or big-endian): its first
+// characters (up to 512) are nearly all from ASCII and Latin-1, a zero byte
+// and one that isn't, in that order
+static int LooksUtf16( const unsigned char *d, size_t len, int bigEndian ) {
+	size_t i, units = 0, plain = 0;
+
+	if ( len < 4 || ( len & 1 ) ) {
+		return 0;
+	}
+	for ( i = 0; i + 1 < len && units < 512; i += 2, units++ ) {
+		unsigned char hi = bigEndian ? d[i] : d[i + 1], lo = bigEndian ? d[i + 1] : d[i];
+
+		plain += hi == 0 && lo != 0;
+	}
+	return plain * 10 >= units * 9;
+}
+
 static int Cmd_CfgCheck( int argc, char **argv ) {
 	const char *in = argv[0], *outPath = argv[1], *reportPath = argv[2];
 	int compress = 0, hdsound = 0, i, unclosed, binary = 0, crOnly = 0, lf = 0, crlf = 0, ret, read;
@@ -4123,6 +4140,9 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 	if ( len >= 2 && ( ( data[0] == 0xff && data[1] == 0xfe ) || ( data[0] == 0xfe && data[1] == 0xff ) ) ) {
 		FromUtf16( &txt, data + 2, len - 2, data[0] == 0xfe );
 		File_Entry( 0, 0, "The file is UTF-16 (\"Unicode\") text, of which WolfOSP reads nothing (it stops at its first zero byte, cmd.c Cbuf_InsertText): the copy is plain text." );
+	} else if ( LooksUtf16( data, len, 0 ) || LooksUtf16( data, len, 1 ) ) {
+		FromUtf16( &txt, data, len, LooksUtf16( data, len, 1 ) );
+		File_Entry( 0, 0, "The file is UTF-16 (\"Unicode\") text without the mark that says so, of which WolfOSP reads nothing (it stops at its first zero byte, cmd.c Cbuf_InsertText): the copy is plain text." );
 	} else if ( len >= 3 && data[0] == 0xef && data[1] == 0xbb && data[2] == 0xbf ) {
 		T_Add( &txt, (const char *)data + 3, len - 3 );
 	} else {
