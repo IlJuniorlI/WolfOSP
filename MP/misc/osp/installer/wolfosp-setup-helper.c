@@ -1840,18 +1840,26 @@ static int Cmd_Fetch( const char *url, const char *key, const char *dest ) {
 			snprintf( err, sizeof( err ), "the download ended after %lld of %lld bytes", (long long)f.done, (long long)f.total );
 		}
 		// a try that got no further than the furthest so far counts (a
-		// server that doesn't resume starts from 0 each time), and there
-		// are 20 at most
-		if ( f.done > best ) {
-			best = f.done;
+		// server that doesn't resume starts from 0 each time: three of
+		// those), and one that got less than 256 KB further too (20 of
+		// those at most); one that got further doesn't, so that a line
+		// that breaks off often still gets a large pack whole
+		if ( f.done >= best + ( 256 << 10 ) ) {
 			tries = 0;
+		} else if ( f.done > best ) {
+			tries = 0;
+			attempts++;
 		} else {
 			tries++;
+			attempts++;
+		}
+		if ( f.done > best ) {
+			best = f.done;
 		}
 		// a server error or a full disk is not tried again; a connection
 		// that broke off is, from where it stopped
 		if ( f.err[0] || !strncmp( err, "the server answered", 19 ) || !strncmp( err, "the file could not", 18 ) ||
-		     strstr( err, "not an https" ) || tries >= 3 || ++attempts >= 20 ) {
+		     strstr( err, "not an https" ) || tries >= 3 || attempts >= 20 ) {
 			Say( "  %s: %s\n", f.name, f.err[0] ? f.err : err );
 			if ( f.out ) {
 				fclose( f.out );
