@@ -1843,6 +1843,9 @@ static int Fetch_Begin( void *ctx, int status, int64_t length, int64_t rangeStar
 	if ( status == 206 && f->done > 0 && rangeStart == f->done ) {
 		// ("bytes N-M/*" gives none: the size it gave before, if any)
 		total = rangeTotal > 0 ? rangeTotal : f->total;
+	} else if ( status == 206 && f->done == 0 ) {
+		snprintf( f->err, sizeof( f->err ), "the site sent a part of the file (from byte %lld) when the whole was asked for", (long long)rangeStart );
+		return -1;
 	} else if ( status == 206 ) {
 		snprintf( f->err, sizeof( f->err ), "the site went on from another place than asked (byte %lld, not %lld)", (long long)rangeStart, (long long)f->done );
 		return -1;
