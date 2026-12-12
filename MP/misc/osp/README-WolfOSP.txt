@@ -70,6 +70,10 @@ uninstaller (Windows' Apps list). Then it:
     texture packs, the ones it downloads and those there already
     (r_ext_compressed_textures 2, 3.).
 
+Installed over an earlier WolfOSP, it replaces that one's files as
+unzipping over it does, osp/wolfosp-server.cfg and OSP's sample configs
+too: if you changed them, save yours first, or keep your configs in the
+home folder (4.). Quit WolfOSP before it installs (it asks you to).
 The uninstaller removes WolfOSP's files and the RtCW files the installer
 copied; Documents\WolfOSP stays. The installer isn't signed, so Windows
 may warn before it starts it ("More info", then "Run anyway").
