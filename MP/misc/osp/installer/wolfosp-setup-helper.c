@@ -2560,6 +2560,11 @@ static void Cfg_ReportEntries( const cfg_t *c, int note ) {
 			done[e->cmd] = 1;
 			T_Printf( &t, "\nline %d: ", e->line );
 			Cfg_Show( &t, c, cmd );
+			if ( !note && cmd->drop == 2 ) {
+				// changed, then taken out for the copy's size: only that
+				T_Puts( &t, "\n  -> taken out\n  Set again further down: taken out so that the copy fits in what WolfOSP runs of a config (the last one stays).\n" );
+				continue;
+			}
 			if ( !note ) {
 				T_Puts( &t, "\n  -> " );
 				if ( cmd->drop ) {
@@ -3984,7 +3989,7 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 				s->verbs |= flag;
 				continue;
 			}
-			cmd->drop = 1;
+			cmd->drop = 2;	// (2: for the size, Cfg_ReportEntries)
 		}
 	}
 	addedAt = Cfg_AddedAt( c );	// (after compact's choice: a wait is no setting)
