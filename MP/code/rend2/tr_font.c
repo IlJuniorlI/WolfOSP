@@ -433,12 +433,15 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 	// allocate on the stack first in case we fail
 	if ( FT_New_Memory_Face( ftLibrary, faceData, len, 0, &face ) ) {
 		ri.Printf(PRINT_WARNING, "RE_RegisterFont: FreeType, unable to allocate new face.\n");
+		ri.FS_FreeFile( faceData );
 		return;
 	}
 
 
 	if ( FT_Set_Char_Size( face, pointSize << 6, pointSize << 6, dpi, dpi ) ) {
 		ri.Printf(PRINT_WARNING, "RE_RegisterFont: FreeType, unable to set face char size.\n");
+		FT_Done_Face( face );
+		ri.FS_FreeFile( faceData );
 		return;
 	}
 
@@ -536,6 +539,9 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 
 	registeredFont[registeredFontCount].glyphScale = glyphScale;
 	font->glyphScale = glyphScale;
+	// WolfOSP: the name the search above looks for, as a font from a .dat
+	// has (name holds the last image's now)
+	Com_sprintf( font->name, sizeof( font->name ), "fonts/fontImage_%i.dat", pointSize );
 	Com_Memcpy( &registeredFont[registeredFontCount++], font, sizeof( fontInfo_t ) );
 
 	if ( r_saveFontData->integer ) {
@@ -544,6 +550,8 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 
 	ri.Free( out );
 
+	// the face reads faceData: done with first
+	FT_Done_Face( face );
 	ri.FS_FreeFile( faceData );
 #endif
 }
