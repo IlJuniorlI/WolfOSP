@@ -8,7 +8,8 @@
 # MP/wolfosp-version.mk. Each holds the client, the dedicated server and the
 # renderers (and the DLLs they need on Windows), OSP's osp/ folder from the
 # OSP zip (without its ospstats/: the server has the uploader built in),
-# WolfOSP's server config, start script, README and licence. No RtCW data:
+# WolfOSP's server config, start script, README and licence, and in licences/
+# those of the libraries in it (misc/osp/licences-README.txt). No RtCW data:
 # a main/ for RtCW's pak files, with only the key files of the texture and
 # sound packs every WolfOSP server allows (misc/osp/*.pakkey; make-pakkey.py).
 #
@@ -128,6 +129,50 @@ done
 [ -f "$WORK/osp-zip/osp/stopwatch-pub-server.cfg" ] || \
 	echo "make-release: warning: $1 has no osp/stopwatch-pub-server.cfg, which wolfosp-server.cfg runs" >&2
 
+# --- the libraries' licences: misc/osp/licences-README.txt (licences/README.txt
+# in the packages) names each library and its file there, from its folder in
+# code/. It must name the version of each library code/ holds.
+named() {	# named <library> <version>: licences-README.txt names that version
+	[[ $2 =~ ^[0-9]+(\.[0-9]+)+$ ]] || die "found no version of $1 in code/ (got '$2')"
+	# as a whole: zlib 1.4 is not in "zlib 1.41" or "zlib 1.4.1", but in "zlib 1.4."
+	local re="(^|[^[:alnum:]])$1 ${2//./\\.}([^[:alnum:].]|\.([^[:alnum:]]|\$)|\$)"
+	grep -qiE "$re" misc/osp/licences-README.txt || die "misc/osp/licences-README.txt doesn't name $1 $2 (code/ has it)"
+}
+lic() {	# lic <list> <name in licences/> <glob>: the one file the glob matches; a
+	# library folder's version (code/<library>-<version>/) must be named
+	local -n list=$1
+	local m d
+	m=$(compgen -G "$3") && [ "$(wc -l <<< "$m")" -eq 1 ] && [ -f "$m" ] || \
+		die "$3: wanted one file, found $(printf '%s' "$m" | grep -c .)"
+	list+=("$2=$m")
+	d=${m#code/}
+	d=${d%%/*}
+	case $d in
+	*-[0-9]*) named "${d%-*}" "${d##*-}" ;;
+	esac
+}
+LIC_BOTH=()
+lic LIC_BOTH zlib.txt 'code/zlib-*/LICENSE'
+lic LIC_BOTH libjpeg-turbo.txt 'code/libjpeg-turbo-*/README.ijg'
+lic LIC_BOTH libogg.txt 'code/libogg-*/COPYING'
+lic LIC_BOTH libvorbis.txt 'code/libvorbis-*/COPYING'
+lic LIC_BOTH opus.txt 'code/opus-[0-9]*/COPYING'
+lic LIC_BOTH opusfile.txt 'code/opusfile-*/COPYING'
+lic LIC_BOTH freetype.txt 'code/freetype-*/docs/FTL.TXT'
+lic LIC_BOTH freetype-bdf.txt 'code/freetype-*/src/bdf/README'
+lic LIC_BOTH freetype-pcf.txt 'code/freetype-*/src/pcf/README'
+LIC_WIN32=()
+lic LIC_WIN32 sdl.txt code/SDL2/LICENSE.txt
+lic LIC_WIN32 sdl-yuv2rgb.txt code/SDL2/LICENSE-yuv2rgb.txt
+lic LIC_WIN32 openal-soft.txt code/AL/COPYING
+lic LIC_WIN32 openal-soft-bsd.txt code/AL/BSD-3Clause
+lic LIC_WIN32 openal-soft-pffft.txt code/AL/LICENSE-pffft
+lic LIC_WIN32 openal-soft-winpthreads.txt code/AL/COPYING-winpthreads.txt
+lic LIC_WIN32 curl.txt 'code/curl-*/COPYING'
+lic LIC_WIN32 curl-inet.txt 'code/curl-*/COPYING-inet.txt'
+named SDL "$(sed -n 's/^#define SDL_\(MAJOR_VERSION\|MINOR_VERSION\|PATCHLEVEL\) *\([0-9]*\).*/\2/p' code/SDL2/include/SDL_version.h | paste -sd.)"
+named "OpenAL Soft" "$(grep -aoE 'ALSOFT [0-9]+\.[0-9]+\.[0-9]+' code/libs/win32/OpenAL32.dll | head -1 | cut -d' ' -f2)"
+
 # --- the builds: from scratch, without the git suffix
 # The Makefile takes any variable from the environment (CFLAGS, CC, ARCH,
 # PLATFORM, VERSION, USE_*, BUILD_* and the rest): the builds get none of it,
@@ -166,9 +211,9 @@ WIN=$WORK/build/release-mingw32-x86
 
 # --- a package: stage DIR, then the zip
 crlf() { sed -i 's/\r*$/\r/' "$@"; }
-stage() {	# stage <dir> <eol: lf|crlf> <osp server module to leave out> <files...>
-	local dir=$1 eol=$2 other=$3 f
-	shift 3
+stage() {	# stage <dir> <eol: lf|crlf> <osp server module to leave out> <licences: both|win32> <files...>
+	local dir=$1 eol=$2 other=$3 lic=$4 f
+	shift 4
 	mkdir -p "$dir"
 	# a main/ for RtCW's pak files, which the zip can't carry
 	mkdir "$dir/main"
@@ -182,15 +227,24 @@ stage() {	# stage <dir> <eol: lf|crlf> <osp server module to leave out> <files..
 	done
 	cp misc/osp/wolfosp-server.cfg "$dir/osp/"
 	cp COPYING.txt "$dir/"
+	mkdir "$dir/licences"
+	cp misc/osp/licences-README.txt "$dir/licences/README.txt"
+	local lics=("${LIC_BOTH[@]}")
+	if [ "$lic" = win32 ]; then
+		lics+=("${LIC_WIN32[@]}")
+	fi
+	for f in "${lics[@]}"; do
+		cp "${f#*=}" "$dir/licences/${f%%=*}"
+	done
 	sed -e "s/@WOLFOSP_VERSION@/$VERSION/g" -e "s/@WOLFOSP_DATE@/$DATE/g" misc/osp/README-WolfOSP.txt > "$dir/README-WolfOSP.txt"
 	if [ "$eol" = crlf ]; then
-		crlf "$dir/README-WolfOSP.txt" "$dir/COPYING.txt" "$dir/osp/wolfosp-server.cfg"
+		crlf "$dir/README-WolfOSP.txt" "$dir/COPYING.txt" "$dir/osp/wolfosp-server.cfg" "$dir"/licences/*
 	fi
 	# WolfOSP's files carry the release date; OSP's keep theirs. Every
 	# folder gets the release date too: osp/ has changed, and unzip dates
 	# a folder the OSP zip has no entry for by the clock. So every build
 	# gives the same zip.
-	for f in "$dir"/* "$dir"/main/* "$dir/osp/wolfosp-server.cfg"; do
+	for f in "$dir"/* "$dir"/main/* "$dir"/licences/* "$dir/osp/wolfosp-server.cfg"; do
 		[ ! -f "$f" ] || touch -d "$DATE 12:00" "$f"
 	done
 	find "$dir" -type d -exec touch -d "$DATE 12:00" {} +
@@ -205,7 +259,7 @@ pack() {	# pack <dir> <zip>
 }
 
 L=$WORK/linux
-stage "$L" lf qagame_mp_x86.dll \
+stage "$L" lf qagame_mp_x86.dll both \
 	"$LIN/WolfOSP.x86" "$LIN/WolfOSPded.x86" "$LIN/renderer_mp_opengl1_i386.so" "$LIN/renderer_mp_rend2_i386.so" \
 	misc/osp/wolfosp-server.sh
 chmod 755 "$L/WolfOSP.x86" "$L/WolfOSPded.x86" "$L/wolfosp-server.sh"
@@ -213,7 +267,7 @@ chmod 755 "$L/WolfOSP.x86" "$L/WolfOSPded.x86" "$L/wolfosp-server.sh"
 strip -p "$L/WolfOSP.x86" "$L/WolfOSPded.x86" "$L/renderer_mp_opengl1_i386.so" "$L/renderer_mp_rend2_i386.so"
 
 W=$WORK/win32
-stage "$W" crlf qagame.mp.i386.so \
+stage "$W" crlf qagame.mp.i386.so win32 \
 	"$WIN/WolfOSP.x86.exe" "$WIN/WolfOSPded.x86.exe" "$WIN/renderer_mp_opengl1_x86.dll" "$WIN/renderer_mp_rend2_x86.dll" \
 	"$WIN/SDL2.dll" "$WIN/OpenAL32.dll" misc/osp/wolfosp-server.bat
 # Stripped, keeping the release date. Not only for size: SDL 2.0.18's

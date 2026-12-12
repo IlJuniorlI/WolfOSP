@@ -29,6 +29,7 @@ Source: https://github.com/IlJuniorlI/WolfOSP
     wolfosp-server.sh / .bat        start a dedicated server
     README-WolfOSP.txt              this file
     COPYING.txt                     the licence
+    licences/                       the licences of the libraries in it
 
 There is no RtCW game data in it.
 

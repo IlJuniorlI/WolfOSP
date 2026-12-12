@@ -7,7 +7,9 @@ what iortcw had. Each library below was built from its release source with
 Debian 11's toolchain (GCC 10.2, MinGW-w64 8.0 with GCC 10.2 and the win32
 thread model, binutils 2.35), on 2026-12-12, except OpenAL32.dll (its
 section says why and with what). Their licences are in the matching source
-or header folder of code/.
+or header folder of code/; the release zips carry them in licences/, with
+misc/osp/licences-README.txt, which must name each library's version
+(make-release.sh checks).
 
 
 win32/libcurl.a: curl 8.24.0, static, Schannel
