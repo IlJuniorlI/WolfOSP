@@ -2615,7 +2615,7 @@ static int CreatedBefore( const cfg_t *c, int idx, const char *name ) {
 		if ( ( IsSetCommand( cmd->tok[0] ) && cmd->ntok >= 3 ) || ( StrCaseEq( cmd->tok[0], "toggle" ) && cmd->ntok != 3 ) ) {
 			return 1;
 		}
-		if ( StrCaseEq( cmd->tok[0], "unset" ) ) {
+		if ( StrCaseEq( cmd->tok[0], "unset" ) && cmd->ntok == 2 ) {
 			return 0;
 		}
 	}
@@ -2694,7 +2694,9 @@ static void Cfg_CollectSets( const cfg_t *c ) {
 		if ( cmd->drop ) {
 			continue;
 		}
-		if ( ( StrCaseEq( w, "reset" ) || StrCaseEq( w, "unset" ) || StrCaseEq( w, "vstr" ) ) && cmd->ntok >= 2 ) {
+		// (each with one word after it, or it does nothing: Cvar_Reset_f,
+		// Cvar_Unset_f, Cmd_Vstr_f)
+		if ( ( StrCaseEq( w, "reset" ) || StrCaseEq( w, "unset" ) || StrCaseEq( w, "vstr" ) ) && cmd->ntok == 2 ) {
 			s = FindSet( cmd->tok[1] );
 			if ( !s || !s->exists ) {
 				continue;	// (no such cvar yet: nothing happens)
@@ -3234,7 +3236,7 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 		} else if ( StrCaseEq( w, "error" ) || StrCaseEq( w, "crash" ) || StrCaseEq( w, "freeze" ) ) {
 			Cfg_Change( c, cmd, NULL, "It would stop the game at its start when WolfOSP is started with developer on, which is when it has %s (common.c Com_Init); otherwise it is an unknown command.", w );
 			cmd->drop = 1;
-		} else if ( ( StrCaseEq( w, "exec" ) || StrCaseEq( w, "execq" ) ) && cmd->ntok >= 2 ) {
+		} else if ( ( StrCaseEq( w, "exec" ) || StrCaseEq( w, "execq" ) ) && cmd->ntok == 2 ) {
 			Cfg_Note( c, cmd, "Copy %s into Documents\\WolfOSP\\osp too, where WolfOSP looks first (files.c), or its settings are missing.", cmd->tok[1] );
 		} else if ( StrCaseEq( w, "toggle" ) && cmd->ntok >= 2 && cmd->ntok != 3 &&
 			    ( StrCaseEq( cmd->tok[1], "dedicated" ) || StrCaseEq( cmd->tok[1], "com_gamename" ) ||
@@ -3264,7 +3266,7 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 				waitedLong = 1;
 			}
 			waits += frames > 0;
-		} else if ( StrCaseEq( w, "vstr" ) && cmd->ntok >= 2 ) {
+		} else if ( StrCaseEq( w, "vstr" ) && cmd->ntok == 2 ) {
 			Cfg_Note( c, cmd, "Runs what %s holds as commands when the config is read (cmd.c Cmd_Vstr_f): this setup doesn't check those.", cmd->tok[1] );
 		} else {
 			// settings that do harm, whether with set or without: a bare
