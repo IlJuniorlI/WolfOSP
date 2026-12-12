@@ -1733,6 +1733,10 @@ static int Fetch_Begin( void *ctx, int status, int64_t length, int64_t rangeStar
 static int Fetch_Data( void *ctx, const unsigned char *buf, size_t len ) {
 	fetch_t *f = ctx;
 
+	if ( f->done + (int64_t)len > f->total ) {
+		snprintf( f->err, sizeof( f->err ), "the site sent more than the %lld bytes it said", (long long)f->total );
+		return -1;
+	}
 	if ( fwrite( buf, 1, len, f->out ) != len ) {
 		return -1;
 	}
@@ -1748,8 +1752,8 @@ static int Cmd_Fetch( const char *url, const char *key, const char *dest ) {
 	fetch_t f;
 	http_t h = { Fetch_Begin, Fetch_Data, &f };
 	char err[512], *part, *destDir;
-	int tries = 0;
-	int64_t before;
+	int tries = 0, attempts = 0;
+	int64_t best = 0;
 
 	memset( &f, 0, sizeof( f ) );
 	f.name = BaseName( dest );
@@ -1776,30 +1780,36 @@ static int Cmd_Fetch( const char *url, const char *key, const char *dest ) {
 	}
 	Say( "  %s\n", f.name );
 	for ( ;; ) {
-		before = f.done;
 		err[0] = f.err[0] = 0;
-		if ( !Http_Request( url, f.done, 0, &h, err, sizeof( err ) ) && f.total > 0 && f.done == f.total ) {
+		Http_Request( url, f.done, 0, &h, err, sizeof( err ) );
+		// all of it came (though the connection may have failed after the
+		// last byte): the check below says whether it is right
+		if ( !f.err[0] && f.total > 0 && f.done == f.total ) {
 			break;
 		}
-		if ( f.err[0] || ( !err[0] && f.done != f.total ) ) {
-			// written above, or a body that ended short without an error
-			if ( !f.err[0] ) {
-				snprintf( err, sizeof( err ), "the download ended after %lld of %lld bytes", (long long)f.done, (long long)f.total );
-			}
+		if ( !f.err[0] && !err[0] ) {
+			// a body that ended short without an error
+			snprintf( err, sizeof( err ), "the download ended after %lld of %lld bytes", (long long)f.done, (long long)f.total );
+		}
+		// a try that got no further than the furthest so far counts (a
+		// server that doesn't resume starts from 0 each time), and there
+		// are 20 at most
+		if ( f.done > best ) {
+			best = f.done;
+			tries = 0;
+		} else {
+			tries++;
 		}
 		// a server error or a full disk is not tried again; a connection
 		// that broke off is, from where it stopped
 		if ( f.err[0] || !strncmp( err, "the server answered", 19 ) || !strncmp( err, "the file could not", 18 ) ||
-		     strstr( err, "not an https" ) || ( f.done == before && ++tries >= 3 ) ) {
+		     strstr( err, "not an https" ) || tries >= 3 || ++attempts >= 20 ) {
 			Say( "  %s: %s\n", f.name, f.err[0] ? f.err : err );
 			if ( f.out ) {
 				fclose( f.out );
 			}
 			U_Remove( part );
 			return 2;
-		}
-		if ( f.done > before ) {
-			tries = 0;
 		}
 		Say( "  %s: %s; trying again\n", f.name, err );
 #ifdef _WIN32
