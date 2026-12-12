@@ -216,11 +216,12 @@ W=$WORK/win32
 stage "$W" crlf qagame.mp.i386.so \
 	"$WIN/WolfOSP.x86.exe" "$WIN/WolfOSPded.x86.exe" "$WIN/renderer_mp_opengl1_x86.dll" "$WIN/renderer_mp_rend2_x86.dll" \
 	"$WIN/SDL2.dll" "$WIN/OpenAL32.dll" misc/osp/wolfosp-server.bat
-# Stripped, keeping the release date. Not only for size: the client links
-# code/libs/win32/libSDL2main.a, whose DWARF 5 debug sections an older MinGW
-# ld (2.35, Debian 11's) puts first in the exe, at address 0, and Windows
-# won't run that exe ("This app can't run on your PC"). SDL2.dll and
-# OpenAL32.dll ship as the repository has them.
+# Stripped, keeping the release date. Not only for size: SDL 2.0.18's
+# libSDL2main.a carried DWARF 5 debug sections, which an older MinGW ld
+# (2.35, Debian 11's) put first in the exe, at address 0, and Windows wouldn't
+# run that exe ("This app can't run on your PC"); code/libs/win32's own build
+# (SDL 2.32.10) has none, but a library with such sections may come back.
+# SDL2.dll and OpenAL32.dll ship as the repository has them.
 i686-w64-mingw32-strip -p "$W/WolfOSP.x86.exe" "$W/WolfOSPded.x86.exe" "$W/renderer_mp_opengl1_x86.dll" "$W/renderer_mp_rend2_x86.dll"
 
 echo "packages:"
