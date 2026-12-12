@@ -1359,10 +1359,36 @@ static void ParseContentRange( const char *s, int64_t *start, int64_t *total ) {
 #define WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3 0x00002000
 #endif
 
+// why the secure connection failed: a request that fails with 12175
+// (ERROR_WINHTTP_SECURE_FAILURE) gives it only through a status callback
+static DWORD secureFailure;
+// after a handshake that failed with TLS 1.3 on, the next try has it off
+static int tls12Only;
+
+static void CALLBACK Http_Status( HINTERNET handle, DWORD_PTR ctx, DWORD status, LPVOID info, DWORD infoLen ) {
+	(void)handle;
+	(void)ctx;
+	if ( status == WINHTTP_CALLBACK_STATUS_SECURE_FAILURE && info && infoLen >= sizeof( DWORD ) ) {
+		secureFailure = *(const DWORD *)info;
+	}
+}
+
 static void WinHttpError( const char *what, char *err, size_t errSize ) {
 	DWORD e = GetLastError();
 	const char *why;
 
+	if ( e == 12175 && ( secureFailure & 0x7fffffff ) ) {
+		snprintf( err, errSize, "%s: %s (WinHTTP error 12175, %#lx)", what,
+			secureFailure & WINHTTP_CALLBACK_STATUS_FLAG_CERT_DATE_INVALID ?
+				"the server's certificate is not valid at this PC's date: is the PC's clock right?" :
+			secureFailure & WINHTTP_CALLBACK_STATUS_FLAG_INVALID_CA ?
+				"Windows doesn't trust the server's certificate (Windows may lack the root certificate, or an antivirus or proxy that looks into secure connections is in the way)" :
+			secureFailure & WINHTTP_CALLBACK_STATUS_FLAG_CERT_REV_FAILED ?
+				"Windows couldn't check whether the server's certificate was revoked (is a firewall in the way?)" :
+				"the server's certificate was not accepted",
+			(unsigned long)secureFailure );
+		return;
+	}
 	switch ( e ) {
 	case 12002: why = "the server didn't answer in time"; break;
 	case 12007: why = "the server's name could not be looked up: is this PC on the internet?"; break;
@@ -1411,6 +1437,8 @@ static int Http_Request( const char *url, int64_t from, int head, http_t *h, cha
 	}
 	memcpy( host, uc.lpszHostName, uc.dwHostNameLength * sizeof( wchar_t ) );
 	host[uc.dwHostNameLength] = 0;
+again:
+	secureFailure = 0;
 
 	// the system's proxy settings (Windows 8.1 and later), else WinHTTP's own
 	session = WinHttpOpen( L"WolfOSP-setup", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0 );
@@ -1423,7 +1451,7 @@ static int Http_Request( const char *url, int64_t from, int head, http_t *h, cha
 	}
 	// TLS 1.2 and 1.3 (Windows 7 offers only TLS 1.0 unless asked); a
 	// Windows that doesn't know 1.3 refuses the pair
-	protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+	protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | ( tls12Only ? 0 : WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3 );
 	if ( !WinHttpSetOption( session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof( protocols ) ) ) {
 		protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
 		WinHttpSetOption( session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof( protocols ) );
@@ -1442,12 +1470,25 @@ static int Http_Request( const char *url, int64_t from, int head, http_t *h, cha
 		WinHttpError( "no request", err, errSize );
 		goto done;
 	}
+	WinHttpSetStatusCallback( request, Http_Status, WINHTTP_CALLBACK_FLAG_SECURE_FAILURE, 0 );
 	range[0] = 0;
 	if ( from > 0 ) {
 		swprintf( range, ARRAY_LEN( range ), L"Range: bytes=%lld-", (long long)from );
 	}
 	if ( !WinHttpSendRequest( request, range[0] ? range : WINHTTP_NO_ADDITIONAL_HEADERS, range[0] ? (DWORD)-1L : 0,
 		WINHTTP_NO_REQUEST_DATA, 0, 0, 0 ) || !WinHttpReceiveResponse( request, NULL ) ) {
+		// a handshake that failed with TLS 1.3 on, not over the
+		// certificate: once more with TLS 1.2 alone (a middlebox that
+		// doesn't know 1.3)
+		if ( GetLastError() == 12175 && !tls12Only && ( protocols & WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3 ) &&
+		     !( secureFailure & 0x7fffffff ) ) {
+			tls12Only = 1;
+			WinHttpCloseHandle( request );
+			WinHttpCloseHandle( connect );
+			WinHttpCloseHandle( session );
+			request = connect = session = NULL;
+			goto again;
+		}
 		WinHttpError( "the download failed", err, errSize );
 		goto done;
 	}
