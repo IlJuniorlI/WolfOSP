@@ -4011,6 +4011,10 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 		for ( ; ci < c->ncmd && c->cmd[ci].core0 < lend; ci++ ) {
 			ccmd_t *cmd = &c->cmd[ci];
 			int before = cmd->core0 - cmd->start;	// spaces before its words (all that can be there: */ ends a command)
+			// cut there: the character after it is one WolfOSP loses (the
+			// quote closing a piece cut inside it, Cmd_CfgCheck), which goes
+			// with it when it is taken out or changed
+			int cut = cmd->end - cmd->start == CFG_MAX_CMD && cmd->end < c->len && c->s[cmd->end] != '\n' && c->s[cmd->end] != '\r';
 
 			hasCmd = 1;
 			if ( !cmd->drop && !cmd->replace && !cmd->unclosedQuote ) {
@@ -4031,7 +4035,14 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 				from = cmd->end < c->len ? cmd->end + 1 : c->len;
 			} else if ( cmd->drop ) {
 				// with the ; after it (a comment after it stays)
-				from = cmd->end < lend && c->s[cmd->end] == ';' ? cmd->end + 1 : cmd->core1;
+				from = cut || ( cmd->end < lend && c->s[cmd->end] == ';' ) ? cmd->end + 1 : cmd->core1;
+			} else if ( cmd->replace && cut ) {
+				// (what follows the lost character is a command of its own)
+				T_Puts( &t, cmd->replace );
+				from = cmd->end + 1;
+				if ( from < lend && c->s[from] != ';' ) {
+					T_Puts( &t, ";" );
+				}
 			} else if ( cmd->replace ) {
 				T_Puts( &t, cmd->replace );
 				from = cmd->core1;
