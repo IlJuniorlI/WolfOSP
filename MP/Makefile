@@ -296,7 +296,7 @@ CGDIR=$(MOUNT_DIR)/cgame
 BLIBDIR=$(MOUNT_DIR)/botlib
 NDIR=$(MOUNT_DIR)/null
 UIDIR=$(MOUNT_DIR)/ui
-JPDIR=$(MOUNT_DIR)/jpeg-8c
+JPDIR=$(MOUNT_DIR)/libjpeg-turbo-3.2.1/src
 OGGDIR=$(MOUNT_DIR)/libogg-1.3.3
 VORBISDIR=$(MOUNT_DIR)/libvorbis-1.3.6
 OPUSDIR=$(MOUNT_DIR)/opus-1.2.1
@@ -2030,50 +2030,105 @@ ifneq ($(USE_INTERNAL_JPEG),0)
   JPGOBJ = \
     $(B)/renderer/jaricom.o \
     $(B)/renderer/jcapimin.o \
-    $(B)/renderer/jcapistd.o \
+    $(B)/renderer/jcapistd-12.o \
+    $(B)/renderer/jcapistd-16.o \
+    $(B)/renderer/jcapistd-8.o \
     $(B)/renderer/jcarith.o \
-    $(B)/renderer/jccoefct.o  \
-    $(B)/renderer/jccolor.o \
-    $(B)/renderer/jcdctmgr.o \
-    $(B)/renderer/jchuff.o   \
+    $(B)/renderer/jccoefct-12.o \
+    $(B)/renderer/jccoefct-8.o \
+    $(B)/renderer/jccolor-12.o \
+    $(B)/renderer/jccolor-16.o \
+    $(B)/renderer/jccolor-8.o \
+    $(B)/renderer/jcdctmgr-12.o \
+    $(B)/renderer/jcdctmgr-8.o \
+    $(B)/renderer/jcdiffct-12.o \
+    $(B)/renderer/jcdiffct-16.o \
+    $(B)/renderer/jcdiffct-8.o \
+    $(B)/renderer/jchuff.o \
+    $(B)/renderer/jcicc.o \
     $(B)/renderer/jcinit.o \
-    $(B)/renderer/jcmainct.o \
+    $(B)/renderer/jclhuff.o \
+    $(B)/renderer/jclossls-12.o \
+    $(B)/renderer/jclossls-16.o \
+    $(B)/renderer/jclossls-8.o \
+    $(B)/renderer/jcmainct-12.o \
+    $(B)/renderer/jcmainct-16.o \
+    $(B)/renderer/jcmainct-8.o \
     $(B)/renderer/jcmarker.o \
     $(B)/renderer/jcmaster.o \
     $(B)/renderer/jcomapi.o \
     $(B)/renderer/jcparam.o \
-    $(B)/renderer/jcprepct.o \
-    $(B)/renderer/jcsample.o \
+    $(B)/renderer/jcphuff.o \
+    $(B)/renderer/jcprepct-12.o \
+    $(B)/renderer/jcprepct-16.o \
+    $(B)/renderer/jcprepct-8.o \
+    $(B)/renderer/jcsample-12.o \
+    $(B)/renderer/jcsample-16.o \
+    $(B)/renderer/jcsample-8.o \
     $(B)/renderer/jctrans.o \
     $(B)/renderer/jdapimin.o \
-    $(B)/renderer/jdapistd.o \
+    $(B)/renderer/jdapistd-12.o \
+    $(B)/renderer/jdapistd-16.o \
+    $(B)/renderer/jdapistd-8.o \
     $(B)/renderer/jdarith.o \
     $(B)/renderer/jdatadst.o \
     $(B)/renderer/jdatasrc.o \
-    $(B)/renderer/jdcoefct.o \
-    $(B)/renderer/jdcolor.o \
-    $(B)/renderer/jddctmgr.o \
+    $(B)/renderer/jdcoefct-12.o \
+    $(B)/renderer/jdcoefct-8.o \
+    $(B)/renderer/jdcolor-12.o \
+    $(B)/renderer/jdcolor-16.o \
+    $(B)/renderer/jdcolor-8.o \
+    $(B)/renderer/jddctmgr-12.o \
+    $(B)/renderer/jddctmgr-8.o \
+    $(B)/renderer/jddiffct-12.o \
+    $(B)/renderer/jddiffct-16.o \
+    $(B)/renderer/jddiffct-8.o \
     $(B)/renderer/jdhuff.o \
+    $(B)/renderer/jdicc.o \
     $(B)/renderer/jdinput.o \
-    $(B)/renderer/jdmainct.o \
+    $(B)/renderer/jdlhuff.o \
+    $(B)/renderer/jdlossls-12.o \
+    $(B)/renderer/jdlossls-16.o \
+    $(B)/renderer/jdlossls-8.o \
+    $(B)/renderer/jdmainct-12.o \
+    $(B)/renderer/jdmainct-16.o \
+    $(B)/renderer/jdmainct-8.o \
     $(B)/renderer/jdmarker.o \
     $(B)/renderer/jdmaster.o \
-    $(B)/renderer/jdmerge.o \
-    $(B)/renderer/jdpostct.o \
-    $(B)/renderer/jdsample.o \
+    $(B)/renderer/jdmerge-12.o \
+    $(B)/renderer/jdmerge-8.o \
+    $(B)/renderer/jdphuff.o \
+    $(B)/renderer/jdpostct-12.o \
+    $(B)/renderer/jdpostct-16.o \
+    $(B)/renderer/jdpostct-8.o \
+    $(B)/renderer/jdsample-12.o \
+    $(B)/renderer/jdsample-16.o \
+    $(B)/renderer/jdsample-8.o \
     $(B)/renderer/jdtrans.o \
     $(B)/renderer/jerror.o \
     $(B)/renderer/jfdctflt.o \
-    $(B)/renderer/jfdctfst.o \
-    $(B)/renderer/jfdctint.o \
-    $(B)/renderer/jidctflt.o \
-    $(B)/renderer/jidctfst.o \
-    $(B)/renderer/jidctint.o \
+    $(B)/renderer/jfdctfst-12.o \
+    $(B)/renderer/jfdctfst-8.o \
+    $(B)/renderer/jfdctint-12.o \
+    $(B)/renderer/jfdctint-8.o \
+    $(B)/renderer/jidctflt-12.o \
+    $(B)/renderer/jidctflt-8.o \
+    $(B)/renderer/jidctfst-12.o \
+    $(B)/renderer/jidctfst-8.o \
+    $(B)/renderer/jidctint-12.o \
+    $(B)/renderer/jidctint-8.o \
+    $(B)/renderer/jidctred-12.o \
+    $(B)/renderer/jidctred-8.o \
     $(B)/renderer/jmemmgr.o \
     $(B)/renderer/jmemnobs.o \
-    $(B)/renderer/jquant1.o \
-    $(B)/renderer/jquant2.o \
-    $(B)/renderer/jutils.o
+    $(B)/renderer/jpeg_nbits.o \
+    $(B)/renderer/jquant1-12.o \
+    $(B)/renderer/jquant1-8.o \
+    $(B)/renderer/jquant2-12.o \
+    $(B)/renderer/jquant2-8.o \
+    $(B)/renderer/jutils-12.o \
+    $(B)/renderer/jutils-16.o \
+    $(B)/renderer/jutils-8.o
 endif
 
 ifeq ($(USE_FREETYPE),1)
@@ -2798,6 +2853,11 @@ $(B)/renderer/%.o: $(SDLDIR)/%.c
 	$(DO_REF_CC)
 
 $(B)/renderer/%.o: $(JPDIR)/%.c
+	$(DO_REF_CC)
+
+# libjpeg-turbo builds its 8-, 12- and 16-bit code from the same files,
+# through the small files in wrapper/
+$(B)/renderer/%.o: $(JPDIR)/wrapper/%.c
 	$(DO_REF_CC)
 
 $(B)/renderer/%.o: $(RDIR)/%.c
