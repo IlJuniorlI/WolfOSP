@@ -3004,6 +3004,20 @@ static const char *SetValue( const char *name ) {
 }
 
 // a setting changed to VALUE: its last command rewritten, or one added
+// a name a seta can be written with, bare, and that names what it did:
+// no space (bytes above 127 are, to the engine), quote, ; or comment, and
+// nothing cvar.c Cvar_ValidateString refuses (a \)
+static int PlainName( const char *name ) {
+	const char *p;
+
+	for ( p = name; *p; p++ ) {
+		if ( IsSpace( *p ) || *p == '"' || *p == ';' || *p == '\\' || ( p[0] == '/' && ( p[1] == '/' || p[1] == '*' ) ) ) {
+			return 0;
+		}
+	}
+	return *name != 0;
+}
+
 static void Cfg_SetTo( cfg_t *c, const char *name, const char *value, const char *why, ... ) {
 	va_list ap;
 	char buf[2048], *line;
@@ -3567,6 +3581,9 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 
 		if ( cmd->drop || !( name = SettingOf( c, i, &from, &lost ) ) || !lost ) {
 			continue;
+		}
+		if ( !PlainName( name ) ) {
+			continue;	// (no seta could name it as it is: it does nothing, as before)
 		}
 		value = JoinFrom( cmd, from );
 		line = Fmt( "seta %s \"%s\"", name, value );
