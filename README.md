@@ -288,7 +288,7 @@ The defaults for these variables differ depending on the target platform.
 
 On a server above sv_fps 20, set:
 
-	com_maxfps 125      // applies after a restart
+	com_maxfps 125      // applies after a restart, also when set by OSP's /forcefps
 	cl_maxpackets 125   // 25 to 125
 	snaps 125
 	rate 90000          // or more; servers take up to 250000

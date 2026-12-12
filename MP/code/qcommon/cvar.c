@@ -690,6 +690,14 @@ void Cvar_SetSafe( const char *var_name, const char *value )
 				"modify \"%s\"", var_name );
 		return;
 	}
+
+	// WolfOSP: a new frame rate cap applies after a restart, as from the
+	// console, also when a game module sets it (OSP's forcefps command set
+	// it at once)
+	if ( !Q_stricmp( var_name, "com_maxfps" ) ) {
+		Cvar_Set2( var_name, value, qfalse );
+		return;
+	}
 	Cvar_Set( var_name, value );
 }
 

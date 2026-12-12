@@ -105,8 +105,8 @@ have faint green and purple patches after the upgrade, type
 Start WolfOSP.x86 (Linux) or WolfOSP.x86.exe (Windows). The README.md
 of the source tells the settings for fast servers: on a server above
 sv_fps 20 set cl_maxpackets 125 and com_maxfps 125, which applies when you
-start the game again (new installs start with both, snaps 40 and rate
-90000).
+start the game again, also when set with OSP's /forcefps (new installs
+start with both, snaps 40 and rate 90000).
 
 If the game found no older config (2.), you get RtCW's own keys and these
 for OSP:
