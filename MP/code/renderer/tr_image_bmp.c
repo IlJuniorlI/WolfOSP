@@ -133,7 +133,7 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 
 	buf_p = buffer.b + bmpHeader.bitmapDataOffset;
 
-	if ( bmpHeader.id[0] != 'B' && bmpHeader.id[1] != 'M' ) 
+	if ( bmpHeader.id[0] != 'B' || bmpHeader.id[1] != 'M' )	// WolfOSP: not &&, which let "BX" in
 	{
 		ri.Error( ERR_DROP, "LoadBMP: only Windows-style BMP files supported (%s)", name );
 	}
@@ -162,17 +162,24 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 			break;
 	}
 
-	columns = bmpHeader.width;
-	rows = bmpHeader.height;
-	topDown = rows < 0;
-	if ( rows < 0 )
-		rows = -rows;
-	numPixels = columns * rows;
-
-	if(columns <= 0 || !rows || numPixels > 0x1FFFFFFF // 4*1FFFFFFF == 0x7FFFFFFC < 0x7FFFFFFF
-	    || ((numPixels * 4) / columns) / 4 != rows)
+	// WolfOSP: in 64 bits: -rows of a height of -0x80000000, and columns *
+	// rows, overflowed an int (the size check still refused them)
 	{
-	  ri.Error (ERR_DROP, "LoadBMP: %s has an invalid image size", name);
+		int64_t w = (int)bmpHeader.width;
+		int64_t h = (int)bmpHeader.height;
+
+		topDown = h < 0;
+		if ( h < 0 )
+			h = -h;
+
+		if ( w <= 0 || !h || w * h > 0x1FFFFFFF )	// 4*1FFFFFFF == 0x7FFFFFFC < 0x7FFFFFFF
+		{
+		  ri.Error (ERR_DROP, "LoadBMP: %s has an invalid image size", name);
+		}
+
+		columns = w;
+		rows = h;
+		numPixels = w * h;
 	}
 	// WolfOSP: against what is left of the file, in 64 bits: buf_p + the
 	// size could wrap round, and numPixels * 32 overflow
