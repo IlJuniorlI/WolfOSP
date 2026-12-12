@@ -103,6 +103,8 @@ static int registeredFontCount = 0;
 static fontInfo_t registeredFont[MAX_FONTS];
 
 #ifdef BUILD_FREETYPE
+static int glyphsTooBig;	// WolfOSP: glyphs R_RenderGlyph left out
+
 void R_GetGlyphInfo( FT_GlyphSlot glyph, int *left, int *right, int *width, int *top, int *bottom, int *height, int *pitch ) {
 	*left  = _FLOOR( glyph->metrics.horiBearingX );
 	*right = _CEIL( glyph->metrics.horiBearingX + glyph->metrics.width );
@@ -120,6 +122,17 @@ FT_Bitmap *R_RenderGlyph( FT_GlyphSlot glyph, glyphInfo_t* glyphOut ) {
 	int left, right, width, top, bottom, height, pitch, size;
 
 	R_GetGlyphInfo( glyph, &left, &right, &width, &top, &bottom, &height, &pitch );
+
+	// WolfOSP: not one bigger than a font image (256x256 pixels, with a
+	// pixel between glyphs, RE_ConstructGlyphInfo): it could never be put in
+	// one, and RE_RegisterFont made empty images until there were too many
+	// (ERR_DROP), or, for one wider than the image, wrote over the next rows
+	// of glyphs, and past the image's buffer near its bottom. A .ttf from a
+	// pk3 can have one at any size, and ask for a bitmap of any size here.
+	if ( width < 0 || height < 0 || pitch + 1 >= 255 || height + 1 >= 255 ) {
+		glyphsTooBig++;
+		return NULL;
+	}
 
 	if ( glyph->format == ft_glyph_format_outline ) {
 		size   = pitch * height;
@@ -353,6 +366,7 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 	float max;
 	float dpi = 72;
 	float glyphScale;
+	int renderSize;
 #endif
 	void *faceData;
 	int i, len;
@@ -365,6 +379,12 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 
 	if ( pointSize <= 0 ) {
 		pointSize = 12;
+	}
+	// WolfOSP: no more than 7 digits, or "fonts/fontImage_194_10000000.tga"
+	// was cut off in a glyph's 32-byte shaderName: its text is drawn the same
+	// from 256 points on (see renderSize)
+	if ( pointSize > 9999999 ) {
+		pointSize = 9999999;
 	}
 
 	R_IssuePendingRenderCommands();
@@ -438,7 +458,13 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 	}
 
 
-	if ( FT_Set_Char_Size( face, pointSize << 6, pointSize << 6, dpi, dpi ) ) {
+	// WolfOSP: made at no more than 256 points: a font image is 256 pixels,
+	// 256 points at 72 dpi, glyphs of a bigger size would not fit
+	// (R_RenderGlyph), and the text is drawn at the same size at any point
+	// size (glyphScale). The font keeps the size asked for in its name.
+	renderSize = pointSize > 256 ? 256 : pointSize;
+
+	if ( FT_Set_Char_Size( face, renderSize << 6, renderSize << 6, dpi, dpi ) ) {
 		ri.Printf(PRINT_WARNING, "RE_RegisterFont: FreeType, unable to set face char size.\n");
 		FT_Done_Face( face );
 		ri.FS_FreeFile( faceData );
@@ -468,6 +494,7 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 	i = GLYPH_START;
 	lastStart = i;
 	imageNumber = 0;
+	glyphsTooBig = 0;	// counted in this pass
 
 	while ( i <= GLYPH_END + 1 ) {
 
@@ -531,11 +558,16 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 		}
 	}
 
+	if ( glyphsTooBig ) {
+		ri.Printf( PRINT_WARNING, "WARNING: RE_RegisterFont: %s at %i points: %i glyphs left out, too big for a font image\n",
+			fontName, renderSize, glyphsTooBig );
+	}
+
 	// change the scale to be relative to 1 based on 72 dpi ( so dpi of 144 means a scale of .5 )
 	glyphScale = 72.0f / dpi;
 
 	// we also need to adjust the scale based on point size relative to 48 points as the ui scaling is based on a 48 point font
-	glyphScale *= 48.0f / pointSize;
+	glyphScale *= 48.0f / renderSize;
 
 	registeredFont[registeredFontCount].glyphScale = glyphScale;
 	font->glyphScale = glyphScale;
