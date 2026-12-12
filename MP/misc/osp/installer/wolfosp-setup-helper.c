@@ -946,38 +946,34 @@ static int Cmd_Retail( const char *reportPath, const char *dir ) {
 		}
 	}
 	if ( fatal ) {
-		Report( "\nWolfOSP can't start without " );
-		if ( st[0].state != PAK_OK ) {
-			Report( "RtCW's pak0.pk3%s", st[1].state == PAK_MISSING || st[2].state == PAK_MISSING || st[3].state == PAK_MISSING ||
-				st[4].state == PAK_MISSING || st[5].state == PAK_MISSING || st[6].state == PAK_MISSING ? " and " : "" );
+		int n = 0;
+
+		// the ones that made it fatal: pak0 not 1.41's, an mp_pak missing
+		// or unreadable
+		Report( "\nWolfOSP can't start without good copies of RtCW's " );
+		for ( i = 0; i < ARRAY_LEN( retailPaks ); i++ ) {
+			if ( retailPaks[i].need <= NEED && st[i].state != PAK_OK &&
+			     ( st[i].state != PAK_OTHER || retailPaks[i].need == NEED_EXACT ) ) {
+				Report( "%s%s", n++ ? ", " : "", retailPaks[i].name );
+			}
 		}
-		ListNames( &names, st, PAK_MISSING, NEED, NEED );
-		if ( names.len ) {
-			Report( "%s", names.s );
-		}
-		T_Free( &names );
 		Report( ".\n" );
 	} else {
+		int n = 0;
+
 		for ( i = 0; i < ARRAY_LEN( retailPaks ); i++ ) {
-			if ( retailPaks[i].need == WANT && st[i].state != PAK_OK && retailPaks[i].what ) {
-				if ( !strcmp( retailPaks[i].name, "mp_bin.pk3" ) ) {
-					Report( "\nWithout RtCW 1.41's mp_bin.pk3 WolfOSP plays OSP, but can't join a server that runs RtCW's own game or another mod.\n" );
-				}
+			if ( retailPaks[i].need != WANT || st[i].state == PAK_OK ) {
+				continue;
+			}
+			if ( !strcmp( retailPaks[i].name, "mp_bin.pk3" ) ) {
+				Report( "\nWithout RtCW 1.41's mp_bin.pk3 WolfOSP plays OSP, but can't join a server that runs RtCW's own game or another mod.\n" );
+			} else if ( st[i].state == PAK_MISSING ) {
+				Report( "%s%s", n++ ? ", " : "\nWithout the map paks you can't play their maps (", retailPaks[i].what );
 			}
 		}
-		ListNames( &names, st, PAK_MISSING, WANT, WANT );
-		if ( names.len ) {
-			int n = 0;
-
-			Report( "\nWithout the map paks you can't play their maps (" );
-			for ( i = 0; i < ARRAY_LEN( retailPaks ); i++ ) {
-				if ( retailPaks[i].need == WANT && st[i].state == PAK_MISSING && strncmp( retailPaks[i].name, "mp_bin", 6 ) ) {
-					Report( "%s%s", n++ ? ", " : "", retailPaks[i].what );
-				}
-			}
+		if ( n ) {
 			Report( "), unless a server sends them.\n" );
 		}
-		T_Free( &names );
 	}
 	for ( i = 0; i < ARRAY_LEN( retailPaks ); i++ ) {
 		free( st[i].path );
