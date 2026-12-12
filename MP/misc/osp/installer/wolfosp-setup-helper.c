@@ -2722,6 +2722,34 @@ static const char *SettingOf( const cfg_t *c, int idx, int *from, int *lost ) {
 	return NULL;
 }
 
+// a cvar the game modules (cgame, ui, and the game when the player starts
+// a server) register: they copy its value, and an error ends every game
+// when it is longer than they hold (cvar.c Cvar_Update). Those of OSP's
+// own modules and the RtCW ones it builds on (cg_main.c, ui_main.c,
+// g_main.c cvarTable): cg_, ui_, g_, mp_, server1-16 and a few more; a
+// setting of the player's own, such as a script for vstr, may be longer
+static int IsModuleCvar( const char *name ) {
+	static const char *const others[] = { "headModel", "ai_scriptName", "mod_url", "URL", NULL };
+	int i;
+
+	if ( !Q_strnicmp( name, "cg_", 3 ) || !Q_strnicmp( name, "ui_", 3 ) || !Q_strnicmp( name, "g_", 2 ) || !Q_strnicmp( name, "mp_", 3 ) ) {
+		return 1;
+	}
+	if ( !Q_strnicmp( name, "server", 6 ) && name[6] ) {
+		for ( i = 6; isdigit( (unsigned char)name[i] ); i++ ) {
+		}
+		if ( !name[i] ) {
+			return 1;
+		}
+	}
+	for ( i = 0; others[i]; i++ ) {
+		if ( StrCaseEq( others[i], name ) ) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
 // the longest of a command's words from FROM on
 static size_t LongestFrom( const ccmd_t *cmd, int from ) {
 	size_t most = 0;
@@ -3352,8 +3380,7 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 			Cfg_Change( c, cmd, NULL, "It would set %s at the start, which WolfOSP takes from the config (common.c Com_Init)%s.", cmd->tok[1],
 				StrCaseEq( cmd->tok[1], "dedicated" ) ? ": the game would start as a dedicated server, without a window" : ", and needs its own to find and join servers" );
 			cmd->drop = 1;
-		} else if ( StrCaseEq( w, "toggle" ) && cmd->ntok >= 4 &&
-			    ( !Q_strnicmp( cmd->tok[1], "cg_", 3 ) || !Q_strnicmp( cmd->tok[1], "ui_", 3 ) ) && LongestFrom( cmd, 2 ) > CFG_MAX_VALUE ) {
+		} else if ( StrCaseEq( w, "toggle" ) && cmd->ntok >= 4 && IsModuleCvar( cmd->tok[1] ) && LongestFrom( cmd, 2 ) > CFG_MAX_VALUE ) {
 			Cfg_Change( c, cmd, NULL, "A value longer than the %d characters a game module's setting holds (q_shared.h MAX_CVAR_VALUE_STRING): OSP would leave every game at once with an error (cvar.c Cvar_Update).", CFG_MAX_VALUE );
 			cmd->drop = 1;
 		} else if ( StrCaseEq( w, "wait" ) ) {
@@ -3370,7 +3397,9 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 			if ( frames > 0 && !waits && frames == 1 ) {
 				Cfg_Note( c, cmd, "The lines after it run after autoexec.cfg (cmd.c Cmd_Wait_f, common.c Com_ExecuteCfg): what they set wins over autoexec.cfg's." );
 			} else if ( frames > 0 && !waitedLong ) {
-				Cfg_Note( c, cmd, "The lines after it, and autoexec.cfg, run only once the game is up (cmd.c Cmd_Wait_f, common.c Com_ExecuteCfg): a latched setting among them (r_mode, com_hunkMegs, ...) applies only at the next start." );
+				// (after a wait of one frame autoexec.cfg has run already)
+				Cfg_Note( c, cmd, "The lines after it%s run only once the game is up (cmd.c Cmd_Wait_f, common.c Com_ExecuteCfg): a latched setting among them (r_mode, com_hunkMegs, ...) applies only at the next start.",
+					waits ? "" : ", and autoexec.cfg," );
 				waitedLong = 1;
 			}
 			waits += frames > 0;
@@ -3389,7 +3418,10 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 			}
 			value = JoinFrom( cmd, from );
 			snprintf( without, sizeof( without ), "Without set it does nothing (%s is made only after the config is read, common.c Com_Init); made a seta, ", name );
-			if ( StrCaseEq( name, "dedicated" ) && IntOf( value ) != 0 ) {
+			// (dedicated 0 to 2, made after the config: a value not a number
+			// becomes 0, one between two whole numbers the lower one;
+			// cvar.c Cvar_Validate)
+			if ( StrCaseEq( name, "dedicated" ) && IsANumber( value ) && atof( value ) >= 1 ) {
 				Cfg_Change( c, cmd, NULL, "%s%s.", lost ? without : "",
 					lost ? "the game would start as a dedicated server, without a window" :
 					"The game would start as a dedicated server, without a window (common.c: dedicated is read after the config)" );
@@ -3398,9 +3430,7 @@ static void Cfg_CheckEngine( cfg_t *c, int compress, int hdsound ) {
 				Cfg_Change( c, cmd, NULL, "%s%s", lost ? without : "", lost ? "it would take the place of WolfOSP's own, which it needs to find and join servers." :
 					Fmt( "A config's %s is taken at the start (common.c), and WolfOSP needs its own to find and join servers.", name ) );
 				cmd->drop = 1;
-			} else if ( ( !Q_strnicmp( name, "cg_", 3 ) || !Q_strnicmp( name, "ui_", 3 ) ) && strlen( value ) > CFG_MAX_VALUE ) {
-				// (a cvar of OSP's own modules: cg_ and ui_ ones; others, such
-				// as a script for vstr, may be longer)
+			} else if ( IsModuleCvar( name ) && strlen( value ) > CFG_MAX_VALUE ) {
 				Cfg_Change( c, cmd, NULL, "%s%s than the %d characters a game module's setting holds (q_shared.h MAX_CVAR_VALUE_STRING): OSP would leave every game at once with an error (cvar.c Cvar_Update).",
 					lost ? without : "", lost ? "its value is longer" : "A value longer", CFG_MAX_VALUE );
 				cmd->drop = 1;
