@@ -134,7 +134,7 @@ if len(names) < 300:
     sys.exit('only %d cvars found' % len(names))
 with open(out, 'w', newline='\r\n') as f:
     f.write('# made by make-installer.sh: the cvars of the engine\'s source\n')
-    for n in sorted(names, key=str.lower):
+    for n in sorted(names, key=lambda n: (n.lower(), n)):
         f.write(n + '\n')
 EOF
 [ -f "$MP/../cvars-removed.txt" ] || die "no cvars-removed.txt beside MP/"
