@@ -40,8 +40,9 @@ WolfOSP-@WOLFOSP_VERSION@-win32-setup.exe, installs the same files (2.).
 
 On Windows the installer does what follows for you. It installs WolfOSP
 for your Windows user, without administrator rights, into
-%LOCALAPPDATA%\Programs\WolfOSP unless you choose another folder, with
-shortcuts and an uninstaller (Windows' Apps list). Then it:
+%LOCALAPPDATA%\Programs\WolfOSP unless you choose another folder (a new or
+empty one, or an earlier WolfOSP's: not RtCW's own), with shortcuts and an
+uninstaller (Windows' Apps list). Then it:
 
   - copies RtCW 1.41's pak files from your RtCW into WolfOSP's main
     folder. It finds the Steam and GOG versions and the usual folders of

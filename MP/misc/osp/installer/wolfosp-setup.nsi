@@ -222,20 +222,31 @@ Function .onInit
 FunctionEnd
 
 Function DirLeave
-  ; a folder this user can write to: Program Files needs an administrator
+  ; a folder of its own, or an earlier WolfOSP's: in one with other files
+  ; (RtCW's, iortcw's, a mod's) the setup would replace theirs of the same
+  ; name (SDL2.dll, osp\...), and the uninstaller remove them
+  ${DirState} "$INSTDIR" $0	; 0 empty, 1 not empty, -1 no folder
+  ${If} $0 = 1
+  ${AndIfNot} ${FileExists} "$INSTDIR\WolfOSP.x86.exe"
+    MessageBox MB_ICONEXCLAMATION|MB_OK "$INSTDIR has other files in it (RtCW's, for example). Choose a new or empty folder, or the folder of an earlier WolfOSP: this setup would replace files of the same name there, and its uninstaller would remove them."
+    Abort
+  ${EndIf}
+  ; a folder this user can write to: Program Files needs an administrator.
+  ; One made for the test is removed again (the install makes it)
   ClearErrors
   CreateDirectory "$INSTDIR"
-  FileOpen $0 "$INSTDIR\wolfosp-setup.tmp" w
+  FileOpen $1 "$INSTDIR\wolfosp-setup.tmp" w
   ${If} ${Errors}
+    ${If} $0 = -1
+      RMDir "$INSTDIR"
+    ${EndIf}
     MessageBox MB_ICONEXCLAMATION|MB_OK "This setup can't write to $INSTDIR (it runs without administrator rights). Choose another folder, such as the one it suggests."
     Abort
   ${EndIf}
-  FileClose $0
+  FileClose $1
   Delete "$INSTDIR\wolfosp-setup.tmp"
-  ${If} ${FileExists} "$INSTDIR\Main\pak0.pk3"
-  ${OrIf} ${FileExists} "$INSTDIR\WolfMP.exe"
-    MessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "$INSTDIR holds RtCW. WolfOSP can go there, but is better in a folder of its own: this setup copies the RtCW files it needs.$\r$\n$\r$\nInstall into RtCW's folder all the same?" IDYES +2
-    Abort
+  ${If} $0 = -1
+    RMDir "$INSTDIR"
   ${EndIf}
 FunctionEnd
 
