@@ -3094,6 +3094,25 @@ static void Cfg_SetTo( cfg_t *c, const char *name, const char *value, const char
 		cmd->replace = line;
 		free( s->value );
 		s->value = Dup( value );
+		if ( delayCmd >= 0 && s->cmd > delayCmd ) {
+			// set after the wait that holds the rest back until the game is
+			// up: it starts with what it was at the wait, made VALUE too
+			int wline = Cfg_LineOf( c, c->cmd[delayCmd].core0 ) + 1;
+
+			if ( s->atWait >= 0 ) {
+				cmd = &c->cmd[s->atWait];
+				verb = IsSetCommand( cmd->tok[0] ) ? cmd->tok[0] : "seta";
+				line = Fmt( "%s %s \"%s\"", verb, s->name, value );
+				Cfg_Change( c, cmd, line, "Set again after the wait on line %d, which holds the rest of the file back until the game is up (cmd.c Cmd_Wait_f, common.c Com_Init): WolfOSP starts with this one. %s", wline, buf );
+				free( cmd->replace );
+				cmd->replace = line;
+			} else {
+				s->addAtWait = 1;	// (Cfg_WriteAdded)
+				line = Fmt( "seta %s \"%s\"", s->name, value );
+				Cfg_Change( c, NULL, line, "The file sets it only after the wait on line %d, which holds the rest of the file back until the game is up (cmd.c Cmd_Wait_f, common.c Com_Init): WolfOSP would start without it. %s", wline, buf );
+				free( line );
+			}
+		}
 	} else {
 		line = Fmt( "seta %s \"%s\"", name, value );
 		Cfg_Change( c, NULL, line, "%s", buf );
@@ -3827,8 +3846,8 @@ static int VerbFlag( const ccmd_t *cmd ) {
 // that holds the rest of the file back until the game is up (Cfg_DelayCmd:
 // too late for a latched setting such as r_ext_compressed_textures), back
 // to where no command goes on from the line before (a /* comment over
-// lines); c->nlines when there is none, at the end. Nothing else in the
-// file sets them (Cfg_SetTo)
+// lines); c->nlines when there is none, at the end. Nothing before it in
+// the file sets them (Cfg_SetTo)
 static int Cfg_AddedAt( const cfg_t *c ) {
 	int i = Cfg_DelayCmd( c ), line;
 
@@ -3846,7 +3865,7 @@ static void Cfg_WriteAdded( text_t *out, const char *eol ) {
 	int i;
 
 	for ( i = 0; i < numSets; i++ ) {
-		if ( sets[i].cmd == -2 ) {
+		if ( sets[i].cmd == -2 || sets[i].addAtWait ) {
 			T_Printf( out, "seta %s \"%s\"%s", sets[i].name, sets[i].value, eol );
 		}
 	}
@@ -3935,7 +3954,7 @@ static void WList_AddAdded( wlist_t *l ) {
 	int i;
 
 	for ( i = 0; i < numSets; i++ ) {
-		if ( sets[i].cmd == -2 ) {
+		if ( sets[i].cmd == -2 || sets[i].addAtWait ) {
 			char *tok[3];
 
 			tok[0] = "seta";
