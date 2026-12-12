@@ -1,7 +1,7 @@
 WolfOSP @WOLFOSP_VERSION@ (@WOLFOSP_DATE@)
 ==========================
 
-WolfOSP is a Return to Castle Wolfenstein engine made to run OSP 0.9.4,
+WolfOSP is a Return to Castle Wolfenstein engine made to run OSP 0.9.5,
 built from iortcw, with servers above 20 ticks a second, cvar rules in
 place of PunkBuster's and movement the same at any frame rate, set up for
 OSP out of the box, with OSP's round stats uploader for rtcwPro's stats
@@ -24,7 +24,7 @@ Source: https://github.com/IlJuniorlI/WolfOSP
     renderer_mp_*                   the client's renderers
     SDL2.dll, OpenAL32.dll          (Windows) the libraries the game uses
     main/                           RtCW's pak files go here (2.), and key files (4.)
-    osp/                            OSP 0.9.4: its modules, pk3 files,
+    osp/                            OSP 0.9.5: its modules, pk3 files,
                                     sample configs and docs (osp/README.txt)
     osp/wolfosp-server.cfg          the server config the start scripts run
     wolfosp-server.sh / .bat        start a dedicated server
@@ -110,12 +110,12 @@ that uses another one (RtCW's own game uses main), your current settings
 are copied to it, unless it has a wolfconfig_mp.cfg already. After that a
 change in one doesn't reach the other.
 
-It starts in OSP (fs_game osp). On a server that runs no mod it plays
-RtCW's own game, on one that runs OSP 0.9 or 0.9.1 it plays that OSP, and
-on one that runs another mod it plays that mod when its client modules are
-signed for WolfOSP (3.; otherwise it can't join). It comes back to OSP
-after it disconnects. OSP's server list shows only OSP servers: join others
-with /connect and the address.
+It starts in OSP (fs_game osp). On a server that runs no mod it plays RtCW's
+own game, on one that runs an older OSP (0.9, 0.9.1, 0.9.3 or 0.9.4) it
+plays that OSP, and on one that runs another mod it plays that mod when its
+client modules are signed for WolfOSP (3.; otherwise it can't join). It
+comes back to OSP after it disconnects. OSP's server list shows only OSP
+servers: join others with /connect and the address.
 
 Linux: WolfOSP is 32-bit (OSP's modules are), so a 64-bit system needs
 the 32-bit libraries. On Debian or Ubuntu, for example:
@@ -136,10 +136,10 @@ osp/wolfosp-server.cfg, OSP sample configs and start scripts: if you changed
 them, save yours first, or keep your configs in the server's home folder
 (4.), where no zip replaces them.
 
-OSP 0.9.4's osp-bin10.pk3 replaces osp-bin09.pk3. WolfOSP uses only the
-newest OSP release's osp-bin, so an older one can stay: a server doesn't
-ask its players for it. The server's console names it when a map starts;
-it can be deleted.
+OSP 0.9.5's osp-bin11.pk3 replaces 0.9.4's osp-bin10.pk3 (and 0.9.3's
+osp-bin09.pk3). WolfOSP uses only the newest OSP release's osp-bin, so an
+older one can stay: a server doesn't ask its players for it. The server's
+console names it when a map starts; it can be deleted.
 
 With its default renderer 1.0 ignored r_ext_compressed_textures, and
 settings taken over from RtCW 1.41 have it on. If dark walls or the menus
@@ -193,7 +193,7 @@ cgame or ui file lying loose in a game folder is not loaded.
 
 Joining a server whose cgame isn't trusted fails, and the game says why, for
 example:
-    "cgame_mp_x86.dll in osp/osp-bin10.pk3 has a WolfOSP signature that
+    "cgame_mp_x86.dll in osp/osp-bin11.pk3 has a WolfOSP signature that
     doesn't match it (it was changed after it was signed, or signed with
     another key), so WolfOSP does not run it: this server can't be
     joined"
@@ -229,11 +229,11 @@ the files and says how to turn downloads on. With cl_allowDownload 1, the
 default, they are downloaded, if the server allows it (sv_allowDownload 1).
 The same goes for maps. Settings taken over from RtCW 1.41 can have it at 0.
 
-A server with OSP 0.9, 0.9.1 or 0.9.3 sends you its osp-bin07, 08 or 09.pk3
-that way, into the home folder's osp/. It is used only on the servers that
-need it; everywhere else, the main menu included, the newest is used.
-A pk3 named like a newer osp-bin whose modules WolfOSP doesn't run is not
-taken for a newer OSP.
+A server with OSP 0.9, 0.9.1, 0.9.3 or 0.9.4 sends you its osp-bin07, 08, 09
+or 10.pk3 that way, into the home folder's osp/. It is used only on the
+servers that need it; everywhere else, the main menu included, the newest is
+used. A pk3 named like a newer osp-bin whose modules WolfOSP doesn't run is
+not taken for a newer OSP.
 
 The packs of sharper textures and clearer sounds are separate downloads,
 from https://download.wolfosp.com/packs/ (the Windows installer can

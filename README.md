@@ -2,7 +2,7 @@
 
 ## WolfOSP
 
-**WolfOSP** is a Return to Castle Wolfenstein engine made to run OSP 0.9.4,
+**WolfOSP** is a Return to Castle Wolfenstein engine made to run OSP 0.9.5,
 built from iortcw. Its own README is
 [MP/misc/osp/README-WolfOSP.txt](MP/misc/osp/README-WolfOSP.txt).
 
