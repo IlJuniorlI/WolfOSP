@@ -1042,6 +1042,33 @@ void *Z_TagMalloc( int size, int tag ) {
 
 /*
 ========================
+Z_TagTryMalloc
+
+WolfOSP: Z_TagMalloc for a size that comes from a file, such as an image's:
+NULL when the zone has no free block that big, where Z_TagMalloc ends the
+game
+========================
+*/
+void *Z_TagTryMalloc( int size, int tag ) {
+	memzone_t *zone = tag == TAG_SMALL ? smallzone : mainzone;
+	memblock_t *block;
+	int need;
+
+	if ( size < 0 || size > zone->size ) {
+		return NULL;
+	}
+	// as Z_TagMalloc counts it, and looks for it
+	need = PAD( size + (int)sizeof( memblock_t ) + 4, sizeof( intptr_t ) );
+	for ( block = zone->blocklist.next; block != &zone->blocklist; block = block->next ) {
+		if ( !block->tag && block->size >= need ) {
+			return Z_TagMalloc( size, tag );
+		}
+	}
+	return NULL;
+}
+
+/*
+========================
 Z_Malloc
 ========================
 */

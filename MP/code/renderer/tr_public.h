@@ -31,7 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "tr_types.h"
 
-#define REF_API_VERSION     8
+#define REF_API_VERSION     9	// WolfOSP: 9 with Z_TryMalloc
 
 //
 // these are the functions exported by the refresh module
@@ -148,6 +148,9 @@ typedef struct {
 #else
 	void    *( *Z_Malloc )( int bytes );
 #endif
+	// WolfOSP: for a size that comes from a file: NULL when the zone has no
+	// room for it (Z_Malloc ends the game); not zero-filled either
+	void    *( *Z_TryMalloc )( int bytes );
 	void ( *Free )( void *buf );
 	void ( *Tag_Free )( void );
 

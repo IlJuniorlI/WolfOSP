@@ -504,7 +504,7 @@ static qboolean FindChunk(struct BufferedFile *BF, uint32_t ChunkType)
  *  Decompress all IDATs
  */
 
-static uint32_t DecompressIDATs(struct BufferedFile *BF, uint8_t **Buffer)
+static uint32_t DecompressIDATs(const char *name, struct BufferedFile *BF, uint8_t **Buffer)
 {
 	uint8_t  *DecompressedData;
 	uint32_t  DecompressedDataLength;
@@ -623,7 +623,7 @@ static uint32_t DecompressIDATs(struct BufferedFile *BF, uint8_t **Buffer)
 
 	BufferedFileRewind(BF, BytesToRewind);
 
-	CompressedData = ri.Z_Malloc(CompressedDataLength);
+	CompressedData = R_ImageMalloc(name, CompressedDataLength);	// WolfOSP: not Z_Malloc (see R_ImageMalloc)
 	if(!CompressedData)
 	{
 		return(-1);
@@ -725,7 +725,7 @@ static uint32_t DecompressIDATs(struct BufferedFile *BF, uint8_t **Buffer)
 	 *  Allocate the buffer for the uncompressed data.
 	 */
 
-	DecompressedData = ri.Z_Malloc(puffDestLen);
+	DecompressedData = R_ImageMalloc(name, puffDestLen);	// WolfOSP: not Z_Malloc (see R_ImageMalloc)
 	if(!DecompressedData)
 	{
 		ri.Free(CompressedData);
@@ -2386,7 +2386,7 @@ void R_LoadPNG(const char *name, byte **pic, int *width, int *height)
 	 *  Decompress all IDAT chunks
 	 */
 
-	DecompressedDataLength = DecompressIDATs(ThePNG, &DecompressedData);
+	DecompressedDataLength = DecompressIDATs(name, ThePNG, &DecompressedData);
 	if(!(DecompressedDataLength && DecompressedData))
 	{
 		CloseBufferedFile(ThePNG);
@@ -2398,7 +2398,7 @@ void R_LoadPNG(const char *name, byte **pic, int *width, int *height)
 	 *  Allocate output buffer.
 	 */
 
-	OutBuffer = ri.Z_Malloc(IHDR_Width * IHDR_Height * Q3IMAGE_BYTESPERPIXEL); 
+	OutBuffer = R_ImageMalloc(name, IHDR_Width * IHDR_Height * Q3IMAGE_BYTESPERPIXEL);	// WolfOSP: not Z_Malloc (see R_ImageMalloc)
 	if(!OutBuffer)
 	{
 		ri.Free(DecompressedData); 

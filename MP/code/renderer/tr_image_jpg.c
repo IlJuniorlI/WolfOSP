@@ -211,7 +211,12 @@ void R_LoadJPG(const char *filename, unsigned char **pic, int *width, int *heigh
   memcount = pixelcount * 4;
   row_stride = cinfo.output_width * cinfo.output_components;
 
-  out = ri.Z_Malloc(memcount);
+  out = R_ImageMalloc(filename, memcount);	// WolfOSP: not Z_Malloc (see R_ImageMalloc)
+  if (!out) {
+    jpeg_destroy_decompress(&cinfo);
+    ri.FS_FreeFile(fbuffer.v);
+    return;
+  }
 
   *width = cinfo.output_width;
   *height = cinfo.output_height;

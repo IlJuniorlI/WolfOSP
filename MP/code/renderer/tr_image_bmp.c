@@ -173,12 +173,17 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 	  ri.Error (ERR_DROP, "LoadBMP: file truncated (%s)", name);
 	}
 
+	bmpRGBA = R_ImageMalloc( name, numPixels * 4 );	// WolfOSP: not Z_Malloc (see R_ImageMalloc)
+	if ( !bmpRGBA ) {
+		ri.FS_FreeFile( buffer.v );
+		return;
+	}
+
 	if ( width ) 
 		*width = columns;
 	if ( height )
 		*height = rows;
 
-	bmpRGBA = ri.Z_Malloc( numPixels * 4 );
 	*pic = bmpRGBA;
 
 

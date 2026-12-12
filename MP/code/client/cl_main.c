@@ -3892,6 +3892,15 @@ void *CL_RefMalloc( int size ) {
 
 /*
 ============
+CL_RefTryMalloc
+============
+*/
+static void *CL_RefTryMalloc( int size ) {
+	return Z_TagTryMalloc( size, TAG_RENDERER );
+}
+
+/*
+============
 CL_RefTagFree
 ============
 */
@@ -3955,6 +3964,7 @@ void CL_InitRef( void ) {
 #else
 	ri.Z_Malloc = CL_RefMalloc;
 #endif
+	ri.Z_TryMalloc = CL_RefTryMalloc;
 	ri.Free = Z_Free;
 	ri.Tag_Free = CL_RefTagFree;
 	ri.Hunk_Clear = Hunk_ClearToMark;

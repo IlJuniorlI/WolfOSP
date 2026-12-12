@@ -446,7 +446,12 @@ void R_LoadDDS ( const char *filename, byte **pic, int *width, int *height, GLen
 		}
 	}
 
-	*pic = ri.Z_Malloc(len);
+	*pic = R_ImageMalloc(filename, len);	// WolfOSP: not Z_Malloc (see R_ImageMalloc)
+	if (!*pic)
+	{
+		ri.FS_FreeFile(buffer.v);
+		return;
+	}
 	Com_Memcpy(*pic, data, len);
 
 	ri.FS_FreeFile(buffer.v);

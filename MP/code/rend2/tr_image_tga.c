@@ -126,7 +126,11 @@ void R_LoadTGA ( const char *name, byte **pic, int *width, int *height)
 	}
 
 
-	targa_rgba = ri.Z_Malloc (numPixels);
+	targa_rgba = R_ImageMalloc( name, numPixels );	// WolfOSP: not Z_Malloc (see R_ImageMalloc)
+	if ( !targa_rgba ) {
+		ri.FS_FreeFile( buffer.v );
+		return;
+	}
 
 	if (targa_header.id_length != 0)
 	{

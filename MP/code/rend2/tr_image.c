@@ -2354,6 +2354,25 @@ static int numImageLoaders = ARRAY_LEN( imageLoaders );
 
 /*
 =================
+R_ImageMalloc
+
+WolfOSP: memory for an image of the size its file gives, or NULL, with a
+warning, when the zone has no room for it: the image is then left out, as
+one that fails to load, where Z_Malloc ended the game. A pk3 from a server
+can carry such a file: a JPEG or TGA of a few bytes can claim any size.
+=================
+*/
+void *R_ImageMalloc( const char *name, int size ) {
+	void *buf = ri.Z_TryMalloc( size );
+
+	if ( !buf ) {
+		ri.Printf( PRINT_WARNING, "WARNING: no room in the zone for the %i bytes of %s (com_zoneMegs): it is left out\n", size, name );
+	}
+	return buf;
+}
+
+/*
+=================
 R_LoadImage
 
 Loads any of the supported image types into a canonical
@@ -2392,6 +2411,15 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 		// If loaded, we're done.
 		if (*pic)
 			return;
+
+		// WolfOSP: else none of what it left: the size, format and mipmaps of
+		// a DDS it refused (one the zone has no room for, see R_ImageMalloc,
+		// or of a format it doesn't take) went with the next loader's image,
+		// as those set only the image and its size
+		*width = 0;
+		*height = 0;
+		*picFormat = GL_RGBA8;
+		*numMips = 0;
 	}
 
 	if( *ext )
@@ -2508,6 +2536,7 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 		image_t *normalImage;
 		int normalWidth, normalHeight;
 		imgFlags_t normalFlags;
+		byte *normalPic;
 
 		normalFlags = (flags & ~IMGFLAG_GENNORMALMAP) | IMGFLAG_NOLIGHTSCALE;
 
@@ -2517,15 +2546,14 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 		// find normalmap in case it's there
 		normalImage = R_FindImageFile(normalName, IMGTYPE_NORMAL, normalFlags);
 
-		// if not, generate it
-		if (normalImage == NULL)
+		// if not, generate it (WolfOSP: if the zone has room for it, see
+		// R_ImageMalloc)
+		if (normalImage == NULL && (normalPic = R_ImageMalloc(normalName, width * height * 4)) != NULL)
 		{
-			byte *normalPic;
 			int x, y;
 
 			normalWidth = width;
 			normalHeight = height;
-			normalPic = ri.Z_Malloc(width * height * 4);
 			RGBAtoNormal(pic, normalPic, width, height, flags & IMGFLAG_CLAMPTOEDGE);
 
 #if 1

@@ -1102,6 +1102,7 @@ void *Z_TagMalloc( int size, int tag ); // NOT 0 filled memory
 void *Z_Malloc( int size );         // returns 0 filled memory
 void *S_Malloc( int size );         // NOT 0 filled memory only for small allocations
 #endif
+void *Z_TagTryMalloc( int size, int tag );	// WolfOSP: NULL when the zone has no room, NOT 0 filled
 void Z_Free( void *ptr );
 void Z_FreeTags( int tag );
 void Z_LogHeap( void );
