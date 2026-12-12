@@ -1292,6 +1292,9 @@ static int VerifyPack( const char *pk3Path, const char *keyPath, char *err, size
 			}
 			free( n );
 		}
+		if ( !e->csize && !e->usize && !e->crc ) {
+			continue;	// an empty file, also one listed as deflated: nothing to read (unzip.c reads none)
+		}
 		if ( U_Seek( pf, start ) ) {
 			snprintf( err, errSize, "it can't be read" );
 			goto done;
