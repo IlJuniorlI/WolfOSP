@@ -2994,6 +2994,12 @@ static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename ) {
 	{
 		err = unzGetCurrentFileInfo( uf, &file_info, filename_inzip, sizeof( filename_inzip ) - 1, NULL, 0, NULL, 0 );
 		if ( err != UNZ_OK ) {
+			// a broken entry in its list (minizip from zlib 1.4 also refuses a
+			// broken extra field, which 1.2.11's went past), or fewer files
+			// than it says: only the files before it are loaded, which changes
+			// the pk3's checksum
+			Com_Printf( S_COLOR_YELLOW "WARNING: %s: its list of files breaks off after %d of the %lu it gives: only those are loaded\n",
+				zipfile, numfiles, (unsigned long)gi.number_entry );
 			break;
 		}
 		// nor by any length it gives for a file: 2 GB or more is a negative
