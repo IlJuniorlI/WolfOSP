@@ -52,10 +52,10 @@ uninstaller (Windows' Apps list). Then it:
     itself.
   - can start you with the settings of an older config (wolfconfig_mp.cfg
     in an RtCW, OSP or iortcw folder). It reads the config as WolfOSP does,
-    fixes what would fail in WolfOSP or break the cvar rules of OSP's
-    sample server configs (osp/stopwatch-*-server.cfg) and keeps your keys
-    and other settings; it shows you what it changed and what it only
-    tells you. The fixed config goes into Documents\WolfOSP\osp\ as
+    fixes what would fail in WolfOSP, sets WolfOSP's own network settings
+    (snaps 40, cl_maxpackets 125, rate 90000, cl_timenudge 0) and keeps
+    your keys and other settings; it shows you what it changed and what
+    it only tells you. The fixed config goes into Documents\WolfOSP\osp\ as
     wolfconfig_mp.cfg, next to wolfconfig_mp-setup-report.txt (what was
     changed) and wolfconfig_mp.cfg.original (the config you chose, which
     itself stays as it is). A wolfconfig_mp.cfg there already is kept as

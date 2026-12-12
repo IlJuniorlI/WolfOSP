@@ -15,8 +15,7 @@
 # (wolfosp-setup-helper.c, built with MinGW and the zlib of code/) and the
 # parts of the script made from STAGE: the lists of files to install and
 # uninstall, a section per pack, the config a new player starts with
-# (common.c's com_newPlayerCfg), the engine's cvars and the server configs
-# whose cvar rules (sv_cvar) the config is checked against. The version
+# (common.c's com_newPlayerCfg) and the engine's cvars. The version
 # and date are MP/wolfosp-version.mk's. Needs makensis (NSIS 3) and
 # MinGW's i686-w64-mingw32-gcc on the PATH, and python3.
 #
@@ -149,21 +148,10 @@ EOF
 [ -f "$MP/../cvars-removed.txt" ] || die "no cvars-removed.txt beside MP/"
 cp "$MP/../cvars-removed.txt" "$WORK/cvars-removed.txt"
 
-# --- the server configs whose cvar rules a player's config is checked against
-RULES=()
-for p in "$STAGE"/osp/*.cfg; do
-	[ -f "$p" ] || continue
-	f=${p##*/}
-	if grep -qiE '^[[:space:]]*(set[as]?[[:space:]]+)?sv_cvar[[:space:]]' "$STAGE/osp/$f"; then
-		RULES+=("$f")
-	fi
-done
-[ ${#RULES[@]} -gt 0 ] || die "no config in $STAGE/osp sets cvar rules (sv_cvar): what would players be checked against?"
-
 # --- the installer's parts made from STAGE
-python3 - "$STAGE" "$WORK" "${RULES[@]}" <<'EOF' || die "could not list $STAGE"
+python3 - "$STAGE" "$WORK" <<'EOF' || die "could not list $STAGE"
 import os, sys
-stage, work, rules = sys.argv[1], sys.argv[2], sys.argv[3:]
+stage, work = sys.argv[1], sys.argv[2]
 
 def win(p):
     return p.replace('/', '\\')
@@ -204,15 +192,6 @@ with open(os.path.join(work, 'uninstall.nsh'), 'w', newline='\r\n') as out:
     out.write('${If} ${Errors}\n  StrCpy $R1 1\n${EndIf}\n')
     for d in sorted(dirs, key=lambda d: -d.count('/')):
         out.write('RMDir "$INSTDIR\\%s"\n' % win(d))
-
-with open(os.path.join(work, 'rules.nsh'), 'w', newline='\r\n') as out:
-    out.write('; made by make-installer.sh: the server configs with cvar rules\n')
-    out.write('!macro EXTRACT_RULES\n')
-    out.write('  SetOutPath "$PLUGINSDIR\\rules"\n')
-    for r in rules:
-        out.write('  File "%s"\n' % win(os.path.join(stage, 'osp', r)))
-    out.write('!macroend\n')
-    out.write('!define RULES_ARGS `%s`\n' % ' '.join('--rules "$PLUGINSDIR\\rules\\%s"' % r for r in rules))
 EOF
 
 # --- the packs: one section each, for the key files the zip's main/ holds.

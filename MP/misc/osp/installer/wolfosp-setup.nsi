@@ -120,8 +120,6 @@ Page custom ReportPage ReportLeave
 
 !insertmacro MUI_LANGUAGE "English"
 
-!include "${WORK}\rules.nsh"
-
 ;--------------------------------
 ; Helpers
 
@@ -290,7 +288,6 @@ Function .onInit
   File "${WORK}\newplayer.cfg"
   File "${WORK}\cvars.txt"
   File "${WORK}\cvars-removed.txt"
-  !insertmacro EXTRACT_RULES
   ; out of the temporary folder again, which is removed at the end only
   ; when it isn't the working folder
   SetOutPath "$TEMP"
@@ -1065,7 +1062,7 @@ FunctionEnd
 Function CfgCheckRun
   Delete "$PLUGINSDIR\wolfconfig_mp.cfg"
   Delete "$PLUGINSDIR\cfgreport.txt"
-  nsExec::Exec '"$Helper" cfgcheck "$CfgIn" "$PLUGINSDIR\wolfconfig_mp.cfg" "$PLUGINSDIR\cfgreport.txt" $Compress $SoundPack ${RULES_ARGS} --cvars "$PLUGINSDIR\cvars.txt" --removed "$PLUGINSDIR\cvars-removed.txt"'
+  nsExec::Exec '"$Helper" cfgcheck "$CfgIn" "$PLUGINSDIR\wolfconfig_mp.cfg" "$PLUGINSDIR\cfgreport.txt" $Compress $SoundPack --cvars "$PLUGINSDIR\cvars.txt" --removed "$PLUGINSDIR\cvars-removed.txt"'
   Pop $CfgResult
   StrCpy $R2 ""
   ${If} $CfgResult != 0

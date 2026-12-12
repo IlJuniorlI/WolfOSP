@@ -50,16 +50,16 @@ never installed.
         is never replaced. Exit
         status: 0 all copied or there, 1 some missing or of no use, 2 some
         could not be copied, 3 no RtCW files in DIR (none copied).
-    cfgcheck IN OUT REPORT [--compress] [--hdsound] [--rules SERVER.cfg]...
-             [--cvars LIST] [--removed LIST]
+    cfgcheck IN OUT REPORT [--compress] [--hdsound] [--cvars LIST]
+             [--removed LIST]
         Checks a player's config (wolfconfig_mp.cfg) for WolfOSP and writes
-        it to OUT, fixed where a line would fail or break a rule, with the
-        player's binds and other settings kept. REPORT says what was
-        changed and why, and what only needs telling. --compress also
-        turns texture compression on (r_ext_compressed_textures 2, which
-        the HD texture packs need); --hdsound sets what the HD sound pack
-        needs without OpenAL. --rules: the cvar rules (sv_cvar) of a server
-        config, which a server running it holds its players to. --cvars:
+        it to OUT, fixed where a line would fail, with WolfOSP's own
+        network settings (snaps 40, cl_maxpackets 125, rate 90000,
+        cl_timenudge 0) and the player's binds and other settings kept.
+        REPORT says what was changed and why, and what only needs telling.
+        --compress also turns texture compression on
+        (r_ext_compressed_textures 2, which the HD texture packs need);
+        --hdsound sets what the HD sound pack needs without OpenAL. --cvars:
         the engine's cvars, a name a line (with "latched" after one that
         changes only at the next start); --removed: cvars-removed.txt.
         Exit status: 0 nothing changed (OUT is IN with CRLF line ends),
@@ -99,7 +99,6 @@ built for Linux, only to test it, with libcurl.
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
-#include <math.h>
 #include <errno.h>
 #include <time.h>
 
@@ -2044,10 +2043,9 @@ The file is split into commands as Cbuf_Execute splits it (cmd.c: at a
 line end, at ; outside quotes, and around comments) and each command
 into words as Cmd_TokenizeString2 does; the settings it makes are then
 checked against what WolfOSP does with them (the source's file is named
-at each check) and against the cvar rules of the server configs given
-(sv_cvarguard.c's sv_cvar, as SV_CvarRuleBroken judges a client's
-answer). A command that would fail or break a rule is changed or taken
-out; one that only does something surprising is left as it is and told.
+at each check), and the network settings become WolfOSP's own
+(Cfg_SetNetwork). A command that would fail is changed or taken out;
+one that only does something surprising is left as it is and told.
 Everything else, the binds first, stays as the player wrote it.
 
 ==============================================================================
@@ -2091,22 +2089,6 @@ typedef struct {
 	int starQuote;		// a /* comment with an odd number of quotes before its */ (-1: none)
 	int starCmdStart;	// where the command of an unclosed /* starts
 } cfg_t;
-
-typedef struct {
-	char name[32];
-	int type;		// sv_cvarguard.c cvarRuleTypeNames' order
-	float low, high;
-	float values[8];
-	int numValues;
-	char text[64];
-	const char *file;
-} crule_t;
-
-enum { RULE_IN, RULE_OUT, RULE_INCLUDE, RULE_EXCLUDE, RULE_IS };
-static const char *const ruleTypeNames[] = { "in", "out", "include", "exclude", "is" };
-
-static crule_t rules[256];
-static int numRules;
 
 // what the report says: a change or a note, about a command or the file
 typedef struct {
@@ -3239,406 +3221,28 @@ static float FloatOf( const char *s ) {
 
 /*
 ------------------------------------------------------------------------------
-Server rules (sv_cvarguard.c)
-------------------------------------------------------------------------------
-*/
-
-// SV_IsNumber
-static int RuleNumber( const char *s ) {
-	const char *start = s;
-	int digits = 0;
-
-	if ( *s == '-' || *s == '+' ) {
-		s++;
-	}
-	for ( ; isdigit( (unsigned char)*s ); s++ ) {
-		digits++;
-	}
-	if ( *s == '.' ) {
-		for ( s++; isdigit( (unsigned char)*s ); s++ ) {
-			digits++;
-		}
-	}
-	if ( !digits ) {
-		return 0;
-	}
-	if ( *s == 'e' || *s == 'E' ) {
-		s++;
-		if ( *s == '-' || *s == '+' ) {
-			s++;
-		}
-		if ( !isdigit( (unsigned char)*s ) ) {
-			return 0;
-		}
-		while ( isdigit( (unsigned char)*s ) ) {
-			s++;
-		}
-	}
-	return !*s && fabs( atof( start ) ) <= 3.0e38;
-}
-
-// SV_ValidCvarRuleName
-static int RuleName( const char *name ) {
-	const char *s;
-
-	if ( !*name || strlen( name ) >= 32 ) {
-		return 0;
-	}
-	for ( s = name; *s; s++ ) {
-		if ( !isalnum( (unsigned char)*s ) && *s != '_' ) {
-			return 0;
-		}
-	}
-	return 1;
-}
-
-static crule_t *FindRule( const char *name, const char *file ) {
-	int i;
-
-	for ( i = 0; i < numRules; i++ ) {
-		if ( StrCaseEq( rules[i].name, name ) && rules[i].file == file ) {
-			return &rules[i];
-		}
-	}
-	return NULL;
-}
-
-// a server config's sv_cvar and sv_cvarClear lines, as SV_Cvar_f takes them
-static void LoadRules( const char *path ) {
-	unsigned char *data;
-	size_t len;
-	cfg_t c;
-	int i, j, unclosed;
-	const char *file = BaseName( path );
-
-	if ( ReadAll( path, &data, &len, 1 << 20 ) ) {
-		Die( "could not read %s", path );
-	}
-	memset( &c, 0, sizeof( c ) );
-	c.s = (char *)data;
-	c.len = (int)strlen( c.s );
-	Cfg_Split( &c, &unclosed );
-	for ( i = 0; i < c.ncmd; i++ ) {
-		ccmd_t *cmd = &c.cmd[i];
-		crule_t r, *slot;
-		int type;
-
-		if ( StrCaseEq( cmd->tok[0], "sv_cvarClear" ) ) {
-			for ( j = 0; j < numRules; j++ ) {
-				if ( rules[j].file == file && ( cmd->ntok < 2 || StrCaseEq( rules[j].name, cmd->tok[1] ) ) ) {
-					rules[j] = rules[--numRules];
-					j--;
-				}
-			}
-			continue;
-		}
-		if ( !StrCaseEq( cmd->tok[0], "sv_cvar" ) || cmd->ntok < 4 ) {
-			continue;
-		}
-		for ( type = 0; type < (int)ARRAY_LEN( ruleTypeNames ); type++ ) {
-			if ( StrCaseEq( cmd->tok[2], ruleTypeNames[type] ) ) {
-				break;
-			}
-		}
-		if ( type == (int)ARRAY_LEN( ruleTypeNames ) || ( cmd->ntok > 5 && type != RULE_IS ) || !RuleName( cmd->tok[1] ) ) {
-			continue;
-		}
-		memset( &r, 0, sizeof( r ) );
-		snprintf( r.name, sizeof( r.name ), "%s", cmd->tok[1] );
-		r.type = type;
-		r.file = file;
-		if ( type == RULE_IN || type == RULE_OUT ) {
-			const char *v2 = cmd->ntok > 4 ? cmd->tok[4] : cmd->tok[3];
-
-			if ( !RuleNumber( cmd->tok[3] ) || !RuleNumber( v2 ) ) {
-				continue;
-			}
-			r.low = (float)atof( cmd->tok[3] );
-			r.high = (float)atof( v2 );
-			if ( r.low > r.high ) {
-				float swap = r.low;
-
-				r.low = r.high;
-				r.high = swap;
-			}
-		} else if ( type == RULE_IS ) {
-			if ( cmd->ntok - 3 > 8 ) {
-				continue;
-			}
-			for ( j = 3; j < cmd->ntok; j++ ) {
-				if ( !RuleNumber( cmd->tok[j] ) ) {
-					break;
-				}
-				r.values[r.numValues++] = (float)atof( cmd->tok[j] );
-			}
-			if ( j < cmd->ntok ) {
-				continue;
-			}
-		} else {
-			const char *t;
-
-			if ( cmd->ntok > 4 || !cmd->tok[3][0] || strlen( cmd->tok[3] ) >= sizeof( r.text ) ) {
-				continue;
-			}
-			for ( t = cmd->tok[3]; *t; t++ ) {
-				if ( *t == '"' || *t == '%' || (unsigned char)*t < ' ' || (unsigned char)*t > '~' ) {
-					break;
-				}
-			}
-			if ( *t ) {
-				continue;
-			}
-			snprintf( r.text, sizeof( r.text ), "%s", cmd->tok[3] );
-		}
-		if ( ( StrCaseEq( r.name, "rate" ) || StrCaseEq( r.name, "snaps" ) ) && type != RULE_IN ) {
-			continue;
-		}
-		slot = FindRule( r.name, file );
-		if ( !slot ) {
-			if ( numRules == (int)ARRAY_LEN( rules ) ) {
-				continue;
-			}
-			slot = &rules[numRules++];
-		}
-		*slot = r;
-	}
-	Cfg_FreeCmds( &c );
-	free( c.lineStart );
-	free( data );
-}
-
-static int Q_stristr( const char *s, const char *find ) {
-	size_t n = strlen( find ), i;
-
-	for ( ; *s; s++ ) {
-		for ( i = 0; i < n && s[i] && tolower( (unsigned char)s[i] ) == tolower( (unsigned char)find[i] ); i++ ) {
-		}
-		if ( i == n ) {
-			return 1;
-		}
-	}
-	return n == 0;
-}
-
-// SV_CvarRuleBroken, on what the client answers for TEXT (CL_CvarCheckAnswer)
-static int RuleBroken( const crule_t *r, const char *text ) {
-	float value = FloatOf( text );
-	int integer = IntOf( text ), number, cut, i;
-	char sent[64], *o;
-	const char *p;
-
-	number = isfinite( value ) && fabs( value ) <= 3.0e38;
-	for ( p = text, o = sent; *p && o < sent + sizeof( sent ) - 1; p++ ) {
-		*o++ = ( *p == '"' || *p == '%' || (unsigned char)*p < ' ' || (unsigned char)*p > '~' ) ? '?' : *p;
-	}
-	*o = 0;
-	cut = *p != 0;
-	switch ( r->type ) {
-	case RULE_IN:
-		return !number || !( value >= r->low && value <= r->high ) || integer < floor( r->low ) || integer > ceil( r->high );
-	case RULE_OUT:
-		return !number || ( value >= r->low && value <= r->high ) ||
-			( r->low == floor( r->low ) && r->high == floor( r->high ) && integer >= r->low && integer <= r->high );
-	case RULE_IS:
-		for ( i = 0; i < r->numValues; i++ ) {
-			if ( number && value == r->values[i] && integer >= floor( r->values[i] ) && integer <= ceil( r->values[i] ) ) {
-				return 0;
-			}
-		}
-		return 1;
-	case RULE_INCLUDE:
-		return !Q_stristr( sent, r->text );
-	default:
-		return cut || Q_stristr( sent, r->text );
-	}
-}
-
-static void FormatNumber( char *buf, size_t size, float v ) {
-	if ( v == floor( v ) && fabs( v ) < 1e9 ) {
-		snprintf( buf, size, "%d", (int)v );
-	} else {
-		snprintf( buf, size, "%g", v );
-	}
-}
-
-static void RuleText( char *buf, size_t size, const crule_t *r ) {
-	char a[32], b[32];
-	int i;
-	size_t n;
-
-	switch ( r->type ) {
-	case RULE_IN:
-	case RULE_OUT:
-		FormatNumber( a, sizeof( a ), r->low );
-		FormatNumber( b, sizeof( b ), r->high );
-		snprintf( buf, size, "sv_cvar %.31s %s %s %s", r->name, ruleTypeNames[r->type], a, b );
-		break;
-	case RULE_IS:
-		n = (size_t)snprintf( buf, size, "sv_cvar %s is", r->name );
-		for ( i = 0; i < r->numValues && n < size; i++ ) {
-			FormatNumber( a, sizeof( a ), r->values[i] );
-			n += (size_t)snprintf( buf + n, size - n, " %s", a );
-		}
-		break;
-	default:
-		snprintf( buf, size, "sv_cvar %.31s %s %.63s", r->name, ruleTypeNames[r->type], r->text );
-	}
-}
-
-/*
-------------------------------------------------------------------------------
 The checks
 ------------------------------------------------------------------------------
 */
 
-// what the engine makes of a value before a server asks for it (cl_input.c
-// CL_ClampMaxPackets and the cl_packetdup clamp; cvar.c Cvar_Validate for
-// r_picmip, tr_init.c: 0 to 16, integral, default 1)
-static const char *Effective( const char *name, const char *value, char *buf, size_t size ) {
-	if ( StrCaseEq( name, "cl_maxpackets" ) ) {
-		int v = IntOf( value );
-
-		if ( v < 25 || v > 125 ) {
-			snprintf( buf, size, "%d", v < 25 ? 25 : 125 );
-			return buf;
-		}
-	} else if ( StrCaseEq( name, "cl_packetdup" ) ) {
-		int v = IntOf( value );
-
-		if ( v < 0 || v > 5 ) {
-			snprintf( buf, size, "%d", v < 0 ? 0 : 5 );
-			return buf;
-		}
-	} else if ( StrCaseEq( name, "r_picmip" ) ) {
-		float f = IsANumber( value ) ? (float)atof( value ) : 1.0f;
-		int changed = !IsANumber( value );
-
-		if ( f != (int)f ) {
-			f = (float)(int)f;
-			changed = 1;
-		}
-		if ( f < 0 || f > 16 ) {
-			f = f < 0 ? 0 : 16;
-			changed = 1;
-		}
-		if ( changed ) {
-			snprintf( buf, size, "%d", (int)f );
-			return buf;
-		}
-	}
-	return value;
-}
-
-static int SameRule( const crule_t *a, const crule_t *b ) {
+// the network settings the installer gives every player: WolfOSP's own
+// (cl_main.c CL_Init), which a config that doesn't set them gets as well
+static void Cfg_SetNetwork( cfg_t *c ) {
+	static const struct { const char *name, *value, *why; } net[] = {
+		{ "snaps", "40", "a WolfOSP server sends 40 updates a second unless it is set otherwise (sv_fps), and snaps 40 takes them all" },
+		{ "cl_maxpackets", "125", "125 packets a second, the most WolfOSP sends (cl_input.c CL_ClampMaxPackets), so your moves reach the server as you make them" },
+		{ "rate", "90000", "90000 bytes a second, so a server doesn't hold back the updates it sends you" },
+		{ "cl_timenudge", "0", "0, so what you see isn't shifted in time (cl_cgame.c)" },
+	};
 	int i;
 
-	if ( !StrCaseEq( a->name, b->name ) || a->type != b->type || a->low != b->low || a->high != b->high ||
-	     a->numValues != b->numValues || strcmp( a->text, b->text ) ) {
-		return 0;
-	}
-	for ( i = 0; i < a->numValues; i++ ) {
-		if ( a->values[i] != b->values[i] ) {
-			return 0;
-		}
-	}
-	return 1;
-}
+	for ( i = 0; i < (int)ARRAY_LEN( net ); i++ ) {
+		cset_t *s = FindSet( net[i].name );
 
-static int SameRuleBefore( int i ) {
-	int j;
-
-	for ( j = 0; j < i; j++ ) {
-		if ( SameRule( &rules[j], &rules[i] ) ) {
-			return 1;
-		}
-	}
-	return 0;
-}
-
-// the files that have rule I: "a.cfg", "a.cfg and b.cfg"
-static const char *RuleFiles( int i ) {
-	static char buf[512];
-	int j, n = 0, count = 0;
-
-	for ( j = i; j < numRules; j++ ) {
-		count += SameRule( &rules[i], &rules[j] );
-	}
-	buf[0] = 0;
-	for ( j = i; j < numRules; j++ ) {
-		if ( SameRule( &rules[i], &rules[j] ) ) {
-			size_t len = strlen( buf );
-
-			snprintf( buf + len, sizeof( buf ) - len, "%s%s", n == 0 ? "" : n == count - 1 ? " and " : ", ", rules[j].file );
-			n++;
-		}
-	}
-	return buf;
-}
-
-static void Cfg_CheckRules( cfg_t *c ) {
-	int pass, i;
-
-	// twice: a value moved into one file's rule is checked against the other's
-	for ( pass = 0; pass < 2; pass++ ) {
-		for ( i = 0; i < numRules; i++ ) {
-			const crule_t *r = &rules[i];
-			cset_t *s = FindSet( r->name );
-			const char *value, *files, *sv;
-			char buf[64], rt[160], fixed[64];
-
-			if ( !s || SameRuleBefore( i ) ) {
-				continue;
-			}
-			if ( atWaitPhase ? !s->atWaitValue || s->cmd == s->atWait || !InList( latchedCvars, numLatchedCvars, r->name ) : s->cmd < 0 ) {
-				// WolfOSP's and OSP's own values keep the rules; at the wait
-				// that holds the rest back, only one that changes at the next
-				// start is kept as it was then, all the first game
-				continue;
-			}
-			files = RuleFiles( i );
-			sv = atWaitPhase ? s->atWaitValue : s->value;
-			value = Effective( r->name, sv, buf, sizeof( buf ) );
-			if ( !RuleBroken( r, value ) ) {
-				continue;
-			}
-			RuleText( rt, sizeof( rt ), r );
-			if ( StrCaseEq( r->name, "rate" ) || StrCaseEq( r->name, "snaps" ) ) {
-				if ( pass == 0 && !atWaitPhase ) {
-					Cfg_Note( c, &c->cmd[s->cmd], "A server with %s holds you to that (%s): it doesn't kick for it.", files, rt );
-				}
-				continue;
-			}
-			if ( r->type == RULE_IN || r->type == RULE_IS ) {
-				float v = FloatOf( value ), best = r->type == RULE_IS ? r->values[0] : r->low;
-				int k;
-
-				if ( !isfinite( v ) ) {
-					v = r->low;
-				}
-				if ( r->type == RULE_IN ) {
-					best = v < r->low ? r->low : v > r->high ? r->high : v;
-					// the whole number the server also wants (floor(low) <= integer <= ceil(high))
-					if ( best != (int)best && ( (int)best < floor( r->low ) || (int)best > ceil( r->high ) ) ) {
-						best = r->low;
-					}
-				} else {
-					for ( k = 0; k < r->numValues; k++ ) {
-						if ( fabs( r->values[k] - v ) < fabs( best - v ) ) {
-							best = r->values[k];
-						}
-					}
-				}
-				FormatNumber( fixed, sizeof( fixed ), best );
-				if ( !RuleBroken( r, fixed ) ) {
-					Cfg_SetTo( c, s->name, fixed, "Servers that run %s kick a player whose %s breaks their rule (%s)%s.",
-						files, s->name, rt,
-						value != sv ? Fmt( "; WolfOSP itself makes %s %s of it", s->name, value ) : "" );
-					continue;
-				}
-			}
-			if ( pass == 0 && ( !atWaitPhase || s->atWait >= 0 ) ) {
-				Cfg_Note( c, &c->cmd[atWaitPhase ? s->atWait : s->cmd], "Breaks the rule of servers that run %s (%s): they kick for it. Change it yourself.", files, rt );
-			}
+		// (one the file doesn't set, or resets, is WolfOSP's own already;
+		// each is read as a whole number: cvar.c, sv_client.c)
+		if ( s && s->cmd >= 0 && IntOf( s->value ) != atoi( net[i].value ) ) {
+			Cfg_SetTo( c, s->name, net[i].value, "The installer sets every player's %s to WolfOSP's own (cl_main.c): %s.", net[i].name, net[i].why );
 		}
 	}
 }
@@ -3897,23 +3501,6 @@ static void Cfg_CheckNotes( cfg_t *c ) {
 			Cfg_Note( c, cmd, "Fewer frames than the 40 updates a second WolfOSP servers send by default: you won't see each one. WolfOSP's own is 125 (common.c)." );
 		}
 	}
-	v = SetValue( "cl_maxpackets" );
-	if ( v && ( IntOf( v ) < 25 || IntOf( v ) > 125 ) ) {
-		Cfg_Note( c, &c->cmd[FindSet( "cl_maxpackets" )->cmd], "WolfOSP sends 25 to 125 packets a second, so it takes %d (cl_input.c CL_ClampMaxPackets).", IntOf( v ) < 25 ? 25 : 125 );
-	}
-	v = SetValue( "cl_timenudge" );
-	if ( v && ( FloatOf( v ) < -30 || FloatOf( v ) > 0 ) ) {
-		Cfg_Note( c, &c->cmd[FindSet( "cl_timenudge" )->cmd], "WolfOSP uses -30 to 0, so it plays as %d (cl_cgame.c).", FloatOf( v ) < -30 ? -30 : 0 );
-	}
-	v = SetValue( "rate" );
-	if ( v && IntOf( v ) < 25000 ) {
-		Cfg_Note( c, &c->cmd[FindSet( "rate" )->cmd], "A low rate holds back what a fast server sends; WolfOSP's own is 90000 (cl_main.c). Below 25000 WolfOSP also turns voice chat off (cl_main.c)." );
-	}
-	v = SetValue( "snaps" );
-	if ( v && IntOf( v ) < 20 ) {
-		Cfg_Note( c, &c->cmd[FindSet( "snaps" )->cmd], "Fewer updates a second than a WolfOSP server sends by default; WolfOSP's own is 40 (cl_main.c)." );
-	}
-
 	// settings WolfOSP doesn't have (cvars-removed.txt)
 	{
 		text_t names = { 0 };
@@ -4398,17 +3985,12 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 	size_t len, ran;	// ran: what WolfOSP reads of it (up to a zero byte)
 	text_t txt = { 0 }, out = { 0 };
 	cfg_t c;
-	const char *ruleFiles[16];
-	int numRuleFiles = 0;
 
 	for ( i = 3; i < argc; i++ ) {
 		if ( !strcmp( argv[i], "--compress" ) ) {
 			compress = 1;
 		} else if ( !strcmp( argv[i], "--hdsound" ) ) {
 			hdsound = 1;
-		} else if ( !strcmp( argv[i], "--rules" ) && i + 1 < argc && numRuleFiles < (int)ARRAY_LEN( ruleFiles ) ) {
-			ruleFiles[numRuleFiles++] = argv[++i];
-			LoadRules( argv[i] );
 		} else if ( !strcmp( argv[i], "--cvars" ) && i + 1 < argc ) {
 			engineCvars = LoadList( argv[++i], &numEngineCvars, "latched", &latchedCvars, &numLatchedCvars );
 		} else if ( !strcmp( argv[i], "--removed" ) && i + 1 < argc ) {
@@ -4668,14 +4250,13 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 		return 2;
 	}
 	Cfg_CheckEngine( &c, compress, hdsound );
-	Cfg_CheckRules( &c );
+	Cfg_SetNetwork( &c );
 	if ( delayCmd >= 0 ) {
 		// what the game starts with: the settings as they are at the wait
 		// that holds the rest back (Cfg_DelayCmd), which its hunk, sound and
 		// renderer take, and keep all the first game when latched
 		atWaitPhase = 1;
 		Cfg_CheckSettings( &c, compress, hdsound );
-		Cfg_CheckRules( &c );
 		atWaitPhase = 0;
 	}
 	Cfg_CheckNotes( &c );
@@ -4752,12 +4333,6 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			}
 		}
 		Report( "%s: %d keys bound, %d settings.\n", BaseName( in ), binds, numSets );
-		for ( i = 0; i < numRuleFiles; i++ ) {
-			Report( "%s%s", i == 0 ? "Checked against the cvar rules of " : i == numRuleFiles - 1 ? " and " : ", ", BaseName( ruleFiles[i] ) );
-		}
-		if ( numRuleFiles ) {
-			Report( " (OSP's sample server configs).\n" );
-		}
 	}
 	if ( numEntries ) {
 		qsort( entries, numEntries, sizeof( *entries ), EntryCompare );
@@ -4788,7 +4363,7 @@ static int Usage( void ) {
 	Say( "usage:\n"
 		"  wolfosp-setup-helper retail REPORT DIR\n"
 		"  wolfosp-setup-helper retail-copy DIR MAIN LIST\n"
-		"  wolfosp-setup-helper cfgcheck IN OUT REPORT [--compress] [--hdsound] [--rules SERVER.cfg]... [--cvars LIST] [--removed LIST]\n"
+		"  wolfosp-setup-helper cfgcheck IN OUT REPORT [--compress] [--hdsound] [--cvars LIST] [--removed LIST]\n"
 		"  wolfosp-setup-helper probe REPORT URL...\n"
 		"  wolfosp-setup-helper fetch URL PAKKEY DEST\n"
 		"  wolfosp-setup-helper verify PK3 PAKKEY\n" );
