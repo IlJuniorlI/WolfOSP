@@ -1212,6 +1212,17 @@ static int VerifyPack( const char *pk3Path, const char *keyPath, char *err, size
 			snprintf( err, errSize, "the data of %.*s is not where its list says", (int)e->nameLen, e->name );
 			goto done;
 		}
+		// the engine doesn't open a file whose header in front of it gives
+		// another method, CRC or size than the list does (unzip.c
+		// unz64local_CheckCurrentFileCoherencyHeader: unless bit 3 of the
+		// header's flags says they come after the data)
+		if ( Get16( lh + 8 ) != e->method ||
+		     ( !( Get16( lh + 6 ) & 8 ) && ( Get32( lh + 14 ) != e->crc ||
+			( Get32( lh + 18 ) != 0xffffffff && Get32( lh + 18 ) != e->csize ) ||
+			( Get32( lh + 22 ) != 0xffffffff && Get32( lh + 22 ) != e->usize ) ) ) ) {
+			snprintf( err, errSize, "%.*s in it is damaged (its header doesn't match the list)", (int)e->nameLen, e->name );
+			goto done;
+		}
 		{
 			char *n = malloc( e->nameLen + 1 );
 
