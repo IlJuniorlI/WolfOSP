@@ -161,6 +161,8 @@ lic LIC_BOTH opusfile.txt 'code/opusfile-*/COPYING'
 lic LIC_BOTH freetype.txt 'code/freetype-*/docs/FTL.TXT'
 lic LIC_BOTH freetype-bdf.txt 'code/freetype-*/src/bdf/README'
 lic LIC_BOTH freetype-pcf.txt 'code/freetype-*/src/pcf/README'
+lic LIC_BOTH snd-adpcm.txt code/client/COPYING-adpcm.txt
+lic LIC_BOTH rsa-md5.txt code/qcommon/COPYING-pbmd5.txt
 LIC_WIN32=()
 lic LIC_WIN32 sdl.txt code/SDL2/LICENSE.txt
 lic LIC_WIN32 sdl-yuv2rgb.txt code/SDL2/LICENSE-yuv2rgb.txt
@@ -170,6 +172,7 @@ lic LIC_WIN32 openal-soft-pffft.txt code/AL/LICENSE-pffft
 lic LIC_WIN32 openal-soft-winpthreads.txt code/AL/COPYING-winpthreads.txt
 lic LIC_WIN32 curl.txt 'code/curl-*/COPYING'
 lic LIC_WIN32 curl-inet.txt 'code/curl-*/COPYING-inet.txt'
+lic LIC_WIN32 mingw-w64-runtime.txt code/libs/win32/COPYING.MinGW-w64-runtime.txt
 named SDL "$(sed -n 's/^#define SDL_\(MAJOR_VERSION\|MINOR_VERSION\|PATCHLEVEL\) *\([0-9]*\).*/\2/p' code/SDL2/include/SDL_version.h | paste -sd.)"
 named "OpenAL Soft" "$(grep -aoE 'ALSOFT [0-9]+\.[0-9]+\.[0-9]+' code/libs/win32/OpenAL32.dll | head -1 | cut -d' ' -f2)"
 

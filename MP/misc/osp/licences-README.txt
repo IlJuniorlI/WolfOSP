@@ -2,12 +2,12 @@ The libraries in WolfOSP, and their licences
 ============================================
 
 WolfOSP is under the GNU General Public License version 3 (COPYING.txt,
-next to the game). Its programs are built with the libraries below, whose
-licences ask a package of programs to carry their notices: they are in
-this folder. WolfOSP's source is at https://github.com/IlJuniorlI/WolfOSP:
-it has the source of the libraries both packages build in, and for the
-prebuilt ones of the Windows package their headers, licences and how they
-were built (MP/code/libs/README.txt).
+next to the game). Its programs are built with the libraries and code
+below, whose licences ask a package of programs to carry their notices:
+they are in this folder. WolfOSP's source is at
+https://github.com/IlJuniorlI/WolfOSP: it has the source of the libraries
+both packages build in, and for the prebuilt ones of the Windows package
+their headers, licences and how they were built (MP/code/libs/README.txt).
 
 
 In both packages
@@ -33,6 +33,13 @@ first also for its fthash.c).
     Project (https://freetype.org). All rights reserved. This software is
     based in part on the work of the FreeType Team.
 
+The Intel/DVI ADPCM coder and decoder (built into the game, from iortcw,
+whose sound code no longer uses it), copyright 1992 Stichting Mathematisch
+Centrum, Amsterdam: snd-adpcm.txt
+
+An MD5 derived from the RSA Data Security, Inc. MD5 Message Digest
+Algorithm (in the game, which makes its cl_guid with it): rsa-md5.txt
+
 
 In the Windows package only
 ---------------------------
@@ -54,3 +61,7 @@ OpenAL32.dll (another version of OpenAL Soft, say) can take its place.
 curl 8.24.0 (in the game, for downloads, and in the server, for OSP's
 stats uploads): curl.txt, and curl-inet.txt for its inet_pton.c and
 inet_ntop.c.
+
+The MinGW-w64 runtime (in WolfOSP's programs and DLLs of the Windows
+package, which are built with MinGW-w64; OSP's osp/qagame_mp_x86.dll is
+OSP's own): mingw-w64-runtime.txt

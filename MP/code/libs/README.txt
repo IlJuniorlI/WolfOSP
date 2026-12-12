@@ -6,10 +6,13 @@ win32/ and linux32/ are kept current; win64/, linux64/ and macosx/ hold
 what iortcw had. Each library below was built from its release source with
 Debian 11's toolchain (GCC 10.2, MinGW-w64 8.0 with GCC 10.2 and the win32
 thread model, binutils 2.35), on 2026-12-12, except OpenAL32.dll (its
-section says why and with what). Their licences are in the matching source
-or header folder of code/; the release zips carry them in licences/, with
-misc/osp/licences-README.txt, which must name each library's version
-(make-release.sh checks).
+section says why and with what). The libraries' licences are in the
+matching source or header folder of code/; the release zips carry them in
+licences/, with misc/osp/licences-README.txt, which must name each
+library's version (make-release.sh checks). WolfOSP's Windows programs
+and DLLs, SDL2.dll and OpenAL32.dll among them, also carry some of the
+MinGW-w64 runtime, whose notices are in win32/COPYING.MinGW-w64-runtime.txt
+(the same text for its 8.0 and 10.0), and the Windows zip carries them too.
 
 
 win32/libcurl.a: curl 8.24.0, static, Schannel
