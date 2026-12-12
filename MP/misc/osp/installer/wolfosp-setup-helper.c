@@ -2313,6 +2313,30 @@ static void ShowText( text_t *t, const char *s, int n ) {
 	}
 }
 
+// a command written anew from its words, so that Cbuf_Execute and
+// Cmd_TokenizeString2 read the same words back: each bare when it can be,
+// else in quotes. 0 when it can't be (a word with a line end, which
+// splits it, or longer than WolfOSP reads of a command)
+static int RebuildCommand( text_t *t, const ccmd_t *cmd ) {
+	int k;
+
+	for ( k = 0; k < cmd->ntok; k++ ) {
+		const char *w = cmd->tok[k], *p;
+		int quote = !*w || strstr( w, "//" ) || strstr( w, "/*" );
+
+		for ( p = w; *p; p++ ) {
+			if ( *p == '\n' || *p == '\r' ) {
+				return 0;
+			}
+			if ( *(const signed char *)p <= ' ' || *p == ';' ) {
+				quote = 1;
+			}
+		}
+		T_Printf( t, quote ? "%s\"%s\"" : "%s%s", k ? " " : "", w );
+	}
+	return t->len <= CFG_MAX_CMD;
+}
+
 // a command as the report shows it: as the file has it, short, in ASCII
 static void Cfg_Show( text_t *t, const cfg_t *c, const ccmd_t *cmd ) {
 	ShowText( t, c->s + cmd->core0, cmd->core1 - cmd->core0 );
@@ -3775,23 +3799,51 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 		Cfg_Split( &c, &unclosed );
 	}
 	if ( c.ncuts ) {
-		// a command (or comment) longer than the engine reads, with what it
-		// runs of its rest: taken out, up to where its reading goes on as
-		// usual (as it does with the text that follows: no comment or
-		// quote is open there). Its line ends stay, so lines keep their
+		// a command (or comment) longer than the engine reads: written as
+		// the commands it made of it, the first 1023 characters' and those
+		// of what follows them, up to where its reading goes on as usual
+		// (no comment or quote is open there). They run as they ran, and
+		// get the checks below. Its line ends stay, so lines keep their
 		// numbers
 		text_t kept = { 0 };
 		int k, j, from = 0;
 
 		for ( k = 0; k < c.ncuts; k++ ) {
-			int a = c.cuts[k].start, b = c.cuts[k].resume;
-			text_t shown = { 0 };
+			int a = c.cuts[k].start, b = c.cuts[k].resume, made = 0, lost = 0;
+			text_t shown = { 0 }, line = { 0 }, shownLine = { 0 };
 
+			for ( j = 0; j < c.ncmd; j++ ) {
+				text_t one = { 0 };
+
+				if ( c.cmd[j].start < a || c.cmd[j].start >= b ) {
+					continue;
+				}
+				if ( !RebuildCommand( &one, &c.cmd[j] ) ) {
+					lost++;
+				} else {
+					if ( made++ ) {
+						T_Puts( &line, ";" );
+					}
+					T_Add( &line, one.s, one.len );
+				}
+				T_Free( &one );
+			}
+			if ( made && b < c.len && c.s[b] != '\n' && c.s[b] != '\r' ) {
+				T_Puts( &line, ";" );	// the text after it stays a command of its own
+			}
 			ShowText( &shown, c.s + a, b - a );
-			File_Entry( Cfg_LineOf( &c, a ) + 1, 0, "%s\n  -> taken out\n  Longer than the %d characters WolfOSP reads at once (cmd.c Cbuf_Execute, MAX_CMD_LINE): it cuts it there, and runs what follows its %dth character as a command of its own.",
-				shown.s, CFG_MAX_CMD, CFG_MAX_CMD + 1 );
+			ShowText( &shownLine, line.s ? line.s : "", (int)line.len );
+			File_Entry( Cfg_LineOf( &c, a ) + 1, 0, "%s\n  -> %s\n  Longer than the %d characters WolfOSP reads at once (cmd.c Cbuf_Execute, MAX_CMD_LINE): it cuts it there, and runs what follows its %dth character as commands of their own. %s%s",
+				shown.s, made ? shownLine.s : "taken out", CFG_MAX_CMD, CFG_MAX_CMD + 1,
+				made ? "Written as the commands WolfOSP made of it, which run as they ran." : "WolfOSP made no command of it.",
+				lost ? " One or more of them couldn't be written so (longer than WolfOSP reads, or with a line end in a word) and are taken out." : "" );
 			T_Free( &shown );
+			T_Free( &shownLine );
 			T_Add( &kept, c.s + from, a - from );
+			if ( line.len ) {
+				T_Add( &kept, line.s, line.len );
+			}
+			T_Free( &line );
 			for ( j = a; j < b; j++ ) {
 				if ( c.s[j] == '\n' || c.s[j] == '\r' ) {
 					T_Add( &kept, c.s + j, 1 );
