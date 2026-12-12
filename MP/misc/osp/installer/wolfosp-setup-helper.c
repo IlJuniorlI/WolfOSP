@@ -4363,6 +4363,10 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			// line, line end and all
 			Cfg_Change( &c, cmd, NULL, "Its words run on into the next line (a quote inside a /* comment hides the */): WolfOSP reads one word with a line end in it, which a copy with Windows' line ends can't keep." );
 			cmd->drop = 1;
+		} else if ( cmd->unclosedQuote && ( cmd->end - cmd->start ) + 1 > CFG_MAX_CMD ) {
+			// closed, it would be longer than WolfOSP reads of a command
+			// (the quote the character it loses): left as it is, the same
+			cmd->unclosedQuote = 0;
 		} else if ( cmd->unclosedQuote ) {
 			Cfg_Change( &c, cmd, NULL, "A quote that isn't closed: closed at the end of the line, where WolfOSP ends it too (cmd.c Cmd_TokenizeString)." );
 		}
