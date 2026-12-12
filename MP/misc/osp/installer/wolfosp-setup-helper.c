@@ -3409,6 +3409,12 @@ static void Cfg_CheckSettings( cfg_t *c, int compress, int hdsound ) {
 	if ( v && !StrCaseEq( v, "opengl1" ) && !StrCaseEq( v, "rend2" ) ) {
 		Cfg_SetTo( c, "cl_renderer", "opengl1", "WolfOSP has the renderers opengl1 and rend2 (renderer_mp_*): for another, it says it failed and takes opengl1 (cl_main.c CL_InitRef)." );
 	}
+	// a frame limit below WolfOSP's own (0 and less: none, common.c
+	// Com_Frame; latched, so it is checked at the wait too)
+	v = SetValue( "com_maxfps" );
+	if ( v && IntOf( v ) > 0 && IntOf( v ) < 125 ) {
+		Cfg_SetTo( c, "com_maxfps", "125", "With fewer frames a second WolfOSP also sends fewer packets, one a frame at most (cl_input.c CL_SendCmd), so cl_maxpackets 125 isn't reached. 125 is WolfOSP's own (common.c), and WolfOSP's movement is the same at any frame rate." );
+	}
 	v = SetValue( "r_ext_compressed_textures" );
 	if ( compress && ( !v || IntOf( v ) < 1 || ( IntOf( v ) == 1 && !iortcw ) ) ) {
 		Cfg_SetTo( c, "r_ext_compressed_textures", "2", "%s 2 is BC7, which looks like no compression; a card without it uses S3TC (sdl_glimp.c).", v && IntOf( v ) == 1 ?
@@ -3497,8 +3503,6 @@ static void Cfg_CheckNotes( cfg_t *c ) {
 			Cfg_Note( c, cmd, "WolfOSP draws up to 1000 frames a second with it (common.c Com_Frame); its own is 125 (common.c)." );
 		} else if ( fps > 1000 ) {
 			Cfg_Note( c, cmd, "No frame limit: WolfOSP draws as fast as it can (common.c Com_Frame); its own is 125 (common.c)." );
-		} else if ( fps < 40 ) {
-			Cfg_Note( c, cmd, "Fewer frames than the 40 updates a second WolfOSP servers send by default: you won't see each one. WolfOSP's own is 125 (common.c)." );
 		}
 	}
 	// settings WolfOSP doesn't have (cvars-removed.txt)
