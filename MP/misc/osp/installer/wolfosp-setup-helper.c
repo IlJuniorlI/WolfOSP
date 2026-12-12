@@ -1868,7 +1868,10 @@ static int Fetch_Begin( void *ctx, int status, int64_t length, int64_t rangeStar
 		f->total = total;
 		space = U_FreeSpace( f->destDir );
 		if ( space >= 0 && space < total - f->done + ( 16 << 20 ) ) {
-			snprintf( f->err, sizeof( f->err ), "the disk has %.0f MB free, the pack needs %.0f MB", space / 1048576.0, total / 1048576.0 );
+			// (what is left of the pack, rounded up, and the 16 MB this
+			// keeps free besides)
+			snprintf( f->err, sizeof( f->err ), "the disk has %lld MB free, the pack needs %lld MB (and 16 MB more kept free)",
+				(long long)( space >> 20 ), (long long)( ( total - f->done + ( 1 << 20 ) - 1 ) >> 20 ) );
 			return -1;
 		}
 	}
