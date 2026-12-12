@@ -1934,6 +1934,7 @@ typedef struct {
 	int ncuts;
 	int *lineStart;		// where each line starts
 	int nlines;
+	char *joined;		// per line: in a command that a /* comment takes past a line's end
 } cfg_t;
 
 typedef struct {
@@ -2075,6 +2076,8 @@ done:
 	free( buf );
 }
 
+static int Cfg_LineOf( const cfg_t *c, int at );
+
 // Cbuf_Execute's split of the text into commands; where an unclosed /*
 // starts in *unclosedStar (-1 when none). A command longer than
 // CFG_MAX_CMD is cut there, and the engine goes on one character after
@@ -2089,6 +2092,11 @@ static void Cfg_Split( cfg_t *c, int *unclosedStar ) {
 	free( c->cuts );
 	c->cuts = NULL;
 	c->ncuts = 0;
+	free( c->joined );
+	c->joined = calloc( c->nlines + 1, 1 );
+	if ( !c->joined ) {
+		Die( "out of memory" );
+	}
 	*unclosedStar = -1;
 	while ( pos < size ) {
 		int i, quotes = 0, n = size - pos;
@@ -2134,6 +2142,15 @@ static void Cfg_Split( cfg_t *c, int *unclosedStar ) {
 		memset( cmd, 0, sizeof( *cmd ) );
 		cmd->start = pos;
 		cmd->end = pos + ( i > CFG_MAX_CMD ? CFG_MAX_CMD : i < n ? i : n );
+		{
+			// its lines, when a /* comment takes it past a line's end (with
+			// words or without: a compact copy keeps them all)
+			int l0 = Cfg_LineOf( c, cmd->start ), l1 = Cfg_LineOf( c, cmd->end > cmd->start ? cmd->end - 1 : cmd->start ), l;
+
+			for ( l = l0; l1 > l0 && l <= l1; l++ ) {
+				c->joined[l] = 1;
+			}
+		}
 		Cfg_Tokenize( text, cmd->start, cmd->end, cmd );
 		if ( !cmd->ntok ) {
 			free( cmd->tok );
@@ -3249,39 +3266,54 @@ static void Cfg_CheckNotes( cfg_t *c ) {
 	}
 }
 
-// the file as it will be written: lines with CRLF, the commands changed
+// the file as it will be written: lines with CRLF, the commands changed.
+// FROM goes through the file: a command taken out with its words over
+// several lines (Cmd_CfgCheck) joins what is left of them into one line
 static void Cfg_Write( cfg_t *c, text_t *out, int compact ) {
-	int line, i, ci = 0;
+	int line, i, ci = 0, from = 0, edited = 0, hasCmd = 0, keep = 0;
+	text_t t = { 0 };
 
-	for ( line = 0; line < c->nlines; line++ ) {
-		int ls = c->lineStart[line], le = line + 1 < c->nlines ? c->lineStart[line + 1] : c->len;
-		text_t t = { 0 };
-		int any = 0, hasCmd = 0, from = ls;
+	if ( compact ) {
+		// a setting set again later: only the last stays
+		for ( i = 0; i < c->ncmd; i++ ) {
+			ccmd_t *cmd = &c->cmd[i];
 
-		while ( le > ls && ( c->s[le - 1] == '\n' || c->s[le - 1] == '\r' ) ) {
-			le--;
+			if ( !cmd->drop && !cmd->replace && IsSetCommand( cmd->tok[0] ) && cmd->ntok >= 3 ) {
+				cset_t *s = FindSet( cmd->tok[1] );
+
+				if ( s && s->cmd != i ) {
+					cmd->drop = 1;
+				}
+			}
 		}
-		// the commands that start in this line, changed or taken out
-		// (a command's words are all in one line: only a /* comment takes it
-		// past a line's end, and the command ends where the comment does)
-		for ( ; ci < c->ncmd && c->cmd[ci].core0 < le; ci++ ) {
+	}
+	for ( line = 0; line < c->nlines; line++ ) {
+		int ls = c->lineStart[line], le = line + 1 < c->nlines ? c->lineStart[line + 1] : c->len, lend = le;
+
+		while ( lend > ls && ( c->s[lend - 1] == '\n' || c->s[lend - 1] == '\r' ) ) {
+			lend--;
+		}
+		if ( from < ls ) {
+			from = ls;
+		}
+		keep |= c->joined[line];
+		// the commands whose words start in this line, changed or taken out
+		for ( ; ci < c->ncmd && c->cmd[ci].core0 < lend; ci++ ) {
 			ccmd_t *cmd = &c->cmd[ci];
 
 			hasCmd = 1;
-			if ( compact && !cmd->drop && !cmd->replace && IsSetCommand( cmd->tok[0] ) && cmd->ntok >= 3 ) {
-				cset_t *s = FindSet( cmd->tok[1] );
-
-				if ( s && s->cmd != ci ) {
-					cmd->drop = 1;	// set again later
-				}
-			}
 			if ( !cmd->drop && !cmd->replace && !cmd->unclosedQuote ) {
 				continue;
 			}
-			any = 1;
+			edited = 1;
 			T_Add( &t, c->s + from, cmd->core0 - from );
-			if ( cmd->drop ) {
-				from = cmd->end < le && c->s[cmd->end] == ';' ? cmd->end + 1 : cmd->core1;
+			if ( cmd->drop && Cfg_LineOf( c, cmd->core1 - 1 ) != line ) {
+				// its words over several lines: all of it, to the / of the
+				// */ that ends it
+				from = cmd->end < c->len ? cmd->end + 1 : c->len;
+			} else if ( cmd->drop ) {
+				// with the ; after it (a comment after it stays)
+				from = cmd->end < lend && c->s[cmd->end] == ';' ? cmd->end + 1 : cmd->core1;
 			} else if ( cmd->replace ) {
 				T_Puts( &t, cmd->replace );
 				from = cmd->core1;
@@ -3292,14 +3324,16 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact ) {
 				from = cmd->core1;
 			}
 		}
-		if ( ci > 0 && c->cmd[ci - 1].core0 < ls && c->cmd[ci - 1].end > ls ) {
-			hasCmd = 1;	// a /* comment over several lines: kept whole
+		if ( from >= le && line + 1 < c->nlines ) {
+			continue;	// this line's end was in what was taken out
 		}
-		if ( any ) {
+		if ( from < lend ) {
+			T_Add( &t, c->s + from, lend - from );
+		}
+		if ( edited ) {
 			const char *p;
 			int blank = 1;
 
-			T_Add( &t, c->s + from, le - from );
 			for ( p = t.s; p && *p; p++ ) {
 				if ( !IsSpace( *p ) && *p != ';' ) {
 					blank = 0;
@@ -3309,18 +3343,15 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact ) {
 				T_Add( out, t.s, t.len );
 				T_Puts( out, "\r\n" );
 			}
-		} else {
-			int keep = 1;
-
-			if ( compact && !hasCmd ) {
-				keep = 0;	// a comment or an empty line
-			}
-			if ( keep && ( le > ls || line + 1 < c->nlines ) ) {
-				T_Add( out, c->s + ls, le - ls );
-				T_Puts( out, "\r\n" );
-			}
+		} else if ( !( compact && !hasCmd && !keep ) && ( lend > ls || line + 1 < c->nlines ) ) {
+			// (compact: no comment or empty line, but the lines of a /*
+			// comment that holds a line's end, whose */ ends a command)
+			T_Add( out, t.s ? t.s : "", t.len );
+			T_Puts( out, "\r\n" );
 		}
 		T_Free( &t );
+		edited = hasCmd = keep = 0;
+		from = le;
 	}
 	for ( i = 0; i < numSets; i++ ) {
 		if ( sets[i].cmd == -2 ) {
@@ -3580,8 +3611,16 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 		Cfg_Split( &c, &unclosed );
 	}
 	for ( i = 0; i < c.ncmd; i++ ) {
-		if ( c.cmd[i].unclosedQuote ) {
-			Cfg_Change( &c, &c.cmd[i], NULL, "A quote that isn't closed: closed at the end of the line, where WolfOSP ends it too (cmd.c Cmd_TokenizeString)." );
+		ccmd_t *cmd = &c.cmd[i];
+
+		if ( Cfg_LineOf( &c, cmd->core1 - 1 ) != Cfg_LineOf( &c, cmd->core0 ) ) {
+			// only a quote inside a /* comment does that: the comment's */
+			// is not seen in the quote, and the word goes on into the next
+			// line, line end and all
+			Cfg_Change( &c, cmd, NULL, "Its words run on into the next line (a quote inside a /* comment hides the */): WolfOSP reads one word with a line end in it, which a copy with Windows' line ends can't keep." );
+			cmd->drop = 1;
+		} else if ( cmd->unclosedQuote ) {
+			Cfg_Change( &c, cmd, NULL, "A quote that isn't closed: closed at the end of the line, where WolfOSP ends it too (cmd.c Cmd_TokenizeString)." );
 		}
 	}
 	Cfg_CollectSets( &c );
