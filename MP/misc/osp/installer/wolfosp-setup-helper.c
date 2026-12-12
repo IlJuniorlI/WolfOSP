@@ -2439,7 +2439,10 @@ static void ShowText( text_t *t, const char *s, int n ) {
 // a command written anew from its words, so that Cbuf_Execute and
 // Cmd_TokenizeString2 read the same words back: each bare when it can be,
 // else in quotes. 0 when it can't be (a word with a line end, which
-// splits it, or longer than WolfOSP reads of a command)
+// splits it, or longer than WolfOSP reads of a command). One character
+// longer is right when that is the quote closing its last word: WolfOSP
+// loses that character, the one after the 1023 it reads, and ends the
+// word there all the same (a piece cut in a quote is 1023 with it open)
 static int RebuildCommand( text_t *t, const ccmd_t *cmd ) {
 	int k;
 
@@ -2457,7 +2460,7 @@ static int RebuildCommand( text_t *t, const ccmd_t *cmd ) {
 		}
 		T_Printf( t, quote ? "%s\"%s\"" : "%s%s", k ? " " : "", w );
 	}
-	return t->len <= CFG_MAX_CMD;
+	return t->len <= CFG_MAX_CMD || ( t->len == CFG_MAX_CMD + 1 && t->s[t->len - 1] == '"' );
 }
 
 // a command as the report shows it: as the file has it, short, in ASCII
@@ -4320,6 +4323,12 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			}
 			if ( made && b < c.len && c.s[b] != '\n' && c.s[b] != '\r' ) {
 				T_Puts( &line, ";" );	// the text after it stays a command of its own
+			}
+			if ( !lost && (int)line.len == b - a && !memcmp( line.s, c.s + a, b - a ) ) {
+				// written so already (1023 characters and the quote that
+				// closes them, which WolfOSP loses): nothing to change
+				T_Free( &line );
+				continue;
 			}
 			ShowText( &shown, c.s + a, b - a );
 			ShowText( &shownLine, line.s ? line.s : "", (int)line.len );
