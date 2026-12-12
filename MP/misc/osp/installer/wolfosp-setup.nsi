@@ -500,6 +500,10 @@ Function RetailPage
   Call AddRetailCandidate
   StrCpy $R9 "C:\GOG Games\Return to Castle Wolfenstein"
   Call AddRetailCandidate
+  ; last, the folder WolfOSP goes into, when an earlier install has the
+  ; paks there (RtCW itself may be gone): nothing to copy then
+  StrCpy $R9 $INSTDIR
+  Call AddRetailCandidate
 
   ${NSD_CB_GetCount} $RetailList $0
   ${If} $0 > 0
