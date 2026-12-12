@@ -102,7 +102,7 @@ void R_LoadJPG(const char *filename, unsigned char **pic, int *width, int *heigh
   unsigned int row_stride;	/* physical row width in output buffer */
   unsigned int pixelcount, memcount;
   unsigned int sindex, dindex;
-  byte *out;
+  byte *volatile out = NULL;	// volatile: set after setjmp, read in its error path
   int len;
 	union {
 		byte *b;
@@ -140,6 +140,14 @@ void R_LoadJPG(const char *filename, unsigned char **pic, int *width, int *heigh
      */
     jpeg_destroy_decompress(&cinfo);
     ri.FS_FreeFile(fbuffer.v);
+
+    // WolfOSP: and the image, when the error comes while it is decoded
+    // (libjpeg-turbo fails a 12- or 16-bit JPEG only at its first scanline),
+    // or the zone keeps it for good. One already given to the caller is
+    // whole: it stays, as before (an error in jpeg_finish_decompress)
+    if (out && *pic != out) {
+      ri.Free(out);
+    }
 
     /* Append the filename to the error for easier debugging */
     ri.Printf(PRINT_ALL, ", loading file %s\n", filename);
