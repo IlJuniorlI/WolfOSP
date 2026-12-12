@@ -700,6 +700,8 @@ FunctionEnd
 
 Section "WolfOSP" SecMain
   SectionIn RO
+  ; RtCW's pak files, which retail-copy adds (all of RtCW 1.41's, in KB)
+  AddSize 453416
   ; the uninstaller first: if copying a file fails and the player stops
   ; there, what was copied can still be removed
   SetOutPath "$INSTDIR"
