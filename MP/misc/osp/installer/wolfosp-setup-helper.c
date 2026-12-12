@@ -2086,6 +2086,7 @@ typedef struct {
 	int *lineStart;		// where each line starts
 	int nlines;
 	char *joined;		// per line: in a command that a /* comment takes past a line's end
+	char *endIn;		// per line: its line end is inside a command (in a /* comment)
 	int starQuote;		// a /* comment with an odd number of quotes before its */ (-1: none)
 	int starCmdStart;	// where the command of an unclosed /* starts
 } cfg_t;
@@ -2249,8 +2250,10 @@ static void Cfg_Split( cfg_t *c, int *unclosedStar ) {
 	c->cuts = NULL;
 	c->ncuts = 0;
 	free( c->joined );
+	free( c->endIn );
 	c->joined = calloc( c->nlines + 1, 1 );
-	if ( !c->joined ) {
+	c->endIn = calloc( c->nlines + 1, 1 );
+	if ( !c->joined || !c->endIn ) {
 		Die( "out of memory" );
 	}
 	*unclosedStar = -1;
@@ -2329,6 +2332,9 @@ static void Cfg_Split( cfg_t *c, int *unclosedStar ) {
 
 			for ( l = l0; l1 > l0 && l <= l1; l++ ) {
 				c->joined[l] = 1;
+				if ( l < l1 ) {
+					c->endIn[l] = 1;
+				}
 			}
 		}
 		Cfg_Tokenize( text, cmd->start, cmd->end, cmd );
@@ -3740,6 +3746,130 @@ static int VerbFlag( const ccmd_t *cmd ) {
 	return StrCaseEq( w, "seta" ) ? 1 : StrCaseEq( w, "sets" ) ? 2 : StrCaseEq( w, "setu" ) ? 4 : 0;
 }
 
+// a line's end in the copy: EOL, but as the file has it inside a command
+// (a /* comment over lines), which Windows' line ends would make longer:
+// past what WolfOSP reads of a command, its rest would run
+static void Cfg_WriteEnd( const cfg_t *c, text_t *out, int line, int lend, int le, const char *eol ) {
+	if ( c->endIn[line] && le > lend ) {
+		T_Add( out, c->s + lend, le - lend );
+	} else {
+		T_Puts( out, eol );
+	}
+}
+
+// the commands as WolfOSP runs them, each its words (length-prefixed)
+typedef struct {
+	char **cmd;
+	int n, cap;
+} wlist_t;
+
+static void WList_Add( wlist_t *l, char **tok, int ntok ) {
+	text_t t = { 0 };
+	int k;
+
+	for ( k = 0; k < ntok; k++ ) {
+		T_Printf( &t, "%d:", (int)strlen( tok[k] ) );
+		T_Puts( &t, tok[k] );
+	}
+	T_Reserve( &t, 0 );
+	if ( l->n == l->cap ) {
+		l->cap = l->cap ? l->cap * 2 : 256;
+		l->cmd = realloc( l->cmd, l->cap * sizeof( *l->cmd ) );
+		if ( !l->cmd ) {
+			Die( "out of memory" );
+		}
+	}
+	l->cmd[l->n++] = t.s;
+}
+
+static void WList_Free( wlist_t *l ) {
+	int i;
+
+	for ( i = 0; i < l->n; i++ ) {
+		free( l->cmd[i] );
+	}
+	free( l->cmd );
+	memset( l, 0, sizeof( *l ) );
+}
+
+// the commands WolfOSP makes of the text S (and in SHOWN, when not NULL,
+// how the one numbered WHICH reads)
+static void WList_OfText( wlist_t *l, const char *s, int len, int which, text_t *shown ) {
+	cfg_t v;
+	int unclosed, i;
+
+	memset( &v, 0, sizeof( v ) );
+	v.s = malloc( len + 1 );
+	if ( !v.s ) {
+		Die( "out of memory" );
+	}
+	memcpy( v.s, s, len );
+	v.s[len] = 0;
+	v.len = len;
+	Cfg_FindLines( &v );
+	Cfg_Split( &v, &unclosed );
+	for ( i = 0; i < v.ncmd; i++ ) {
+		if ( shown && l->n == which ) {
+			ShowText( shown, v.s + v.cmd[i].core0, v.cmd[i].core1 - v.cmd[i].core0 );
+		}
+		WList_Add( l, v.cmd[i].tok, v.cmd[i].ntok );
+	}
+	Cfg_FreeCmds( &v );
+	free( v.cuts );
+	free( v.joined );
+	free( v.endIn );
+	free( v.lineStart );
+	free( v.s );
+}
+
+// 0 when WolfOSP runs of the copy OUT what it should, word for word: the
+// commands kept, the changed ones as changed, and the settings added; else
+// 1, and in SHOWN the copy's first command that is not so (or its end)
+static int Cfg_Verify( const cfg_t *c, const text_t *out, text_t *shown ) {
+	wlist_t want = { 0 }, got = { 0 };
+	int i, differ;
+
+	for ( i = 0; i < c->ncmd; i++ ) {
+		const ccmd_t *cmd = &c->cmd[i];
+
+		if ( cmd->drop ) {
+			continue;
+		}
+		if ( cmd->replace ) {
+			WList_OfText( &want, cmd->replace, (int)strlen( cmd->replace ), -1, NULL );
+		} else {
+			WList_Add( &want, cmd->tok, cmd->ntok );
+		}
+	}
+	for ( i = 0; i < numSets; i++ ) {
+		if ( sets[i].cmd == -2 ) {
+			char *tok[3];
+
+			tok[0] = "seta";
+			tok[1] = sets[i].name;
+			tok[2] = sets[i].value;
+			WList_Add( &want, tok, 3 );
+		}
+	}
+	WList_OfText( &got, out->s ? out->s : "", (int)out->len, -1, NULL );
+	for ( i = 0; i < want.n && i < got.n && !strcmp( want.cmd[i], got.cmd[i] ); i++ ) {
+	}
+	differ = i < want.n || i < got.n;
+	if ( differ ) {
+		wlist_t again = { 0 };
+
+		if ( i < got.n ) {
+			WList_OfText( &again, out->s, (int)out->len, i, shown );
+		} else {
+			T_Puts( shown, "(its end: commands missing)" );
+		}
+		WList_Free( &again );
+	}
+	WList_Free( &want );
+	WList_Free( &got );
+	return differ;
+}
+
 static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 	int line, i, ci = 0, from = 0, edited = 0, hasCmd = 0, keep = 0;
 	text_t t = { 0 };
@@ -3806,6 +3936,13 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 			} else if ( cmd->replace ) {
 				T_Puts( &t, cmd->replace );
 				from = cmd->core1;
+				// with what follows its words (a comment) longer than
+				// WolfOSP reads of a command, which it would cut and run the
+				// rest of: a ; ends it, and the comment is one of its own
+				// (no longer than it was; the change has its quotes in pairs)
+				if ( ( cmd->core0 - cmd->start ) + (int)strlen( cmd->replace ) + ( cmd->end - cmd->core1 ) > CFG_MAX_CMD ) {
+					T_Puts( &t, ";" );
+				}
 			} else {
 				// a quote not closed: closed at the end of the line, as WolfOSP reads it
 				T_Add( &t, c->s + cmd->core0, cmd->core1 - cmd->core0 );
@@ -3830,13 +3967,13 @@ static void Cfg_Write( cfg_t *c, text_t *out, int compact, const char *eol ) {
 			}
 			if ( !blank ) {
 				T_Add( out, t.s, t.len );
-				T_Puts( out, eol );
+				Cfg_WriteEnd( c, out, line, lend, le, eol );
 			}
 		} else if ( !( compact && !hasCmd && !keep ) && ( lend > ls || line + 1 < c->nlines ) ) {
 			// (compact: no comment or empty line, but the lines of a /*
 			// comment that holds a line's end, whose */ ends a command)
 			T_Add( out, t.s ? t.s : "", t.len );
-			T_Puts( out, eol );
+			Cfg_WriteEnd( c, out, line, lend, le, eol );
 		}
 		T_Free( &t );
 		edited = hasCmd = keep = 0;
@@ -4190,20 +4327,37 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 	Cfg_CheckRules( &c );
 	Cfg_CheckNotes( &c );
 
-	// with Windows line ends; when that is over what WolfOSP runs, with
-	// Unix ones (which it reads as well), then without comments and
-	// settings set twice, in Windows' and then Unix line ends
+	// with Windows line ends; when that is over what WolfOSP runs, or it
+	// would read some of it otherwise (Cfg_Verify), with Unix ones (which
+	// it reads as well), then without comments and settings set twice, in
+	// Windows' and then Unix line ends
 	{
 		static const struct { int compact; const char *eol; } ways[] = { { 0, "\r\n" }, { 0, "\n" }, { 1, "\r\n" }, { 1, "\n" } };
-		int w;
+		int w, why[ARRAY_LEN( ways )] = { 0 }, otherwise = 0;	// 1 too big, 2 read otherwise
+		text_t shown = { 0 };
 
 		for ( w = 0; w < (int)ARRAY_LEN( ways ); w++ ) {
 			T_Free( &out );
 			Cfg_Write( &c, &out, ways[w].compact, ways[w].eol );
-			if ( out.len <= CFG_MAX_EXEC ) {
-				break;
+			if ( out.len > CFG_MAX_EXEC ) {
+				why[w] = 1;
+				continue;
 			}
+			if ( Cfg_Verify( &c, &out, shown.len ? NULL : &shown ) ) {
+				why[w] = 2;
+				otherwise = 1;
+				continue;
+			}
+			break;
 		}
+		if ( w == (int)ARRAY_LEN( ways ) && otherwise ) {
+			// (what this setup writes must run as it says: never so far)
+			Report( "This setup couldn't write a copy of %s that WolfOSP runs as this report says: in it WolfOSP would run \"%s\" otherwise. It is not used.\n",
+				BaseName( in ), shown.s ? shown.s : "" );
+			WriteReport( reportPath );
+			return 2;
+		}
+		T_Free( &shown );
 		if ( w == (int)ARRAY_LEN( ways ) ) {
 			Report( "%s is %d KB even without its comments and settings set twice: WolfOSP runs no config over %d KB (cmd.c MAX_CMD_BUFFER). It is not used.\n",
 				BaseName( in ), (int)( ( out.len + 1023 ) >> 10 ), (int)( ( CFG_MAX_EXEC + 1 ) >> 10 ) );
@@ -4218,13 +4372,18 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			// bytes, over-long lines): the copy runs, the file never did
 			File_Entry( 0, 0, "The file is %d KB, over the %d KB WolfOSP runs of a config (cmd.c MAX_CMD_BUFFER): it ran none of it. The copy is %d KB, so WolfOSP runs it, with the changes listed here.",
 				(int)( ( ran + 1023 ) >> 10 ), (int)( ( CFG_MAX_EXEC + 1 ) >> 10 ), (int)( ( out.len + 1023 ) >> 10 ) );
-		} else if ( ways[w].compact ) {
+		} else if ( ways[w].compact && why[0] == 1 && why[1] == 1 ) {
 			File_Entry( 0, 0, "With its changes and Windows line ends the copy would be over the %d KB WolfOSP runs of a config (cmd.c MAX_CMD_BUFFER), and it would run none of it: its comments, empty lines and settings set twice are taken out.",
+				(int)( ( CFG_MAX_EXEC + 1 ) >> 10 ) );
+		} else if ( ways[w].compact ) {
+			File_Entry( 0, 0, "Written with its comments, WolfOSP would run some of its commands otherwise (or the copy would be over the %d KB it runs of a config): its comments, empty lines and settings set twice are taken out.",
 				(int)( ( CFG_MAX_EXEC + 1 ) >> 10 ) );
 		}
 		if ( !strcmp( ways[w].eol, "\n" ) ) {
-			File_Entry( 0, 0, "%s line ends (CR LF) the copy would be over the %d KB WolfOSP runs of a config: its lines end in LF alone, as on Linux, which WolfOSP reads as well.",
-				ways[w].compact ? "Even so, with Windows'" : "With Windows'", (int)( ( CFG_MAX_EXEC + 1 ) >> 10 ) );
+			File_Entry( 0, 0, "%s line ends (CR LF) %s: its lines end in LF alone, as on Linux, which WolfOSP reads as well.",
+				ways[w].compact ? "Even so, with Windows'" : "With Windows'",
+				why[w - 1] == 2 ? "WolfOSP would run some of its commands otherwise" :
+				Fmt( "the copy would be over the %d KB WolfOSP runs of a config", (int)( ( CFG_MAX_EXEC + 1 ) >> 10 ) ) );
 		}
 	}
 	if ( WriteAll( outPath, out.s ? out.s : "", out.len ) ) {
