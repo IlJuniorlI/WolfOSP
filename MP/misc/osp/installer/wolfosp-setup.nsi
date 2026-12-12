@@ -261,6 +261,9 @@ Function .onInit
   File "${WORK}\cvars.txt"
   File "${WORK}\cvars-removed.txt"
   !insertmacro EXTRACT_RULES
+  ; out of the temporary folder again, which is removed at the end only
+  ; when it isn't the working folder
+  SetOutPath "$TEMP"
   StrCpy $Helper "$PLUGINSDIR\wolfosp-setup-helper.exe"
   StrCpy $HomeDir "$DOCUMENTS\WolfOSP"
   StrCpy $HomeCfg "$HomeDir\osp\wolfconfig_mp.cfg"
@@ -347,6 +350,7 @@ Function RetailCheck
   ${If} $0 == "\"
     StrCpy $RetailArg "$RetailArg\"
   ${EndIf}
+  Delete "$PLUGINSDIR\retail.txt"	; (no earlier folder's report)
   nsExec::Exec '"$Helper" retail "$PLUGINSDIR\retail.txt" "$RetailArg"'
   Pop $RetailState
   ; nsExec gives "error" when the program can't start (an antivirus, a
