@@ -3941,7 +3941,7 @@ static int Cfg_Verify( const cfg_t *c, const text_t *out, text_t *shown ) {
 
 		if ( i < got.n ) {
 			WList_OfText( &again, out->s, (int)out->len, i, shown );
-		} else {
+		} else if ( shown ) {
 			T_Puts( shown, "(its end: commands missing)" );
 		}
 		WList_Free( &again );
