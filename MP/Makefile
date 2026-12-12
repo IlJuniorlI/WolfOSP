@@ -299,7 +299,7 @@ UIDIR=$(MOUNT_DIR)/ui
 JPDIR=$(MOUNT_DIR)/libjpeg-turbo-3.2.1/src
 OGGDIR=$(MOUNT_DIR)/libogg-1.3.6
 VORBISDIR=$(MOUNT_DIR)/libvorbis-1.3.7
-OPUSDIR=$(MOUNT_DIR)/opus-1.2.1
+OPUSDIR=$(MOUNT_DIR)/opus-1.6.1
 OPUSFILEDIR=$(MOUNT_DIR)/opusfile-0.9
 ZDIR=$(MOUNT_DIR)/zlib-1.4
 FTDIR=$(MOUNT_DIR)/freetype-2.9
@@ -2202,6 +2202,7 @@ Q3OBJ += \
   $(B)/client/opus/opus_multistream_encoder.o \
   $(B)/client/opus/opus_multistream_decoder.o \
   $(B)/client/opus/repacketizer.o \
+  $(B)/client/opus/extensions.o \
   $(B)/client/opus/analysis.o \
   $(B)/client/opus/mlp.o \
   $(B)/client/opus/mlp_data.o \

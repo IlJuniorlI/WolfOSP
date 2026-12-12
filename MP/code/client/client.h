@@ -43,7 +43,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #ifdef USE_VOIP
 #ifdef USE_LOCAL_HEADERS
-  #include "../opus-1.2.1/include/opus.h"
+  #include "../opus-1.6.1/include/opus.h"
   #include "../opusfile-0.9/include/opusfile.h"
 #else
   #include <opus/opus.h>
