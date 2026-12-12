@@ -130,11 +130,11 @@ the 32-bit libraries. On Debian or Ubuntu, for example:
                                                      HTTP; on Ubuntu 24.04
                                                      libcurl4t64:i386)
 
-To upgrade from 1.0 or 1.0.1, unzip this zip over the old folder. Players
-keep their settings, which are in the home folder. The zip brings its own
-osp/wolfosp-server.cfg, OSP sample configs and start scripts: if you changed
-them, save yours first, or keep your configs in the server's home folder
-(4.), where no zip replaces them.
+To upgrade from 1.0, 1.0.1 or 1.0.2, unzip this zip over the old folder.
+Players keep their settings, which are in the home folder. The zip brings
+its own osp/wolfosp-server.cfg, OSP sample configs and start scripts: if you
+changed them, save yours first, or keep your configs in the server's home
+folder (4.), where no zip replaces them.
 
 OSP 0.9.5's osp-bin11.pk3 replaces 0.9.4's osp-bin10.pk3 (and 0.9.3's
 osp-bin09.pk3). WolfOSP uses only the newest OSP release's osp-bin, so an
