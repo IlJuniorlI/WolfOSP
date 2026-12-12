@@ -4188,42 +4188,55 @@ static char **LoadList( const char *path, int *count ) {
 	return list;
 }
 
-// UTF-16 to UTF-8 (a config saved by Notepad as "Unicode")
-static void FromUtf16( text_t *out, const unsigned char *d, size_t len, int bigEndian ) {
+// UTF-16 to Windows-1252 (a config saved by Notepad as "Unicode"): the
+// file as it was before, when its characters were one byte each, which is
+// how WolfOSP reads and shows them (a character of UTF-8 would be 2 to 4).
+// One Windows-1252 hasn't is a ?. Returns how many those are
+static int FromUtf16( text_t *out, const unsigned char *d, size_t len, int bigEndian ) {
+	// Windows-1252's 0x80 to 0x9f (0: none; Windows gives the 5 it lacks
+	// as the same number, U+0081 ...)
+	static const unsigned short cp1252[32] = {
+		0x20ac, 0x0081, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008d, 0x017d, 0x008f,
+		0x0090, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0x009d, 0x017e, 0x0178
+	};
 	size_t i;
+	int k, lost = 0;
 
 	for ( i = 0; i + 1 < len; i += 2 ) {
 		unsigned u = bigEndian ? ( d[i] << 8 ) | d[i + 1] : d[i] | ( d[i + 1] << 8 );
-		char b[4];
+		char b = '?';
 
 		if ( u >= 0xd800 && u < 0xdc00 && i + 3 < len ) {
 			unsigned lo = bigEndian ? ( d[i + 2] << 8 ) | d[i + 3] : d[i + 2] | ( d[i + 3] << 8 );
 
 			if ( lo >= 0xdc00 && lo < 0xe000 ) {
-				u = 0x10000 + ( ( u - 0xd800 ) << 10 ) + ( lo - 0xdc00 );
-				i += 2;
+				i += 2;	// (one character, beyond what 1252 has)
 			}
 		}
-		if ( u < 0x80 ) {
-			b[0] = (char)u;
-			T_Add( out, b, 1 );
-		} else if ( u < 0x800 ) {
-			b[0] = (char)( 0xc0 | ( u >> 6 ) );
-			b[1] = (char)( 0x80 | ( u & 0x3f ) );
-			T_Add( out, b, 2 );
-		} else if ( u < 0x10000 ) {
-			b[0] = (char)( 0xe0 | ( u >> 12 ) );
-			b[1] = (char)( 0x80 | ( ( u >> 6 ) & 0x3f ) );
-			b[2] = (char)( 0x80 | ( u & 0x3f ) );
-			T_Add( out, b, 3 );
+		if ( u < 0x80 || ( u >= 0xa0 && u < 0x100 ) ) {
+			b = (char)u;
 		} else {
-			b[0] = (char)( 0xf0 | ( u >> 18 ) );
-			b[1] = (char)( 0x80 | ( ( u >> 12 ) & 0x3f ) );
-			b[2] = (char)( 0x80 | ( ( u >> 6 ) & 0x3f ) );
-			b[3] = (char)( 0x80 | ( u & 0x3f ) );
-			T_Add( out, b, 4 );
+			for ( k = 0; k < 32; k++ ) {
+				if ( cp1252[k] == u ) {
+					b = (char)( 0x80 + k );
+					break;
+				}
+			}
 		}
+		lost += b == '?' && u != '?';
+		T_Add( out, &b, 1 );
 	}
+	return lost;
+}
+
+static const char *UnicodeLost( int n ) {
+	static char buf[128];
+
+	if ( !n ) {
+		return "";
+	}
+	snprintf( buf, sizeof( buf ), "; %d character%s it hasn't %s a ?", n, n == 1 ? "" : "s", n == 1 ? "is" : "are" );
+	return buf;
 }
 
 // UTF-16 text without a byte order mark (little- or big-endian): its first
@@ -4285,11 +4298,13 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 	ran = memchr( data, 0, len ) ? (size_t)( (unsigned char *)memchr( data, 0, len ) - data ) : len;
 	// the text, as plain bytes
 	if ( len >= 2 && ( ( data[0] == 0xff && data[1] == 0xfe ) || ( data[0] == 0xfe && data[1] == 0xff ) ) ) {
-		FromUtf16( &txt, data + 2, len - 2, data[0] == 0xfe );
-		File_Entry( 0, 0, "The file is UTF-16 (\"Unicode\") text, of which WolfOSP reads nothing (it stops at its first zero byte, cmd.c Cbuf_InsertText): the copy is plain text." );
+		int lost = FromUtf16( &txt, data + 2, len - 2, data[0] == 0xfe );
+
+		File_Entry( 0, 0, "The file is UTF-16 (\"Unicode\") text, of which WolfOSP reads nothing (it stops at its first zero byte, cmd.c Cbuf_InsertText): the copy is plain text (Windows-1252, a byte for each character, as WolfOSP shows them)%s.", UnicodeLost( lost ) );
 	} else if ( LooksUtf16( data, len, 0 ) || LooksUtf16( data, len, 1 ) ) {
-		FromUtf16( &txt, data, len, LooksUtf16( data, len, 1 ) );
-		File_Entry( 0, 0, "The file is UTF-16 (\"Unicode\") text without the mark that says so, of which WolfOSP reads nothing (it stops at its first zero byte, cmd.c Cbuf_InsertText): the copy is plain text." );
+		int lost = FromUtf16( &txt, data, len, LooksUtf16( data, len, 1 ) );
+
+		File_Entry( 0, 0, "The file is UTF-16 (\"Unicode\") text without the mark that says so, of which WolfOSP reads nothing (it stops at its first zero byte, cmd.c Cbuf_InsertText): the copy is plain text (Windows-1252, a byte for each character, as WolfOSP shows them)%s.", UnicodeLost( lost ) );
 	} else if ( len >= 3 && data[0] == 0xef && data[1] == 0xbb && data[2] == 0xbf ) {
 		T_Add( &txt, (const char *)data + 3, len - 3 );
 	} else {
