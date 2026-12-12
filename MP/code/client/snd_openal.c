@@ -45,6 +45,10 @@ cvar_t *s_alInputDevice;
 cvar_t *s_alAvailableDevices;
 cvar_t *s_alAvailableInputDevices;
 static cvar_t *s_alHrtf;
+static cvar_t *s_alStereo;
+
+static ALint alResampler = -1;	// what S_AL_SrcInit gives the sound effects' sources
+static ALCint alOutputModeAsked;	// 0 if the device can't be asked (no ALC_SOFT_output_mode)
 
 static qboolean enumeration_ext = qfalse;
 static qboolean enumeration_all_ext = qfalse;
@@ -727,12 +731,13 @@ qboolean S_AL_SrcInit( void )
 	int limit;
 	int resampler = -1;
 
-	// WolfOSP: unless told otherwise, the OpenAL Soft in our zip (1.21) brings
-	// a sound to the device's rate by a straight line between its samples,
-	// which dulls RtCW's 22 kHz sounds. It lists its resamplers from the
-	// simplest to the best.
+	// WolfOSP: unless told otherwise, OpenAL Soft brings a sound to the
+	// device's rate with a simple resampler (a straight line between samples
+	// up to 1.22, a 4-point cubic since), which dulls RtCW's 22 kHz sounds.
+	// It lists its resamplers from the simplest to the best.
 	if( qalIsExtensionPresent( "AL_SOFT_source_resampler" ) )
 		resampler = qalGetInteger( AL_NUM_RESAMPLERS_SOFT ) - 1;
+	alResampler = resampler;
 
 	// Clear the sources data structure
 	memset(srcList, 0, sizeof(srcList));
@@ -2526,6 +2531,126 @@ void S_AL_MasterGain( float gain )
 
 /*
 =================
+S_AL_OutputMode
+
+WolfOSP: the speaker layout OpenAL plays to (ALC_SOFT_output_mode). One
+other than the layout asked for is a problem: yellow
+=================
+*/
+static void S_AL_OutputMode( char *buf, int size )
+{
+	ALCint mode = 0;
+	const char *name;
+
+	if( !qalcIsExtensionPresent( alDevice, "ALC_SOFT_output_mode" ) )
+	{
+		Q_strncpyz( buf, "speakers not reported (no ALC_SOFT_output_mode)", size );
+		return;
+	}
+
+	qalcGetIntegerv( alDevice, ALC_OUTPUT_MODE_SOFT, 1, &mode );
+	switch( mode )
+	{
+		case ALC_MONO_SOFT:         name = "mono"; break;
+		case ALC_STEREO_BASIC_SOFT: name = "stereo"; break;
+		case ALC_STEREO_UHJ_SOFT:   name = "stereo (UHJ)"; break;
+		case ALC_STEREO_HRTF_SOFT:  name = "stereo (HRTF)"; break;
+		case ALC_QUAD_SOFT:         name = "quad"; break;
+		case ALC_SURROUND_5_1_SOFT: name = "5.1 surround"; break;
+		case ALC_SURROUND_6_1_SOFT: name = "6.1 surround"; break;
+		case ALC_SURROUND_7_1_SOFT: name = "7.1 surround"; break;
+		default:                    name = "another layout (3D7.1, 7.1.4 or ambisonic)"; break;
+	}
+
+	if( alOutputModeAsked && mode != alOutputModeAsked )
+		Com_sprintf( buf, size, S_COLOR_YELLOW "%s" S_COLOR_WHITE " (asked for %s)", name,
+			alOutputModeAsked == ALC_STEREO_HRTF_SOFT ? "stereo with HRTF" : "stereo" );
+	else
+		Q_strncpyz( buf, name, size );
+}
+
+/*
+=================
+S_AL_HrtfState
+
+WolfOSP: whether OpenAL filters the sound through HRTF (ALC_SOFT_HRTF)
+=================
+*/
+static void S_AL_HrtfState( char *buf, int size )
+{
+	ALCint status = ALC_HRTF_DISABLED_SOFT;
+	const char *state;
+
+	if( !qalcIsExtensionPresent( alDevice, "ALC_SOFT_HRTF" ) )
+	{
+		Q_strncpyz( buf, "not reported (no ALC_SOFT_HRTF)", size );
+		return;
+	}
+
+	qalcGetIntegerv( alDevice, ALC_HRTF_STATUS_SOFT, 1, &status );
+	switch( status )
+	{
+		case ALC_HRTF_ENABLED_SOFT:             state = "on"; break;
+		case ALC_HRTF_REQUIRED_SOFT:            state = "on (OpenAL's configuration)"; break;
+		case ALC_HRTF_HEADPHONES_DETECTED_SOFT: state = "on (headphones)"; break;
+		case ALC_HRTF_DENIED_SOFT:              state = "off (OpenAL's configuration)"; break;
+		case ALC_HRTF_UNSUPPORTED_FORMAT_SOFT:  state = "off (the output is not stereo, or no HRTF data)"; break;
+		default:                                state = "off"; break;
+	}
+
+	if( status == ALC_HRTF_ENABLED_SOFT || status == ALC_HRTF_REQUIRED_SOFT ||
+		status == ALC_HRTF_HEADPHONES_DETECTED_SOFT )
+		Com_sprintf( buf, size, "%s, %s", state, qalcGetString( alDevice, ALC_HRTF_SPECIFIER_SOFT ) );
+	else
+		Q_strncpyz( buf, state, size );
+}
+
+/*
+=================
+S_AL_PrintOutput
+
+WolfOSP: what OpenAL plays through: its rate, speaker layout and HRTF
+=================
+*/
+static void S_AL_PrintOutput( qboolean full )
+{
+	ALCint rate = 0;
+	char mode[128], hrtf[128];
+
+	qalcGetIntegerv( alDevice, ALC_FREQUENCY, 1, &rate );
+	S_AL_OutputMode( mode, sizeof( mode ) );
+	S_AL_HrtfState( hrtf, sizeof( hrtf ) );
+
+	if( !full )
+	{
+		Com_Printf( "OpenAL output: %d Hz, %s; HRTF %s (s_alStereo %d, s_alHrtf %d)\n",
+			rate, mode, hrtf, s_alStereo->integer, s_alHrtf->integer );
+		return;
+	}
+
+	Com_Printf( "  Output:         %d Hz, %s (s_alStereo %d)\n", rate, mode, s_alStereo->integer );
+
+	if( qalIsExtensionPresent( "AL_SOFT_source_resampler" ) )
+	{
+		const ALchar *(AL_APIENTRY *getStringi)( ALenum pname, ALsizei index );
+		ALint defaultResampler = qalGetInteger( AL_DEFAULT_RESAMPLER_SOFT );
+
+		getStringi = qalGetProcAddress( "alGetStringiSOFT" );
+		if( getStringi && alResampler >= 0 && alResampler != defaultResampler )
+			Com_Printf( "  Resampler:      %s (OpenAL's default: %s)\n",
+				getStringi( AL_RESAMPLER_NAME_SOFT, alResampler ),
+				getStringi( AL_RESAMPLER_NAME_SOFT, defaultResampler ) );
+		else if( getStringi )
+			Com_Printf( "  Resampler:      %s\n", getStringi( AL_RESAMPLER_NAME_SOFT, defaultResampler ) );
+	}
+	else
+		Com_Printf( "  Resampler:      not reported (no AL_SOFT_source_resampler)\n" );
+
+	Com_Printf( "  HRTF:           %s (s_alHrtf %d)\n", hrtf, s_alHrtf->integer );
+}
+
+/*
+=================
 S_AL_SoundInfo
 =================
 */
@@ -2537,6 +2662,7 @@ static void S_AL_SoundInfo(void)
 	Com_Printf( "  Renderer:       %s\n", qalGetString( AL_RENDERER ) );
 	Com_Printf( "  AL Extensions:  %s\n", qalGetString( AL_EXTENSIONS ) );
 	Com_Printf( "  ALC Extensions: %s\n", qalcGetString( alDevice, ALC_EXTENSIONS ) );
+	S_AL_PrintOutput( qtrue );
 
 	if(enumeration_all_ext)
 		Com_Printf("  Device:         %s\n", qalcGetString(alDevice, ALC_ALL_DEVICES_SPECIFIER));
@@ -2640,6 +2766,7 @@ qboolean S_AL_Init( soundInterface_t *si )
 	s_alInputDevice = Cvar_Get( "s_alInputDevice", "", CVAR_ARCHIVE | CVAR_LATCH );
 	s_alDevice = Cvar_Get("s_alDevice", "", CVAR_ARCHIVE | CVAR_LATCH);
 	s_alHrtf = Cvar_Get("s_alHrtf", "0", CVAR_ARCHIVE | CVAR_LATCH);
+	s_alStereo = Cvar_Get("s_alStereo", "1", CVAR_ARCHIVE | CVAR_LATCH);
 
 	// Load QAL
 	if( !QAL_Init( s_alDriver->string ) )
@@ -2736,19 +2863,34 @@ qboolean S_AL_Init( soundInterface_t *si )
 
 	// Create OpenAL context
 	// WolfOSP: OpenAL Soft filters every sound through a model of a head
-	// (HRTF) when the system says the player has headphones: only when asked
-	if( qalcIsExtensionPresent( alDevice, "ALC_SOFT_HRTF" ) )
+	// (HRTF) when the system says the player has headphones: only when asked.
+	// And it plays to the speaker layout the system reports: 5.1 or 7.1 also
+	// for headsets whose drivers make stereo of that again (the likely cause
+	// of players hearing worse sound than through SDL). Plain stereo, as SDL
+	// plays, unless s_alStereo 0 (5.1 or 7.1 speakers). OpenAL Soft up to
+	// 1.22 lets a player's alsoft.ini (hrtf, channels, stereo-encoding)
+	// decide over this request; newer ones follow the request.
 	{
-		ALCint attributes[] = { ALC_HRTF_SOFT, s_alHrtf->integer ? ALC_TRUE : ALC_FALSE, 0 };
-		ALCint hrtf = ALC_FALSE;
+		ALCint attributes[5];
+		int numAttributes = 0;
 
-		alContext = qalcCreateContext( alDevice, attributes );
-		// the player's alsoft.ini goes first, and the device may refuse it
-		qalcGetIntegerv( alDevice, ALC_HRTF_SOFT, 1, &hrtf );
-		Com_Printf( "OpenAL HRTF for headphones: %s (s_alHrtf %d)\n", hrtf ? "on" : "off", s_alHrtf->integer );
+		alOutputModeAsked = 0;
+		if( qalcIsExtensionPresent( alDevice, "ALC_SOFT_HRTF" ) )
+		{
+			attributes[numAttributes++] = ALC_HRTF_SOFT;
+			attributes[numAttributes++] = s_alHrtf->integer ? ALC_TRUE : ALC_FALSE;
+		}
+		if( qalcIsExtensionPresent( alDevice, "ALC_SOFT_output_mode" ) &&
+			( s_alStereo->integer || s_alHrtf->integer ) )
+		{
+			alOutputModeAsked = s_alHrtf->integer ? ALC_STEREO_HRTF_SOFT : ALC_STEREO_BASIC_SOFT;
+			attributes[numAttributes++] = ALC_OUTPUT_MODE_SOFT;
+			attributes[numAttributes++] = alOutputModeAsked;
+		}
+		attributes[numAttributes] = 0;
+
+		alContext = qalcCreateContext( alDevice, numAttributes ? attributes : NULL );
 	}
-	else
-		alContext = qalcCreateContext( alDevice, NULL );
 	if( !alContext )
 	{
 		qalcCloseDevice( alDevice );
@@ -2757,6 +2899,7 @@ qboolean S_AL_Init( soundInterface_t *si )
 		return qfalse;
 	}
 	qalcMakeContextCurrent( alContext );
+	S_AL_PrintOutput( qfalse );
 
 	// Initialize sources, buffers, music
 	S_AL_BufferInit( );

@@ -54,15 +54,59 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #  define ALC_ALL_DEVICES_SPECIFIER                0x1013
 #endif
 
-/* WolfOSP: ALC_SOFT_HRTF and AL_SOFT_source_resampler, for headers without them */
+/* WolfOSP: ALC_SOFT_HRTF, AL_SOFT_source_resampler and ALC_SOFT_output_mode
+   (alext.h), for headers without them */
 #ifndef ALC_HRTF_SOFT
 #  define ALC_HRTF_SOFT                            0x1992
+#endif
+#ifndef ALC_HRTF_STATUS_SOFT
+#  define ALC_HRTF_STATUS_SOFT                     0x1993
+#endif
+#ifndef ALC_HRTF_SPECIFIER_SOFT
+#  define ALC_HRTF_SPECIFIER_SOFT                  0x1995
+#endif
+#ifndef ALC_HRTF_DISABLED_SOFT
+#  define ALC_HRTF_DISABLED_SOFT                   0x0000
+#  define ALC_HRTF_ENABLED_SOFT                    0x0001
+#  define ALC_HRTF_DENIED_SOFT                     0x0002
+#  define ALC_HRTF_REQUIRED_SOFT                   0x0003
+#  define ALC_HRTF_HEADPHONES_DETECTED_SOFT        0x0004
+#  define ALC_HRTF_UNSUPPORTED_FORMAT_SOFT         0x0005
 #endif
 #ifndef AL_NUM_RESAMPLERS_SOFT
 #  define AL_NUM_RESAMPLERS_SOFT                   0x1210
 #endif
+#ifndef AL_DEFAULT_RESAMPLER_SOFT
+#  define AL_DEFAULT_RESAMPLER_SOFT                0x1211
+#endif
 #ifndef AL_SOURCE_RESAMPLER_SOFT
 #  define AL_SOURCE_RESAMPLER_SOFT                 0x1212
+#endif
+#ifndef AL_RESAMPLER_NAME_SOFT
+#  define AL_RESAMPLER_NAME_SOFT                   0x1213
+#endif
+#ifndef ALC_OUTPUT_MODE_SOFT
+#  define ALC_OUTPUT_MODE_SOFT                     0x19AC
+#endif
+#ifndef ALC_MONO_SOFT
+#  define ALC_MONO_SOFT                            0x1500
+#endif
+#ifndef ALC_QUAD_SOFT
+#  define ALC_QUAD_SOFT                            0x1503
+#endif
+#ifndef ALC_STEREO_BASIC_SOFT
+#  define ALC_STEREO_BASIC_SOFT                    0x19AE
+#endif
+#ifndef ALC_STEREO_UHJ_SOFT
+#  define ALC_STEREO_UHJ_SOFT                      0x19AF
+#endif
+#ifndef ALC_STEREO_HRTF_SOFT
+#  define ALC_STEREO_HRTF_SOFT                     0x19B2
+#endif
+#ifndef ALC_SURROUND_5_1_SOFT
+#  define ALC_SURROUND_5_1_SOFT                    0x1504
+#  define ALC_SURROUND_6_1_SOFT                    0x1505
+#  define ALC_SURROUND_7_1_SOFT                    0x1506
 #endif
 
 #ifdef USE_OPENAL_DLOPEN
