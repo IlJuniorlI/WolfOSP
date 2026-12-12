@@ -2150,9 +2150,11 @@ void R_LoadPNG(const char *name, byte **pic, int *width, int *height)
 
 		/*
 		 *  Check if Length is divisible by 3
+		 *  WolfOSP: and no more than 256 entries, all OutPal holds: more
+		 *  wrote past it, on the stack
 		 */
 
-		if(ChunkHeaderLength % 3)
+		if((ChunkHeaderLength % 3) || (ChunkHeaderLength > 256 * 3))
 		{
 			CloseBufferedFile(ThePNG);
 
