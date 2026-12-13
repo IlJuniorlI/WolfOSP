@@ -59,8 +59,10 @@ never installed.
         REPORT says what was changed and why. --compress also turns texture
         compression on (r_ext_compressed_textures 2, which the HD texture
         packs need); --hdsound sets what the HD sound pack needs without
-        OpenAL. Exit status: 0 nothing changed (OUT is IN with CRLF line
-        ends), 1 changed, 2 not a config (binary, empty; OUT not written).
+        OpenAL. Exit status: 0 nothing changed (OUT is IN with LF line
+        ends, as WolfOSP writes them), 1 changed, 2 not a config (binary,
+        empty), or one the changes would make larger than WolfOSP runs (OUT
+        not written).
     probe REPORT URL...
         Writes the size of the file at each URL (https only) to REPORT, a
         line each, -1 when not known. Exit status: 0, or 1 when a
@@ -2045,6 +2047,7 @@ config does besides those settings is the player's.
 */
 
 #define CFG_MAX_FILE	( 16 << 20 )	// larger is no config
+#define CFG_MAX_EXEC	131071		// MAX_CMD_BUFFER (cmd.c, 131072) less the \n Cbuf_InsertText adds: a larger config runs not at all
 #define LINE_END	0x7fffffff	// (the report: added at the end)
 
 // a setting of a line: [start, end) in it, without the spaces around it
@@ -2638,8 +2641,15 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 	Cfg_Check( compress, hdsound );
 	Cfg_MakeLines();
 
-	// with Windows line ends
-	Cfg_Write( &out, "\r\n" );
+	// with WolfOSP's own line ends (cvar.c Cvar_WriteVariables), so that
+	// the copy doesn't grow by them
+	Cfg_Write( &out, "\n" );
+	if ( out.len > CFG_MAX_EXEC && txt.len <= CFG_MAX_EXEC ) {
+		Report( "With its changes the copy of %s would be over the %d KB WolfOSP runs of a config (cmd.c MAX_CMD_BUFFER): it would run none of it. It is not used.\n",
+			BaseName( in ), ( CFG_MAX_EXEC + 1 ) >> 10 );
+		WriteReport( reportPath );
+		return 2;
+	}
 	if ( WriteAll( outPath, out.s ? out.s : "", out.len ) ) {
 		Die( "could not write %s", outPath );
 	}
