@@ -635,6 +635,10 @@ local int32_t dynamic(struct state *s)
         int32_t len;                /* last length to repeat */
 
         symbol = decode(s, &lencode);
+        /* WolfOSP: as zlib's puff: with all 19 code length code lengths 0,
+           construct() above gives 0 (no codes) and decode() -9, which went
+           in as a length and made the next construct() write count[-9] */
+        if (symbol < 0) return symbol;  /* invalid symbol */
         if (symbol < 16)                /* length in 0..15 */
             lengths[index++] = symbol;
         else {                          /* repeat instruction */
