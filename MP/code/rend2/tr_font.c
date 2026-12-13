@@ -101,6 +101,9 @@ FT_Library ftLibrary = NULL;
 #define MAX_FONTS 6
 static int registeredFontCount = 0;
 static fontInfo_t registeredFont[MAX_FONTS];
+// WolfOSP: the file a font made with FreeType was made from, or "" for one
+// from a .dat, which goes by its point size alone, whatever file is asked for
+static char registeredFontFile[MAX_FONTS][MAX_QPATH];
 
 #ifdef BUILD_FREETYPE
 static int glyphsTooBig;	// WolfOSP: glyphs R_RenderGlyph left out
@@ -391,7 +394,8 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 
 	Com_sprintf( name, sizeof( name ), "fonts/fontImage_%i.dat",pointSize );
 	for ( i = 0; i < registeredFontCount; i++ ) {
-		if ( Q_stricmp( name, registeredFont[i].name ) == 0 ) {
+		if ( Q_stricmp( name, registeredFont[i].name ) == 0 &&
+			( !registeredFontFile[i][0] || Q_stricmpn( fontName, registeredFontFile[i], sizeof( registeredFontFile[i] ) - 1 ) == 0 ) ) {
 			Com_Memcpy( font, &registeredFont[i], sizeof( fontInfo_t ) );
 			return;
 		}
@@ -433,6 +437,7 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 		for ( i = GLYPH_START; i <= GLYPH_END; i++ ) {
 			font->glyphs[i].glyph = RE_RegisterShaderNoMip( font->glyphs[i].shaderName );
 		}
+		registeredFontFile[registeredFontCount][0] = '\0';
 		Com_Memcpy( &registeredFont[registeredFontCount++], font, sizeof( fontInfo_t ) );
 		ri.FS_FreeFile(faceData);
 		return;
@@ -574,8 +579,9 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 	registeredFont[registeredFontCount].glyphScale = glyphScale;
 	font->glyphScale = glyphScale;
 	// WolfOSP: the name the search above looks for, as a font from a .dat
-	// has (name holds the last image's now)
+	// has (name holds the last image's now), with the file it was made from
 	Com_sprintf( font->name, sizeof( font->name ), "fonts/fontImage_%i.dat", pointSize );
+	Q_strncpyz( registeredFontFile[registeredFontCount], fontName, sizeof( registeredFontFile[registeredFontCount] ) );
 	Com_Memcpy( &registeredFont[registeredFontCount++], font, sizeof( fontInfo_t ) );
 
 	if ( r_saveFontData->integer ) {
