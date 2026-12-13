@@ -2984,7 +2984,7 @@ static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename ) {
 	long hash;
 	int fs_numHeaderLongs;
 	int             *fs_headerLongs;
-	char            *namePtr;
+	char            *namePtr, *nameEnd;
 
 	fs_numHeaderLongs = 0;
 
@@ -3025,8 +3025,6 @@ static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename ) {
 		unzGoToNextFile( uf );
 	}
 
-	fs_packFiles += numfiles;
-
 	buildBuffer = Z_Malloc( ( numfiles * sizeof( fileInPack_t ) ) + len );
 	namePtr = ( (char *) buildBuffer ) + numfiles * sizeof( fileInPack_t );
 	fs_headerLongs = Z_Malloc( ( numfiles + 1 ) * sizeof(int) );
@@ -3062,13 +3060,16 @@ static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename ) {
 #endif
 
 	pack->handle = uf;
-	pack->numfiles = numfiles;
 	unzGoToFirstFile( uf );
 
+	nameEnd = namePtr + len;
 	for ( i = 0; i < numfiles; i++ )
 	{
 		err = unzGetCurrentFileInfo( uf, &file_info, filename_inzip, sizeof( filename_inzip ) - 1, NULL, 0, NULL, 0 );
-		if ( err != UNZ_OK ) {
+		// WolfOSP: no more than the pass above made room for, should the
+		// file have changed since: a longer name was written past the buffer
+		if ( err != UNZ_OK || strlen( filename_inzip ) + 1 > nameEnd - namePtr ||
+			file_info.uncompressed_size >= 0x40000000 ) {
 			break;
 		}
 		if ( file_info.uncompressed_size > 0 ) {
@@ -3086,6 +3087,8 @@ static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename ) {
 		pack->hashTable[hash] = &buildBuffer[i];
 		unzGoToNextFile( uf );
 	}
+	pack->numfiles = i;	// WolfOSP: the files filled in (see above)
+	fs_packFiles += pack->numfiles;
 
 	pack->checksum = Com_BlockChecksum( &fs_headerLongs[ 1 ], sizeof(*fs_headerLongs) * ( fs_numHeaderLongs - 1 ) );
 	pack->pure_checksum = Com_BlockChecksum( fs_headerLongs, sizeof(*fs_headerLongs) * fs_numHeaderLongs );
