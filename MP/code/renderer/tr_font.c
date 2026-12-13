@@ -483,11 +483,7 @@ void RE_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font ) {
 	// make a 256x256 image buffer, once it is full, register it, clean it and keep going
 	// until all glyphs are rendered
 
-	out = ri.Z_Malloc( 256 * 256 );
-	if ( out == NULL ) {
-		ri.Printf(PRINT_WARNING, "RE_RegisterFont: ri.Z_Malloc failure during output image creation.\n");
-		return;
-	}
+	out = ri.Z_Malloc( 256 * 256 );	// WolfOSP: never NULL (it ends the game first)
 	Com_Memset( out, 0, 256 * 256 );
 
 	maxHeight = 0;

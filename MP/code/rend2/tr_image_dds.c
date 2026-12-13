@@ -227,7 +227,9 @@ static int R_DDSLevels( uint64_t width, uint64_t height, uint64_t numMips, GLenu
 	if (!width || !height || width > 32768 || height > 32768)
 		return 0;
 
-	for (i = 0; i < numMips || i == 0; i++)
+	numMips = MAX(numMips, 1);
+
+	for (i = 0; i < numMips; i++)
 	{
 		uint64_t blocks = ((width + 3) / 4) * ((height + 3) / 4);
 
@@ -274,7 +276,7 @@ static int R_DDSLevels( uint64_t width, uint64_t height, uint64_t numMips, GLenu
 		height = MAX(1, height >> 1);
 	}
 
-	return i < numMips ? i + 1 : MAX(numMips, 1);
+	return i < numMips ? i + 1 : numMips;
 }
 
 void R_LoadDDS ( const char *filename, byte **pic, int *width, int *height, GLenum *picFormat, int *numMips, int faces )
@@ -524,6 +526,14 @@ void R_LoadDDS ( const char *filename, byte **pic, int *width, int *height, GLen
 		if (faces == 6 && (ddsHeader->caps2 & DDSCAPS2_CUBEMAP) != DDSCAPS2_CUBEMAP)
 		{
 			ri.Printf(PRINT_WARNING, "WARNING: DDS file %s is not a cube map\n", filename);
+			ri.FS_FreeFile(buffer.v);
+			return;
+		}
+		if (!ddsHeader->width || !ddsHeader->height || ddsHeader->width > 32768 || ddsHeader->height > 32768)
+		{
+			// WolfOSP: no texture is bigger (R_DDSLevels refuses it too)
+			ri.Printf(PRINT_WARNING, "WARNING: DDS file %s has an invalid size (%ux%u)\n", filename,
+				ddsHeader->width, ddsHeader->height);
 			ri.FS_FreeFile(buffer.v);
 			return;
 		}

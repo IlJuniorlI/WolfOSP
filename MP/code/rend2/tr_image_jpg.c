@@ -116,6 +116,8 @@ void R_LoadJPG(const char *filename, unsigned char **pic, int *width, int *heigh
    * requires it in order to read binary files.
    */
 
+  *pic = NULL;	// WolfOSP: the error handler below compares the image with it
+
   len = ri.FS_ReadFile ( ( char * ) filename, &fbuffer.v);
   if (!fbuffer.b || len < 0) {
 	return;
@@ -218,9 +220,6 @@ void R_LoadJPG(const char *filename, unsigned char **pic, int *width, int *heigh
     return;
   }
 
-  *width = cinfo.output_width;
-  *height = cinfo.output_height;
-
   /* Step 6: while (scan lines remain to be read) */
   /*           jpeg_read_scanlines(...); */
 
@@ -252,6 +251,9 @@ void R_LoadJPG(const char *filename, unsigned char **pic, int *width, int *heigh
   } while(sindex);
 
   *pic = out;
+  // WolfOSP: with the image, not before a decoding error drops it
+  *width = cinfo.output_width;
+  *height = cinfo.output_height;
 
   /* Step 7: Finish decompression */
 
