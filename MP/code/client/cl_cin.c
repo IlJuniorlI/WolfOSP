@@ -90,7 +90,12 @@ static unsigned short vq8[256 * 256 * 4];
 
 typedef struct {
 	byte linbuf[DEFAULT_CIN_WIDTH * DEFAULT_CIN_HEIGHT * 4 * 2];
-	byte file[65536];
+	// WolfOSP: a chunk of 65536 bytes and the next one's header, and slack:
+	// the VQ decoder reads up to 70,656 bytes for a frame of 512x512 (the
+	// codebook far less) without checking them against the chunk; with
+	// the slack those reads stay in the array (used only as indexes into
+	// 256-entry tables, they do no harm)
+	byte file[65536 + 8 + 70656];
 	short sqrTable[256];
 
 	int	mcomp[256];
@@ -139,6 +144,8 @@ typedef struct {
 	int playonwalls;
 	byte*               buf;
 	long drawX, drawY;
+	int runFrame;			// WolfOSP: cls.framecount of its last run (CIN_RunCinematic)
+	qboolean rawSynced;		// WolfOSP: the sound's start set this time through (ZA_SOUND_STEREO)
 } cin_cache;
 
 static cinematics_t cin;
@@ -334,8 +341,25 @@ long RllDecodeStereoToMono( unsigned char *from,short *to,unsigned int size,char
 *
 ******************************************************************************/
 
+/*
+WolfOSP: whether a block of rows x width bytes at src lies within the two
+frames in cin.linbuf. A motion vector points the block it copies from up to
+136 rows away, out of the frames and before cin.linbuf too: such a block
+isn't copied. (A src before cin.linbuf gives a huge offset.)
+*/
+static qboolean CIN_BlockInFrames( const byte *src, int rows, int width, int spl ) {
+	size_t frames = (size_t)cinTable[currentHandle].screenDelta * 2;
+	size_t off = (size_t)( src - cin.linbuf );
+
+	return off <= frames && frames - off >= (size_t)( rows - 1 ) * spl + width;
+}
+
 static void move8_32( byte *src, byte *dst, int spl ) {
 	int i;
+
+	if ( !CIN_BlockInFrames( src, 8, 32, spl ) ) {
+		return;
+	}
 
 	for(i = 0; i < 8; ++i)
 	{
@@ -355,6 +379,10 @@ static void move8_32( byte *src, byte *dst, int spl ) {
 
 static void move4_32( byte *src, byte *dst, int spl  ) {
 	int i;
+
+	if ( !CIN_BlockInFrames( src, 4, 16, spl ) ) {
+		return;
+	}
 
 	for(i = 0; i < 4; ++i)
 	{
@@ -995,13 +1023,56 @@ static void setupQuad( long xOff, long yOff ) {
 *
 ******************************************************************************/
 
-static void readQuadInfo( byte *qData ) {
+/*
+WolfOSP: stops the current video for good, as broken: it isn't played on,
+nor started again if it loops, and no frame of it is shown. A full-screen
+one goes back to the menu, as at a video's end, though without running
+nextmap as RoQShutdown does; another (a shader's or the menu's, which
+keeps its handle) keeps its slot until it is stopped, at the latest at
+the next map change (CIN_CloseAllVideos).
+*/
+static void RoQRefuse( const char *why ) {
+	Com_Printf( S_COLOR_YELLOW "WARNING: %s %s: the video isn't played\n", cinTable[currentHandle].fileName, why );
+	cinTable[currentHandle].status = FMV_EOF;
+	cinTable[currentHandle].looping = qfalse;
+	cinTable[currentHandle].buf = NULL;
+	if ( cinTable[currentHandle].iFile ) {
+		FS_FCloseFile( cinTable[currentHandle].iFile );
+		cinTable[currentHandle].iFile = 0;
+	}
+	if ( cinTable[currentHandle].alterGameState ) {
+		clc.state = CA_DISCONNECTED;
+		CL_handle = -1;
+		cinTable[currentHandle].fileName[0] = 0;
+	}
+}
+
+static qboolean readQuadInfo( byte *qData ) {
+	int xsize, ysize;
+
 	if ( currentHandle < 0 ) {
-		return;
+		return qfalse;
 	}
 
-	cinTable[currentHandle].xsize    = qData[0] + qData[1] * 256;
-	cinTable[currentHandle].ysize    = qData[2] + qData[3] * 256;
+	xsize = qData[0] + qData[1] * 256;
+	ysize = qData[2] + qData[3] * 256;
+
+	// WolfOSP: the file gives the video's size, and the decoder's buffers
+	// (cin.linbuf for two frames, cin.qStatus for their blocks) hold
+	// 512x512 pixels at most: a video of 1024x512, as a map's videoMap in a
+	// server's pk3, made it write past them, over cinTable's function
+	// pointers too. Its sides are multiples of 8, as the decoder copies
+	// blocks of 8x8 (a side that wasn't, as 65532x4, ran past cin.linbuf
+	// too), and neither is over 512 (the Rage Pro/Voodoo resample reads a
+	// frame of up to 512 rows). RtCW's own videos are 128x128 and 256x256.
+	if ( xsize == 0 || ysize == 0 || ( xsize & 7 ) || ( ysize & 7 ) ||
+		 xsize > DEFAULT_CIN_WIDTH || ysize > DEFAULT_CIN_HEIGHT ) {
+		RoQRefuse( va( "is %dx%d (a video's sides are multiples of 8, up to 512)", xsize, ysize ) );
+		return qfalse;
+	}
+
+	cinTable[currentHandle].xsize    = xsize;
+	cinTable[currentHandle].ysize    = ysize;
 	cinTable[currentHandle].maxsize  = qData[4] + qData[5] * 256;
 	cinTable[currentHandle].minsize  = qData[6] + qData[7] * 256;
 
@@ -1035,6 +1106,7 @@ static void readQuadInfo( byte *qData ) {
 			Com_Printf( "HACK: approxmimating cinematic for Rage Pro or Voodoo\n" );
 		}
 	}
+	return qtrue;
 }
 
 /******************************************************************************
@@ -1131,19 +1203,39 @@ static void RoQReset( void ) {
 *
 ******************************************************************************/
 
+// WolfOSP: chunks decoded in this CIN_RunCinematic, a packet's too
+static int cinChunks;
+
 static void RoQInterrupt( void ) {
-	byte                *framedata;
+	byte                *framedata, *frameEnd;
 	short sbuf[32768];
 	int ssize;
+	int members = 0;
 
 	if ( currentHandle < 0 ) {
 		return;
 	}
 
+	// WolfOSP: no more than cin.file holds: RoQ_init's check of the first
+	// chunk's size did nothing, and up to 16 MB of the file was read into
+	// cin.file, over the rest of cin (the later chunks are checked below)
+	if ( cinTable[currentHandle].RoQFrameSize > 65536 ) {
+		RoQRefuse( "has a chunk of more than 64 KB" );
+		return;
+	}
+	// WolfOSP: a video shows its first frame within its first few chunks:
+	// 4 MB of empty codebooks before it held `cinematic`, the intro's too,
+	// for 5 s in CL_PlayCinematic_f's wait for the first frame
+	if ( !cinTable[currentHandle].buf && cinTable[currentHandle].RoQPlayed > 256 * 1024 ) {
+		RoQRefuse( "has no frame in its first 256 KB" );
+		return;
+	}
 	FS_Read( cin.file, cinTable[currentHandle].RoQFrameSize+8, cinTable[currentHandle].iFile );
+	frameEnd = cin.file + cinTable[currentHandle].RoQFrameSize + 8;
 	if ( cinTable[currentHandle].RoQPlayed >= cinTable[currentHandle].ROQSize ) {
 		if ( cinTable[currentHandle].holdAtEnd == qfalse ) {
-			if ( cinTable[currentHandle].looping ) {
+			// WolfOSP: one with no frame isn't started again (CIN_RunCinematic)
+			if ( cinTable[currentHandle].looping && cinTable[currentHandle].buf ) {
 				RoQReset();
 			} else {
 				cinTable[currentHandle].status = FMV_EOF;
@@ -1159,9 +1251,17 @@ static void RoQInterrupt( void ) {
 // new frame is ready
 //
 redump:
+	cinChunks++;
 	switch ( cinTable[currentHandle].roq_id )
 	{
 	case    ROQ_QUAD_VQ:
+		// WolfOSP: not before the video's size (ROQ_QUAD_INFO), which sets
+		// VQ0/VQ1 and the blocks' places: NULL in a new slot, another
+		// video's in a used one
+		if ( cinTable[currentHandle].numQuads == -1 ) {
+			RoQRefuse( "has a frame before its size" );
+			return;
+		}
 		if ( ( cinTable[currentHandle].numQuads & 1 ) ) {
 			cinTable[currentHandle].normalBuffer0 = cinTable[currentHandle].t[1];
 			RoQPrepMcomp( cinTable[currentHandle].roqF0, cinTable[currentHandle].roqF1 );
@@ -1183,14 +1283,22 @@ redump:
 		decodeCodeBook( framedata, (unsigned short)cinTable[currentHandle].roq_flags );
 		break;
 	case    ZA_SOUND_MONO:
-		if ( !cinTable[currentHandle].silent ) {
+		// WolfOSP: only a chunk whose samples fit sbuf (two for each of its
+		// bytes): a chunk of up to 64 KB ran past it, on the stack. A
+		// video's chunks hold some 735 bytes; a bigger one isn't heard.
+		if ( !cinTable[currentHandle].silent && cinTable[currentHandle].RoQFrameSize * 2 <= ARRAY_LEN( sbuf ) ) {
 			ssize = RllDecodeMonoToStereo( framedata, sbuf, cinTable[currentHandle].RoQFrameSize, 0, (unsigned short)cinTable[currentHandle].roq_flags );
 			S_RawSamples(0, ssize, 22050, 2, 1, (byte *)sbuf, 1.0f, -1);
 		}
 		break;
 	case    ZA_SOUND_STEREO:
-		if ( !cinTable[currentHandle].silent ) {
-			if ( cinTable[currentHandle].numQuads == -1 ) {
+		// WolfOSP: as above (one sample for each byte, and one more for an
+		// odd count)
+		if ( !cinTable[currentHandle].silent && cinTable[currentHandle].RoQFrameSize < ARRAY_LEN( sbuf ) ) {
+			// WolfOSP: once a start: each chunk before the size chunk did
+			// it, and 64 of them a call each refilled the music's buffer
+			if ( cinTable[currentHandle].numQuads == -1 && !cinTable[currentHandle].rawSynced ) {
+				cinTable[currentHandle].rawSynced = qtrue;
 				S_Update();
 				Com_DPrintf( "S_Update: Setting rawend to %i\n", s_soundtime );
 				s_rawend[0] = s_soundtime;
@@ -1200,12 +1308,14 @@ redump:
 		}
 		break;
 	case    ROQ_QUAD_INFO:
+		// WolfOSP: only the first sets numQuads, to 0: a later one set it
+		// back to 0, and it never reached tfps (CIN_RunCinematic)
 		if ( cinTable[currentHandle].numQuads == -1 ) {
-			readQuadInfo( framedata );
+			if ( !readQuadInfo( framedata ) ) {
+				return;		// WolfOSP: refused (RoQRefuse)
+			}
 			setupQuad( 0, 0 );
 			cinTable[currentHandle].startTime = cinTable[currentHandle].lastTime = CL_ScaledMilliseconds();
-		}
-		if ( cinTable[currentHandle].numQuads != 1 ) {
 			cinTable[currentHandle].numQuads = 0;
 		}
 		break;
@@ -1227,7 +1337,8 @@ redump:
 //
 	if ( cinTable[currentHandle].RoQPlayed >= cinTable[currentHandle].ROQSize ) {
 		if ( cinTable[currentHandle].holdAtEnd == qfalse ) {
-			if ( cinTable[currentHandle].looping ) {
+			// WolfOSP: one with no frame isn't started again (CIN_RunCinematic)
+			if ( cinTable[currentHandle].looping && cinTable[currentHandle].buf ) {
 				RoQReset();
 			} else {
 				cinTable[currentHandle].status = FMV_EOF;
@@ -1239,6 +1350,13 @@ redump:
 	}
 
 	framedata        += cinTable[currentHandle].RoQFrameSize;
+	// WolfOSP: the next chunk's header within what was read, and below a
+	// packet's next chunk too: the chunks of a packet (up to 65535 of up to
+	// 64 KB) took framedata past cin.file, and out of cin
+	if ( framedata + 8 > frameEnd ) {
+		RoQRefuse( "has a packet bigger than its chunk" );
+		return;
+	}
 	cinTable[currentHandle].roq_id       = framedata[0] + framedata[1] * 256;
 	cinTable[currentHandle].RoQFrameSize = framedata[2] + framedata[3] * 256 + framedata[4] * 65536;
 	cinTable[currentHandle].roq_flags    = framedata[6] + framedata[7] * 256;
@@ -1248,12 +1366,23 @@ redump:
 	if ( cinTable[currentHandle].RoQFrameSize > 65536 || cinTable[currentHandle].roq_id == 0x1084 ) {
 		Com_DPrintf( "roq_size>65536||roq_id==0x1084\n" );
 		cinTable[currentHandle].status = FMV_EOF;
-		if ( cinTable[currentHandle].looping ) {
+		if ( cinTable[currentHandle].looping && cinTable[currentHandle].buf ) {	// WolfOSP: as above
 			RoQReset();
 		}
 		return;
 	}
 	if ( cinTable[currentHandle].inMemory && ( cinTable[currentHandle].status != FMV_EOF ) ) {
+		if ( framedata + 8 + cinTable[currentHandle].RoQFrameSize + 8 > frameEnd ) {
+			RoQRefuse( "has a packet bigger than its chunk" );
+			return;
+		}
+		// WolfOSP: a packet's chunks are all decoded in this one call, and
+		// a frame's few chunks need no more than 8: 6,553 empty frames in
+		// one packet took 0.4 s
+		if ( ++members > 8 ) {
+			RoQRefuse( "has a packet of more than 8 chunks" );
+			return;
+		}
 		cinTable[currentHandle].inMemory--; framedata += 8; goto redump;
 	}
 //
@@ -1289,11 +1418,10 @@ static void RoQ_init( void ) {
 	cinTable[currentHandle].roq_id      = cin.file[ 8] + cin.file[ 9] * 256;
 	cinTable[currentHandle].RoQFrameSize    = cin.file[10] + cin.file[11] * 256 + cin.file[12] * 65536;
 	cinTable[currentHandle].roq_flags   = cin.file[14] + cin.file[15] * 256;
-
-	if ( cinTable[currentHandle].RoQFrameSize > 65536 || !cinTable[currentHandle].RoQFrameSize ) {
-		return;
-	}
-
+	// WolfOSP: not in a packet: one cut short (an unknown chunk in it) left
+	// inMemory set, and the video was refused when it looped
+	cinTable[currentHandle].inMemory = 0;
+	cinTable[currentHandle].rawSynced = qfalse;
 }
 
 /******************************************************************************
@@ -1346,16 +1474,37 @@ CIN_StopCinematic
 */
 e_status CIN_StopCinematic( int handle ) {
 
-	if ( handle < 0 || handle >= MAX_VIDEO_HANDLES || cinTable[handle].status == FMV_EOF ) {
+	if ( handle < 0 || handle >= MAX_VIDEO_HANDLES ) {
+		return FMV_EOF;
+	}
+
+	// WolfOSP: a video with no frame to show (refused as broken, or not
+	// drawn yet) gives its file and slot back here, at the latest at the
+	// next map change (CIN_CloseAllVideos): RoQShutdown, below, does so
+	// only for one with a frame, and such slots stayed taken for good (16
+	// of them, and no video could play)
+	if ( !cinTable[handle].buf ) {
+		if ( cinTable[handle].iFile ) {
+			FS_FCloseFile( cinTable[handle].iFile );
+			cinTable[handle].iFile = 0;
+		}
+		if ( handle == CL_handle ) {	// the full-screen one: back to the menu
+			if ( clc.state == CA_CINEMATIC ) {
+				clc.state = CA_DISCONNECTED;
+			}
+			CL_handle = -1;
+		}
+		cinTable[handle].fileName[0] = 0;
+		cinTable[handle].status = FMV_EOF;
+		return FMV_EOF;
+	}
+
+	if ( cinTable[handle].status == FMV_EOF ) {
 		return FMV_EOF;
 	}
 	currentHandle = handle;
 
 	Com_DPrintf( "trFMV::stop(), closing %s\n", cinTable[currentHandle].fileName );
-
-	if ( !cinTable[currentHandle].buf ) {
-		return FMV_EOF;
-	}
 
 	if ( cinTable[currentHandle].alterGameState ) {
 		if ( clc.state != CA_CINEMATIC ) {
@@ -1380,10 +1529,23 @@ Fetch and decompress the pending frame
 e_status CIN_RunCinematic( int handle ) {
 	int start = 0;
 	int thisTime = 0;
+	long played, quads;
 
 	if ( handle < 0 || handle >= MAX_VIDEO_HANDLES || cinTable[handle].status == FMV_EOF ) {
 		return FMV_EOF;
 	}
+
+	// WolfOSP: once a client frame: the renderer runs a map's video for
+	// each stage of each surface it draws, and a broken video, never
+	// caught up, did its most work each time (8 stages cost 57 ms a
+	// frame; one with no frame yet, started again by another video each
+	// frame, was never refused). The full-screen video is run until its
+	// first frame comes (CL_PlayCinematic_f), and refused if none does
+	// (RoQInterrupt)
+	if ( ( cinTable[handle].buf || !cinTable[handle].alterGameState ) && cinTable[handle].runFrame == cls.framecount ) {
+		return cinTable[handle].status;
+	}
+	cinTable[handle].runFrame = cls.framecount;
 
 	if ( cin.currentHandle != handle ) {
 		currentHandle = handle;
@@ -1415,12 +1577,27 @@ e_status CIN_RunCinematic( int handle ) {
 	cinTable[currentHandle].tfps = ( ( ( CL_ScaledMilliseconds() - cinTable[currentHandle].startTime ) * 3 ) / 100 );
 
 	start = cinTable[currentHandle].startTime;
+	played = cinTable[currentHandle].RoQPlayed;
+	quads = cinTable[currentHandle].numQuads;
+	cinChunks = 0;
 	while ( ( cinTable[currentHandle].tfps != cinTable[currentHandle].numQuads ) && ( cinTable[currentHandle].status == FMV_PLAY ) )
 	{
 		RoQInterrupt();
 		if ( start != cinTable[currentHandle].startTime ) {
 			cinTable[currentHandle].tfps = ( ( ( CL_ScaledMilliseconds() - cinTable[currentHandle].startTime ) * 3 ) / 100 );
 			start = cinTable[currentHandle].startTime;
+		}
+		// WolfOSP: no more after 64 chunks, 8 frames or 256 KB of the file
+		// in a call (a video needs a few chunks and KB a frame, 30 frames a
+		// second; the last packet can add 8 chunks): with numQuads past tfps
+		// (a packet of two frames) the whole file was decoded at once, again
+		// after each restart, and a video of 128 MB (a pk3 of 145 KB) froze
+		// the client for 2 s a frame. The bytes alone don't bound it: an
+		// empty frame chunk of 8 bytes is decoded in full, and 256 KB of
+		// them took 2.7 s
+		if ( cinTable[currentHandle].RoQPlayed - played > 256 * 1024 || cinChunks >= 64
+			|| cinTable[currentHandle].numQuads - quads >= 8 ) {
+			break;
 		}
 	}
 
@@ -1431,6 +1608,17 @@ e_status CIN_RunCinematic( int handle ) {
 	}
 
 	if ( cinTable[currentHandle].status == FMV_EOF ) {
+		// WolfOSP: a video that ends before its first frame is broken: one
+		// that loops was started again for good (RoQInterrupt now leaves it
+		// at its end: `cinematic X 2` hung the client), and RoQShutdown does
+		// nothing without a frame (the intro stayed on a black screen, its
+		// file open, until a key was pressed)
+		if ( !cinTable[currentHandle].buf ) {
+			if ( cinTable[currentHandle].iFile ) {	// not refused already: RoQRefuse closes it
+				RoQRefuse( "ends before its first frame" );
+			}
+			return FMV_EOF;
+		}
 		if ( cinTable[currentHandle].looping ) {
 			RoQReset();
 		} else {
@@ -1470,16 +1658,25 @@ int CIN_PlayCinematic( const char *arg, int x, int y, int w, int h, int systemBi
 
 	Com_Memset( &cin, 0, sizeof( cinematics_t ) );
 	currentHandle = CIN_HandleForVideo();
+	// WolfOSP: a slot starts empty: an earlier video's frame (buf), VQ0/VQ1
+	// and counts stayed in it, and a chunk out of order used them
+	Com_Memset( &cinTable[currentHandle], 0, sizeof( cinTable[0] ) );
+	cinTable[currentHandle].runFrame = cls.framecount - 1;	// not run yet (CIN_RunCinematic)
 
 	cin.currentHandle = currentHandle;
 
 	strcpy( cinTable[currentHandle].fileName, name );
 
-	cinTable[currentHandle].ROQSize = 0;
 	cinTable[currentHandle].ROQSize = FS_FOpenFileRead( cinTable[currentHandle].fileName, &cinTable[currentHandle].iFile, qtrue );
 
 	if ( cinTable[currentHandle].ROQSize <= 0 ) {
 		Com_DPrintf( "play(%s), ROQSize<=0\n", arg );
+		// WolfOSP: an empty file comes open, with a size of 0: its handle
+		// stayed taken until the game's end, and after 63 no file opened
+		if ( cinTable[currentHandle].iFile ) {
+			FS_FCloseFile( cinTable[currentHandle].iFile );
+			cinTable[currentHandle].iFile = 0;
+		}
 		cinTable[currentHandle].fileName[0] = 0;
 		return -1;
 	}
@@ -1532,7 +1729,9 @@ int CIN_PlayCinematic( const char *arg, int x, int y, int w, int h, int systemBi
 	}
 	Com_DPrintf( "trFMV::play(), invalid RoQ ID\n" );
 
-	RoQShutdown();
+	// WolfOSP: gives the file and slot back; RoQShutdown, with no frame,
+	// did nothing, and a later play of the name got this dead slot
+	CIN_StopCinematic( currentHandle );
 	return -1;
 }
 
@@ -1685,7 +1884,9 @@ void CL_PlayCinematic_f( void ) {
 	if ( CL_handle >= 0 ) {
 		do {
 			SCR_RunCinematic();
-		} while ( cinTable[currentHandle].buf == NULL && cinTable[currentHandle].status == FMV_PLAY );        // wait for first frame (load codebook and sound)
+		// WolfOSP: CL_handle, not currentHandle: a video that ends here
+		// leaves currentHandle at -1, and this read cinTable[-1]
+		} while ( CL_handle >= 0 && cinTable[CL_handle].buf == NULL && cinTable[CL_handle].status == FMV_PLAY );        // wait for first frame (load codebook and sound)
 	}
 }
 
