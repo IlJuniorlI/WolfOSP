@@ -1140,9 +1140,10 @@ Function FinishShow
     Call FinishFind
   ${Next}
   ${If} $R0 = 1
-    SendMessage $mui.FinishPage.Text ${WM_SETTEXT} 0 "STR:WolfOSP is installed, but it can't start yet: it needs RtCW 1.41's pak files (${RTCW_FILES}) in $INSTDIR\main. Copy them there from your RtCW's Main folder (README 2.)."
+    SendMessage $mui.FinishPage.Text ${WM_SETTEXT} 0 "STR:WolfOSP is installed, but it can't start yet: copy the pak files of your RtCW's Main folder into $INSTDIR\main (README 2. names them)."
     ${NSD_Uncheck} $mui.FinishPage.Run
     ShowWindow $mui.FinishPage.Run ${SW_HIDE}
+    ${NSD_SetFocus} $mui.FinishPage.ShowReadme
   ${EndIf}
 FunctionEnd
 
