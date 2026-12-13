@@ -112,6 +112,8 @@ Page custom ReportPage ReportLeave
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\README-WolfOSP.txt"
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "Show the README"
+!define MUI_FINISHPAGE_TEXT_LARGE
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW FinishShow
 !insertmacro MUI_PAGE_FINISH
 
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "WolfOSP's files are removed from the folder below, with RtCW's pak files this setup copied there. Your settings, downloads and HD packs in Documents\WolfOSP stay."
@@ -1090,6 +1092,29 @@ FunctionEnd
   !insertmacro MUI_DESCRIPTION_TEXT ${SecPacks} "Sharper textures and clearer sounds, downloaded from ${PACK_URL}. On a pure server a pack works when the server allows it, as WolfOSP servers do."
   !insertmacro PACK_DESCRIPTIONS
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
+
+;--------------------------------
+; Finish
+
+; without the RtCW pak files WolfOSP can't start without (files.c
+; FS_CheckPak0 and FS_CheckMPPaks: none were copied, or they couldn't be):
+; where to put them, and no "Start WolfOSP", which would stop at once
+Function FinishShow
+  StrCpy $R0 0
+  ${IfNot} ${FileExists} "$INSTDIR\main\pak0.pk3"
+    StrCpy $R0 1
+  ${EndIf}
+  ${For} $R1 0 5
+    ${IfNot} ${FileExists} "$INSTDIR\main\mp_pak$R1.pk3"
+      StrCpy $R0 1
+    ${EndIf}
+  ${Next}
+  ${If} $R0 = 1
+    SendMessage $mui.FinishPage.Text ${WM_SETTEXT} 0 "STR:WolfOSP is installed, but it can't start yet: it needs RtCW 1.41's pak files (${RTCW_FILES}) in $INSTDIR\main. Copy them there from your RtCW's Main folder (README 2.)."
+    ${NSD_Uncheck} $mui.FinishPage.Run
+    ShowWindow $mui.FinishPage.Run ${SW_HIDE}
+  ${EndIf}
+FunctionEnd
 
 ;--------------------------------
 ; Uninstalling
