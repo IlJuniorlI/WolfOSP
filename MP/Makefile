@@ -2906,9 +2906,6 @@ $(B)/renderer/%.o: $(FTDIR)/src/cff/%.c
 $(B)/renderer/%.o: $(FTDIR)/src/cid/%.c
 	$(DO_REF_CC)
 
-$(B)/renderer/%.o: $(FTDIR)/src/gxvalid/%.c
-	$(DO_REF_CC)
-
 $(B)/renderer/%.o: $(FTDIR)/src/gzip/%.c
 	$(DO_REF_CC)
 
@@ -2918,9 +2915,6 @@ $(B)/renderer/%.o: $(FTDIR)/src/gzip/%.c
 $(B)/renderer/ftgzip.o: override CLIENT_CFLAGS += -UNO_GZIP
 
 $(B)/renderer/%.o: $(FTDIR)/src/lzw/%.c
-	$(DO_REF_CC)
-
-$(B)/renderer/%.o: $(FTDIR)/src/otvalid/%.c
 	$(DO_REF_CC)
 
 $(B)/renderer/%.o: $(FTDIR)/src/pcf/%.c

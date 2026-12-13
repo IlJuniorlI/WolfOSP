@@ -114,6 +114,8 @@
 /* if not compiling for iOS */
 #undef __MACOSX__
 #define __MACOSX__  1
+/* Modified for iortcw (and WolfOSP): 10.5 here, where SDL says 10.7, for
+   iortcw's Universal Binary build for Mac OS X 10.5 (make-macosx-ub.sh) */
 #if MAC_OS_X_VERSION_MIN_REQUIRED < 1050
 # error SDL for Mac OS X only supports deploying on 10.5 and above.
 #endif /* MAC_OS_X_VERSION_MIN_REQUIRED < 1050 */

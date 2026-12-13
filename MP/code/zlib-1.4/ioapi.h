@@ -44,6 +44,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+/* Modified for idTech3 (iortcw, WolfOSP): the engine's own zlib.h with
+   USE_LOCAL_HEADERS, else the system's */
 #ifdef USE_LOCAL_HEADERS
 #include "zlib.h"
 #else
