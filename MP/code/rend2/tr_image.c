@@ -2598,30 +2598,19 @@ static void R_MakeNormalMapStock( byte *pic, byte *normalPic, int width, int hei
 #endif
 }
 
-/*
-===============
-R_MakeNormalMapFast
+// WolfOSP: R_MakeNormalMapFast's threads (see there)
 
-WolfOSP: what R_MakeNormalMapStock does, split by rows over up to
-NORMALMAP_MAX_JOBS threads, with the floating-point maths in SSE2 rather
-than the x87 unit the 32-bit build (-march=i586) uses: rend2 took about
-26 ms for each 1024x1024 texture of the HD packs, about 22 s of a map's
-load. The normal map comes out the same but for a rare byte 1 apart (SSE2
-rounds in single precision); the brightened texture is the same for the
-same normal map.
-
-Two passes, each one thread a part: the heights and their maximum, then
-the slopes, the normal map and the brightened texture, which need the
-heights of the rows next to their own and the maximum. Returns qfalse,
-having done nothing, on a CPU without SSE2 or when the zone has no room
-for the heights: R_MakeNormalMapStock then does it.
-===============
-*/
+// at most this many threads: a 1024x1024 texture took 17 ms in one and 6 ms
+// in 8 (SSE2, a 16-core CPU); more weren't measured, and this leaves CPUs to
+// the driver and the sound
 #define NORMALMAP_MAX_JOBS 8
+// at least this many pixels a thread: about 1 ms of work, where starting a
+// thread and waiting for it took some 0.035 ms
+#define NORMALMAP_JOB_PIXELS ( 256 * 256 )
 
 #if defined( __GNUC__ ) && defined( __i386__ )
-// SSE2 for this function only; the stack aligned for it, as a thread's
-// stack on 32-bit Windows needn't be
+// SSE2 for R_NormalMapPixels only, where the 32-bit build has x87 maths; the
+// stack aligned for it, as a thread's stack on 32-bit Windows needn't be
 #define NORMALMAP_SSE2 __attribute__(( target( "sse2,fpmath=sse" ), force_align_arg_pointer ))
 #define NORMALMAP_NEEDS_SSE2 qtrue
 #else
@@ -2640,6 +2629,8 @@ typedef struct {
 	int add;				// levels the heights out, as RGBAtoNormal does
 } normalMapJob_t;
 
+// the first pass: a job's rows of heights, as RGBAtoNormal makes them, and
+// their maximum
 static int SDLCALL R_NormalMapHeights( void *data )
 {
 	normalMapJob_t *job = data;
@@ -2660,7 +2651,9 @@ static int SDLCALL R_NormalMapHeights( void *data )
 	return 0;
 }
 
-NORMALMAP_SSE2 static int SDLCALL R_NormalMapSlopes( void *data )
+// the second pass: a job's rows of the normal map, from the heights of these
+// rows and the next ones, and of the texture, brightened to suit
+NORMALMAP_SSE2 static int SDLCALL R_NormalMapPixels( void *data )
 {
 	normalMapJob_t *job = data;
 	int width = job->width, height = job->height;
@@ -2763,6 +2756,25 @@ static void R_RunNormalMapJobs( SDL_ThreadFunction fn, normalMapJob_t *jobs, int
 	}
 }
 
+/*
+===============
+R_MakeNormalMapFast
+
+WolfOSP: what R_MakeNormalMapStock does, split by rows over up to
+NORMALMAP_MAX_JOBS threads, with the floating-point maths in SSE2 rather
+than the x87 unit the 32-bit build (-march=i586) uses. rend2 took about
+26 ms for each 1024x1024 texture of the HD packs, some 22 s of a map's load;
+this takes about 6 ms. The normal map comes out the same but for a rare byte
+1 apart (SSE2 rounds in single precision); the brightened texture is the
+same for the same normal map.
+
+Two passes, each split by rows over the threads: the heights and their
+maximum, then the normal map and the brightened texture, which need the
+heights of the rows next to their own and the maximum. Returns qfalse,
+having done nothing, on a CPU without SSE2 or when the zone has no room
+for the heights: R_MakeNormalMapStock then does it.
+===============
+*/
 static qboolean R_MakeNormalMapFast( byte *pic, byte *normalPic, int width, int height, qboolean clampToEdge )
 {
 	normalMapJob_t jobs[NORMALMAP_MAX_JOBS];
@@ -2778,14 +2790,12 @@ static qboolean R_MakeNormalMapFast( byte *pic, byte *normalPic, int width, int 
 		return qfalse;
 	}
 
-	// one job for a small image, which threads would only slow down, and
-	// at least 16 rows a job
-	numJobs = 1;
-	if ( width * height >= 256 * 256 ) {
-		numJobs = CLAMP( SDL_GetCPUCount(), 1, NORMALMAP_MAX_JOBS );
-		numJobs = MIN( numJobs, height / 16 );
-		numJobs = MAX( numJobs, 1 );
-	}
+	// a job for each NORMALMAP_JOB_PIXELS, but no more than the CPUs, the
+	// rows or NORMALMAP_MAX_JOBS
+	numJobs = width * height / NORMALMAP_JOB_PIXELS;
+	numJobs = MIN( numJobs, SDL_GetCPUCount() );
+	numJobs = MIN( numJobs, height );
+	numJobs = CLAMP( numJobs, 1, NORMALMAP_MAX_JOBS );
 	for ( i = 0; i < numJobs; i++ ) {
 		jobs[i].pic = pic;
 		jobs[i].heights = heights;
@@ -2795,8 +2805,6 @@ static qboolean R_MakeNormalMapFast( byte *pic, byte *normalPic, int width, int 
 		jobs[i].clampToEdge = clampToEdge;
 		jobs[i].y0 = height * i / numJobs;
 		jobs[i].y1 = height * ( i + 1 ) / numJobs;
-		jobs[i].max = 1;
-		jobs[i].add = 0;
 	}
 
 	R_RunNormalMapJobs( R_NormalMapHeights, jobs, numJobs );
@@ -2807,7 +2815,7 @@ static qboolean R_MakeNormalMapFast( byte *pic, byte *normalPic, int width, int 
 	for ( i = 0; i < numJobs; i++ ) {
 		jobs[i].add = 255 - max;
 	}
-	R_RunNormalMapJobs( R_NormalMapSlopes, jobs, numJobs );
+	R_RunNormalMapJobs( R_NormalMapPixels, jobs, numJobs );
 
 	ri.Free( heights );
 	return qtrue;
