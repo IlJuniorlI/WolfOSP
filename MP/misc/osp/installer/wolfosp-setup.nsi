@@ -1096,7 +1096,7 @@ FunctionEnd
 !include "${WORK}\uninstall.nsh"
 
 ; $R0, a file's path in the folder: when it is there and in use, named in
-; the details and added to $R2 (as far as a message box holds; $R3 counts
+; the details and added to $R2 (as far as the message holds; $R3 counts
 ; them all, $R7 those in $R2). A running program's file can't be opened
 ; for writing (renaming it would work), and one another program holds
 ; open without letting it be deleted can't be opened for deleting: either
@@ -1125,8 +1125,11 @@ Function un.CheckInUse
   ${EndIf}
   DetailPrint "In use: $INSTDIR\$R0"
   IntOp $R3 $R3 + 1
+  ; (the message, with the folder's name, within NSIS's 1024 characters)
   StrLen $R4 $R2
-  ${If} $R4 < 600
+  StrLen $R8 $INSTDIR
+  IntOp $R4 $R4 + $R8
+  ${If} $R4 < 500
     StrCpy $R2 "$R2$\r$\n    $R0"
     IntOp $R7 $R7 + 1
   ${EndIf}
