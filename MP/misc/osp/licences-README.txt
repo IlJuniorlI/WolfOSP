@@ -52,11 +52,12 @@ OpenAL Soft 1.24.3 (OpenAL32.dll): openal-soft.txt, the GNU Library
 General Public License version 2; parts of it are under the terms in
 openal-soft-bsd.txt and openal-soft-pffft.txt, and the winpthreads
 library linked into it under those in openal-soft-winpthreads.txt.
-OpenAL32.dll is OpenAL Soft's release, unchanged, built from
+OpenAL32.dll was built, unchanged, from OpenAL Soft's release source
     https://openal-soft.org/openal-releases/openal-soft-1.24.3.tar.bz2
     sha256 cb5e6197a1c0da0edcf2a81024953cc8fa8545c3b9474e48c852af709d587892
-in the way MP/code/libs/README.txt in WolfOSP's source describes. Another
-OpenAL32.dll (another version of OpenAL Soft, say) can take its place.
+in the way MP/code/libs/README.txt in WolfOSP's source describes. WolfOSP's
+release page has that source too, beside the zips. Another OpenAL32.dll
+(another version of OpenAL Soft, say) can take its place.
 
 curl 8.24.0 (in the game, for downloads, and in the server, for OSP's
 stats uploads): curl.txt, and curl-inet.txt for its inet_pton.c and

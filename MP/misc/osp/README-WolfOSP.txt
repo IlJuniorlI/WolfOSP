@@ -1,5 +1,5 @@
 WolfOSP @WOLFOSP_VERSION@ (@WOLFOSP_DATE@)
-========================
+==========================
 
 WolfOSP is a Return to Castle Wolfenstein engine made to run OSP 0.9.4,
 built from iortcw, with servers above 20 ticks a second, cvar rules in
@@ -37,6 +37,8 @@ WolfOSP-@WOLFOSP_VERSION@-win32-setup.exe, installs the same files (2.).
 
 2. Installing
 -------------
+
+On Windows, WolfOSP needs Windows Vista or newer.
 
 On Windows the installer does what follows for you. It installs WolfOSP
 for your Windows user, without administrator rights, into
