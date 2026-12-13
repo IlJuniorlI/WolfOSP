@@ -1099,21 +1099,29 @@ FunctionEnd
 ; the details and added to $R2 (as far as a message box holds; $R3 counts
 ; them all, $R7 those in $R2). A running program's file can't be opened
 ; for writing (renaming it would work), and one another program holds
-; open without letting it be deleted can't be opened for deleting
+; open without letting it be deleted can't be opened for deleting: either
+; is a sharing violation. Not one denied for another reason (a read-only
+; file, which Delete removes all the same)
 Function un.CheckInUse
   ${IfNot} ${FileExists} "$INSTDIR\$R0"
     Return
   ${EndIf}
-  ClearErrors
-  FileOpen $R4 "$INSTDIR\$R0" a
-  ${IfNot} ${Errors}
-    FileClose $R4
-    ; (DELETE, sharing everything, OPEN_EXISTING)
-    System::Call 'kernel32::CreateFileW(w "$INSTDIR\$R0", i 0x10000, i 7, p 0, i 3, i 0, p 0) p.R4'
+  ; (GENERIC_WRITE, then DELETE; sharing everything, OPEN_EXISTING)
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\$R0", i 0x40000000, i 7, p 0, i 3, i 0, p 0) p.R4 ?e'
+  Pop $R8
+  ${If} $R4 P<> -1
+    System::Call 'kernel32::CloseHandle(p R4)'
+    System::Call 'kernel32::CreateFileW(w "$INSTDIR\$R0", i 0x10000, i 7, p 0, i 3, i 0, p 0) p.R4 ?e'
+    Pop $R8
     ${If} $R4 P<> -1
       System::Call 'kernel32::CloseHandle(p R4)'
       Return
     ${EndIf}
+  ${EndIf}
+  ; (ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION)
+  ${If} $R8 <> 32
+  ${AndIf} $R8 <> 33
+    Return
   ${EndIf}
   DetailPrint "In use: $INSTDIR\$R0"
   IntOp $R3 $R3 + 1
