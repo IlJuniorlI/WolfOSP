@@ -1096,18 +1096,48 @@ FunctionEnd
 ;--------------------------------
 ; Finish
 
-; without the RtCW pak files WolfOSP can't start without (files.c
-; FS_CheckPak0 and FS_CheckMPPaks: none were copied, or they couldn't be):
-; where to put them, and no "Start WolfOSP", which would stop at once
-Function FinishShow
-  StrCpy $R0 0
-  ${IfNot} ${FileExists} "$INSTDIR\main\pak0.pk3"
-    StrCpy $R0 1
+; RtCW's pak file $R1 where WolfOSP looks for it (files.c FS_Startup):
+; in GOG's and Steam's RtCW ($R2, $R3: sys_win32.c Sys_GogPath and
+; Sys_SteamPath), the folder it is installed in, its home folder. $R0 1
+; when it is in none
+Function FinishFind
+  ${If} ${FileExists} "$INSTDIR\main\$R1"
+  ${OrIf} ${FileExists} "$DOCUMENTS\WolfOSP\main\$R1"
+    Return
   ${EndIf}
-  ${For} $R1 0 5
-    ${IfNot} ${FileExists} "$INSTDIR\main\mp_pak$R1.pk3"
-      StrCpy $R0 1
+  ${If} $R2 != ""
+  ${AndIf} ${FileExists} "$R2\main\$R1"
+    Return
+  ${EndIf}
+  ${If} $R3 != ""
+  ${AndIf} ${FileExists} "$R3\main\$R1"
+    Return
+  ${EndIf}
+  StrCpy $R0 1
+FunctionEnd
+
+; without the RtCW pak files WolfOSP can't start without (files.c
+; FS_CheckPak0 and FS_CheckMPPaks: none were copied, or they couldn't be,
+; and WolfOSP finds none elsewhere): where to put them, and no "Start
+; WolfOSP", which would stop at once
+Function FinishShow
+  ReadRegStr $R2 HKLM "SOFTWARE\GOG.com\Games\1441704976" "PATH"
+  ReadRegStr $R3 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 9010" "InstallLocation"
+  ${If} $R3 == ""
+    ReadRegStr $R3 HKCU "Software\Valve\Steam" "SteamPath"
+    ${If} $R3 == ""
+      ReadRegStr $R3 HKCU "Software\Valve\Steam" "InstallPath"
     ${EndIf}
+    ${If} $R3 != ""
+      StrCpy $R3 "$R3\SteamApps\common\Return To Castle Wolfenstein"
+    ${EndIf}
+  ${EndIf}
+  StrCpy $R0 0
+  StrCpy $R1 "pak0.pk3"
+  Call FinishFind
+  ${For} $R4 0 5
+    StrCpy $R1 "mp_pak$R4.pk3"
+    Call FinishFind
   ${Next}
   ${If} $R0 = 1
     SendMessage $mui.FinishPage.Text ${WM_SETTEXT} 0 "STR:WolfOSP is installed, but it can't start yet: it needs RtCW 1.41's pak files (${RTCW_FILES}) in $INSTDIR\main. Copy them there from your RtCW's Main folder (README 2.)."
