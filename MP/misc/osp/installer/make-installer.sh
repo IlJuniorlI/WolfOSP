@@ -20,7 +20,7 @@
 # MinGW's i686-w64-mingw32-gcc on the PATH, and python3.
 #
 # PACK_URL (environment, for tests): where the packs are, ending in /
-# (default https://download.wolfmp.info/wolfosp/, the owner's site).
+# (default https://download.wolfmp.info/wolfosp/, WolfOSP's download site).
 set -e
 umask 022
 export TZ=UTC
