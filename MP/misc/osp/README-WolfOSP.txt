@@ -32,19 +32,18 @@ Source: https://github.com/IlJuniorlI/WolfOSP
     licences/                       the licences of the libraries in it
 
 There is no RtCW game data in it. The Windows installer,
-WolfOSP-@WOLFOSP_VERSION@-win32-setup.exe, installs the same files (2.).
+WolfOSP-@WOLFOSP_VERSION@-win32-setup.exe, installs the win32 zip's files (2.).
 
 
 2. Installing
 -------------
 
-On Windows, WolfOSP needs Windows Vista or newer.
-
-On Windows the installer does what follows for you. It installs WolfOSP
-for your Windows user, without administrator rights, into
-%LOCALAPPDATA%\Programs\WolfOSP unless you choose another folder (a new or
-empty one, or an earlier WolfOSP's: not RtCW's own), with shortcuts and an
-uninstaller (Windows' Apps list). Then it:
+On Windows, WolfOSP needs Windows Vista or newer, and the installer does
+what follows for you. It installs WolfOSP for your Windows user, without
+administrator rights, into %LOCALAPPDATA%\Programs\WolfOSP unless you
+choose another folder (a new or empty one, or an earlier WolfOSP's: not
+RtCW's own), with shortcuts and an uninstaller (Windows' Apps list). Then
+it:
 
   - copies RtCW 1.41's pak files from your RtCW into WolfOSP's main
     folder. It finds the Steam and GOG versions and the usual folders of
@@ -71,7 +70,8 @@ uninstaller (Windows' Apps list). Then it:
     into Documents\WolfOSP\main\, each kept only when it is the pack this
     release's key file allows, and turns texture compression on for the
     texture packs, the ones it downloads and those there already
-    (r_ext_compressed_textures 2, 3.).
+    (r_ext_compressed_textures 2, 3.), and for the sound pack sets 44 kHz
+    when OpenAL is off (s_khz 44 with s_useOpenAL 0, 3.).
 
 Installed over an earlier WolfOSP, it replaces that one's files as
 unzipping over it does, osp/wolfosp-server.cfg and OSP's sample configs
@@ -234,11 +234,14 @@ need it; everywhere else, the main menu included, the newest is used.
 A pk3 named like a newer osp-bin whose modules WolfOSP doesn't run is not
 taken for a newer OSP.
 
-The packs of sharper textures and clearer sounds are separate downloads (the
-Windows installer can download them for you, 2.). Put a pack's pk3 in the
-main/ folder of your home folder (~/.WolfOSP/main/ or Documents\WolfOSP\main\),
-where maps from a server's downloads go too. On a server with sv_pure 1 it
-works only when the server allows it (4.).
+The packs of sharper textures and clearer sounds are separate downloads,
+from https://download.wolfmp.info/wolfosp/ (the Windows installer can
+download them for you, 2.). Put a pack's pk3 in the main/ folder of your
+home folder (~/.WolfOSP/main/ or Documents\WolfOSP\main\), where maps from
+a server's downloads go too. On a server with sv_pure 1 it works only when
+the server allows it (4.). The pack of RtCW's own textures,
+mp_zhires_stock.pk3, was rebuilt for 1.0.3: a 1.0.3 server allows only the
+rebuilt one, so download it again if you have the older one.
 
 The texture packs need texture compression, or the game can need more memory
 than Windows gives it. Type one of these in the console, then /vid_restart:
@@ -469,10 +472,10 @@ osp/ospkey.dat or moves to another computer gets a new OSP id, and one
 whose osp folder can't be written to gets a new one each time the game
 starts; two players with the same OSP id at the same time are both left
 out that round; players without an OSP id (old OSP clients, bots) are left
-out of the file. OSP
-adds up a player's numbers over rounds it doesn't reset them in between;
-the server takes off what the player had at the end of the round before,
-and leaves out a player whose numbers also hold a round it didn't see.
+out of the file. OSP adds up a player's numbers over the rounds it doesn't
+reset them in between; the server takes off what the player had at the end
+of the round before, and leaves out a player whose numbers also hold a
+round it didn't see.
 
 5.6 The data folder
 

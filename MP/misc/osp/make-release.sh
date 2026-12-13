@@ -13,7 +13,7 @@
 # WolfOSP's server config, start script, README and licence, and in licences/
 # those of the libraries in it (misc/osp/licences-README.txt). No RtCW data:
 # a main/ for RtCW's pak files, with only the key files of the texture and
-# sound packs every WolfOSP server allows (misc/osp/*.pakkey; make-pakkey.py).
+# sound packs this release's servers allow (misc/osp/*.pakkey; make-pakkey.py).
 #
 # It builds Linux i386 (make) and win32 (cross-make-mingw.sh, so MinGW's
 # i686-w64-mingw32 tools must be on the PATH, and makensis, NSIS 3, for the

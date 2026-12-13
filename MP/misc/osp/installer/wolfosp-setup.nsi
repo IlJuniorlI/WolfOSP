@@ -101,7 +101,7 @@ Var PacksFailed
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE DirLeave
 !insertmacro MUI_PAGE_DIRECTORY
 !define MUI_PAGE_CUSTOMFUNCTION_PRE ComponentsPre
-!define MUI_COMPONENTSPAGE_TEXT_TOP "The HD packs are downloaded from ${PACK_URL} into Documents\WolfOSP\main. Each is checked against its key file in this release, the one WolfOSP servers allow."
+!define MUI_COMPONENTSPAGE_TEXT_TOP "The HD packs are downloaded from ${PACK_URL} into Documents\WolfOSP\main. Each is checked against its key file in this release, the one its servers allow."
 !insertmacro MUI_PAGE_COMPONENTS
 Page custom RetailPage RetailLeave
 Page custom CfgPage CfgLeave
@@ -1100,7 +1100,7 @@ FunctionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "The game, the server, OSP and the README: the files of the win32 zip."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecShortcuts} "WolfOSP in the Start menu and on the desktop."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecPacks} "Sharper textures, clearer sounds. On a pure server they work if it allows them (WolfOSP's do)."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecPacks} "Sharper textures, clearer sounds. A pure server must allow them (this release's servers do)."
   !insertmacro PACK_DESCRIPTIONS
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
