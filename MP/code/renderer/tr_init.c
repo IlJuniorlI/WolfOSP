@@ -695,6 +695,13 @@ void R_LevelShot( void ) {
 	float		xScale, yScale;
 	int			xx, yy;
 
+	// WolfOSP: not without a map ("screenshot levelshot" in the main menu
+	// read tr.world, which is NULL there)
+	if ( !tr.world ) {
+		ri.Printf( PRINT_WARNING, "WARNING: a levelshot needs a map\n" );
+		return;
+	}
+
 	Com_sprintf(checkname, sizeof(checkname), "levelshots/%s.tga", tr.world->baseName);
 
 	allsource = RB_ReadPixels(0, 0, glConfig.vidWidth, glConfig.vidHeight, &offset, &padlen);
