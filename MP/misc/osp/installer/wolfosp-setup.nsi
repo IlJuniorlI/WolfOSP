@@ -884,12 +884,13 @@ Function FetchPack
   ${If} $0 != 0
     StrCpy $PacksFailed "$PacksFailed $R0.pk3"
   ${EndIf}
-  ; (the helper says why itself, unless it didn't start or broke off:
-  ; its own answers are 0 to 9)
+  ; (the helper says why itself when it answers 2, or 9, unless it didn't
+  ; start or was stopped)
   ${If} $0 == error
     DetailPrint "  This setup's helper could not be started: Windows or an antivirus stopped it."
-  ${ElseIf} $0 < 0
-  ${OrIf} $0 > 9
+  ${ElseIf} $0 <> 0
+  ${AndIf} $0 <> 2
+  ${AndIf} $0 <> 9
     DetailPrint "  This setup's helper stopped unexpectedly (it answered $0)."
   ${EndIf}
 FunctionEnd
