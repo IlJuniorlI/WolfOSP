@@ -50,21 +50,17 @@ never installed.
         is never replaced. Exit
         status: 0 all copied or there, 1 some missing or of no use, 2 some
         could not be copied, 3 no RtCW files in DIR (none copied).
-    cfgcheck IN OUT REPORT [--compress] [--hdsound] [--removed LIST]
+    cfgcheck IN OUT REPORT [--compress] [--hdsound]
         Checks a player's config (wolfconfig_mp.cfg) for WolfOSP, line by
         line, and writes it to OUT: a setting WolfOSP doesn't take is set to
         WolfOSP's own, the network settings become WolfOSP's own (snaps 40,
         cl_maxpackets 125, rate 90000, cl_timenudge 0) and com_maxfps below
-        125 is 125; wait, toggle, reset, unset, quit, the restarts and lines
-        longer than WolfOSP reads are taken out. The binds and other
-        settings stay. REPORT says what was changed and why, and what only
-        needs telling. --compress also turns texture compression on
-        (r_ext_compressed_textures 2, which the HD texture packs need);
-        --hdsound sets what the HD sound pack needs without OpenAL.
-        --removed: cvars-removed.txt. Exit status: 0 nothing changed (OUT
-        is IN with CRLF line ends), 1 changed (LF line ends when CRLF would
-        make OUT more than WolfOSP runs of a config), 2 not a config WolfOSP
-        can use (over 128 KB, binary, empty; OUT not written).
+        125 is 125. Everything else, the binds first, stays as it is.
+        REPORT says what was changed and why. --compress also turns texture
+        compression on (r_ext_compressed_textures 2, which the HD texture
+        packs need); --hdsound sets what the HD sound pack needs without
+        OpenAL. Exit status: 0 nothing changed (OUT is IN with CRLF line
+        ends), 1 changed, 2 not a config (binary, empty; OUT not written).
     probe REPORT URL...
         Writes the size of the file at each URL (https only) to REPORT, a
         line each, -1 when not known. Exit status: 0, or 1 when a
@@ -2038,54 +2034,43 @@ static int Cmd_Fetch( const char *url, const char *key, const char *dest ) {
 
 cfgcheck: a player's config, line by line
 
-Each line on its own: its commands, split at a ; outside quotes, up to a
-// outside quotes (a comment, which stays). A setting (set, seta, sets,
-setu, or a bare "name value"), its value in quotes or not, of one of the
-cvars Cfg_Fix knows, whose value WolfOSP doesn't take, is set to WolfOSP's
-own; the network settings become WolfOSP's own. wait, toggle, reset,
-unset, quit and the restarts are taken out, and so is a line longer than
-WolfOSP reads of a command. Everything else, the binds first, stays as it
-is.
+Each line's commands, split at a ; outside quotes, up to a // outside
+quotes (a comment). A setting (set, seta, sets, setu, or a bare "name
+value"), its value in quotes or not, of one of the cvars Cfg_Fix knows,
+whose value WolfOSP doesn't take, is set to WolfOSP's own; the network
+settings become WolfOSP's own. Everything else stays as it is: what a
+config does besides those settings is the player's.
 
 ==============================================================================
 */
 
 #define CFG_MAX_FILE	( 16 << 20 )	// larger is no config
-#define CFG_MAX_EXEC	131071		// MAX_CMD_BUFFER (cmd.c, 131072) less the \n Cbuf_InsertText adds: a larger file runs not at all
-#define CFG_MAX_LINE	1023		// MAX_CMD_LINE - 1 (cmd.c): a longer command is cut there
-#define CFG_MAX_VALUE	255		// MAX_CVAR_VALUE_STRING - 1 (q_shared.h)
 #define LINE_END	0x7fffffff	// (the report: added at the end)
 
-// a command of a line: [start, end) in it, without the spaces around it;
-// next: where the line's next command starts (after its ;)
+// a setting of a line: [start, end) in it, without the spaces around it
 typedef struct {
-	int line, start, end, next;
-	char *first;	// its first word
+	int line, start, end;
 	char *verb;	// set, seta, sets or setu as written; NULL for a bare "name value"
-	char *name;	// the cvar it sets (NULL: no setting)
+	char *name;	// the cvar it sets
 	char *value;	// its value, without quotes
 	char *fixed;	// the value it is set to (NULL: as it is)
-	int drop;	// taken out
 } ccmd_t;
 
-// what the report says: a change or a note, about a line (0: the file)
+// a change the report names, of a line (0: the file)
 typedef struct {
-	int line, note, order;
+	int line, order;
 	char *added;	// a setting added at the end
 	char *text;
 } centry_t;
 
 static char **cfgLines;	// the file's lines, without their ends
-static char **newLines;	// as the copy has them (NULL: taken out)
-static char *longLine;	// per line: longer than WolfOSP reads, taken out
+static char **newLines;	// as the copy has them
 static int numLines;
 static ccmd_t *cmds;
-static int numCmds;
+static int numCmds, numBinds;
 static centry_t *entries;
-static int numEntries, numChanges;
+static int numEntries;
 static int iortcw;		// written by iortcw or WolfOSP (it sets cl_renderer)
-static char **removedCvars;
-static int numRemovedCvars;
 
 static int IsSpace( char c ) {
 	return c == ' ' || c == '\t' || ( c > 0 && c < ' ' && c != '\n' && c != '\r' );
@@ -2093,29 +2078,6 @@ static int IsSpace( char c ) {
 
 static int StrCaseEq( const char *a, const char *b ) {
 	return AsciiCaseEqual( a, b );
-}
-
-static int Q_strnicmp( const char *a, const char *b, size_t n ) {
-	for ( ; n; n--, a++, b++ ) {
-		int d = tolower( (unsigned char)*a ) - tolower( (unsigned char)*b );
-
-		if ( d || !*a ) {
-			return d;
-		}
-	}
-	return 0;
-}
-
-static char *Fmt( const char *fmt, ... ) {
-	va_list ap;
-	text_t t = { 0 };
-	char buf[4096];
-
-	va_start( ap, fmt );
-	vsnprintf( buf, sizeof( buf ), fmt, ap );
-	va_end( ap );
-	T_Puts( &t, buf );
-	return t.s;
 }
 
 static char *DupN( const char *s, int n ) {
@@ -2129,107 +2091,25 @@ static char *DupN( const char *s, int n ) {
 	return d;
 }
 
-static int CompareNames( const void *a, const void *b ) {
-	const char *x = *(const char *const *)a, *y = *(const char *const *)b;
-
-	for ( ; *x && tolower( (unsigned char)*x ) == tolower( (unsigned char)*y ); x++, y++ ) {
-	}
-	return tolower( (unsigned char)*x ) - tolower( (unsigned char)*y );
-}
-
-static int InList( char **list, int n, const char *name ) {
-	return n && bsearch( &name, list, n, sizeof( *list ), CompareNames ) != NULL;
-}
-
-// a list, a name a line (# a comment)
-static char **LoadList( const char *path, int *count ) {
-	unsigned char *data;
-	size_t len;
-	char **list = NULL, *p, *line;
-	int n = 0;
-
-	if ( ReadAll( path, &data, &len, 4 << 20 ) ) {
-		Die( "could not read %s", path );
-	}
-	for ( line = (char *)data; line && *line; line = p ) {
-		char *e;
-
-		p = strpbrk( line, "\r\n" );
-		if ( p ) {
-			*p++ = 0;
-		}
-		while ( *line == ' ' || *line == '\t' ) {
-			line++;
-		}
-		for ( e = line; *e && !isspace( (unsigned char)*e ); e++ ) {
-		}
-		*e = 0;
-		if ( *line && *line != '#' ) {
-			list = realloc( list, ( n + 1 ) * sizeof( *list ) );
-			if ( !list ) {
-				Die( "out of memory" );
-			}
-			list[n++] = Dup( line );
-		}
-	}
-	free( data );
-	if ( n ) {
-		qsort( list, n, sizeof( *list ), CompareNames );	// for InList
-	}
-	*count = n;
-	return list;
-}
-
-// a cvar of OSP's game modules (cg_main.c, ui_main.c, g_main.c
-// cvarTable): cg_, ui_, g_, mp_, server1-16 and a few more. A value longer
-// than they hold ends every game with an error (cvar.c Cvar_Update)
-static int IsModuleCvar( const char *name ) {
-	static const char *const others[] = { "headModel", "ai_scriptName", "mod_url", "URL", NULL };
-	int i;
-
-	if ( !Q_strnicmp( name, "cg_", 3 ) || !Q_strnicmp( name, "ui_", 3 ) || !Q_strnicmp( name, "g_", 2 ) || !Q_strnicmp( name, "mp_", 3 ) ) {
-		return 1;
-	}
-	if ( !Q_strnicmp( name, "server", 6 ) && name[6] ) {
-		for ( i = 6; isdigit( (unsigned char)name[i] ); i++ ) {
-		}
-		if ( !name[i] ) {
-			return 1;
-		}
-	}
-	for ( i = 0; others[i]; i++ ) {
-		if ( StrCaseEq( others[i], name ) ) {
-			return 1;
-		}
-	}
-	return 0;
-}
-
-static void AddEntryV( int line, int note, const char *added, const char *fmt, va_list ap ) {
+// a change of line LINE (0: the file as a whole; LINE_END: ADDED, a
+// setting added at the end)
+static void Entry( int line, const char *added, const char *fmt, ... ) {
 	char buf[4096];
 	centry_t *e;
+	va_list ap;
 
+	va_start( ap, fmt );
 	vsnprintf( buf, sizeof( buf ), fmt, ap );
+	va_end( ap );
 	entries = realloc( entries, ( numEntries + 1 ) * sizeof( *entries ) );
 	if ( !entries ) {
 		Die( "out of memory" );
 	}
 	e = &entries[numEntries];
 	e->line = line;
-	e->note = note;
 	e->order = numEntries++;
 	e->added = added ? Dup( added ) : NULL;
 	e->text = Dup( buf );
-	numChanges += !note;
-}
-
-// a change (NOTE 0) or a note about line LINE (1 on; 0 the file as a whole)
-static void Entry( int line, int note, const char *fmt, ... ) {
-	va_list ap;
-
-	va_start( ap, fmt );
-	AddEntryV( line, note, NULL, fmt, ap );
-	va_end( ap );
 }
 
 static int EntryCompare( const void *a, const void *b ) {
@@ -2258,50 +2138,26 @@ static void ShowText( text_t *t, const char *s ) {
 	}
 }
 
-static void Cfg_ReportEntries( int note ) {
+static void Cfg_ReportEntries( void ) {
 	text_t t = { 0 };
-	int i, j;
+	int i, j, k;
 
 	for ( i = 0; i < numEntries; i = j ) {
 		const centry_t *e = &entries[i];
 
 		for ( j = i + 1; j < numEntries && entries[j].line == e->line && e->line > 0 && e->line != LINE_END; j++ ) {
 		}
-		if ( e->note != note ) {
-			// (a line's changes and notes: those of this part only)
-			int k;
-
-			for ( k = i; k < j && entries[k].note != note; k++ ) {
-			}
-			if ( k == j ) {
-				continue;
-			}
-		}
 		if ( e->line == LINE_END ) {
-			if ( e->note == note ) {
-				T_Printf( &t, "\nadded: %s\n  %s\n", e->added, e->text );
-			}
+			T_Printf( &t, "\nadded: %s\n  %s\n", e->added, e->text );
 		} else if ( e->line <= 0 ) {
-			if ( e->note == note ) {
-				T_Printf( &t, "\n%s\n", e->text );
-			}
+			T_Printf( &t, "\n%s\n", e->text );
 		} else {
-			int k;
-
 			T_Printf( &t, "\nline %d: ", e->line );
 			ShowText( &t, cfgLines[e->line - 1] );
-			if ( !note ) {
-				T_Puts( &t, "\n  -> " );
-				if ( newLines[e->line - 1] ) {
-					ShowText( &t, newLines[e->line - 1] );
-				} else {
-					T_Puts( &t, "taken out" );
-				}
-			}
+			T_Puts( &t, "\n  -> " );
+			ShowText( &t, newLines[e->line - 1] );
 			for ( k = i; k < j; k++ ) {
-				if ( entries[k].note == note ) {
-					T_Printf( &t, "\n  %s", entries[k].text );
-				}
+				T_Printf( &t, "\n  %s", entries[k].text );
 			}
 			T_Puts( &t, "\n" );
 		}
@@ -2341,45 +2197,43 @@ static int IsSetVerb( const char *w ) {
 	return StrCaseEq( w, "set" ) || StrCaseEq( w, "seta" ) || StrCaseEq( w, "sets" ) || StrCaseEq( w, "setu" );
 }
 
-static void Cfg_AddCmd( int line, int start, int end, int next ) {
+// a command [START, END) of LINE: kept when it is a setting
+static void Cfg_AddCmd( int line, int start, int end ) {
 	const char *s = cfgLines[line];
+	char *first, *name;
 	ccmd_t *cmd;
 	int p = start;
 
+	first = Cfg_Word( s, &p, end );
+	numBinds += StrCaseEq( first, "bind" );
+	name = IsSetVerb( first ) ? Cfg_Word( s, &p, end ) : first;
+	while ( p < end && IsSpace( s[p] ) ) {
+		p++;
+	}
+	if ( !name || p >= end ) {
+		// (no value: no setting)
+		if ( name != first ) {
+			free( name );
+		}
+		free( first );
+		return;
+	}
 	cmds = realloc( cmds, ( numCmds + 1 ) * sizeof( *cmds ) );
 	if ( !cmds ) {
 		Die( "out of memory" );
 	}
 	cmd = &cmds[numCmds++];
-	memset( cmd, 0, sizeof( *cmd ) );
 	cmd->line = line;
 	cmd->start = start;
 	cmd->end = end;
-	cmd->next = next;
-	cmd->first = Cfg_Word( s, &p, end );
-	if ( IsSetVerb( cmd->first ) ) {
-		cmd->verb = cmd->first;
-		cmd->name = Cfg_Word( s, &p, end );
-	} else {
-		cmd->name = Dup( cmd->first );
-	}
-	while ( p < end && IsSpace( s[p] ) ) {
-		p++;
-	}
-	if ( !cmd->name || p >= end ) {
-		free( cmd->name );
-		cmd->name = NULL;	// (no value: no setting)
-		return;
-	}
-	if ( s[p] == '"' ) {
-		cmd->value = Cfg_Word( s, &p, end );
-	} else {
-		cmd->value = DupN( s + p, end - p );
-	}
+	cmd->verb = name != first ? first : NULL;
+	cmd->name = name;
+	cmd->value = s[p] == '"' ? Cfg_Word( s, &p, end ) : DupN( s + p, end - p );
+	cmd->fixed = NULL;
 }
 
-// a line's commands (Cbuf_Execute: a ; outside quotes ends one, a //
-// outside them starts a comment to the line's end)
+// a line's commands (cmd.c Cbuf_Execute: a ; outside quotes ends one, a
+// // outside them starts a comment to the line's end)
 static void Cfg_ParseLine( int line ) {
 	const char *s = cfgLines[line];
 	int n = (int)strlen( s ), i = 0;
@@ -2404,54 +2258,29 @@ static void Cfg_ParseLine( int line ) {
 		while ( e > a && IsSpace( s[e - 1] ) ) {
 			e--;
 		}
-		if ( i < n && s[i] == ';' ) {
-			i++;
+		if ( i < n ) {
+			i++;	// (the ;)
 		}
 		if ( e > a ) {
-			Cfg_AddCmd( line, a, e, i );
+			Cfg_AddCmd( line, a, e );
 		}
 	}
 }
 
 // the last value the file gives NAME, as the copy has it (NULL: none)
-static const char *Cfg_Last( const char *name, int *at ) {
+static const char *Cfg_Last( const char *name ) {
 	int i;
 
 	for ( i = numCmds - 1; i >= 0; i-- ) {
-		if ( !cmds[i].drop && cmds[i].name && StrCaseEq( cmds[i].name, name ) ) {
-			if ( at ) {
-				*at = cmds[i].line + 1;
-			}
+		if ( StrCaseEq( cmds[i].name, name ) ) {
 			return cmds[i].fixed ? cmds[i].fixed : cmds[i].value;
 		}
 	}
 	return NULL;
 }
 
-// the commands a config doesn't need, taken out
-static const char *Cfg_Unwanted( const char *w ) {
-	size_t len = strlen( w );
-
-	if ( StrCaseEq( w, "wait" ) ) {
-		return "A wait holds back the lines after it (cmd.c Cmd_Wait_f), some until the game is up, when settings among them apply late or only at the next start. A config needs none; the waits in your binds stay.";
-	}
-	if ( StrCaseEq( w, "toggle" ) || StrCaseEq( w, "reset" ) || StrCaseEq( w, "unset" ) ) {
-		return "It changes a setting again each time the config runs, and WolfOSP never writes one into this file (common.c Com_WriteConfiguration): the setting keeps what the lines before it give it.";
-	}
-	if ( StrCaseEq( w, "quit" ) ) {
-		return "WolfOSP runs the config when it starts (common.c Com_ExecuteCfg): quit would end the game at once.";
-	}
-	if ( StrCaseEq( w, "cvar_restart" ) ) {
-		return "WolfOSP runs the config when it starts (common.c Com_ExecuteCfg): cvar_restart would put every setting made before it back to WolfOSP's own.";
-	}
-	if ( len > 8 && StrCaseEq( w + len - 8, "_restart" ) ) {
-		return "WolfOSP runs the config when it starts, and takes its settings then (common.c Com_ExecuteCfg): a config needs no restart.";
-	}
-	return NULL;
-}
-
 // a setting's value WolfOSP doesn't take: the value to set it to, with
-// *WHY (into BUF), or "" to take it out; NULL when it is good
+// *WHY (into BUF); NULL when it is good
 static const char *Cfg_Fix( const ccmd_t *cmd, int compress, int hdsound, char *buf, size_t size, char *why, size_t whySize ) {
 	static const struct { const char *name, *value, *why; } net[] = {
 		{ "snaps", "40", "a WolfOSP server sends 40 updates a second unless it is set otherwise (sv_fps), and snaps 40 takes them all" },
@@ -2472,7 +2301,7 @@ static const char *Cfg_Fix( const ccmd_t *cmd, int compress, int hdsound, char *
 		}
 	}
 	if ( StrCaseEq( n, "r_mode" ) ) {
-		const char *w = Cfg_Last( "r_customwidth", NULL ), *h = Cfg_Last( "r_customheight", NULL );
+		const char *w = Cfg_Last( "r_customwidth" ), *h = Cfg_Last( "r_customheight" );
 
 		if ( i < -2 || i > 29 ) {
 			snprintf( why, whySize, "WolfOSP's modes are -2 to 29 (tr_init.c r_vidModes): with another it starts in a 640x480 window every time (sdl_glimp.c). -2 is the desktop's size, as a new install has it." );
@@ -2515,7 +2344,7 @@ static const char *Cfg_Fix( const ccmd_t *cmd, int compress, int hdsound, char *
 			return buf;
 		}
 	} else if ( StrCaseEq( n, "s_khz" ) ) {
-		const char *al = Cfg_Last( "s_useOpenAL", NULL );
+		const char *al = Cfg_Last( "s_useOpenAL" );
 
 		if ( hdsound && al && atoi( al ) == 0 && i != 44 ) {
 			snprintf( why, whySize, "The HD sound pack needs 44 kHz without OpenAL (s_useOpenAL 0), or its extra treble comes out wrong (README-WolfOSP.txt 3.)." );
@@ -2531,115 +2360,50 @@ static const char *Cfg_Fix( const ccmd_t *cmd, int compress, int hdsound, char *
 			snprintf( why, whySize, "The game would start as a dedicated server, without a window (common.c: dedicated is read after the config). 0 is WolfOSP's own." );
 			return "0";
 		}
-	} else if ( StrCaseEq( n, "com_gamename" ) || StrCaseEq( n, "com_protocol" ) || StrCaseEq( n, "com_legacyprotocol" ) ) {
-		snprintf( why, whySize, "A config's %s is taken at the start (common.c), and WolfOSP needs its own to find and join servers.", n );
-		return "";
-	} else if ( IsModuleCvar( n ) && strlen( v ) > CFG_MAX_VALUE ) {
-		snprintf( why, whySize, "A value longer than the %d characters a game module's setting holds (q_shared.h MAX_CVAR_VALUE_STRING): OSP would leave every game at once with an error (cvar.c Cvar_Update).", CFG_MAX_VALUE );
-		return "";
+	} else if ( StrCaseEq( n, "com_gamename" ) ) {
+		if ( strcmp( v, "wolfmp" ) ) {
+			snprintf( why, whySize, "A config's com_gamename is taken at the start (common.c), and WolfOSP needs its own, wolfmp, to find servers on the master servers." );
+			return "wolfmp";
+		}
+	} else if ( StrCaseEq( n, "com_protocol" ) || StrCaseEq( n, "com_legacyprotocol" ) ) {
+		const char *own = StrCaseEq( n, "com_protocol" ) ? "61" : "60";
+
+		if ( i != atoi( own ) ) {
+			snprintf( why, whySize, "A config's %s is taken at the start (common.c), and WolfOSP needs its own, %s (qcommon.h), to join servers.", n, own );
+			return own;
+		}
 	}
 	return NULL;
-}
-
-// a setting the file doesn't give, added at the end
-static void Cfg_Add( const char *name, const char *value, const char *why ) {
-	char *line = Fmt( "seta %s \"%s\"", name, value );
-
-	entries = realloc( entries, ( numEntries + 1 ) * sizeof( *entries ) );
-	if ( !entries ) {
-		Die( "out of memory" );
-	}
-	entries[numEntries].line = LINE_END;
-	entries[numEntries].note = 0;
-	entries[numEntries].order = numEntries;
-	entries[numEntries].added = line;
-	entries[numEntries].text = Dup( why );
-	numEntries++;
-	numChanges++;
 }
 
 static void Cfg_Check( int compress, int hdsound ) {
 	char buf[32], why[2048];
 	const char *v;
-	int i, at;
+	int i;
 
-	iortcw = Cfg_Last( "cl_renderer", NULL ) != NULL;	// (written by iortcw or WolfOSP: RtCW 1.41's defaults there are the player's choice)
+	iortcw = Cfg_Last( "cl_renderer" ) != NULL;	// (written by iortcw or WolfOSP: RtCW 1.41's defaults there are the player's choice)
 	for ( i = 0; i < numCmds; i++ ) {
 		ccmd_t *cmd = &cmds[i];
-		const char *reason = cmd->first ? Cfg_Unwanted( cmd->first ) : NULL;
-		const char *to;
+		const char *to = Cfg_Fix( cmd, compress, hdsound, buf, sizeof( buf ), why, sizeof( why ) );
 
-		if ( reason ) {
-			cmd->drop = 1;
-			Entry( cmd->line + 1, 0, "%s: %s", cmd->first, reason );
-			continue;
-		}
-		if ( !cmd->name || !( to = Cfg_Fix( cmd, compress, hdsound, buf, sizeof( buf ), why, sizeof( why ) ) ) ) {
-			continue;
-		}
-		if ( !*to ) {
-			cmd->drop = 1;
-			Entry( cmd->line + 1, 0, "%s: %s", cmd->name, why );
-		} else {
+		if ( to ) {
 			cmd->fixed = Dup( to );
-			Entry( cmd->line + 1, 0, "%s %s: %s", cmd->name, to, why );
+			Entry( cmd->line + 1, NULL, "%s %s: %s", cmd->name, to, why );
 		}
 	}
 
 	// what the packs need, when the file doesn't set it
-	if ( compress && !Cfg_Last( "r_ext_compressed_textures", NULL ) ) {
-		Cfg_Add( "r_ext_compressed_textures", "2", "The HD texture packs need texture compression, or the game can need more memory than Windows gives it (README-WolfOSP.txt 3.). 2 is BC7, which looks like no compression; a card without it uses S3TC (sdl_glimp.c)." );
+	if ( compress && !Cfg_Last( "r_ext_compressed_textures" ) ) {
+		Entry( LINE_END, "seta r_ext_compressed_textures \"2\"", "The HD texture packs need texture compression, or the game can need more memory than Windows gives it (README-WolfOSP.txt 3.). 2 is BC7, which looks like no compression; a card without it uses S3TC (sdl_glimp.c)." );
 	}
-	v = Cfg_Last( "s_useOpenAL", NULL );
-	if ( hdsound && v && atoi( v ) == 0 && !Cfg_Last( "s_khz", NULL ) ) {
-		Cfg_Add( "s_khz", "44", "The HD sound pack needs 44 kHz without OpenAL (s_useOpenAL 0), or its extra treble comes out wrong (README-WolfOSP.txt 3.)." );
-	}
-
-	// told, not changed: of the values as the copy has them
-	v = Cfg_Last( "com_hunkMegs", &at );
-	if ( v && atoi( v ) > 512 ) {
-		Entry( at, 1, "More than the 32-bit game may get in one piece, with the HD texture packs above all; WolfOSP's own is 256." );
-	} else if ( v && atoi( v ) < 128 ) {
-		Entry( at, 1, "WolfOSP takes 128, its least (common.c Com_InitHunkMemory)." );
-	}
-	v = Cfg_Last( "com_maxfps", &at );
-	if ( v && atoi( v ) <= 0 ) {
-		Entry( at, 1, "WolfOSP draws up to 1000 frames a second with it (common.c Com_Frame); its own is 125 (common.c)." );
-	} else if ( v && atoi( v ) > 1000 ) {
-		Entry( at, 1, "No frame limit: WolfOSP draws as fast as it can (common.c Com_Frame); its own is 125 (common.c)." );
-	}
-	v = Cfg_Last( "cl_allowDownload", &at );
-	if ( v && !( atoi( v ) & 1 ) && iortcw ) {
-		Entry( at, 1, "Downloads are off: you can't join a server whose OSP or maps you don't have (cl_main.c: \"Downloads are off in your game\"). /cl_allowDownload 1 turns them on." );
-	}
-	if ( !iortcw ) {
-		// settings WolfOSP doesn't have (cvars-removed.txt)
-		text_t names = { 0 };
-		int n = 0, j;
-
-		for ( i = 0; i < numCmds; i++ ) {
-			const char *name = cmds[i].name;
-
-			if ( cmds[i].drop || !name || !InList( removedCvars, numRemovedCvars, name ) ||
-			     !Q_strnicmp( name, "cg_", 3 ) || !Q_strnicmp( name, "ui_", 3 ) ) {
-				continue;
-			}
-			for ( j = 0; j < i && !( cmds[j].name && !cmds[j].drop && StrCaseEq( cmds[j].name, name ) ); j++ ) {
-			}
-			if ( j == i ) {
-				T_Printf( &names, "%s%s", n++ ? ", " : "", name );
-			}
-		}
-		if ( n ) {
-			Entry( 0, 1, "%s do%s nothing in WolfOSP: iortcw took %s out (cvars-removed.txt in the source; r_customaspect is r_customPixelAspect now, r_stereo r_stereoEnabled). They stay, and do no harm.",
-				names.s, n == 1 ? "es" : "", n == 1 ? "it" : "them" );
-		}
-		T_Free( &names );
+	v = Cfg_Last( "s_useOpenAL" );
+	if ( hdsound && v && atoi( v ) == 0 && !Cfg_Last( "s_khz" ) ) {
+		Entry( LINE_END, "seta s_khz \"44\"", "The HD sound pack needs 44 kHz without OpenAL (s_useOpenAL 0), or its extra treble comes out wrong (README-WolfOSP.txt 3.)." );
 	}
 }
 
-// the copy's lines: each command changed or taken out (with its ;), a
-// line with nothing left (but spaces and ;) taken out
+// the copy's lines: each setting changed rewritten as VERB NAME "VALUE"
+// (a bare one with seta)
 static void Cfg_MakeLines( void ) {
 	int line, i = 0;
 
@@ -2650,41 +2414,22 @@ static void Cfg_MakeLines( void ) {
 	for ( line = 0; line < numLines; line++ ) {
 		const char *s = cfgLines[line];
 		text_t t = { 0 };
-		int from = 0, edited = 0;
-		const char *p;
+		int from = 0;
 
-		if ( longLine[line] ) {
-			continue;	// (NULL: taken out)
-		}
 		for ( ; i < numCmds && cmds[i].line == line; i++ ) {
 			const ccmd_t *cmd = &cmds[i];
 
-			if ( !cmd->drop && !cmd->fixed ) {
-				continue;
-			}
-			edited = 1;
-			T_Add( &t, s + from, cmd->start - from );
-			if ( cmd->drop ) {
-				// with its ; and the spaces after it
-				for ( from = cmd->next; s[from] && IsSpace( s[from] ); from++ ) {
-				}
-			} else {
+			if ( cmd->fixed ) {
+				T_Add( &t, s + from, cmd->start - from );
 				T_Printf( &t, "%s %s \"%s\"", cmd->verb ? cmd->verb : "seta", cmd->name, cmd->fixed );
 				from = cmd->end;
 			}
 		}
-		T_Puts( &t, s + from );
-		if ( !edited ) {
-			T_Free( &t );
-			newLines[line] = Dup( s );
-			continue;
-		}
-		for ( p = t.s; p && *p && ( IsSpace( *p ) || *p == ';' ); p++ ) {
-		}
-		if ( p && *p ) {
+		if ( from ) {
+			T_Puts( &t, s + from );
 			newLines[line] = t.s;
 		} else {
-			T_Free( &t );
+			newLines[line] = Dup( s );
 		}
 	}
 }
@@ -2693,9 +2438,7 @@ static void Cfg_Write( text_t *out, const char *eol ) {
 	int i;
 
 	for ( i = 0; i < numLines; i++ ) {
-		if ( newLines[i] ) {
-			T_Printf( out, "%s%s", newLines[i], eol );
-		}
+		T_Printf( out, "%s%s", newLines[i], eol );
 	}
 	for ( i = 0; i < numEntries; i++ ) {
 		if ( entries[i].added ) {
@@ -2774,7 +2517,7 @@ static int LooksUtf16( const unsigned char *d, size_t len, int bigEndian ) {
 
 static int Cmd_CfgCheck( int argc, char **argv ) {
 	const char *in = argv[0], *outPath = argv[1], *reportPath = argv[2];
-	int compress = 0, hdsound = 0, i, binary = 0, crOnly = 0, lf = 0, crlf = 0, ret, read, binds = 0, settings = 0;
+	int compress = 0, hdsound = 0, i, binary = 0, ret, read;
 	unsigned char *data;
 	size_t len;
 	text_t txt = { 0 }, out = { 0 };
@@ -2784,8 +2527,6 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			compress = 1;
 		} else if ( !strcmp( argv[i], "--hdsound" ) ) {
 			hdsound = 1;
-		} else if ( !strcmp( argv[i], "--removed" ) && i + 1 < argc ) {
-			removedCvars = LoadList( argv[++i], &numRemovedCvars );
 		} else {
 			return Usage();
 		}
@@ -2807,11 +2548,11 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 	if ( len >= 2 && ( ( data[0] == 0xff && data[1] == 0xfe ) || ( data[0] == 0xfe && data[1] == 0xff ) ) ) {
 		int lost = FromUtf16( &txt, data + 2, len - 2, data[0] == 0xfe );
 
-		Entry( 0, 0, "The file is UTF-16 (\"Unicode\") text, which WolfOSP can't read (it stops at its first zero byte, cmd.c Cbuf_InsertText): the copy is plain text (Windows-1252, a byte for each character, as WolfOSP shows them)%s.", UnicodeLost( lost ) );
+		Entry( 0, NULL, "The file is UTF-16 (\"Unicode\") text, which WolfOSP can't read (it stops at its first zero byte, cmd.c Cbuf_InsertText): the copy is plain text (Windows-1252, a byte for each character, as WolfOSP shows them)%s.", UnicodeLost( lost ) );
 	} else if ( LooksUtf16( data, len, 0 ) || LooksUtf16( data, len, 1 ) ) {
 		int lost = FromUtf16( &txt, data, len, LooksUtf16( data, len, 1 ) );
 
-		Entry( 0, 0, "The file is UTF-16 (\"Unicode\") text without the mark that says so, which WolfOSP can't read (it stops at its first zero byte, cmd.c Cbuf_InsertText): the copy is plain text (Windows-1252, a byte for each character, as WolfOSP shows them)%s.", UnicodeLost( lost ) );
+		Entry( 0, NULL, "The file is UTF-16 (\"Unicode\") text without the mark that says so, which WolfOSP can't read (it stops at its first zero byte, cmd.c Cbuf_InsertText): the copy is plain text (Windows-1252, a byte for each character, as WolfOSP shows them)%s.", UnicodeLost( lost ) );
 	} else if ( len >= 3 && data[0] == 0xef && data[1] == 0xbb && data[2] == 0xbf ) {
 		T_Add( &txt, (const char *)data + 3, len - 3 );
 	} else {
@@ -2831,7 +2572,7 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			return 2;
 		}
 		if ( end < txt.len ) {
-			Entry( 0, 0, "%d zero bytes at its end taken out: a game or computer that stopped while writing the file leaves them.", (int)( txt.len - end ) );
+			Entry( 0, NULL, "%d zero bytes at its end taken out: a game or computer that stopped while writing the file leaves them.", (int)( txt.len - end ) );
 			txt.len = end;
 			txt.s[end] = 0;
 		}
@@ -2849,15 +2590,6 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 
 		if ( b < ' ' && b != '\t' && b != '\n' && b != '\r' ) {
 			binary++;
-		}
-		if ( b == '\r' ) {
-			if ( i + 1 < (int)txt.len && txt.s[i + 1] == '\n' ) {
-				crlf++;
-			} else {
-				crOnly++;
-			}
-		} else if ( b == '\n' && ( i == 0 || txt.s[i - 1] != '\r' ) ) {
-			lf++;
 		}
 	}
 	if ( !read ) {
@@ -2878,21 +2610,12 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 		for ( i = 0; i < read; i++ ) {
 			line += txt.s[i] == '\n' || ( txt.s[i] == '\r' && txt.s[i + 1] != '\n' );
 		}
-		Entry( 0, 0, "line %d: a zero byte, where WolfOSP stops reading a config (cmd.c Cbuf_InsertText): what follows it (%d bytes), which it never read, is left out.", line, (int)txt.len - read - 1 );
+		Entry( 0, NULL, "line %d: a zero byte, where WolfOSP stops reading a config (cmd.c Cbuf_InsertText): what follows it (%d bytes), which it never read, is left out.", line, (int)txt.len - read - 1 );
 		txt.len = (size_t)read;
 		txt.s[read] = 0;
 	}
-	if ( txt.len > CFG_MAX_EXEC ) {
-		Report( "%s is %d KB: WolfOSP runs no config over %d KB (cmd.c MAX_CMD_BUFFER), so it ran none of it. It is not used.\n",
-			BaseName( in ), (int)( ( txt.len + 1023 ) >> 10 ), ( CFG_MAX_EXEC + 1 ) >> 10 );
-		WriteReport( reportPath );
-		return 2;
-	}
-	if ( crOnly && !lf && !crlf ) {
-		Entry( 0, 1, "Its lines end in CR only (an old Mac file): WolfOSP reads them so too (cmd.c); the copy has Windows' line ends." );
-	}
 
-	// the lines (at CR LF, LF or CR), and their commands
+	// the lines (at CR LF, LF or CR), and their settings
 	{
 		char *p = txt.s, *e = txt.s + txt.len;
 
@@ -2906,73 +2629,31 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			if ( !cfgLines ) {
 				Die( "out of memory" );
 			}
-			cfgLines[numLines++] = DupN( p, (int)( q - p ) );
+			cfgLines[numLines] = DupN( p, (int)( q - p ) );
+			Cfg_ParseLine( numLines++ );
 			p = q < e && *q == '\r' && q + 1 < e && q[1] == '\n' ? q + 2 : q + 1;
-		}
-	}
-	longLine = calloc( numLines + 1, 1 );
-	if ( !longLine ) {
-		Die( "out of memory" );
-	}
-	for ( i = 0; i < numLines; i++ ) {
-		if ( strlen( cfgLines[i] ) > CFG_MAX_LINE ) {
-			longLine[i] = 1;
-			Entry( i + 1, 0, "Longer than the %d characters WolfOSP reads at once (cmd.c Cbuf_Execute, MAX_CMD_LINE): it cuts it there, and runs what follows as commands of their own. It is taken out.", CFG_MAX_LINE );
-		} else {
-			Cfg_ParseLine( i );
 		}
 	}
 
 	Cfg_Check( compress, hdsound );
 	Cfg_MakeLines();
 
-	// with Windows line ends; when that is over what WolfOSP runs, with
-	// Unix ones (which it reads as well)
+	// with Windows line ends
 	Cfg_Write( &out, "\r\n" );
-	if ( !out.len ) {
-		// (all of it taken out: the installer then puts another in its place)
-		Report( "Nothing of %s is left once what WolfOSP doesn't need is taken out. It is not used.\n", BaseName( in ) );
-		WriteReport( reportPath );
-		return 2;
-	}
-	if ( out.len > CFG_MAX_EXEC ) {
-		T_Free( &out );
-		Cfg_Write( &out, "\n" );
-		if ( out.len > CFG_MAX_EXEC ) {
-			Report( "With its changes the copy of %s would be %d KB: WolfOSP runs no config over %d KB (cmd.c MAX_CMD_BUFFER). It is not used.\n",
-				BaseName( in ), (int)( ( out.len + 1023 ) >> 10 ), ( CFG_MAX_EXEC + 1 ) >> 10 );
-			WriteReport( reportPath );
-			return 2;
-		}
-		Entry( 0, 0, "With Windows' line ends (CR LF) the copy would be over the %d KB WolfOSP runs of a config: its lines end in LF alone, as on Linux, which WolfOSP reads as well.", ( CFG_MAX_EXEC + 1 ) >> 10 );
-	}
 	if ( WriteAll( outPath, out.s ? out.s : "", out.len ) ) {
 		Die( "could not write %s", outPath );
 	}
 
-	for ( i = 0; i < numCmds; i++ ) {
-		if ( cmds[i].drop || !cmds[i].first ) {
-			continue;
-		}
-		binds += StrCaseEq( cmds[i].first, "bind" );
-		settings += cmds[i].verb != NULL;
-	}
-	Report( "%s: %d keys bound, %d settings.\n", BaseName( in ), binds, settings );
+	Report( "%s: %d lines, %d keys bound.\n", BaseName( in ), numLines, numBinds );
 	if ( numEntries ) {
 		qsort( entries, numEntries, sizeof( *entries ), EntryCompare );
-	}
-	if ( numChanges ) {
 		Report( "\nCHANGED\n" );
-		Cfg_ReportEntries( 0 );
+		Cfg_ReportEntries();
 	} else {
 		Report( "\nNothing needed changing.\n" );
 	}
-	if ( numEntries > numChanges ) {
-		Report( "\nTOLD, NOT CHANGED\n" );
-		Cfg_ReportEntries( 1 );
-	}
 	WriteReport( reportPath );
-	return numChanges ? 1 : 0;
+	return numEntries ? 1 : 0;
 }
 
 /*
@@ -2987,7 +2668,7 @@ static int Usage( void ) {
 	Say( "usage:\n"
 		"  wolfosp-setup-helper retail REPORT DIR\n"
 		"  wolfosp-setup-helper retail-copy DIR MAIN LIST\n"
-		"  wolfosp-setup-helper cfgcheck IN OUT REPORT [--compress] [--hdsound] [--removed LIST]\n"
+		"  wolfosp-setup-helper cfgcheck IN OUT REPORT [--compress] [--hdsound]\n"
 		"  wolfosp-setup-helper probe REPORT URL...\n"
 		"  wolfosp-setup-helper fetch URL PAKKEY DEST\n"
 		"  wolfosp-setup-helper verify PK3 PAKKEY\n" );

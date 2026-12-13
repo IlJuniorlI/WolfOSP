@@ -15,7 +15,7 @@
 # (wolfosp-setup-helper.c, built with MinGW and the zlib of code/) and the
 # parts of the script made from STAGE: the lists of files to install and
 # uninstall, a section per pack, the config a new player starts with
-# (common.c's com_newPlayerCfg) and cvars-removed.txt. The version
+# (common.c's com_newPlayerCfg). The version
 # and date are MP/wolfosp-version.mk's. Needs makensis (NSIS 3) and
 # MinGW's i686-w64-mingw32-gcc on the PATH, and python3.
 #
@@ -119,10 +119,6 @@ text = ('WolfOSP is under the GNU General Public License version 3, below. The\n
         '\n' + '=' * 75 + '\n\n' + text)
 open(sys.argv[2], 'wb').write(b'\xff\xfe' + text.replace('\n', '\r\n').encode('utf-16-le'))
 EOF
-
-# --- the cvars iortcw took out, for the config's check
-[ -f "$MP/../cvars-removed.txt" ] || die "no cvars-removed.txt beside MP/"
-cp "$MP/../cvars-removed.txt" "$WORK/cvars-removed.txt"
 
 # --- the installer's parts made from STAGE
 python3 - "$STAGE" "$WORK" <<'EOF' || die "could not list $STAGE"

@@ -54,11 +54,9 @@ uninstaller (Windows' Apps list). Then it:
     in an RtCW, OSP or iortcw folder). It goes through the config line by
     line: a setting WolfOSP fails with gets WolfOSP's own value, the
     network settings become WolfOSP's own (snaps 40, cl_maxpackets 125,
-    rate 90000, cl_timenudge 0), com_maxfps below 125 becomes 125, and
-    wait, toggle, reset, unset, quit, the restarts (vid_restart and the
-    rest) and lines longer than WolfOSP reads are taken out. Your keys and
-    other settings stay; it shows you what it changed and what it only
-    tells you. A config over 128 KB, which WolfOSP doesn't run, isn't used. The fixed config goes into Documents\WolfOSP\osp\ as
+    rate 90000, cl_timenudge 0) and com_maxfps below 125 becomes 125.
+    Everything else, your keys first, stays as it is; it shows you what
+    it changed. The fixed config goes into Documents\WolfOSP\osp\ as
     wolfconfig_mp.cfg, next to wolfconfig_mp-setup-report.txt (what was
     changed) and wolfconfig_mp.cfg.original (the config you chose, which
     itself stays as it is). A wolfconfig_mp.cfg there already is kept as
