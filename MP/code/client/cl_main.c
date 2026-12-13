@@ -71,7 +71,6 @@ cvar_t  *cl_noprint;
 #ifdef UPDATE_SERVER_NAME
 cvar_t  *cl_motd;
 #endif
-cvar_t  *cl_autoupdate;         // DHM - Nerve
 
 cvar_t  *rcon_client_password;
 cvar_t  *rconAddress;
@@ -139,10 +138,6 @@ cvar_t  *cl_waitForFire;
 cvar_t  *cl_language;
 cvar_t  *cl_debugTranslation;
 // -NERVE - SMF
-// DHM - Nerve :: Auto-Update
-cvar_t  *cl_updateavailable;
-cvar_t  *cl_updatefiles;
-// DHM - Nerve
 
 cvar_t	*cl_lanForcePackets;
 
@@ -181,15 +176,6 @@ typedef struct serverStatus_s
 } serverStatus_t;
 
 serverStatus_t cl_serverStatusList[MAX_SERVERSTATUSREQUESTS];
-
-// DHM - Nerve :: Have we heard from the auto-update server this session?
-qboolean autoupdateChecked;
-qboolean autoupdateStarted;
-// TTimo : moved from char* to array (was getting the char* from va(), broke on big downloads)
-char autoupdateFilename[MAX_QPATH];
-// "updates" shifted from -7
-#define AUTOUPDATE_DIR "ni]Zm^l"
-#define AUTOUPDATE_DIR_SHIFT 7
 
 static int noGameRestart = qfalse;
 
@@ -2109,7 +2095,6 @@ void CL_Vid_Restart_f( void ) {
 		cls.uiStarted = qfalse;
 		cls.cgameStarted = qfalse;
 		cls.soundRegistered = qfalse;
-		autoupdateChecked = qfalse;
 
 		// unpause so the cgame definately gets a snapshot and renders a frame
 		Cvar_Set( "cl_paused", "0" );
@@ -2142,8 +2127,6 @@ Restart the ui subsystem
 void CL_UI_Restart_f( void ) {          // NERVE - SMF
 	// shutdown the UI
 	CL_ShutdownUI();
-
-	autoupdateChecked = qfalse;
 
 	// init the UI
 	CL_InitUI();
@@ -2244,33 +2227,6 @@ Called when all downloading has been completed
 =================
 */
 void CL_DownloadsComplete( void ) {
-
-#ifndef _WIN32
-	char    *fs_write_path;
-#endif
-	char    *fn;
-
-	// DHM - Nerve :: Auto-update (not finished yet)
-	if ( autoupdateStarted ) {
-
-		if ( strlen( autoupdateFilename ) > 4 )  {
-#ifdef _WIN32
-			// win32's Sys_StartProcess prepends the current dir
-			fn = va( "%s/%s", FS_ShiftStr( AUTOUPDATE_DIR, AUTOUPDATE_DIR_SHIFT ), autoupdateFilename );
-#else
-			fs_write_path = Cvar_VariableString( "fs_homepath" );
-			fn = FS_BuildOSPath( fs_write_path, FS_ShiftStr( AUTOUPDATE_DIR, AUTOUPDATE_DIR_SHIFT ), autoupdateFilename );
-#ifdef __linux__
-			Sys_Chmod( fn, S_IXUSR );
-#endif
-#endif
-			Sys_StartProcess( fn, qtrue );
-		}
-
-		autoupdateStarted = qfalse;
-		CL_Disconnect( qtrue );
-		return;
-	}
 
 #ifdef USE_CURL
 	// if we downloaded with cURL
@@ -2428,7 +2384,7 @@ the game server doesn't send files either, or the player wants none from it.
 qboolean CL_WebDownloadFailed( const char *reason, qboolean siteDown ) {
 	char localName[MAX_OSPATH], remoteName[MAX_OSPATH];
 
-	if ( autoupdateStarted || ( cl_allowDownload->integer & DLF_NO_UDP ) || !CL_GameServerSendsFiles() ) {
+	if ( ( cl_allowDownload->integer & DLF_NO_UDP ) || !CL_GameServerSendsFiles() ) {
 		return qfalse;
 	}
 
@@ -2471,7 +2427,7 @@ void CL_NextDownload( void ) {
 	qboolean useCURL = qfalse;
 
 	// A download has finished, check whether this matches a referenced checksum
-	if( *clc.downloadName && !autoupdateStarted ) {
+	if( *clc.downloadName ) {
 		if(!CL_DownloadIsGood(clc.downloadName))
 			Com_Error(ERR_DROP, "Incorrect checksum for file: %s", clc.downloadName);
 	}
@@ -2631,48 +2587,37 @@ and determine if we need to download them
 void CL_InitDownloads( void ) {
 #ifndef PRE_RELEASE_DEMO
 	char missingfiles[BIG_INFO_STRING];
-	char *dir = FS_ShiftStr( AUTOUPDATE_DIR, AUTOUPDATE_DIR_SHIFT );
 
 	// with sv_allowDownload 8 the client stays connected during an HTTP
 	// download, so a map change can come in the middle of one
 	CL_StopDownload();
 
-	if ( autoupdateStarted && NET_CompareAdr( cls.autoupdateServer, clc.serverAddress ) ) {
-		if ( strlen( cl_updatefiles->string ) > 4 ) {
-			Q_strncpyz( autoupdateFilename, cl_updatefiles->string, sizeof( autoupdateFilename ) );
-			Q_strncpyz( clc.downloadList, va( "@%s/%s@%s/%s", dir, cl_updatefiles->string, dir, cl_updatefiles->string ), MAX_INFO_STRING );
+	// the menus add these to an error: only this server's
+	Cvar_Set( "com_missingFiles", "" );
+
+	if ( !(cl_allowDownload->integer & DLF_ENABLE) ) {
+		// autodownload is disabled on the client
+		// but it's possible that some referenced files on the server are missing
+		if ( FS_ComparePaks( missingfiles, sizeof( missingfiles ), qfalse ) ) {
+			const char *advice = CL_ServerOffersDownloads() ?
+				"Downloads are off in your game. Type /cl_allowDownload 1 in the console, then join again." :
+				"This server offers no downloads: get the files elsewhere.";
+
+			Com_Printf( "\nWARNING: You are missing some files referenced by the server:\n%s"
+						"You might not be able to join the game\n%s\n\n", missingfiles, advice );
+			CL_SetMissingFiles( missingfiles, advice );
+		}
+	}
+	else if ( FS_ComparePaks( clc.downloadList, sizeof( clc.downloadList ), qtrue ) ) {
+		// this gets printed to UI, i18n
+		Com_Printf( CL_TranslateStringBuf( "Need paks: %s\n" ), clc.downloadList );
+
+		if ( *clc.downloadList ) {
+			// if autodownloading is not enabled on the server
 			clc.state = CA_CONNECTED;
+
 			CL_NextDownload();
 			return;
-		}
-	} else {
-		// the menus add these to an error: only this server's
-		Cvar_Set( "com_missingFiles", "" );
-
-		if ( !(cl_allowDownload->integer & DLF_ENABLE) ) {
-			// autodownload is disabled on the client
-			// but it's possible that some referenced files on the server are missing
-			if ( FS_ComparePaks( missingfiles, sizeof( missingfiles ), qfalse ) ) {
-				const char *advice = CL_ServerOffersDownloads() ?
-					"Downloads are off in your game. Type /cl_allowDownload 1 in the console, then join again." :
-					"This server offers no downloads: get the files elsewhere.";
-
-				Com_Printf( "\nWARNING: You are missing some files referenced by the server:\n%s"
-							"You might not be able to join the game\n%s\n\n", missingfiles, advice );
-				CL_SetMissingFiles( missingfiles, advice );
-			}
-		}
-		else if ( FS_ComparePaks( clc.downloadList, sizeof( clc.downloadList ), qtrue ) ) {
-			// this gets printed to UI, i18n
-			Com_Printf( CL_TranslateStringBuf( "Need paks: %s\n" ), clc.downloadList );
-
-			if ( *clc.downloadList ) {
-				// if autodownloading is not enabled on the server
-				clc.state = CA_CONNECTED;
-
-				CL_NextDownload();
-				return;
-			}
 		}
 	}
 #endif
@@ -3117,14 +3062,6 @@ void CL_ConnectionlessPacket( netadr_t from, msg_t *msg ) {
 			}
 		}
 
-		// DHM - Nerve :: If we have completed a connection to the Auto-Update server...
-		if ( autoupdateChecked && NET_CompareAdr( cls.autoupdateServer, clc.serverAddress ) ) {
-			// Mark the client as being in the process of getting an update
-			if ( cl_updateavailable->integer ) {
-				autoupdateStarted = qtrue;
-			}
-		}
-
 #ifdef LEGACY_PROTOCOL
 		Netchan_Setup(NS_CLIENT, &clc.netchan, from, Cvar_VariableValue("net_qport"),
 			      clc.challenge, clc.compat);
@@ -3191,12 +3128,6 @@ void CL_ConnectionlessPacket( netadr_t from, msg_t *msg ) {
 			Com_Printf( "%s", s );
 		}
 #endif
-		return;
-	}
-
-	// DHM - Nerve :: Auto-update server response message
-	if ( !Q_stricmp( c, "updateResponse" ) ) {
-		CL_UpdateInfoPacket( from );
 		return;
 	}
 
@@ -3757,124 +3688,6 @@ int CL_ScaledMilliseconds( void ) {
 	return Sys_Milliseconds() * com_timescale->value;
 }
 
-// DHM - Nerve
-void CL_CheckAutoUpdate( void ) {
-	int validServerNum = 0;
-	int i = 0, rnd = 0;
-	netadr_t temp;
-	char        *servername;
-
-	if ( !cl_autoupdate->integer ) {
-		return;
-	}
-
-	// Only check once per session
-	if ( autoupdateChecked ) {
-		return;
-	}
-
-	srand( Com_Milliseconds() );
-
-	// Find out how many update servers have valid DNS listings
-	for ( i = 0; i < MAX_AUTOUPDATE_SERVERS; i++ ) {
-		if ( NET_StringToAdr( cls.autoupdateServerNames[i], &temp, NA_UNSPEC ) ) {
-			validServerNum++;
-		}
-	}
-
-	// Pick a random server
-	if ( validServerNum > 1 ) {
-		rnd = rand() % validServerNum;
-	} else {
-		rnd = 0;
-	}
-
-	servername = cls.autoupdateServerNames[rnd];
-
-	Com_DPrintf( "Resolving AutoUpdate Server... " );
-	if ( !NET_StringToAdr( servername, &cls.autoupdateServer, NA_UNSPEC  ) ) {
-		Com_DPrintf( "Couldn't resolve first address, trying default..." );
-
-		// Fall back to the first one
-		if ( !NET_StringToAdr( cls.autoupdateServerNames[0], &cls.autoupdateServer, NA_UNSPEC  ) ) {
-			Com_DPrintf( "Failed to resolve any Auto-update servers.\n" );
-			autoupdateChecked = qtrue;
-			return;
-		}
-	}
-	cls.autoupdateServer.port = BigShort( PORT_SERVER );
-	Com_DPrintf( "%i.%i.%i.%i:%i\n", cls.autoupdateServer.ip[0], cls.autoupdateServer.ip[1],
-				 cls.autoupdateServer.ip[2], cls.autoupdateServer.ip[3],
-				 BigShort( cls.autoupdateServer.port ) );
-
-	NET_OutOfBandPrint( NS_CLIENT, cls.autoupdateServer, "getUpdateInfo \"%s\" \"%s\"-\"%s\"\n", Q3_VERSION, OS_STRING, ARCH_STRING );
-
-	CL_RequestMotd();
-
-	autoupdateChecked = qtrue;
-}
-
-void CL_GetAutoUpdate( void ) {
-
-	// Don't try and get an update if we haven't checked for one
-	if ( !autoupdateChecked ) {
-		return;
-	}
-
-	// Make sure there's a valid update file to request
-	if ( strlen( cl_updatefiles->string ) < 5 ) {
-		return;
-	}
-
-	Com_DPrintf( "Connecting to auto-update server...\n" );
-
-	S_StopAllSounds();      // NERVE - SMF
-
-	// starting to load a map so we get out of full screen ui mode
-	Cvar_Set( "r_uiFullScreen", "0" );
-
-	// clear any previous "server full" type messages
-	clc.serverMessage[0] = 0;
-
-	if ( com_sv_running->integer ) {
-		// if running a local server, kill it
-		SV_Shutdown( "Server quit\n" );
-	}
-
-	// make sure a local server is killed
-	Cvar_Set( "sv_killserver", "1" );
-	SV_Frame( 0 );
-
-	CL_Disconnect( qtrue );
-	Con_Close();
-
-	Q_strncpyz( clc.servername, "Auto-Updater", sizeof( clc.servername ) );
-
-	if ( cls.autoupdateServer.type == NA_BAD ) {
-		Com_Printf( "Bad server address\n" );
-		clc.state = CA_DISCONNECTED;
-		return;
-	}
-
-	// Copy auto-update server address to Server connect address
-	memcpy( &clc.serverAddress, &cls.autoupdateServer, sizeof( netadr_t ) );
-
-	Com_DPrintf( "%s resolved to %i.%i.%i.%i:%i\n", clc.servername,
-				 clc.serverAddress.ip[0], clc.serverAddress.ip[1],
-				 clc.serverAddress.ip[2], clc.serverAddress.ip[3],
-				 BigShort( clc.serverAddress.port ) );
-
-	clc.state = CA_CONNECTING;
-
-	Key_SetCatcher( 0 );
-	clc.connectTime = -99999;   // CL_CheckForResend() will fire immediately
-	clc.connectPacketCount = 0;
-
-	// server connection string
-	Cvar_Set( "cl_currentServerAddress", "Auto-Updater" );
-}
-// DHM - Nerve
-
 /*
 ============
 CL_RefMalloc
@@ -4206,7 +4019,6 @@ void CL_Init( void ) {
 #ifdef UPDATE_SERVER_NAME
 	cl_motd = Cvar_Get( "cl_motd", "1", 0 );
 #endif
-	cl_autoupdate = Cvar_Get( "cl_autoupdate", "0", CVAR_ARCHIVE );
 
 	cl_timeout = Cvar_Get( "cl_timeout", "200", 0 );
 
@@ -4403,17 +4215,6 @@ void CL_Init( void ) {
 	cl_debugTranslation = Cvar_Get( "cl_debugTranslation", "0", 0 );
 	// -NERVE - SMF
 
-	// DHM - Nerve :: Auto-update
-	cl_updateavailable = Cvar_Get( "cl_updateavailable", "0", CVAR_ROM );
-	cl_updatefiles = Cvar_Get( "cl_updatefiles", "", CVAR_ROM );
-
-	Q_strncpyz( cls.autoupdateServerNames[0], AUTOUPDATE_SERVER1_NAME, MAX_QPATH );
-	Q_strncpyz( cls.autoupdateServerNames[1], AUTOUPDATE_SERVER2_NAME, MAX_QPATH );
-	Q_strncpyz( cls.autoupdateServerNames[2], AUTOUPDATE_SERVER3_NAME, MAX_QPATH );
-	Q_strncpyz( cls.autoupdateServerNames[3], AUTOUPDATE_SERVER4_NAME, MAX_QPATH );
-	Q_strncpyz( cls.autoupdateServerNames[4], AUTOUPDATE_SERVER5_NAME, MAX_QPATH );
-	// DHM - Nerve
-
 	//
 	// register our commands
 	//
@@ -4471,10 +4272,6 @@ void CL_Init( void ) {
 //	Cbuf_Execute();
 
 	Cvar_Set( "cl_running", "1" );
-
-	// DHM - Nerve
-	autoupdateChecked = qfalse;
-	autoupdateStarted = qfalse;
 
 	CL_InitTranslation();   // NERVE - SMF - localization
 
@@ -4731,39 +4528,6 @@ void CL_ServerInfoPacket( netadr_t from, msg_t *msg ) {
 		Com_Printf( "%s: %s", NET_AdrToStringwPort( from ), info );
 	}
 }
-
-/*
-===================
-CL_UpdateInfoPacket
-===================
-*/
-void CL_UpdateInfoPacket( netadr_t from ) {
-
-	if ( cls.autoupdateServer.type == NA_BAD ) {
-		Com_DPrintf( "CL_UpdateInfoPacket:  Auto-Updater has bad address\n" );
-		return;
-	}
-
-	Com_DPrintf( "Auto-Updater resolved to %i.%i.%i.%i:%i\n",
-				 cls.autoupdateServer.ip[0], cls.autoupdateServer.ip[1],
-				 cls.autoupdateServer.ip[2], cls.autoupdateServer.ip[3],
-				 BigShort( cls.autoupdateServer.port ) );
-
-	if ( !NET_CompareAdr( from, cls.autoupdateServer ) ) {
-		Com_DPrintf( "CL_UpdateInfoPacket:  Received packet from %i.%i.%i.%i:%i\n",
-					 from.ip[0], from.ip[1], from.ip[2], from.ip[3],
-					 BigShort( from.port ) );
-		return;
-	}
-
-	Cvar_Set( "cl_updateavailable", Cmd_Argv( 1 ) );
-
-	if ( !Q_stricmp( cl_updateavailable->string, "1" ) ) {
-		Cvar_Set( "cl_updatefiles", Cmd_Argv( 2 ) );
-		VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_WM_AUTOUPDATE );
-	}
-}
-// DHM - Nerve
 
 /*
 ===================

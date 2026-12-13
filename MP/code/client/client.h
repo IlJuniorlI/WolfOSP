@@ -383,7 +383,6 @@ typedef struct {
 	int			g_needpass;
 } serverInfo_t;
 
-#define MAX_AUTOUPDATE_SERVERS  5
 typedef struct {
 
 	qboolean cddialog;              // bring up the cd needed dialog next frame
@@ -423,10 +422,6 @@ typedef struct {
 	netadr_t authorizeServer;
 
 	netadr_t rconAddress;
-
-	// DHM - Nerve :: Auto-update Info
-	char autoupdateServerNames[MAX_AUTOUPDATE_SERVERS][MAX_QPATH];
-	netadr_t autoupdateServer;
 
 	// rendering info
 	glconfig_t glconfig;
@@ -562,11 +557,6 @@ void CL_AddReliableCommand(const char *cmd, qboolean isDisconnectCmd);
 
 void CL_StartHunkUsers( qboolean rendererOnly );
 
-#ifndef UPDATE_SERVER
-void CL_CheckAutoUpdate( void );
-void CL_GetAutoUpdate( void );
-#endif
-
 void CL_Disconnect_f( void );
 void CL_GetChallengePacket( void );
 void CL_Vid_Restart_f( void );
@@ -693,8 +683,6 @@ void CL_SystemInfoChanged( void );
 void CL_ParseServerMessage( msg_t *msg );
 
 //====================================================================
-
-void    CL_UpdateInfoPacket( netadr_t from );       // DHM - Nerve
 
 void    CL_ServerInfoPacket( netadr_t from, msg_t *msg );
 void    CL_LocalServers_f( void );

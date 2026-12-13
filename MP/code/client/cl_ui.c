@@ -1114,12 +1114,8 @@ intptr_t CL_UISystemCalls( intptr_t *args ) {
 		// -NERVE - SMF
 
 		// DHM - Nerve
-	case UI_CHECKAUTOUPDATE:
-		CL_CheckAutoUpdate();
-		return 0;
-
+	case UI_CHECKAUTOUPDATE:	// WolfOSP: no auto-updater (qcommon.h); menus still ask
 	case UI_GET_AUTOUPDATE:
-		CL_GetAutoUpdate();
 		return 0;
 		// DHM - Nerve
 

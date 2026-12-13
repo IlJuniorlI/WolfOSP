@@ -306,8 +306,7 @@ The server you are attempting to join is running an incompatible version of the 
 // long version used by the client in diagnostic window
 #define PROTOCOL_MISMATCH_ERROR_LONG "ERROR: Protocol Mismatch Between Client and Server.\n\n\
 The server you attempted to join is running an incompatible version of the game.\n\
-You or the server may be running older versions of the game. Press the auto-update\
- button if it appears on the Main Menu screen."
+You or the server may be running older versions of the game."
 
 #ifndef PRE_RELEASE_DEMO
 // 1.33 - protocol 59
@@ -325,9 +324,10 @@ You or the server may be running older versions of the game. Press the auto-upda
 extern int demo_protocols[];
 
 // NERVE - SMF - wolf multiplayer master servers
-#if !defined UPDATE_SERVER_NAME && !defined STANDALONE
-#define UPDATE_SERVER_NAME		"wolfmotd.idsoftware.com"	// 192.246.40.65
-#endif
+// WolfOSP: no message of the day server (UPDATE_SERVER_NAME): id's
+// wolfmotd.idsoftware.com is gone, and looking it up held the game at its
+// first menu and at each connect (CL_RequestMotd). A build can still name
+// one: -DUPDATE_SERVER_NAME=\"host\"
 
 #ifndef MASTER_SERVER_NAME
 #define MASTER_SERVER_NAME		"wolfmaster.idsoftware.com"	// Official master server
@@ -345,23 +345,12 @@ extern int demo_protocols[];
 #endif
 #endif
 
-//#define AUTOUPDATE_SERVER_NAME	"foobar"
-
-#if !defined AUTOUPDATE_SERVER_NAME && !defined STANDALONE
-// TTimo: allow override for easy dev/testing..
-// see cons -- update_server=myhost
-  #define AUTOUPDATE_SERVER1_NAME   "au2rtcw1.activision.com"            // DHM - Nerve
-  #define AUTOUPDATE_SERVER2_NAME   "au2rtcw2.activision.com"            // DHM - Nerve
-  #define AUTOUPDATE_SERVER3_NAME   "au2rtcw3.activision.com"            // DHM - Nerve
-  #define AUTOUPDATE_SERVER4_NAME   "au2rtcw4.activision.com"            // DHM - Nerve
-  #define AUTOUPDATE_SERVER5_NAME   "au2rtcw5.activision.com"            // DHM - Nerve
-#else
-  #define AUTOUPDATE_SERVER1_NAME   AUTOUPDATE_SERVER_NAME
-  #define AUTOUPDATE_SERVER2_NAME   AUTOUPDATE_SERVER_NAME
-  #define AUTOUPDATE_SERVER3_NAME   AUTOUPDATE_SERVER_NAME
-  #define AUTOUPDATE_SERVER4_NAME   AUTOUPDATE_SERVER_NAME
-  #define AUTOUPDATE_SERVER5_NAME   AUTOUPDATE_SERVER_NAME
-#endif
+// WolfOSP: no auto-updater. RtCW's client (with cl_autoupdate 1, which RtCW
+// 1.41's configs have) asked Activision's au2rtcw1-5.activision.com for an
+// update and, on "updateResponse 1 FILE" from that address, offered FILE,
+// downloaded it and ran it. Those servers are gone, but two of the names
+// still lead somewhere, the five lookups held the game at its first menu, and
+// nothing checked the program it ran
 
 #define PORT_MASTER         27950
 #define PORT_UPDATE         27951
@@ -1192,11 +1181,6 @@ void CL_Snd_Shutdown(void);
 
 void Key_KeynameCompletion( void(*callback)(const char *s) );
 // for keyname autocompletion
-
-#ifndef UPDATE_SERVER
-void CL_CheckAutoUpdate( void );
-// Send a message to auto-update server
-#endif
 
 void Key_WriteBindings( fileHandle_t f );
 // for writing the config files
