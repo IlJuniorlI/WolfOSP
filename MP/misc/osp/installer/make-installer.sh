@@ -262,8 +262,10 @@ done
 # --- the installer: every file in it dated as the release, so that each
 # build makes the same installer (NSIS keeps the files' times)
 find "$WORK" -type f -exec touch -d "$DATE 12:00" {} +
-# (in a UTF-8 locale: under C, makensis crashes on a name outside ASCII)
-LC_ALL=C.UTF-8 makensis -V2 -WX -NOCD -INPUTCHARSET UTF8 \
+# (in a UTF-8 locale: under C, makensis crashes on a name outside ASCII;
+# -NOCONFIG: not with the build machine's /etc/nsisconf.nsh or
+# ~/.nsisconf.nsh, which makensis includes otherwise)
+LC_ALL=C.UTF-8 makensis -V2 -WX -NOCD -NOCONFIG -INPUTCHARSET UTF8 \
 	"-DVERSION=$VERSION" "-DVIVERSION=$VIVERSION" "-DDATE=$DATE" \
 	"-DSTAGE=$STAGE" "-DWORK=$WORK" "-DOUTFILE=$OUTEXE" "-DPACK_URL=$PACK_URL" \
 	"-DICON=$MP/misc/wolf.ico" \

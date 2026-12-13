@@ -5,7 +5,7 @@
 #
 # gives OUT-DIR/WolfOSP-<version>-linux-i386.zip and -win32.zip, and the
 # Windows installer WolfOSP-<version>-win32-setup.exe, which installs the
-# win32 zip's files (misc/osp/installer/make-installer.sh) (OUT-DIR:
+# win32 zip's files (misc/osp/installer/make-installer.sh; OUT-DIR:
 # MP/build/wolfosp-release by default), named and dated from
 # MP/wolfosp-version.mk. Each holds the client, the dedicated server and the
 # renderers (and the DLLs they need on Windows), OSP's osp/ folder from the
