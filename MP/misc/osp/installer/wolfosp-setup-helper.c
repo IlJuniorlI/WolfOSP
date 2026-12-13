@@ -2163,13 +2163,14 @@ static void ShowText( text_t *t, const char *s ) {
 	}
 }
 
-// the changed lines the report shows: more, of a config that sets one
-// thing again and again, would only make it long (and slow to show)
+// the changes the report shows: more, of a config that sets one thing
+// again and again (on many lines, or many times on one), would only make
+// it long (and slow to show)
 #define CFG_MAX_SHOWN	100
 
 static void Cfg_ReportMore( text_t *t, int more ) {
 	if ( more ) {
-		T_Printf( t, "\n... and %d more line%s changed in the copy (this report shows the first %d).\n",
+		T_Printf( t, "\n... and %d more change%s in the copy (this report shows the first %d).\n",
 			more, more == 1 ? "" : "s", CFG_MAX_SHOWN );
 	}
 }
@@ -2190,15 +2191,19 @@ static void Cfg_ReportEntries( void ) {
 		} else if ( e->line <= 0 ) {
 			T_Printf( &t, "\n%s\n", e->text );
 		} else if ( shown == CFG_MAX_SHOWN ) {
-			more++;
+			more += j - i;
 		} else {
-			shown++;
 			T_Printf( &t, "\nline %d: ", e->line );
 			ShowText( &t, cfgLines[e->line - 1] );
 			T_Puts( &t, "\n  -> " );
 			ShowText( &t, newLines[e->line - 1] );
 			for ( k = i; k < j; k++ ) {
-				T_Printf( &t, "\n  %s", entries[k].text );
+				if ( shown < CFG_MAX_SHOWN ) {
+					T_Printf( &t, "\n  %s", entries[k].text );
+					shown++;
+				} else {
+					more++;
+				}
 			}
 			T_Puts( &t, "\n" );
 		}
