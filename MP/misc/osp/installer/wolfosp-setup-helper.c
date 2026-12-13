@@ -2068,11 +2068,11 @@ typedef struct {
 
 static char **cfgLines;	// the file's lines, without their ends
 static char **newLines;	// as the copy has them
-static int numLines;
+static int numLines, maxLines;
 static ccmd_t *cmds;
-static int numCmds, numBinds;
+static int numCmds, maxCmds, numBinds;
 static centry_t *entries;
-static int numEntries;
+static int numEntries, maxEntries;
 static int iortcw;		// written by iortcw or WolfOSP (it sets cl_renderer)
 
 // a space between words as WolfOSP reads them (cmd.c Cmd_TokenizeString2:
@@ -2084,6 +2084,22 @@ static int IsSpace( char c ) {
 
 static int StrCaseEq( const char *a, const char *b ) {
 	return AsciiCaseEqual( a, b );
+}
+
+// room in array P (of *MAX elements of SIZE) for element N: twice the
+// room when there is none, so a long file takes as long as its length
+// (one more each time copies the array for each line, with some
+// allocators)
+static void *Grow( void *p, int n, int *max, size_t size ) {
+	if ( n < *max ) {
+		return p;
+	}
+	*max = *max ? *max * 2 : 64;
+	p = realloc( p, (size_t)*max * size );
+	if ( !p ) {
+		Die( "out of memory" );
+	}
+	return p;
 }
 
 static char *DupN( const char *s, int n ) {
@@ -2107,10 +2123,7 @@ static void Entry( int line, const char *added, const char *fmt, ... ) {
 	va_start( ap, fmt );
 	vsnprintf( buf, sizeof( buf ), fmt, ap );
 	va_end( ap );
-	entries = realloc( entries, ( numEntries + 1 ) * sizeof( *entries ) );
-	if ( !entries ) {
-		Die( "out of memory" );
-	}
+	entries = Grow( entries, numEntries, &maxEntries, sizeof( *entries ) );
 	e = &entries[numEntries];
 	e->line = line;
 	e->order = numEntries++;
@@ -2224,10 +2237,7 @@ static void Cfg_AddCmd( int line, int start, int end ) {
 		free( first );
 		return;
 	}
-	cmds = realloc( cmds, ( numCmds + 1 ) * sizeof( *cmds ) );
-	if ( !cmds ) {
-		Die( "out of memory" );
-	}
+	cmds = Grow( cmds, numCmds, &maxCmds, sizeof( *cmds ) );
 	cmd = &cmds[numCmds++];
 	cmd->line = line;
 	cmd->start = start;
@@ -2637,10 +2647,7 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			while ( q < e && *q != '\n' && *q != '\r' ) {
 				q++;
 			}
-			cfgLines = realloc( cfgLines, ( numLines + 1 ) * sizeof( *cfgLines ) );
-			if ( !cfgLines ) {
-				Die( "out of memory" );
-			}
+			cfgLines = Grow( cfgLines, numLines, &maxLines, sizeof( *cfgLines ) );
 			cfgLines[numLines] = DupN( p, (int)( q - p ) );
 			Cfg_ParseLine( numLines++ );
 			p = q < e && *q == '\r' && q + 1 < e && q[1] == '\n' ? q + 2 : q + 1;
