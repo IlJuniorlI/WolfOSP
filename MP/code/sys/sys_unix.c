@@ -1162,7 +1162,13 @@ void Sys_OpenURL( const char *url, qboolean doexit ) {
 	Com_DPrintf( "URL script: %s\n", fn );
 
 	// build the command line
-	Com_sprintf( cmdline, MAX_CMD, "%s '%s' &", fn, url );
+	// WolfOSP: the script's path inside single quotes too: unquoted, a space
+	// in it (a folder's name) split the shell line, and the script did not run
+	if ( strchr( fn, '\'' ) ) {
+		Com_Printf( S_COLOR_YELLOW "Can't run '%s': its path holds a single quote\n", fn );
+		return;
+	}
+	Com_sprintf( cmdline, MAX_CMD, "'%s' '%s' &", fn, url );
 
 	if ( doexit ) {
 		Sys_StartProcess( cmdline, qtrue );
