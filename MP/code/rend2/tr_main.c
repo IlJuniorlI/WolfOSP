@@ -1643,6 +1643,14 @@ void R_AddDrawSurf( surfaceType_t *surface, shader_t *shader,
 			int fogIndex, int dlightMap, int pshadowMap, int cubemap ) {
 	int index;
 
+	// WolfOSP: no cube map in a shadow map's view, which draws depth only:
+	// RB_RenderDrawSurfList starts a new batch wherever the cube map
+	// changes, so with r_cubeMapping 1 the sun's three shadow maps each
+	// frame took mp_beach's frames up to 3.6 times as many batches
+	if ( tr.viewParms.flags & ( VPF_SHADOWMAP | VPF_DEPTHSHADOW ) ) {
+		cubemap = 0;
+	}
+
 	// instead of checking for overflow, we just mask the index
 	// so it wraps around
 	index = tr.refdef.numDrawSurfs & DRAWSURF_MASK;
