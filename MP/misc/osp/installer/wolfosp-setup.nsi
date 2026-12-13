@@ -264,7 +264,8 @@ Function ${UN}WaitNotRunning
     ${If} $0 = 0
       Return
     ${EndIf}
-    MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "${TEXT}" IDRETRY wait_retry
+    ; (a silent run, /S, stops: it can't wait for a click)
+    MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "${TEXT}" /SD IDCANCEL IDRETRY wait_retry
     StrCpy $0 1
     Return
   wait_retry:
@@ -1219,7 +1220,7 @@ Section "Uninstall"
   ; (one that came into use since: the list, the uninstaller and the
   ; entries stay, to run it again when that has quit)
   ${If} $R1 = 1
-    MessageBox MB_ICONEXCLAMATION|MB_OK "Some of WolfOSP's files in $INSTDIR could not be removed: the details name them. Quit what uses them, then run the uninstaller again: it is kept for that."
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Some of WolfOSP's files in $INSTDIR could not be removed: the details name them. Quit what uses them, then run the uninstaller again: it is kept for that." /SD IDOK
     Abort
   ${EndIf}
   Delete "$INSTDIR\${COPIED_LIST}"
