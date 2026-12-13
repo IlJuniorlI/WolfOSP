@@ -2160,9 +2160,20 @@ static void ShowText( text_t *t, const char *s ) {
 	}
 }
 
+// the changed lines the report shows: more, of a config that sets one
+// thing again and again, would only make it long (and slow to show)
+#define CFG_MAX_SHOWN	100
+
+static void Cfg_ReportMore( text_t *t, int more ) {
+	if ( more ) {
+		T_Printf( t, "\n... and %d more line%s changed in the copy (this report shows the first %d).\n",
+			more, more == 1 ? "" : "s", CFG_MAX_SHOWN );
+	}
+}
+
 static void Cfg_ReportEntries( void ) {
 	text_t t = { 0 };
-	int i, j, k;
+	int i, j, k, shown = 0, more = 0;
 
 	for ( i = 0; i < numEntries; i = j ) {
 		const centry_t *e = &entries[i];
@@ -2170,10 +2181,15 @@ static void Cfg_ReportEntries( void ) {
 		for ( j = i + 1; j < numEntries && entries[j].line == e->line && e->line > 0 && e->line != LINE_END; j++ ) {
 		}
 		if ( e->line == LINE_END ) {
+			Cfg_ReportMore( &t, more );
+			more = 0;
 			T_Printf( &t, "\nadded: %s\n  %s\n", e->added, e->text );
 		} else if ( e->line <= 0 ) {
 			T_Printf( &t, "\n%s\n", e->text );
+		} else if ( shown == CFG_MAX_SHOWN ) {
+			more++;
 		} else {
+			shown++;
 			T_Printf( &t, "\nline %d: ", e->line );
 			ShowText( &t, cfgLines[e->line - 1] );
 			T_Puts( &t, "\n  -> " );
@@ -2184,6 +2200,7 @@ static void Cfg_ReportEntries( void ) {
 			T_Puts( &t, "\n" );
 		}
 	}
+	Cfg_ReportMore( &t, more );
 	if ( t.len ) {
 		T_Puts( &report, t.s );
 	}
