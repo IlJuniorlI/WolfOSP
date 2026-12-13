@@ -1126,11 +1126,24 @@ FunctionEnd
 ; them all, $R7 those in $R2). A running program's file can't be opened
 ; for writing (renaming it would work), and one another program holds
 ; open without letting it be deleted can't be opened for deleting: either
-; is a sharing violation. Not one denied for another reason (a read-only
-; file, which Delete removes all the same)
+; is a sharing violation. A read-only file can't be opened for writing at
+; all: its read-only bit is off while it is tried (Delete takes it off
+; too), and back after
 Function un.CheckInUse
   ${IfNot} ${FileExists} "$INSTDIR\$R0"
     Return
+  ${EndIf}
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\$R0") i.R9'
+  IntOp $9 $R9 & 1
+  ${If} $R9 <> -1
+  ${AndIf} $9 <> 0
+    IntOp $9 $R9 & -2
+    ${If} $9 = 0
+      StrCpy $9 128	; (FILE_ATTRIBUTE_NORMAL: 0 would change nothing)
+    ${EndIf}
+    System::Call 'kernel32::SetFileAttributesW(w "$INSTDIR\$R0", i r9)'
+  ${Else}
+    StrCpy $R9 -1	; (nothing to put back)
   ${EndIf}
   ; (GENERIC_WRITE, then DELETE; sharing everything, OPEN_EXISTING)
   System::Call 'kernel32::CreateFileW(w "$INSTDIR\$R0", i 0x40000000, i 7, p 0, i 3, i 0, p 0) p.R4 ?e'
@@ -1141,8 +1154,11 @@ Function un.CheckInUse
     Pop $R8
     ${If} $R4 P<> -1
       System::Call 'kernel32::CloseHandle(p R4)'
-      Return
+      StrCpy $R8 0
     ${EndIf}
+  ${EndIf}
+  ${If} $R9 <> -1
+    System::Call 'kernel32::SetFileAttributesW(w "$INSTDIR\$R0", i R9)'
   ${EndIf}
   ; (ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION)
   ${If} $R8 <> 32
