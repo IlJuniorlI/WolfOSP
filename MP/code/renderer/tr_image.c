@@ -786,16 +786,6 @@ static void Upload32(   unsigned *data,
 	}
 
 	//
-	// clamp to minimum size
-	//
-	if ( scaled_width < 1 ) {
-		scaled_width = 1;
-	}
-	if ( scaled_height < 1 ) {
-		scaled_height = 1;
-	}
-
-	//
 	// clamp to the current upper OpenGL limit
 	// scale both axis down equally so we don't have to
 	// deal with a half mip resampling
@@ -804,6 +794,19 @@ static void Upload32(   unsigned *data,
 		|| scaled_height > glConfig.maxTextureSize ) {
 		scaled_width >>= 1;
 		scaled_height >>= 1;
+	}
+
+	//
+	// clamp to minimum size
+	// WolfOSP: after the upper limit, as rend2 does: before it, halving a
+	// 32768x1 image down to a 16384 limit gave 16384x0, and the loop that
+	// mipmaps the image down to that size never ended (the game hung)
+	//
+	if ( scaled_width < 1 ) {
+		scaled_width = 1;
+	}
+	if ( scaled_height < 1 ) {
+		scaled_height = 1;
 	}
 
 	scaledBuffer = ri.Hunk_AllocateTempMemory( sizeof( unsigned ) * scaled_width * scaled_height );
