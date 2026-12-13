@@ -2075,8 +2075,11 @@ static centry_t *entries;
 static int numEntries;
 static int iortcw;		// written by iortcw or WolfOSP (it sets cl_renderer)
 
+// a space between words as WolfOSP reads them (cmd.c Cmd_TokenizeString2:
+// any byte up to ' ' of a signed char, so 0x80 to 0xff as well); not a
+// line's end
 static int IsSpace( char c ) {
-	return c == ' ' || c == '\t' || ( c > 0 && c < ' ' && c != '\n' && c != '\r' );
+	return (signed char)c <= ' ' && c && c != '\n' && c != '\r';
 }
 
 static int StrCaseEq( const char *a, const char *b ) {
@@ -2172,7 +2175,7 @@ static void Cfg_ReportEntries( void ) {
 }
 
 // a word at *P (before END): in quotes (to the next quote, or END) or to
-// a space; NULL at END
+// a space or quote (cmd.c Cmd_TokenizeString2); NULL at END
 static char *Cfg_Word( const char *s, int *p, int end ) {
 	int a;
 
@@ -2190,7 +2193,7 @@ static char *Cfg_Word( const char *s, int *p, int end ) {
 		return DupN( s + a, ( *p )++ - a );
 	}
 	a = *p;
-	while ( *p < end && !IsSpace( s[*p] ) ) {
+	while ( *p < end && !IsSpace( s[*p] ) && s[*p] != '"' ) {
 		( *p )++;
 	}
 	return DupN( s + a, *p - a );
