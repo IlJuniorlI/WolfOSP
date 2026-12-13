@@ -2077,6 +2077,9 @@ static int numCmds, maxCmds, numBinds;
 static centry_t *entries;
 static int numEntries, maxEntries;
 static int iortcw;		// written by iortcw or WolfOSP (it sets cl_renderer)
+// the last values of settings the check looks at for others and never
+// changes itself: looked up once, not for each line that needs them
+static const char *lastCustomWidth, *lastCustomHeight, *lastUseOpenAL;
 
 // a space between words as WolfOSP reads them (cmd.c Cmd_TokenizeString2:
 // any byte up to ' ' of a signed char, so 0x80 to 0xff as well); not a
@@ -2337,7 +2340,7 @@ static const char *Cfg_Fix( const ccmd_t *cmd, int compress, int hdsound, char *
 		}
 	}
 	if ( StrCaseEq( n, "r_mode" ) ) {
-		const char *w = Cfg_Last( "r_customwidth" ), *h = Cfg_Last( "r_customheight" );
+		const char *w = lastCustomWidth, *h = lastCustomHeight;
 
 		if ( i < -2 || i > 29 ) {
 			snprintf( why, whySize, "WolfOSP's modes are -2 to 29 (tr_init.c r_vidModes): with another it starts in a 640x480 window every time (sdl_glimp.c). -2 is the desktop's size, as a new install has it." );
@@ -2380,7 +2383,7 @@ static const char *Cfg_Fix( const ccmd_t *cmd, int compress, int hdsound, char *
 			return buf;
 		}
 	} else if ( StrCaseEq( n, "s_khz" ) ) {
-		const char *al = Cfg_Last( "s_useOpenAL" );
+		const char *al = lastUseOpenAL;
 
 		if ( hdsound && al && atoi( al ) == 0 && i != 44 ) {
 			snprintf( why, whySize, "The HD sound pack needs 44 kHz without OpenAL (s_useOpenAL 0), or its extra treble comes out wrong (README-WolfOSP.txt 3.)." );
@@ -2418,6 +2421,9 @@ static void Cfg_Check( int compress, int hdsound ) {
 	int i;
 
 	iortcw = Cfg_Last( "cl_renderer" ) != NULL;	// (written by iortcw or WolfOSP: RtCW 1.41's defaults there are the player's choice)
+	lastCustomWidth = Cfg_Last( "r_customwidth" );
+	lastCustomHeight = Cfg_Last( "r_customheight" );
+	lastUseOpenAL = Cfg_Last( "s_useOpenAL" );
 	for ( i = 0; i < numCmds; i++ ) {
 		ccmd_t *cmd = &cmds[i];
 		const char *to = Cfg_Fix( cmd, compress, hdsound, buf, sizeof( buf ), why, sizeof( why ) );
@@ -2432,7 +2438,7 @@ static void Cfg_Check( int compress, int hdsound ) {
 	if ( compress && !Cfg_Last( "r_ext_compressed_textures" ) ) {
 		Entry( LINE_END, "seta r_ext_compressed_textures \"2\"", "The HD texture packs need texture compression, or the game can need more memory than Windows gives it (README-WolfOSP.txt 3.). 2 is BC7, which looks like no compression; a card without it uses S3TC (sdl_glimp.c)." );
 	}
-	v = Cfg_Last( "s_useOpenAL" );
+	v = lastUseOpenAL;
 	if ( hdsound && v && atoi( v ) == 0 && !Cfg_Last( "s_khz" ) ) {
 		Entry( LINE_END, "seta s_khz \"44\"", "The HD sound pack needs 44 kHz without OpenAL (s_useOpenAL 0), or its extra treble comes out wrong (README-WolfOSP.txt 3.)." );
 	}
