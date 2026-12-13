@@ -2440,11 +2440,17 @@ static void Cfg_MakeLines( void ) {
 	}
 }
 
-static void Cfg_Write( text_t *out, const char *eol ) {
+// the copy's lines with EOL; the last without, as in the file, when it
+// had none and nothing is added after it (FINAL: the file's last line had
+// a line end)
+static void Cfg_Write( text_t *out, const char *eol, int final ) {
 	int i;
 
+	for ( i = 0; i < numEntries && !entries[i].added; i++ ) {
+	}
+	final |= i < numEntries;
 	for ( i = 0; i < numLines; i++ ) {
-		T_Printf( out, "%s%s", newLines[i], eol );
+		T_Printf( out, "%s%s", newLines[i], i + 1 < numLines || final ? eol : "" );
 	}
 	for ( i = 0; i < numEntries; i++ ) {
 		if ( entries[i].added ) {
@@ -2646,7 +2652,7 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 
 	// with WolfOSP's own line ends (cvar.c Cvar_WriteVariables), so that
 	// the copy doesn't grow by them
-	Cfg_Write( &out, "\n" );
+	Cfg_Write( &out, "\n", txt.s[txt.len - 1] == '\n' || txt.s[txt.len - 1] == '\r' );
 	if ( out.len > CFG_MAX_EXEC && txt.len <= CFG_MAX_EXEC ) {
 		Report( "With its changes the copy of %s would be over the %d KB WolfOSP runs of a config (cmd.c MAX_CMD_BUFFER): it would run none of it. It is not used.\n",
 			BaseName( in ), ( CFG_MAX_EXEC + 1 ) >> 10 );
