@@ -49,6 +49,8 @@ The original id software readme that accompanied the RTCW source release is name
   1. Change to the directory containing this readme.
   2. Run 'make'.
 
+A build folder left from a WolfOSP older than 1.0.3, whose libraries were in other folders, needs 'make clean' once: otherwise make stops with "No rule to make target" for a file of an old library folder.
+
 ##### For Windows,
   1. Please refer to the HOWTO-Build.txt file contained within this repository.
 

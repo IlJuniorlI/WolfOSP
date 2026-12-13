@@ -1322,7 +1322,11 @@ ifeq ($(USE_AUTHORIZE_SERVER),1)
 endif
 
 ifeq ($(GENERATE_DEPENDENCIES),1)
-  DEPEND_CFLAGS = -MMD
+  # WolfOSP: -MP, an empty target for each header, so that a header that is
+  # gone doesn't stop make with "No rule to make target" (its objects build
+  # again). Not for a source file that is gone, as a library's old folder:
+  # that needs make clean (README.md)
+  DEPEND_CFLAGS = -MMD -MP
 else
   DEPEND_CFLAGS =
 endif
