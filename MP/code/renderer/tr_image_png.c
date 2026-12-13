@@ -487,15 +487,13 @@ static qboolean FindChunk(struct BufferedFile *BF, uint32_t ChunkType)
 			 *  Skip the rest of the chunk.
 			 */
 
-			if(Length)
+			// WolfOSP: a Length near 4 GB wrapped round in the sum and
+			// skipped too little; and a chunk of length 0 has its CRC too,
+			// which was read as the next chunk's header
+			if(Length > (uint32_t)BF->BytesLeft || !BufferedFileSkip(BF, Length + PNG_ChunkCRC_Size))
 			{
-				// WolfOSP: a Length near 4 GB wrapped round in the sum and
-				// skipped too little
-				if(Length > (uint32_t)BF->BytesLeft || !BufferedFileSkip(BF, Length + PNG_ChunkCRC_Size))
-				{
-					return(qfalse);
-				}  
-			}
+				return(qfalse);
+			}  
 		}
 	}
 
@@ -609,21 +607,19 @@ static uint32_t DecompressIDATs(const char *name, struct BufferedFile *BF, uint8
 		 *  Skip to next chunk
 		 */
 
-		if(Length)
+		// WolfOSP: a Length near 4 GB wrapped round in the sum, skipped
+		// nothing and took 4 from CompressedDataLength, and the copy below
+		// wrote the chunks that followed past the buffer; and a chunk of
+		// length 0 has its CRC too, which was read as the next header
+		if(Length > (uint32_t)BF->BytesLeft || !BufferedFileSkip(BF, Length + PNG_ChunkCRC_Size))
 		{
-			// WolfOSP: a Length near 4 GB wrapped round in the sum, skipped
-			// nothing and took 4 from CompressedDataLength, and the copy
-			// below wrote the chunks that followed past the buffer
-			if(Length > (uint32_t)BF->BytesLeft || !BufferedFileSkip(BF, Length + PNG_ChunkCRC_Size))
-			{
-				BufferedFileRewind(BF, BytesToRewind);
+			BufferedFileRewind(BF, BytesToRewind);
 
-				return(-1);
-			}
+			return(-1);
+		}
 
-			BytesToRewind += Length + PNG_ChunkCRC_Size;
-			CompressedDataLength += Length;
-		} 
+		BytesToRewind += Length + PNG_ChunkCRC_Size;
+		CompressedDataLength += Length;
 	}
 
 	BufferedFileRewind(BF, BytesToRewind);
@@ -704,16 +700,17 @@ static uint32_t DecompressIDATs(const char *name, struct BufferedFile *BF, uint8
 				return(-1);
 			}
 
-			if(!BufferedFileSkip(BF, PNG_ChunkCRC_Size))
-			{
-				ri.Free(CompressedData); 
-
-				return(-1);
-			}
-
 			memcpy(CompressedDataPtr, OrigCompressedData, Length);
 			CompressedDataPtr += Length;
 		} 
+
+		// WolfOSP: after a chunk of length 0 too (see the count above)
+		if(!BufferedFileSkip(BF, PNG_ChunkCRC_Size))
+		{
+			ri.Free(CompressedData); 
+
+			return(-1);
+		}
 	}
 
 	/*
