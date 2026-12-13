@@ -1346,11 +1346,12 @@ long FS_FOpenFileReadDir(const char *filename, searchpath_t *search, fileHandle_
 	}
 
 	// WolfOSP: an osp-bin that isn't used (FS_PickOspBins) holds nothing,
-	// also for a look whether a file is there, and for files read from any pak
+	// also for a look whether a file is there, and when the caller reads
+	// unpure too (unpure qtrue)
 	if(search->pack && search->pack->unused)
 	{
 		if(file == NULL)
-			return 0;
+			return qfalse;
 
 		*file = 0;
 		return -1;
@@ -1720,15 +1721,16 @@ static const char *FS_SearchGameName( const searchpath_t *search ) {
 
 /*
 =================
-FS_PakOtherSystemDll
+FS_PakAnySystemDll
 
-WolfOSP: a dll of the module in a pak's root (name_mp_<arch>.dll,
-name.mp.<arch>.so or .dylib), or NULL: any system's, so it is asked only
-of a pak that holds none for this system, or whether a pak holds the
-module for any system.
+WolfOSP: the first dll of the module in a pak's root for any system,
+this one's included (name_mp_<arch>.dll, name.mp.<arch>.so or .dylib),
+or NULL. FS_FindVM asks it of a pak that holds none for this system;
+the dedicated and STANDALONE FS_OspBinRelease asks whether a pak holds
+the module at all.
 =================
 */
-static const char *FS_PakOtherSystemDll( const pack_t *pack, const char *name ) {
+static const char *FS_PakAnySystemDll( const pack_t *pack, const char *name ) {
 	char winPrefix[MAX_QPATH], unixPrefix[MAX_QPATH];
 	int i;
 
@@ -1917,7 +1919,7 @@ int FS_FindVM(void **startSearch, char *found, int foundlen, const char *name, q
 						other = qvmName;
 						Q_strncpyz(why, "is a QVM, which WolfOSP does not run", sizeof(why));
 					}
-					else if ((other = FS_PakOtherSystemDll(pack, name)) != NULL)
+					else if ((other = FS_PakAnySystemDll(pack, name)) != NULL)
 						Com_sprintf(why, sizeof(why), "is for another system, and the pk3 has no %s", dllName);
 
 					if (other)
@@ -2284,15 +2286,19 @@ static qboolean FS_CL_IsSignedModule( searchpath_t *search, const char *filename
 
 	textLength = FS_ReadFileDir( WOLFOSP_SIG_FILE, search, qtrue, NULL );
 	if ( textLength == -1 ) {
-		if ( !quiet ) Com_Printf( "%s in %s: it is from no release WolfOSP knows and the pak has no %s, so it "
-			"is not loaded\n", filename, search->pack->pakFilename, WOLFOSP_SIG_FILE );
+		if ( !quiet ) {
+			Com_Printf( "%s in %s: it is from no release WolfOSP knows and the pak has no %s, so it "
+				"is not loaded\n", filename, search->pack->pakFilename, WOLFOSP_SIG_FILE );
+		}
 		Q_strcat( fs_moduleRefusal, sizeof( fs_moduleRefusal ), "is not signed for WolfOSP (the pak has no "
 			WOLFOSP_SIG_FILE "), so WolfOSP does not run it" );
 		return qfalse;
 	}
 	if ( textLength < 0 || textLength > WOLFOSP_SIG_MAX_FILE ) {
-		if ( !quiet ) Com_Printf( S_COLOR_YELLOW "%s in %s: its %s is too large, so it is not loaded\n",
-			filename, search->pack->pakFilename, WOLFOSP_SIG_FILE );
+		if ( !quiet ) {
+			Com_Printf( S_COLOR_YELLOW "%s in %s: its %s is too large, so it is not loaded\n",
+				filename, search->pack->pakFilename, WOLFOSP_SIG_FILE );
+		}
 		Q_strcat( fs_moduleRefusal, sizeof( fs_moduleRefusal ), "is not signed for WolfOSP (the pak's "
 			WOLFOSP_SIG_FILE " is too large), so WolfOSP does not run it" );
 		return qfalse;
@@ -2305,8 +2311,10 @@ static qboolean FS_CL_IsSignedModule( searchpath_t *search, const char *filename
 	good = FS_CL_FindModuleSignature( text, filename, name, sizeof( name ), sig );
 	FS_FreeFile( text );
 	if ( !good ) {
-		if ( !quiet ) Com_Printf( S_COLOR_YELLOW "%s in %s: %s has no signature for it, so it is not loaded\n",
-			filename, search->pack->pakFilename, WOLFOSP_SIG_FILE );
+		if ( !quiet ) {
+			Com_Printf( S_COLOR_YELLOW "%s in %s: %s has no signature for it, so it is not loaded\n",
+				filename, search->pack->pakFilename, WOLFOSP_SIG_FILE );
+		}
 		Q_strcat( fs_moduleRefusal, sizeof( fs_moduleRefusal ), "is not signed for WolfOSP (the pak's "
 			WOLFOSP_SIG_FILE " has no signature for it), so WolfOSP does not run it" );
 		return qfalse;
@@ -2331,15 +2339,19 @@ static qboolean FS_CL_IsSignedModule( searchpath_t *search, const char *filename
 	free( msg );
 
 	if ( !good ) {
-		if ( !quiet ) Com_Printf( S_COLOR_YELLOW "%s in %s: its signature doesn't match it, so it is not loaded\n",
-			filename, search->pack->pakFilename );
+		if ( !quiet ) {
+			Com_Printf( S_COLOR_YELLOW "%s in %s: its signature doesn't match it, so it is not loaded\n",
+				filename, search->pack->pakFilename );
+		}
 		Q_strcat( fs_moduleRefusal, sizeof( fs_moduleRefusal ), "has a WolfOSP signature that doesn't "
 			"match it (it was changed after it was signed, or signed with another key), so WolfOSP "
 			"does not run it" );
 		return qfalse;
 	}
 
-	if ( !quiet ) Com_Printf( "%s in %s is signed for WolfOSP\n", filename, search->pack->pakFilename );
+	if ( !quiet ) {
+		Com_Printf( "%s in %s is signed for WolfOSP\n", filename, search->pack->pakFilename );
+	}
 	return qtrue;
 }
 
@@ -4950,26 +4962,27 @@ static int fs_numOspBinAnswers;
 static qboolean FS_OspBinRelease( searchpath_t *search ) {
 	pack_t *pack = search->pack;
 	qboolean release;
-	int i;
+	int i, numAnswers;
 
 	if ( pack->ospRelease ) {
 		return pack->ospRelease > 0;
 	}
 
-	for ( i = 0 ; i < MIN( fs_numOspBinAnswers, MAX_OSPBIN_ANSWERS ) ; i++ ) {
+	numAnswers = MIN( fs_numOspBinAnswers, MAX_OSPBIN_ANSWERS );
+	for ( i = 0 ; i < numAnswers ; i++ ) {
 		if ( fs_ospBinAnswers[i].checksum == pack->checksum && !strcmp( fs_ospBinAnswers[i].path, pack->pakFilename ) ) {
 			break;
 		}
 	}
 
-	if ( i < MIN( fs_numOspBinAnswers, MAX_OSPBIN_ANSWERS ) ) {
+	if ( i < numAnswers ) {
 		release = fs_ospBinAnswers[i].release;
 	} else {
 #if !defined( DEDICATED ) && !defined( STANDALONE )
 		release = FS_CL_PakModuleTrusted( search, Sys_GetDLLName( "cgame" ) )
 			&& FS_CL_PakModuleTrusted( search, Sys_GetDLLName( "ui" ) );
 #else
-		release = FS_PakOtherSystemDll( pack, "cgame" ) && FS_PakOtherSystemDll( pack, "ui" );
+		release = FS_PakAnySystemDll( pack, "cgame" ) && FS_PakAnySystemDll( pack, "ui" );
 #endif
 		i = fs_numOspBinAnswers++ % MAX_OSPBIN_ANSWERS;
 		Q_strncpyz( fs_ospBinAnswers[i].path, pack->pakFilename, sizeof( fs_ospBinAnswers[i].path ) );
@@ -5037,7 +5050,7 @@ pick one, and one that is there isn't downloaded again.
 static void FS_PickOspBins( void ) {
 	searchpath_t *search;
 	qboolean pureNamed = qfalse;
-	int newest = 0, newestNamed = 0;
+	int newest, newestNamed;
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
 		if ( fs_numServerPaks && FS_OspBinVersion( search->pack ) && FS_PakNamedByServer( search->pack ) ) {
