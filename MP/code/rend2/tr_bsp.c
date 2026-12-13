@@ -357,12 +357,15 @@ static	void R_LoadLightmaps( lump_t *l, lump_t *surfs ) {
 
 				buf_p = p;
 
+				// WolfOSP: the data after the header, which is read: the
+				// file's whole size let a file of that size, header and all,
+				// pass, and the lightmap was read past its end
 #if 0 // HDRFILE_RGBE
-				if ((int)(end - hdrLightmap) != tr.lightmapSize * tr.lightmapSize * 4)
-					ri.Error(ERR_DROP, "Bad size for %s (%i)!", filename, size);
+				if ((int)(end - p) != tr.lightmapSize * tr.lightmapSize * 4)
+					ri.Error(ERR_DROP, "Bad size for %s (%i)!", filename, (int)(end - p));
 #else // HDRFILE_FLOAT
-				if ((int)(end - hdrLightmap) != tr.lightmapSize * tr.lightmapSize * 12)
-					ri.Error(ERR_DROP, "Bad size for %s (%i)!", filename, size);
+				if ((int)(end - p) != tr.lightmapSize * tr.lightmapSize * 12)
+					ri.Error(ERR_DROP, "Bad size for %s (%i)!", filename, (int)(end - p));
 #endif
 			}
 			else
