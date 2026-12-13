@@ -2929,6 +2929,12 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 	// with Windows line ends; when that is over what WolfOSP runs, with
 	// Unix ones (which it reads as well)
 	Cfg_Write( &out, "\r\n" );
+	if ( !out.len ) {
+		// (all of it taken out: the installer then puts another in its place)
+		Report( "Nothing of %s is left once what WolfOSP doesn't need is taken out. It is not used.\n", BaseName( in ) );
+		WriteReport( reportPath );
+		return 2;
+	}
 	if ( out.len > CFG_MAX_EXEC ) {
 		T_Free( &out );
 		Cfg_Write( &out, "\n" );
