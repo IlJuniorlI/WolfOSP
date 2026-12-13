@@ -2046,7 +2046,10 @@ config does besides those settings is the player's.
 ==============================================================================
 */
 
-#define CFG_MAX_FILE	( 16 << 20 )	// larger is no config
+// larger is no config: WolfOSP runs one of up to 128 KB (cmd.c
+// MAX_CMD_BUFFER), and the helper, a 32-bit program, takes some 1 KB a
+// line of one that is a million lines
+#define CFG_MAX_FILE	( 1 << 20 )
 #define CFG_MAX_EXEC	131071		// MAX_CMD_BUFFER (cmd.c, 131072) less the \n Cbuf_InsertText adds: a larger config runs not at all
 #define LINE_END	0x7fffffff	// (the report: added at the end)
 
