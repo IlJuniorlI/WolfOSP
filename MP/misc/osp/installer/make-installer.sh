@@ -156,14 +156,17 @@ with open(os.path.join(work, 'files.nsh'), 'w', newline='\r\n') as out:
     out.write('SetOutPath "$INSTDIR"\n')
 
 with open(os.path.join(work, 'uninstall.nsh'), 'w', newline='\r\n') as out:
-    out.write('; made by make-installer.sh: the files of the win32 zip\n')
-    out.write('; ($R1 1: one that is there could not be removed, in use)\n')
-    out.write('ClearErrors\n')
+    out.write('; made by make-installer.sh: the files of the win32 zip, for the\n')
+    out.write('; uninstaller: FUNC called with $R0 each one\'s path in the folder\n')
+    out.write('!macro WOLFOSP_FILES FUNC\n')
     for p in files:
-        out.write('Delete "$INSTDIR\\%s"\n' % win(p))
-    out.write('${If} ${Errors}\n  StrCpy $R1 1\n${EndIf}\n')
+        out.write('  StrCpy $R0 "%s"\n  Call ${FUNC}\n' % win(p))
+    out.write('!macroend\n')
+    out.write('; and its folders, removed when empty\n')
+    out.write('!macro WOLFOSP_DIRS\n')
     for d in sorted(dirs, key=lambda d: -d.count('/')):
-        out.write('RMDir "$INSTDIR\\%s"\n' % win(d))
+        out.write('  RMDir "$INSTDIR\\%s"\n' % win(d))
+    out.write('!macroend\n')
 EOF
 
 # --- the packs: one section each, for the key files the zip's main/ holds.

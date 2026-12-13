@@ -1093,56 +1093,68 @@ FunctionEnd
 ;--------------------------------
 ; Uninstalling
 
-; $R0, a line of the folder's list: deleted from main when it is one of
-; RtCW's pak files (nothing else, whatever the list says)
-Function un.DeleteCopied
-  ${If} $R0 == "pak0.pk3"
-  ${OrIf} $R0 == "mp_pak0.pk3"
-  ${OrIf} $R0 == "mp_pak1.pk3"
-  ${OrIf} $R0 == "mp_pak2.pk3"
-  ${OrIf} $R0 == "mp_pak3.pk3"
-  ${OrIf} $R0 == "mp_pak4.pk3"
-  ${OrIf} $R0 == "mp_pak5.pk3"
-  ${OrIf} $R0 == "mp_bin.pk3"
-  ${OrIf} $R0 == "mp_pakmaps0.pk3"
-  ${OrIf} $R0 == "mp_pakmaps1.pk3"
-  ${OrIf} $R0 == "mp_pakmaps2.pk3"
-  ${OrIf} $R0 == "mp_pakmaps3.pk3"
-  ${OrIf} $R0 == "mp_pakmaps4.pk3"
-  ${OrIf} $R0 == "mp_pakmaps5.pk3"
-  ${OrIf} $R0 == "mp_pakmaps6.pk3"
-    ClearErrors
-    Delete "$INSTDIR\main\$R0"
-    ${If} ${Errors}
-      StrCpy $R1 1
-    ${EndIf}
+!include "${WORK}\uninstall.nsh"
+
+; $R0, a file's path in the folder: removed ($R1 1, and the file named in
+; the details, when it is there and can't be)
+Function un.DeleteFile
+  ClearErrors
+  Delete "$INSTDIR\$R0"
+  ${If} ${Errors}
+    DetailPrint "Could not remove: $INSTDIR\$R0"
+    StrCpy $R1 1
   ${EndIf}
+FunctionEnd
+
+; each of RtCW's pak files in the folder's list of those this setup copied
+; (nothing else, whatever the list says): removed, $R0 its path in the
+; folder, by un.DeleteFile
+Function un.EachCopied
+  ClearErrors
+  FileOpen $R6 "$INSTDIR\${COPIED_LIST}" r
+  ${If} ${Errors}
+    Return
+  ${EndIf}
+  ${Do}
+    ClearErrors
+    FileRead $R6 $R0
+    ${If} ${Errors}
+      ${ExitDo}
+    ${EndIf}
+    ${un.TrimNewLines} "$R0" $R0
+    ${If} $R0 == "pak0.pk3"
+    ${OrIf} $R0 == "mp_pak0.pk3"
+    ${OrIf} $R0 == "mp_pak1.pk3"
+    ${OrIf} $R0 == "mp_pak2.pk3"
+    ${OrIf} $R0 == "mp_pak3.pk3"
+    ${OrIf} $R0 == "mp_pak4.pk3"
+    ${OrIf} $R0 == "mp_pak5.pk3"
+    ${OrIf} $R0 == "mp_bin.pk3"
+    ${OrIf} $R0 == "mp_pakmaps0.pk3"
+    ${OrIf} $R0 == "mp_pakmaps1.pk3"
+    ${OrIf} $R0 == "mp_pakmaps2.pk3"
+    ${OrIf} $R0 == "mp_pakmaps3.pk3"
+    ${OrIf} $R0 == "mp_pakmaps4.pk3"
+    ${OrIf} $R0 == "mp_pakmaps5.pk3"
+    ${OrIf} $R0 == "mp_pakmaps6.pk3"
+      StrCpy $R0 "main\$R0"
+      Call un.DeleteFile
+    ${EndIf}
+  ${Loop}
+  FileClose $R6
 FunctionEnd
 
 Section "Uninstall"
   StrCpy $R1 0
-  !include "${WORK}\uninstall.nsh"
-  ; the RtCW files this setup copied into this folder, and no others
-  ClearErrors
-  FileOpen $1 "$INSTDIR\${COPIED_LIST}" r
-  ${IfNot} ${Errors}
-    ${Do}
-      ClearErrors
-      FileRead $1 $R0
-      ${If} ${Errors}
-        ${ExitDo}
-      ${EndIf}
-      ${un.TrimNewLines} "$R0" $R0
-      Call un.DeleteCopied
-    ${Loop}
-    FileClose $1
-  ${EndIf}
+  !insertmacro WOLFOSP_FILES un.DeleteFile
+  !insertmacro WOLFOSP_DIRS
+  Call un.EachCopied
   ; files that are there and couldn't be removed are in use: by a WolfOSP
   ; server started from this folder, for example, whose window isn't the
   ; game's (un.WaitNotRunning). The list, the uninstaller and the entries
   ; stay, to run it again when that has quit
   ${If} $R1 = 1
-    MessageBox MB_ICONEXCLAMATION|MB_OK "Some of WolfOSP's files in $INSTDIR could not be removed: they are in use (by a WolfOSP server started from this folder, for example). Quit what uses them, then run the uninstaller again: it is kept for that."
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Some of WolfOSP's files in $INSTDIR could not be removed: they are in use (by a WolfOSP server started from this folder, for example); the details name them. Quit what uses them, then run the uninstaller again: it is kept for that."
     Abort
   ${EndIf}
   Delete "$INSTDIR\${COPIED_LIST}"
