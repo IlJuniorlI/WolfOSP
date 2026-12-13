@@ -349,10 +349,15 @@ NERVE - SMF
 */
 void Sys_OpenURL( const char *url, qboolean doexit ) {
 	HWND wnd;
+	INT_PTR ret;
 
-	if ( !ShellExecute( NULL, "open", url, NULL, NULL, SW_RESTORE ) ) {
+	// WolfOSP: ShellExecute fails with any value up to 32 (no program for
+	// the address, not found, ...), not only 0: the game quit then, having
+	// opened nothing
+	ret = (INT_PTR)ShellExecute( NULL, "open", url, NULL, NULL, SW_RESTORE );
+	if ( ret <= 32 ) {
 		// couldn't start it, popup error box
-		Com_Error( ERR_DROP, "Could not open url: '%s' ", url );
+		Com_Error( ERR_DROP, "Could not open url: '%s' (error %d)", url, (int)ret );
 		return;
 	}
 
