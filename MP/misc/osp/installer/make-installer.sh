@@ -15,7 +15,7 @@
 # (wolfosp-setup-helper.c, built with MinGW and the zlib of code/) and the
 # parts of the script made from STAGE: the lists of files to install and
 # uninstall, a section per pack, the config a new player starts with
-# (common.c's com_newPlayerCfg) and the engine's cvars. The version
+# (common.c's com_newPlayerCfg) and cvars-removed.txt. The version
 # and date are MP/wolfosp-version.mk's. Needs makensis (NSIS 3) and
 # MinGW's i686-w64-mingw32-gcc on the PATH, and python3.
 #
@@ -120,31 +120,7 @@ text = ('WolfOSP is under the GNU General Public License version 3, below. The\n
 open(sys.argv[2], 'wb').write(b'\xff\xfe' + text.replace('\n', '\r\n').encode('utf-16-le'))
 EOF
 
-# --- the engine's cvars, for the config's check: a "name value" line
-# without set or seta is lost for these at the game's start (the config
-# runs before they are made), and a latched one ("latched" after it, a
-# CVAR_LATCH of any Cvar_Get of it) keeps the value the game started with
-# until the next start; and the cvars iortcw took out
-python3 - "$MP/code" "$WORK/cvars.txt" <<'EOF' || die "could not list the engine's cvars"
-import os, re, sys
-code, out = sys.argv[1], sys.argv[2]
-names, latched = set(), set()
-for d in ('client', 'qcommon', 'server', 'renderer', 'rend2', 'sdl', 'sys', 'botlib'):
-    for root, ds, fs in os.walk(os.path.join(code, d)):
-        for f in fs:
-            if f.endswith(('.c', '.cpp')):
-                src = open(os.path.join(root, f), encoding='latin-1').read()
-                names.update(re.findall(r'Cvar_Get\s*\(\s*"([A-Za-z0-9_]+)"', src))
-                for m in re.finditer(r'Cvar_Get\s*\(\s*"([A-Za-z0-9_]+)"(.*?)\)\s*;', src, re.S):
-                    if 'CVAR_LATCH' in m.group(2):
-                        latched.add(m.group(1))
-if len(names) < 300 or len(latched) < 50 or 'r_picmip' not in latched:
-    sys.exit('only %d cvars (%d latched) found' % (len(names), len(latched)))
-with open(out, 'w', newline='\r\n') as f:
-    f.write('# made by make-installer.sh: the cvars of the engine\'s source\n')
-    for n in sorted(names, key=lambda n: (n.lower(), n)):
-        f.write(n + (' latched' if n in latched else '') + '\n')
-EOF
+# --- the cvars iortcw took out, for the config's check
 [ -f "$MP/../cvars-removed.txt" ] || die "no cvars-removed.txt beside MP/"
 cp "$MP/../cvars-removed.txt" "$WORK/cvars-removed.txt"
 

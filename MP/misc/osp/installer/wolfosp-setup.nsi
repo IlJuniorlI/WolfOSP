@@ -286,7 +286,6 @@ Function .onInit
   SetOutPath "$PLUGINSDIR"
   File "${WORK}\wolfosp-setup-helper.exe"
   File "${WORK}\newplayer.cfg"
-  File "${WORK}\cvars.txt"
   File "${WORK}\cvars-removed.txt"
   ; out of the temporary folder again, which is removed at the end only
   ; when it isn't the working folder
@@ -1062,7 +1061,7 @@ FunctionEnd
 Function CfgCheckRun
   Delete "$PLUGINSDIR\wolfconfig_mp.cfg"
   Delete "$PLUGINSDIR\cfgreport.txt"
-  nsExec::Exec '"$Helper" cfgcheck "$CfgIn" "$PLUGINSDIR\wolfconfig_mp.cfg" "$PLUGINSDIR\cfgreport.txt" $Compress $SoundPack --cvars "$PLUGINSDIR\cvars.txt" --removed "$PLUGINSDIR\cvars-removed.txt"'
+  nsExec::Exec '"$Helper" cfgcheck "$CfgIn" "$PLUGINSDIR\wolfconfig_mp.cfg" "$PLUGINSDIR\cfgreport.txt" $Compress $SoundPack --removed "$PLUGINSDIR\cvars-removed.txt"'
   Pop $CfgResult
   StrCpy $R2 ""
   ${If} $CfgResult != 0
