@@ -472,7 +472,7 @@ FunctionEnd
 
 Function RetailBrowseFile
   Pop $0
-  nsDialogs::SelectFileDialog open "" "RtCW's files (*.pk3;*.exe)|*.pk3;*.exe|All files|*.*"
+  nsDialogs::SelectFileDialog open "" "RtCW's pak files (*.pk3)|*.pk3"
   Pop $R9
   ${If} $R9 != "error"
   ${AndIf} $R9 != ""
