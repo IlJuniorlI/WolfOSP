@@ -182,8 +182,8 @@ pack_info() {
 	mp_zhires_stock) echo "RtCW's textures, sharper|RtCW's own textures, sharper (needs texture compression, which the installer turns on).|1" ;;
 	mp_zhires_hud) echo "HUD and menus, sharper|RtCW's HUD and menu images, sharper.|1" ;;
 	mp_zhires_crosshairs) echo "Crosshairs, sharper|RtCW's crosshairs, sharper.|1" ;;
-	mp_zhires_custom) echo "Custom maps' textures, sharper|The textures of 22 custom maps, sharper (needs texture compression, which the installer turns on).|1" ;;
-	mp_zhdsound) echo "Sounds, clearer|RtCW's own sounds with clearer treble. Each keeps its length and loudness, but footsteps and reloads stand out a little more.|0" ;;
+	mp_zhires_custom) echo "Custom maps' textures, sharper|22 custom maps' textures, sharper (needs texture compression, which the installer turns on).|1" ;;
+	mp_zhdsound) echo "Sounds, clearer|RtCW's sounds, clearer treble, same length and loudness; footsteps and reloads stand out more.|0" ;;
 	*) return 1 ;;
 	esac
 }

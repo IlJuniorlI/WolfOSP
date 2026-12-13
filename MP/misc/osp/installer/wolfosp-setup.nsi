@@ -409,7 +409,7 @@ FunctionEnd
       SectionSetText ${SEC} "${TITLE} ($R3 MB)"
     ${EndIf}
   ${Else}
-    SectionSetText ${SEC} "${TITLE} (size not known: the site didn't give it)"
+    SectionSetText ${SEC} "${TITLE} (size not known)"
   ${EndIf}
 !macroend
 
@@ -913,7 +913,7 @@ Function ComponentsPre
     Return
   ${EndIf}
   StrCpy $PacksProbed 1
-  Banner::show "Asking ${PACK_URL} for the packs' sizes..."
+  Banner::show "Asking for the HD packs' sizes..."
   nsExec::Exec '"$Helper" probe "$PLUGINSDIR\sizes.txt" ${PACK_URL_ARGS}'
   Pop $0
   Banner::destroy
@@ -1099,7 +1099,7 @@ FunctionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "The game, the server, OSP and the README: the files of the win32 zip."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecShortcuts} "WolfOSP in the Start menu and on the desktop."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecPacks} "Sharper textures and clearer sounds, downloaded from ${PACK_URL}. On a pure server a pack works when the server allows it, as WolfOSP servers do."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecPacks} "Sharper textures, clearer sounds. On a pure server they work if it allows them (WolfOSP's do)."
   !insertmacro PACK_DESCRIPTIONS
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
