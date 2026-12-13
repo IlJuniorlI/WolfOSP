@@ -78,8 +78,12 @@ touch "$WORK/.make-installer"
 # (zlib for the packs' check, WinHTTP for downloads; no timestamp in the exe,
 # so every build makes the same file)
 Z=$MP/code/zlib-1.4
+# (and its manifest, wolfosp-setup-helper.manifest: Windows would take it for
+# an installer otherwise, and not start it for the setup)
+i686-w64-mingw32-windres -I"$HERE" -O coff -o "$WORK/wolfosp-setup-helper-res.o" "$HERE/wolfosp-setup-helper.rc" \
+	> "$WORK/helper.log" 2>&1 || { cat "$WORK/helper.log" >&2; die "the helper's manifest didn't build"; }
 i686-w64-mingw32-gcc -std=gnu99 -O2 -Wall -municode -DNO_GZIP -I"$Z" \
-	-o "$WORK/wolfosp-setup-helper.exe" "$HERE/wolfosp-setup-helper.c" \
+	-o "$WORK/wolfosp-setup-helper.exe" "$HERE/wolfosp-setup-helper.c" "$WORK/wolfosp-setup-helper-res.o" \
 	"$Z/adler32.c" "$Z/crc32.c" "$Z/inffast.c" "$Z/inflate.c" "$Z/inftrees.c" "$Z/zutil.c" \
 	-static -s -lwinhttp -Wl,--no-insert-timestamp -Wl,--disable-auto-image-base \
 	> "$WORK/helper.log" 2>&1 || { cat "$WORK/helper.log" >&2; die "the helper didn't build"; }
