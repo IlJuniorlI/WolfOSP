@@ -9,7 +9,7 @@ built from iortcw. Its own README is
 ### Quick Start Guide
 
   1. Install Return to Castle Wolfenstein patched to 1.41 (or use the Steam or GOG version), and remember its installation folder.
-  2. Download the latest WolfOSP release for your system from https://github.com/IlJuniorlI/WolfOSP/releases.
+  2. Download the latest WolfOSP release for your system from https://www.wolfosp.com.
   3. On Windows, the installer (`WolfOSP-<version>-win32-setup.exe`) does the rest for you: it installs WolfOSP and copies RtCW's pak files into it. Or, on Windows or Linux, extract the zip into your RtCW folder, whose main folder (Main on Windows) already holds RtCW's pak files, or into a folder of its own and copy these files from RtCW's main folder into WolfOSP's main folder: **pak0.pk3, mp_bin.pk3, mp_pak0.pk3, mp_pak1.pk3, mp_pak2.pk3, mp_pak3.pk3, mp_pak4.pk3, mp_pak5.pk3, mp_pakmaps0.pk3, mp_pakmaps1.pk3, mp_pakmaps2.pk3, mp_pakmaps3.pk3, mp_pakmaps4.pk3, mp_pakmaps5.pk3, and mp_pakmaps6.pk3**.
   4. Start WolfOSP.x86.exe (Windows) or WolfOSP.x86 (Linux). WolfOSP is 32-bit, so 64-bit Linux needs the 32-bit libraries: see "Installing" in its README.
 

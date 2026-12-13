@@ -20,7 +20,7 @@
 # MinGW's i686-w64-mingw32-gcc on the PATH, and python3.
 #
 # PACK_URL (environment, for tests): where the packs are, ending in /
-# (default https://download.wolfmp.info/wolfosp/, WolfOSP's download site).
+# (default https://download.wolfosp.com/packs/, WolfOSP's download site).
 set -e
 umask 022
 export TZ=UTC
@@ -37,7 +37,7 @@ STAGE=$(cd "$1" && pwd)
 [ -d "$(dirname "$2")" ] || die "$(dirname "$2"): no such folder"
 OUTEXE=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 case "$OUTEXE" in *.exe) ;; *) die "$2: the installer's name must end in .exe" ;; esac
-PACK_URL=${PACK_URL:-https://download.wolfmp.info/wolfosp/}
+PACK_URL=${PACK_URL:-https://download.wolfosp.com/packs/}
 [[ $PACK_URL =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~%/-]*)?/$ ]] || \
 	die "PACK_URL $PACK_URL: an https address ending in /, of letters, digits and . _ ~ % / - only"
 # makensis reads $ and quotes in what it is given, and the generated

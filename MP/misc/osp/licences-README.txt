@@ -56,8 +56,8 @@ OpenAL32.dll was built, unchanged, from OpenAL Soft's release source
     https://openal-soft.org/openal-releases/openal-soft-1.24.3.tar.bz2
     sha256 cb5e6197a1c0da0edcf2a81024953cc8fa8545c3b9474e48c852af709d587892
 in the way MP/code/libs/README.txt in WolfOSP's source describes. WolfOSP's
-release page has that source too, beside the zips. Another OpenAL32.dll
-(another version of OpenAL Soft, say) can take its place.
+release page on GitHub has that source too, beside the zips. Another
+OpenAL32.dll (another version of OpenAL Soft, say) can take its place.
 
 curl 8.24.0 (in the game, for downloads, and in the server, for OSP's
 stats uploads): curl.txt, and curl-inet.txt for its inet_pton.c and

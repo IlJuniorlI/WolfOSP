@@ -12,6 +12,7 @@ lists its servers on the RtCW master server, and needs RtCW 1.41's game
 data. Its version is its own: an OSP release needs no new WolfOSP, and
 the OSP version a package carries keeps its own number and date.
 
+Website: https://www.wolfosp.com
 Source: https://github.com/IlJuniorlI/WolfOSP
 
 
@@ -66,7 +67,7 @@ it:
     unchecked (see below); in place of one that can't be used, it checks
     your WolfOSP settings there (or else puts a new player's), so that
     the HD packs' settings are in all the same.
-  - can download the HD packs (3.) from https://download.wolfmp.info/wolfosp/
+  - can download the HD packs (3.) from https://download.wolfosp.com/packs/
     into Documents\WolfOSP\main\, each kept only when it is the pack this
     release's key file allows, and turns texture compression on for the
     texture packs, the ones it downloads and those there already
@@ -235,7 +236,7 @@ A pk3 named like a newer osp-bin whose modules WolfOSP doesn't run is not
 taken for a newer OSP.
 
 The packs of sharper textures and clearer sounds are separate downloads,
-from https://download.wolfmp.info/wolfosp/ (the Windows installer can
+from https://download.wolfosp.com/packs/ (the Windows installer can
 download them for you, 2.). Put a pack's pk3 in the main/ folder of your
 home folder (~/.WolfOSP/main/ or Documents\WolfOSP\main\), where maps from
 a server's downloads go too. On a server with sv_pure 1 it works only when

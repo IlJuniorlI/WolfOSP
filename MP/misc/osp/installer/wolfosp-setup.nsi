@@ -58,7 +58,7 @@ VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=1033 "FileDescription" "WolfOSP ${VERSION} setup"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "GNU General Public License version 3"
-VIAddVersionKey /LANG=1033 "Comments" "https://github.com/IlJuniorlI/WolfOSP"
+VIAddVersionKey /LANG=1033 "Comments" "https://www.wolfosp.com"
 
 Var Helper		; the helper, in $PLUGINSDIR
 Var HomeDir		; Documents\WolfOSP: WolfOSP's home folder
@@ -764,7 +764,7 @@ Section "WolfOSP" SecMain
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\WolfOSP.x86.exe"
   WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "https://github.com/IlJuniorlI/WolfOSP"
+  WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "https://www.wolfosp.com"
   WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\Uninstall WolfOSP.exe"'
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
