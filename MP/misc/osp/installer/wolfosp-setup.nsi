@@ -632,26 +632,27 @@ Function CfgPage
   ${If} $Dialog == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 36u "WolfOSP keeps your settings in Documents\WolfOSP\osp\wolfconfig_mp.cfg. It can start with those of an older config (wolfconfig_mp.cfg in an RtCW, OSP or iortcw folder): this setup checks it for WolfOSP first, fixes what wouldn't work there, keeps your keys and other settings, and shows you what it changed. The config you choose stays as it is."
+  ; (five lines on Windows: about 86 characters to a line, 8u)
+  ${NSD_CreateLabel} 0 0 100% 44u "WolfOSP keeps your settings in Documents\WolfOSP\osp\wolfconfig_mp.cfg. It can start with those of an older config (wolfconfig_mp.cfg in an RtCW, OSP or iortcw folder): this setup checks it for WolfOSP first, fixes what wouldn't work there, keeps your keys and other settings, and shows you what it changed. The config you choose stays as it is."
   Pop $0
   StrCpy $CfgKeepRadio ""
   ${If} ${FileExists} "$HomeCfg"
-    ${NSD_CreateRadioButton} 0 40u 100% 12u "Keep my WolfOSP settings, checked as well (Documents\WolfOSP\osp\wolfconfig_mp.cfg)"
+    ${NSD_CreateRadioButton} 0 48u 100% 12u "Keep my WolfOSP settings, checked as well"
     Pop $CfgKeepRadio
     ${NSD_OnClick} $CfgKeepRadio CfgRadioClicked
   ${EndIf}
-  ${NSD_CreateRadioButton} 0 54u 100% 12u "Use this config instead:"
+  ${NSD_CreateRadioButton} 0 62u 100% 12u "Use this config instead:"
   Pop $CfgFileRadio
   ${NSD_OnClick} $CfgFileRadio CfgRadioClicked
-  ${NSD_CreateDropList} 12u 68u 70% 12u ""
+  ${NSD_CreateDropList} 12u 76u 70% 12u ""
   Pop $CfgList
-  ${NSD_CreateButton} 82% 67u 18% 14u "Browse..."
+  ${NSD_CreateButton} 82% 75u 18% 14u "Browse..."
   Pop $0
   ${NSD_OnClick} $0 CfgBrowse
   ${If} $CfgKeepRadio == ""
-    ${NSD_CreateRadioButton} 0 86u 100% 12u "None: start with WolfOSP's settings for a new player"
+    ${NSD_CreateRadioButton} 0 94u 100% 12u "None: start with WolfOSP's settings for a new player"
   ${Else}
-    ${NSD_CreateRadioButton} 0 86u 100% 12u "None: start with WolfOSP's settings for a new player (yours are kept next to them)"
+    ${NSD_CreateRadioButton} 0 94u 100% 12u "None: WolfOSP's settings for a new player (yours are kept next to them)"
   ${EndIf}
   Pop $CfgNoneRadio
   ${NSD_OnClick} $CfgNoneRadio CfgRadioClicked
@@ -1004,7 +1005,7 @@ Function ReportPage
     ${NSD_CreateLabel} 0 0 100% 20u "$CfgFile"
   ${EndIf}
   Pop $0
-  !insertmacro ReportBox $CfgReportText 0 22u 100% 92u
+  !insertmacro ReportBox $CfgReportText 0 22u 100% 84u
   SendMessage $CfgReportText ${WM_SETTEXT} 0 "STR:"
   ${If} $R3 == 1
     ${If} $R4 == ""
@@ -1034,23 +1035,23 @@ Function ReportPage
     !insertmacro AppendText $CfgReportText "$R2"
   ${EndIf}
   ${If} $CfgResult == 2
-    ${NSD_CreateLabel} 0 118u 100% 22u "No config could be checked: your settings are left as they are."
+    ${NSD_CreateLabel} 0 110u 100% 30u "No config could be checked: your settings are left as they are."
   ${ElseIf} $R3 == 1
   ${AndIf} $CfgUse == keep
   ${AndIf} $CfgResult == 0
-    ${NSD_CreateLabel} 0 118u 100% 22u "This file is not used: go Back to choose another, or Next to keep your WolfOSP settings as they are."
+    ${NSD_CreateLabel} 0 110u 100% 30u "This file is not used: go Back to choose another, or Next to keep your WolfOSP settings as they are."
   ${ElseIf} $R3 == 1
   ${AndIf} $CfgUse == keep
-    ${NSD_CreateLabel} 0 118u 100% 22u "This file is not used: go Back to choose another, or Next to go on with your WolfOSP settings, changed as shown below the line (the file there now is kept next to it)."
+    ${NSD_CreateLabel} 0 110u 100% 30u "This file is not used: go Back to choose another, or Next to go on with your WolfOSP settings, changed as shown below the line (the file there now is kept next to it)."
   ${ElseIf} $R3 == 1
-    ${NSD_CreateLabel} 0 118u 100% 22u "This file is not used: go Back to choose another, or Next to start with WolfOSP's settings for a new player, shown below the line (a config there now is kept next to it)."
+    ${NSD_CreateLabel} 0 110u 100% 30u "This file is not used: go Back to choose another, or Next to start with WolfOSP's settings for a new player, shown below the line (a config there now is kept next to it)."
   ${ElseIf} $CfgResult == 0
   ${AndIf} $CfgUse == keep
-    ${NSD_CreateLabel} 0 118u 100% 22u "Your WolfOSP settings stay as they are."
+    ${NSD_CreateLabel} 0 110u 100% 30u "Your WolfOSP settings stay as they are."
   ${ElseIf} ${FileExists} "$HomeCfg"
-    ${NSD_CreateLabel} 0 118u 100% 22u "It goes to Documents\WolfOSP\osp\wolfconfig_mp.cfg. The config there now is kept next to it, with the time in its name."
+    ${NSD_CreateLabel} 0 110u 100% 30u "It goes to Documents\WolfOSP\osp\wolfconfig_mp.cfg. The config there now is kept next to it, with the time in its name."
   ${Else}
-    ${NSD_CreateLabel} 0 118u 100% 22u "It goes to Documents\WolfOSP\osp\wolfconfig_mp.cfg."
+    ${NSD_CreateLabel} 0 110u 100% 30u "It goes to Documents\WolfOSP\osp\wolfconfig_mp.cfg."
   ${EndIf}
   Pop $0
   SendMessage $CfgReportText ${EM_SETSEL} 0 0
