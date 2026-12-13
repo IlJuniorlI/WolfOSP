@@ -30,6 +30,13 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "tr_dsa.h"
 
+// WolfOSP: threads and the CPU's SSE2 for the normal maps (R_MakeNormalMapFast)
+#ifdef USE_LOCAL_HEADERS
+#	include "SDL.h"
+#else
+#	include <SDL.h>
+#endif
+
 static byte			 s_intensitytable[256];
 static unsigned char s_gammatable[256];
 
@@ -2505,6 +2512,309 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 
 /*
 ===============
+R_MakeNormalMapStock
+
+WolfOSP: rend2's own code for r_genNormalMaps, moved here from
+R_FindImageFile: makes PIC's normal map in NORMALPIC and brightens PIC to
+suit it. Used where R_MakeNormalMapFast can't be.
+===============
+*/
+static void R_MakeNormalMapStock( byte *pic, byte *normalPic, int width, int height, qboolean clampToEdge )
+{
+	int x, y;
+
+	RGBAtoNormal(pic, normalPic, width, height, clampToEdge);
+
+#if 1
+	// Brighten up the original image to work with the normal map
+	RGBAtoYCoCgA(pic, pic, width, height);
+	for (y = 0; y < height; y++)
+	{
+		byte *picbyte  = pic       + y * width * 4;
+		byte *normbyte = normalPic + y * width * 4;
+		for (x = 0; x < width; x++)
+		{
+			int div = MAX(normbyte[2] - 127, 16);
+			picbyte[0] = CLAMP(picbyte[0] * 128 / div, 0, 255);
+			picbyte  += 4;
+			normbyte += 4;
+		}
+	}
+	YCoCgAtoRGBA(pic, pic, width, height);
+#else
+	// Blur original image's luma to work with the normal map
+	{
+		byte *blurPic;
+
+		RGBAtoYCoCgA(pic, pic, width, height);
+		blurPic = ri.Malloc(width * height);
+
+		for (y = 1; y < height - 1; y++)
+		{
+			byte *picbyte  = pic     + y * width * 4;
+			byte *blurbyte = blurPic + y * width;
+
+			picbyte += 4;
+			blurbyte += 1;
+
+			for (x = 1; x < width - 1; x++)
+			{
+				int result;
+
+				result = *(picbyte - (width + 1) * 4) + *(picbyte - width * 4) + *(picbyte - (width - 1) * 4) +
+				         *(picbyte -          1  * 4) + *(picbyte            ) + *(picbyte +          1  * 4) +
+				         *(picbyte + (width - 1) * 4) + *(picbyte + width * 4) + *(picbyte + (width + 1) * 4);
+
+				result /= 9;
+
+				*blurbyte = result;
+				picbyte += 4;
+				blurbyte += 1;
+			}
+		}
+
+		// FIXME: do borders
+
+		for (y = 1; y < height - 1; y++)
+		{
+			byte *picbyte  = pic     + y * width * 4;
+			byte *blurbyte = blurPic + y * width;
+
+			picbyte += 4;
+			blurbyte += 1;
+
+			for (x = 1; x < width - 1; x++)
+			{
+				picbyte[0] = *blurbyte;
+				picbyte += 4;
+				blurbyte += 1;
+			}
+		}
+
+		ri.Free(blurPic);
+
+		YCoCgAtoRGBA(pic, pic, width, height);
+	}
+#endif
+}
+
+/*
+===============
+R_MakeNormalMapFast
+
+WolfOSP: what R_MakeNormalMapStock does, split by rows over up to
+NORMALMAP_MAX_JOBS threads, with the floating-point maths in SSE2 rather
+than the x87 unit the 32-bit build (-march=i586) uses: rend2 took about
+26 ms for each 1024x1024 texture of the HD packs, about 22 s of a map's
+load. The normal map comes out the same but for a rare byte 1 apart (SSE2
+rounds in single precision); the brightened texture is the same for the
+same normal map.
+
+Two passes, each one thread a part: the heights and their maximum, then
+the slopes, the normal map and the brightened texture, which need the
+heights of the rows next to their own and the maximum. Returns qfalse,
+having done nothing, on a CPU without SSE2 or when the zone has no room
+for the heights: R_MakeNormalMapStock then does it.
+===============
+*/
+#define NORMALMAP_MAX_JOBS 8
+
+#if defined( __GNUC__ ) && defined( __i386__ )
+// SSE2 for this function only; the stack aligned for it, as a thread's
+// stack on 32-bit Windows needn't be
+#define NORMALMAP_SSE2 __attribute__(( target( "sse2,fpmath=sse" ), force_align_arg_pointer ))
+#define NORMALMAP_NEEDS_SSE2 qtrue
+#else
+#define NORMALMAP_SSE2
+#define NORMALMAP_NEEDS_SSE2 qfalse
+#endif
+
+typedef struct {
+	byte *pic;				// the texture: heights read from it, then brightened
+	byte *heights;			// one byte a pixel, not yet levelled out
+	byte *normalPic;
+	int width, height;
+	qboolean clampToEdge;
+	int y0, y1;				// this part's rows
+	int max;				// the highest height in these rows
+	int add;				// levels the heights out, as RGBAtoNormal does
+} normalMapJob_t;
+
+static int SDLCALL R_NormalMapHeights( void *data )
+{
+	normalMapJob_t *job = data;
+	const byte *in = job->pic + job->y0 * job->width * 4;
+	byte *heights = job->heights + job->y0 * job->width;
+	int i, n = ( job->y1 - job->y0 ) * job->width;
+	int max = 1;
+
+	// as RGBAtoNormal: Y of YCoCg, made linear
+	for ( i = 0; i < n; i++, in += 4 ) {
+		byte result = ( in[0] >> 2 ) + ( in[1] >> 1 ) + ( in[2] >> 2 );
+
+		result = result * result / 255;
+		heights[i] = result;
+		max = MAX( max, result );
+	}
+	job->max = max;
+	return 0;
+}
+
+NORMALMAP_SSE2 static int SDLCALL R_NormalMapSlopes( void *data )
+{
+	normalMapJob_t *job = data;
+	int width = job->width, height = job->height;
+	int x, y;
+
+	for ( y = job->y0; y < job->y1; y++ ) {
+		int up = y - 1, down = y + 1;
+		const byte *hu, *hc, *hd;
+		byte *out = job->normalPic + y * width * 4;
+		byte *pic = job->pic + y * width * 4;
+
+		if ( job->clampToEdge ) {
+			up = MAX( up, 0 );
+			down = MIN( down, height - 1 );
+		} else {
+			if ( up < 0 ) {
+				up += height;
+			}
+			if ( down >= height ) {
+				down -= height;
+			}
+		}
+		hu = job->heights + up * width;
+		hc = job->heights + y * width;
+		hd = job->heights + down * width;
+
+		for ( x = 0; x < width; x++, out += 4, pic += 4 ) {
+			int left = x - 1, right = x + 1;
+			int level, div, r, g, b, rb2, Y, Co, Cg;
+			float nx, ny, nz, length;
+
+			if ( left < 0 ) {
+				left = job->clampToEdge ? 0 : width - 1;
+			}
+			if ( right >= width ) {
+				right = job->clampToEdge ? width - 1 : 0;
+			}
+
+			// RGBAtoNormal's Sobel filter: levelling out adds the same to
+			// every height, which only the middle one's (nz) keeps
+			level = hc[x] + job->add;
+			nx = hu[left] - hu[right] + 2 * hc[left] - 2 * hc[right] + hd[left] - hd[right];
+			ny = hu[left] + 2 * hu[x] + hu[right] - hd[left] - 2 * hd[x] - hd[right];
+			nz = level * 4;
+
+			// VectorNormalize2, here so that it is SSE2 too
+			length = nx * nx + ny * ny + nz * nz;
+			if ( length ) {
+				float ilength = 1 / sqrtf( length );
+
+				nx *= ilength;
+				ny *= ilength;
+				nz *= ilength;
+			} else {
+				nx = 0;
+				ny = 0;
+				nz = 1;
+			}
+			out[0] = FloatToOffsetByte( nx );
+			out[1] = FloatToOffsetByte( ny );
+			out[2] = FloatToOffsetByte( nz );
+			out[3] = level;
+
+			// R_MakeNormalMapStock's brightening: RGBAtoYCoCgA, Y scaled,
+			// YCoCgAtoRGBA, each value a byte as there
+			r = pic[0];
+			g = pic[1];
+			b = pic[2];
+			rb2 = ( r + b ) >> 1;
+			Y = ( g + rb2 ) >> 1;
+			Co = ( r - b + 256 ) >> 1;
+			Cg = ( g - rb2 + 256 ) >> 1;
+			div = MAX( out[2] - 127, 16 );
+			Y = CLAMP( Y * 128 / div, 0, 255 );
+			pic[0] = CLAMP( Y + Co - Cg, 0, 255 );
+			pic[1] = CLAMP( Y + Cg - 128, 0, 255 );
+			pic[2] = CLAMP( Y - Co - Cg + 256, 0, 255 );
+		}
+	}
+	return 0;
+}
+
+// runs FN on each job, the first here and the others in threads; a job
+// whose thread didn't start is done here too
+static void R_RunNormalMapJobs( SDL_ThreadFunction fn, normalMapJob_t *jobs, int numJobs )
+{
+	SDL_Thread *threads[NORMALMAP_MAX_JOBS];
+	int i;
+
+	for ( i = 1; i < numJobs; i++ ) {
+		threads[i] = SDL_CreateThread( fn, "normalmap", &jobs[i] );
+	}
+	fn( &jobs[0] );
+	for ( i = 1; i < numJobs; i++ ) {
+		if ( threads[i] ) {
+			SDL_WaitThread( threads[i], NULL );
+		} else {
+			fn( &jobs[i] );
+		}
+	}
+}
+
+static qboolean R_MakeNormalMapFast( byte *pic, byte *normalPic, int width, int height, qboolean clampToEdge )
+{
+	normalMapJob_t jobs[NORMALMAP_MAX_JOBS];
+	byte *heights;
+	int numJobs, max, i;
+
+	if ( NORMALMAP_NEEDS_SSE2 && !SDL_HasSSE2() ) {
+		return qfalse;
+	}
+	// the image is in the zone already, 4 bytes a pixel, so this can't wrap
+	heights = ri.Z_TryMalloc( width * height );
+	if ( !heights ) {
+		return qfalse;
+	}
+
+	// one job for a small image, which threads would only slow down, and
+	// at least 16 rows a job
+	numJobs = 1;
+	if ( width * height >= 256 * 256 ) {
+		numJobs = CLAMP( SDL_GetCPUCount(), 1, NORMALMAP_MAX_JOBS );
+		numJobs = MIN( numJobs, height / 16 );
+		numJobs = MAX( numJobs, 1 );
+	}
+	for ( i = 0; i < numJobs; i++ ) {
+		jobs[i].pic = pic;
+		jobs[i].heights = heights;
+		jobs[i].normalPic = normalPic;
+		jobs[i].width = width;
+		jobs[i].height = height;
+		jobs[i].clampToEdge = clampToEdge;
+		jobs[i].y0 = height * i / numJobs;
+		jobs[i].y1 = height * ( i + 1 ) / numJobs;
+		jobs[i].max = 1;
+		jobs[i].add = 0;
+	}
+
+	R_RunNormalMapJobs( R_NormalMapHeights, jobs, numJobs );
+	max = 1;
+	for ( i = 0; i < numJobs; i++ ) {
+		max = MAX( max, jobs[i].max );
+	}
+	for ( i = 0; i < numJobs; i++ ) {
+		jobs[i].add = 255 - max;
+	}
+	R_RunNormalMapJobs( R_NormalMapSlopes, jobs, numJobs );
+
+	ri.Free( heights );
+	return qtrue;
+}
+
+/*
+===============
 R_FindImageFile
 
 Finds or loads the given image.
@@ -2573,83 +2883,13 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 		// R_ImageMalloc)
 		if (normalImage == NULL && (normalPic = R_ImageMalloc(normalName, width * height * 4)) != NULL)
 		{
-			int x, y;
-
 			normalWidth = width;
 			normalHeight = height;
-			RGBAtoNormal(pic, normalPic, width, height, flags & IMGFLAG_CLAMPTOEDGE);
-
-#if 1
-			// Brighten up the original image to work with the normal map
-			RGBAtoYCoCgA(pic, pic, width, height);
-			for (y = 0; y < height; y++)
-			{
-				byte *picbyte  = pic       + y * width * 4;
-				byte *normbyte = normalPic + y * width * 4;
-				for (x = 0; x < width; x++)
-				{
-					int div = MAX(normbyte[2] - 127, 16);
-					picbyte[0] = CLAMP(picbyte[0] * 128 / div, 0, 255);
-					picbyte  += 4;
-					normbyte += 4;
-				}
+			// WolfOSP: with SSE2 maths and threads where it can (see
+			// R_MakeNormalMapFast), else as rend2 did
+			if ( !R_MakeNormalMapFast( pic, normalPic, width, height, flags & IMGFLAG_CLAMPTOEDGE ) ) {
+				R_MakeNormalMapStock( pic, normalPic, width, height, flags & IMGFLAG_CLAMPTOEDGE );
 			}
-			YCoCgAtoRGBA(pic, pic, width, height);
-#else
-			// Blur original image's luma to work with the normal map
-			{
-				byte *blurPic;
-
-				RGBAtoYCoCgA(pic, pic, width, height);
-				blurPic = ri.Malloc(width * height);
-
-				for (y = 1; y < height - 1; y++)
-				{
-					byte *picbyte  = pic     + y * width * 4;
-					byte *blurbyte = blurPic + y * width;
-
-					picbyte += 4;
-					blurbyte += 1;
-
-					for (x = 1; x < width - 1; x++)
-					{
-						int result;
-
-						result = *(picbyte - (width + 1) * 4) + *(picbyte - width * 4) + *(picbyte - (width - 1) * 4) +
-						         *(picbyte -          1  * 4) + *(picbyte            ) + *(picbyte +          1  * 4) +
-						         *(picbyte + (width - 1) * 4) + *(picbyte + width * 4) + *(picbyte + (width + 1) * 4);
-
-						result /= 9;
-
-						*blurbyte = result;
-						picbyte += 4;
-						blurbyte += 1;
-					}
-				}
-
-				// FIXME: do borders
-
-				for (y = 1; y < height - 1; y++)
-				{
-					byte *picbyte  = pic     + y * width * 4;
-					byte *blurbyte = blurPic + y * width;
-
-					picbyte += 4;
-					blurbyte += 1;
-
-					for (x = 1; x < width - 1; x++)
-					{
-						picbyte[0] = *blurbyte;
-						picbyte += 4;
-						blurbyte += 1;
-					}
-				}
-
-				ri.Free(blurPic);
-
-				YCoCgAtoRGBA(pic, pic, width, height);
-			}
-#endif
 
 			R_CreateImage( normalName, normalPic, normalWidth, normalHeight, IMGTYPE_NORMAL, normalFlags, 0 );
 			ri.Free( normalPic );	
