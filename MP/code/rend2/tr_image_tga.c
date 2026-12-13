@@ -38,6 +38,11 @@ typedef struct _TargaHeader {
 	unsigned char	pixel_size, attributes;
 } TargaHeader;
 
+// WolfOSP: an error after the image is allocated frees it and the file
+// first, not to leave them in the zone; one statement, for the ifs
+// without braces
+#define LoadTGA_Drop( ... ) do { ri.Free( targa_rgba ); ri.FS_FreeFile( buffer.v ); ri.Error( ERR_DROP, __VA_ARGS__ ); } while ( 0 )
+
 void R_LoadTGA ( const char *name, byte **pic, int *width, int *height)
 {
 	unsigned	columns, rows, numPixels;
@@ -135,7 +140,7 @@ void R_LoadTGA ( const char *name, byte **pic, int *width, int *height)
 	if (targa_header.id_length != 0)
 	{
 		if (buf_p + targa_header.id_length > end)
-			ri.Error( ERR_DROP, "LoadTGA: header too short (%s)", name );
+			LoadTGA_Drop( "LoadTGA: header too short (%s)", name );
 
 		buf_p += targa_header.id_length;  // skip TARGA image comment
 	}
@@ -144,7 +149,7 @@ void R_LoadTGA ( const char *name, byte **pic, int *width, int *height)
 	{ 
 		if(buf_p + columns*rows*targa_header.pixel_size/8 > end)
 		{
-			ri.Error (ERR_DROP, "LoadTGA: file truncated (%s)", name);
+			LoadTGA_Drop( "LoadTGA: file truncated (%s)", name);
 		}
 
 		// Uncompressed RGB or gray scale image
@@ -187,7 +192,7 @@ void R_LoadTGA ( const char *name, byte **pic, int *width, int *height)
 					*pixbuf++ = alphabyte;
 					break;
 				default:
-					ri.Error( ERR_DROP, "LoadTGA: illegal pixel_size '%d' in file '%s'", targa_header.pixel_size, name );
+					LoadTGA_Drop( "LoadTGA: illegal pixel_size '%d' in file '%s'", targa_header.pixel_size, name );
 					break;
 				}
 			}
@@ -200,12 +205,12 @@ void R_LoadTGA ( const char *name, byte **pic, int *width, int *height)
 			pixbuf = targa_rgba + row*columns*4;
 			for(column=0; column<columns; ) {
 				if(buf_p + 1 > end)
-					ri.Error (ERR_DROP, "LoadTGA: file truncated (%s)", name);
+					LoadTGA_Drop( "LoadTGA: file truncated (%s)", name);
 				packetHeader= *buf_p++;
 				packetSize = 1 + (packetHeader & 0x7f);
 				if (packetHeader & 0x80) {        // run-length packet
 					if(buf_p + targa_header.pixel_size/8 > end)
-						ri.Error (ERR_DROP, "LoadTGA: file truncated (%s)", name);
+						LoadTGA_Drop( "LoadTGA: file truncated (%s)", name);
 					switch (targa_header.pixel_size) {
 						case 24:
 								blue = *buf_p++;
@@ -220,7 +225,7 @@ void R_LoadTGA ( const char *name, byte **pic, int *width, int *height)
 								alphabyte = *buf_p++;
 								break;
 						default:
-							ri.Error( ERR_DROP, "LoadTGA: illegal pixel_size '%d' in file '%s'", targa_header.pixel_size, name );
+							LoadTGA_Drop( "LoadTGA: illegal pixel_size '%d' in file '%s'", targa_header.pixel_size, name );
 							break;
 					}
 	
@@ -243,7 +248,7 @@ void R_LoadTGA ( const char *name, byte **pic, int *width, int *height)
 				else {                            // non run-length packet
 
 					if(buf_p + targa_header.pixel_size/8*packetSize > end)
-						ri.Error (ERR_DROP, "LoadTGA: file truncated (%s)", name);
+						LoadTGA_Drop( "LoadTGA: file truncated (%s)", name);
 					for(j=0;j<packetSize;j++) {
 						switch (targa_header.pixel_size) {
 							case 24:
@@ -266,7 +271,7 @@ void R_LoadTGA ( const char *name, byte **pic, int *width, int *height)
 									*pixbuf++ = alphabyte;
 									break;
 							default:
-								ri.Error( ERR_DROP, "LoadTGA: illegal pixel_size '%d' in file '%s'", targa_header.pixel_size, name );
+								LoadTGA_Drop( "LoadTGA: illegal pixel_size '%d' in file '%s'", targa_header.pixel_size, name );
 								break;
 						}
 						column++;
