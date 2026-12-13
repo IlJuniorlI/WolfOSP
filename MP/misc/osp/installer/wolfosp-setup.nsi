@@ -498,18 +498,19 @@ Function RetailPage
   ${If} $Dialog == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 20u "Your RtCW (the CD version patched to 1.41, or the Steam or GOG version). WolfOSP needs ${RTCW_FILES} from its Main folder."
+  ; (three lines: the label has room for four, the list and buttons below it)
+  ${NSD_CreateLabel} 0 0 100% 32u "Your RtCW (the CD version patched to 1.41, or the Steam or GOG version). WolfOSP needs ${RTCW_FILES} from its Main folder."
   Pop $0
-  ${NSD_CreateDropList} 0 22u 62% 12u ""
+  ${NSD_CreateDropList} 0 34u 62% 12u ""
   Pop $RetailList
   ${NSD_OnChange} $RetailList RetailChanged
-  ${NSD_CreateButton} 63% 21u 18% 14u "Folder..."
+  ${NSD_CreateButton} 63% 33u 18% 14u "Folder..."
   Pop $0
   ${NSD_OnClick} $0 RetailBrowseFolder
-  ${NSD_CreateButton} 82% 21u 18% 14u "File..."
+  ${NSD_CreateButton} 82% 33u 18% 14u "File..."
   Pop $0
   ${NSD_OnClick} $0 RetailBrowseFile
-  !insertmacro ReportBox $RetailText 0 39u 100% 74u
+  !insertmacro ReportBox $RetailText 0 51u 100% 62u
   ${NSD_CreateCheckbox} 0 117u 100% 12u "Copy nothing now: I'll copy RtCW's pak files into WolfOSP's main folder myself"
   Pop $RetailSkipBox
   ${NSD_OnClick} $RetailSkipBox RetailSkipClicked
