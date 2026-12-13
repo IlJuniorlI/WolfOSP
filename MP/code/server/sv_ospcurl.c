@@ -9,9 +9,9 @@ on its own when the request is given up (libcurl up to 7.37 and from
 7.61 to 8.19 waits for its own lookup thread when a request is dropped
 during the lookup, at a timeout or a map change: with a dead DNS server
 that stops the server for as long as the lookup takes), and libcurl is
-given the addresses found. The rest does not block. The request is the one ospstats.py
-makes: HTTP/1.1, the headers it sends, no proxy, no redirect followed,
-the certificate checked for https.
+given the addresses found. The rest does not block. The request is the
+one ospstats.py makes: HTTP/1.1, the headers it sends, no proxy, no
+redirect followed, the certificate checked for https.
 
 Linux loads the system's libcurl when it is first needed (libcurl.so.4,
 as the client does for downloads), so the server needs no new library to
