@@ -1575,8 +1575,12 @@ static qboolean RawImage_ScaleToPower2( byte **data, int *inout_width, int *inou
 	if ( r_roundImagesDown->integer && scaled_height > height )
 		scaled_height >>= 1;
 
+	// WolfOSP: not an image over the GL limit: its final size, halved to
+	// the limit, came out smaller than the image copied into its buffer
+	// (with r_imageUpsampleMaxSize over the limit)
 	if ( picmip && data && resampledBuffer && r_imageUpsample->integer && 
-	     scaled_width < r_imageUpsampleMaxSize->integer && scaled_height < r_imageUpsampleMaxSize->integer)
+	     scaled_width < r_imageUpsampleMaxSize->integer && scaled_height < r_imageUpsampleMaxSize->integer &&
+	     scaled_width <= glConfig.maxTextureSize && scaled_height <= glConfig.maxTextureSize)
 	{
 		int finalwidth, finalheight;
 		//int startTime, endTime;
