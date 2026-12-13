@@ -489,7 +489,9 @@ static qboolean FindChunk(struct BufferedFile *BF, uint32_t ChunkType)
 
 			if(Length)
 			{
-				if(!BufferedFileSkip(BF, Length + PNG_ChunkCRC_Size))
+				// WolfOSP: a Length near 4 GB wrapped round in the sum and
+				// skipped too little
+				if(Length > (uint32_t)BF->BytesLeft || !BufferedFileSkip(BF, Length + PNG_ChunkCRC_Size))
 				{
 					return(qfalse);
 				}  
@@ -609,7 +611,10 @@ static uint32_t DecompressIDATs(const char *name, struct BufferedFile *BF, uint8
 
 		if(Length)
 		{
-			if(!BufferedFileSkip(BF, Length + PNG_ChunkCRC_Size))
+			// WolfOSP: a Length near 4 GB wrapped round in the sum, skipped
+			// nothing and took 4 from CompressedDataLength, and the copy
+			// below wrote the chunks that followed past the buffer
+			if(Length > (uint32_t)BF->BytesLeft || !BufferedFileSkip(BF, Length + PNG_ChunkCRC_Size))
 			{
 				BufferedFileRewind(BF, BytesToRewind);
 
@@ -682,6 +687,14 @@ static uint32_t DecompressIDATs(const char *name, struct BufferedFile *BF, uint8
 		if(Length)
 		{
 			uint8_t *OrigCompressedData;
+
+			// WolfOSP: no more than the count above made room for
+			if(Length > CompressedDataLength - (uint32_t)(CompressedDataPtr - CompressedData))
+			{
+				ri.Free(CompressedData);
+
+				return(-1);
+			}
 
 			OrigCompressedData = BufferedFileRead(BF, Length);
 			if(!OrigCompressedData)
