@@ -1095,6 +1095,35 @@ FunctionEnd
 
 !include "${WORK}\uninstall.nsh"
 
+; $R0, a file's path in the folder: when it is there and in use, named in
+; the details and added to $R2 (as far as a message box holds; $R3 counts
+; them all, $R7 those in $R2). A running program's file can't be opened
+; for writing (renaming it would work), and one another program holds
+; open without letting it be deleted can't be opened for deleting
+Function un.CheckInUse
+  ${IfNot} ${FileExists} "$INSTDIR\$R0"
+    Return
+  ${EndIf}
+  ClearErrors
+  FileOpen $R4 "$INSTDIR\$R0" a
+  ${IfNot} ${Errors}
+    FileClose $R4
+    ; (DELETE, sharing everything, OPEN_EXISTING)
+    System::Call 'kernel32::CreateFileW(w "$INSTDIR\$R0", i 0x10000, i 7, p 0, i 3, i 0, p 0) p.R4'
+    ${If} $R4 P<> -1
+      System::Call 'kernel32::CloseHandle(p R4)'
+      Return
+    ${EndIf}
+  ${EndIf}
+  DetailPrint "In use: $INSTDIR\$R0"
+  IntOp $R3 $R3 + 1
+  StrLen $R4 $R2
+  ${If} $R4 < 600
+    StrCpy $R2 "$R2$\r$\n    $R0"
+    IntOp $R7 $R7 + 1
+  ${EndIf}
+FunctionEnd
+
 ; $R0, a file's path in the folder: removed ($R1 1, and the file named in
 ; the details, when it is there and can't be)
 Function un.DeleteFile
@@ -1107,8 +1136,8 @@ Function un.DeleteFile
 FunctionEnd
 
 ; each of RtCW's pak files in the folder's list of those this setup copied
-; (nothing else, whatever the list says): removed, $R0 its path in the
-; folder, by un.DeleteFile
+; (nothing else, whatever the list says): $R0 its path in the folder, for
+; un.CheckInUse ($R5 check) or un.DeleteFile
 Function un.EachCopied
   ClearErrors
   FileOpen $R6 "$INSTDIR\${COPIED_LIST}" r
@@ -1138,23 +1167,48 @@ Function un.EachCopied
     ${OrIf} $R0 == "mp_pakmaps5.pk3"
     ${OrIf} $R0 == "mp_pakmaps6.pk3"
       StrCpy $R0 "main\$R0"
-      Call un.DeleteFile
+      ${If} $R5 == check
+        Call un.CheckInUse
+      ${Else}
+        Call un.DeleteFile
+      ${EndIf}
     ${EndIf}
   ${Loop}
   FileClose $R6
 FunctionEnd
 
 Section "Uninstall"
+  ; first whether a file is in use: by a WolfOSP server started from this
+  ; folder, for example, whose window isn't the game's (un.WaitNotRunning),
+  ; or by another program. Then nothing is removed, so that the install
+  ; stays whole, until that has quit
+  ${Do}
+    StrCpy $R2 ""
+    StrCpy $R3 0
+    StrCpy $R7 0
+    StrCpy $R5 check
+    !insertmacro WOLFOSP_FILES un.CheckInUse
+    Call un.EachCopied
+    ${If} $R3 = 0
+      ${ExitDo}
+    ${EndIf}
+    ${If} $R3 > $R7
+      IntOp $R4 $R3 - $R7
+      StrCpy $R2 "$R2$\r$\n    and $R4 more (the details name them)"
+    ${EndIf}
+    MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "These WolfOSP files in $INSTDIR are in use, by a WolfOSP server started from this folder, for example, or another program:$\r$\n$R2$\r$\n$\r$\nQuit what uses them, then click Retry. Cancel removes nothing." /SD IDCANCEL IDRETRY +2
+    Abort "Nothing was removed: some of WolfOSP's files are in use."
+  ${Loop}
+
   StrCpy $R1 0
+  StrCpy $R5 delete
   !insertmacro WOLFOSP_FILES un.DeleteFile
   !insertmacro WOLFOSP_DIRS
   Call un.EachCopied
-  ; files that are there and couldn't be removed are in use: by a WolfOSP
-  ; server started from this folder, for example, whose window isn't the
-  ; game's (un.WaitNotRunning). The list, the uninstaller and the entries
-  ; stay, to run it again when that has quit
+  ; (one that came into use since: the list, the uninstaller and the
+  ; entries stay, to run it again when that has quit)
   ${If} $R1 = 1
-    MessageBox MB_ICONEXCLAMATION|MB_OK "Some of WolfOSP's files in $INSTDIR could not be removed: they are in use (by a WolfOSP server started from this folder, for example); the details name them. Quit what uses them, then run the uninstaller again: it is kept for that."
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Some of WolfOSP's files in $INSTDIR could not be removed: the details name them. Quit what uses them, then run the uninstaller again: it is kept for that."
     Abort
   ${EndIf}
   Delete "$INSTDIR\${COPIED_LIST}"
