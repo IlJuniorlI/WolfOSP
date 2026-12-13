@@ -5973,13 +5973,40 @@ const char* CL_TranslateStringBuf( const char *string ) {
 
 /*
 =======================
-CL_OpenURLForCvar
+CL_OpenURL
+
+The ui's openURL (a menu's link, or the server URL and mod URL a server
+puts in its status, behind RtCW's "Go to server URL")
+WolfOSP: only an http:// or https:// address, of printable characters
+other than space, quotes, backquote and backslash; an address that
+starts with www. gets http:// in front, as Windows took it before (OSP's
+main menu links www.castlewolfenstein.com so). Windows opened any string
+(ShellExecute): a program on this computer, or a file on another's share,
+which also sent it the Windows login's hash; Linux's openurl.sh got it
+inside single quotes on a shell line
 =======================
 */
 void CL_OpenURL( const char *url ) {
+	char withScheme[MAX_STRING_CHARS];
+	const unsigned char *c;
+
 	if ( !url || !strlen( url ) ) {
 		Com_Printf( "%s", CL_TranslateStringBuf( "invalid/empty URL\n" ) );
 		return;
+	}
+	if ( !Q_stricmpn( url, "www.", 4 ) ) {
+		Com_sprintf( withScheme, sizeof( withScheme ), "http://%s", url );
+		url = withScheme;
+	}
+	if ( Q_stricmpn( url, "http://", 7 ) && Q_stricmpn( url, "https://", 8 ) ) {
+		Com_Printf( S_COLOR_YELLOW "Not opened: %.64s (only http:// and https:// addresses are opened)\n", url );
+		return;
+	}
+	for ( c = (const unsigned char *)url; *c; c++ ) {
+		if ( *c <= ' ' || *c > '~' || *c == '"' || *c == '\'' || *c == '`' || *c == '\\' ) {
+			Com_Printf( S_COLOR_YELLOW "Not opened: %.64s (it holds a character an address can't have)\n", url );
+			return;
+		}
 	}
 	Sys_OpenURL( url, qtrue );
 }
