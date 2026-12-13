@@ -2132,7 +2132,7 @@ static void ShowText( text_t *t, const char *s ) {
 	int i;
 
 	for ( i = 0; s[i] && i < 100; i++ ) {
-		char ch = s[i];
+		char ch = s[i] == '\t' ? ' ' : s[i];
 
 		if ( (unsigned char)ch < ' ' || (unsigned char)ch > '~' ) {
 			ch = '?';
