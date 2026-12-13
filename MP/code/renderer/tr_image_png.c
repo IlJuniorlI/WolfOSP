@@ -1452,7 +1452,10 @@ static qboolean DecodeImageNonInterlaced(struct PNG_Chunk_IHDR *IHDR,
 	 *  Check if we have enough data for the whole image.
 	 */
 
-	if(!(DecompressedDataLength == ((BytesPerScanline + 1) * IHDR_Height)))
+	// WolfOSP: in 64 bits: the product wrapped round (a 16-bit RGBA PNG of
+	// 1x477218589 came to 5), and a few bytes passed for the whole image,
+	// which UnfilterImage then ran past (once com_zoneMegs makes room)
+	if(!(DecompressedDataLength == ((uint64_t)(BytesPerScanline + 1) * IHDR_Height)))
 	{
 		return(qfalse);
 	}
@@ -1563,7 +1566,7 @@ static qboolean DecodeImageInterlaced(struct PNG_Chunk_IHDR *IHDR,
 	uint32_t w, h, p, a;
 	byte *OutPtr;
 	uint8_t *DecompPtr;
-	uint32_t TargetLength;
+	uint64_t TargetLength;	// WolfOSP: 64 bits, as in DecodeImageNonInterlaced
 
 	/*
 	 *  input verification
@@ -1803,7 +1806,7 @@ static qboolean DecodeImageInterlaced(struct PNG_Chunk_IHDR *IHDR,
 
 	for(a = 0; a < PNG_Adam7_NumPasses; a++)
 	{
-		TargetLength += ((BytesPerScanline[a] + (BytesPerScanline[a] ? 1 : 0)) * PassHeight[a]);
+		TargetLength += ((uint64_t)(BytesPerScanline[a] + (BytesPerScanline[a] ? 1 : 0)) * PassHeight[a]);
 	}
 
 	/*

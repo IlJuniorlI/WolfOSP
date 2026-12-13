@@ -147,7 +147,10 @@ void R_LoadTGA ( const char *name, byte **pic, int *width, int *height)
 	
 	if ( targa_header.image_type==2 || targa_header.image_type == 3 )
 	{ 
-		if(buf_p + columns*rows*targa_header.pixel_size/8 > end)
+		// WolfOSP: in 64 bits: a 32-bit image of 16384x8192 came to 2^32,
+		// which wrapped round to 0, and the loop read past the file (once
+		// com_zoneMegs makes room for so big an image)
+		if((uint64_t)columns * rows * (targa_header.pixel_size / 8) > (uint64_t)(end - buf_p))
 		{
 			LoadTGA_Drop( "LoadTGA: file truncated (%s)", name);
 		}
