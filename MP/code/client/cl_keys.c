@@ -2499,6 +2499,44 @@ qboolean CL_MenuHasInput( void ) {
 
 /*
 ====================
+CL_HudMasksView
+
+WolfOSP: whether the cgame's hud (cg_draw2D) hides or masks the view
+itself, so that a menu may not hide it (Cvar_SetFromModule): OSP's
+blackout of a spectator while a team is locked (powerups[PW_BALL]; the
+cgame paints it in its 2D drawing, and a menu clearing ui_blackout too
+left the view open), or the scope of a sniper rifle, a snooper or the
+FG42, or the binoculars, whose mask went with the hud
+====================
+*/
+qboolean CL_HudMasksView( void ) {
+	const playerState_t *ps = &cl.snap.ps;
+
+	if ( !cl.snap.valid ) {
+		return qfalse;
+	}
+	if ( ps->powerups[PW_BALL] || ( ps->eFlags & EF_ZOOMING ) ) {
+		return qtrue;
+	}
+	return ps->weapon == WP_SNIPERRIFLE || ps->weapon == WP_SNOOPERSCOPE || ps->weapon == WP_FG42SCOPE;
+}
+
+/*
+====================
+CL_MenuSets
+
+WolfOSP: what a ui module's cvar set comes from (Cvar_SetFromModule)
+====================
+*/
+modSet_t CL_MenuSets( void ) {
+	if ( !CL_MenuHasInput() ) {
+		return MODSET_GAME;
+	}
+	return CL_HudMasksView() ? MODSET_MENU_MASKED : MODSET_MENU;
+}
+
+/*
+====================
 Key_SetCatcher
 ====================
 */

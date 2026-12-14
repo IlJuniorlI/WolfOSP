@@ -794,6 +794,8 @@ void CL_InitUI( void );
 void CL_ShutdownUI( void );
 int Key_GetCatcher( void );
 qboolean CL_MenuHasInput( void );
+qboolean CL_HudMasksView( void );
+modSet_t CL_MenuSets( void );
 void Key_SetCatcher( int catcher );
 void LAN_LoadCachedServers( void );
 void LAN_SaveServersToCache( void );

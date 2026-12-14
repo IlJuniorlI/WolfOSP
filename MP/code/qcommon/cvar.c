@@ -817,14 +817,17 @@ Cvar_SetSafe; but while cheats are off, a cheat cvar only to its default
 (the cgame resets some). A menu file loads from outside the pk3s even on
 a pure server, and its setcvar turned on r_showtris (the world's
 triangles through walls), r_drawworld 0, cg_thirdPerson 1 and the like.
-But for cg_draw2D with menuOpen (a ui menu has the player's input):
+But for cg_draw2D from MODSET_MENU (a ui menu has the player's input):
 RtCW's and OSP's in-game menus hide the cgame's hud with it (0), and it
 goes back to its default once no menu has the input (Cvar_EndMenuCheats).
+Not from MODSET_MENU_MASKED, where the hud hides or masks the view itself
+(CL_HudMasksView): that menu's 0 is passed over without a word, as those
+menus set it on opening.
 Nor does a module set sv_cheats, read-only from the server, as its set
 is forced: a menu turned cheats on for itself, and the console.
 ============
 */
-void Cvar_SetFromModule( const char *var_name, const char *value, qboolean menuOpen )
+void Cvar_SetFromModule( const char *var_name, const char *value, modSet_t from )
 {
 	cvar_t *var = Cvar_FindVar( var_name );
 	char safe[MAX_STRING_CHARS];
@@ -841,7 +844,10 @@ void Cvar_SetFromModule( const char *var_name, const char *value, qboolean menuO
 			// but 1 to the code that reads the cvar's integer
 			Q_strncpyz( safe, var->resetString, sizeof( safe ) );
 			value = safe;
-		} else if ( menuOpen && !Q_stricmp( var_name, "cg_draw2D" ) ) {
+		} else if ( from != MODSET_GAME && !Q_stricmp( var_name, "cg_draw2D" ) ) {
+			if ( from == MODSET_MENU_MASKED ) {
+				return;
+			}
 			cvar_menuCheats = qtrue;
 		} else {
 			Com_Printf( S_COLOR_YELLOW "%s is cheat protected: a mod or menu can't set it.\n", var_name );
@@ -885,7 +891,7 @@ Cvar_SetValueFromModule
 Cvar_SetFromModule with a number, written as Cvar_SetValueSafe does
 ============
 */
-void Cvar_SetValueFromModule( const char *var_name, float value, qboolean menuOpen )
+void Cvar_SetValueFromModule( const char *var_name, float value, modSet_t from )
 {
 	char val[32];
 
@@ -893,7 +899,7 @@ void Cvar_SetValueFromModule( const char *var_name, float value, qboolean menuOp
 		Com_sprintf( val, sizeof(val), "%i", (int)value );
 	else
 		Com_sprintf( val, sizeof(val), "%f", value );
-	Cvar_SetFromModule( var_name, val, menuOpen );
+	Cvar_SetFromModule( var_name, val, from );
 }
 
 /*

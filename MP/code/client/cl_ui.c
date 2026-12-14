@@ -760,7 +760,7 @@ intptr_t CL_UISystemCalls( intptr_t *args ) {
 		return 0;
 
 	case UI_CVAR_SET:
-		Cvar_SetFromModule( VMA(1), VMA(2), CL_MenuHasInput() );
+		Cvar_SetFromModule( VMA(1), VMA(2), CL_MenuSets() );
 		return 0;
 
 	case UI_CVAR_VARIABLEVALUE:
@@ -771,7 +771,7 @@ intptr_t CL_UISystemCalls( intptr_t *args ) {
 		return 0;
 
 	case UI_CVAR_SETVALUE:
-		Cvar_SetValueFromModule( VMA(1), VMF(2), CL_MenuHasInput() );
+		Cvar_SetValueFromModule( VMA(1), VMF(2), CL_MenuSets() );
 		return 0;
 
 	case UI_CVAR_RESET:
