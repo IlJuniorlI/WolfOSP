@@ -3906,10 +3906,14 @@ static qboolean OS_InFolders( const char *path, const char **games, int numGames
 					continue;
 				}
 				len = strlen( f );
+				// in any case of letters: on a Mac's or Windows' file system
+				// they are the same folder, and on Linux the base game's
+				// folder is taken in any case (FS_Startup); too much said
+				// or refused is harmless
 #ifdef _WIN32
 				if ( !Q_stricmpn( p, f, len ) && ( p[len] == 0 || p[len] == '\\' || p[len] == '/' ) ) {
 #else
-				if ( !strncmp( p, f, len ) && ( p[len] == 0 || p[len] == '/' ) ) {
+				if ( !Q_stricmpn( p, f, len ) && ( p[len] == 0 || p[len] == '/' ) ) {
 #endif
 					Q_strncpyz( which, f, size );
 					return qtrue;
@@ -4106,8 +4110,10 @@ game folder holds the API key file or the data folder, the console's exec
 qboolean SV_OspStatsRefusesGame( const char *game ) {
 	char dir[MAX_OSPATH], keyFile[MAX_OSPATH], which[MAX_OSPATH];
 
-	if ( !game[0] ) {
-		game = BASEGAME;
+	// the base game's folder by its own name: none, or its name in any case
+	// (FS_Startup takes "MAIN" as main, and the base game is com_basegame's)
+	if ( !game[0] || !Q_stricmp( game, com_basegame->string ) ) {
+		game = com_basegame->string;
 	}
 	// (FS_InvalidGameDir also refuses a name with a ':' on Windows, which
 	// reaches a folder through a stream name: game_restart says so)
