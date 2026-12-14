@@ -73,6 +73,7 @@ If you have questions concerning this license or the applicable additional terms
 	X( vkGetPhysicalDeviceProperties ) \
 	X( vkGetPhysicalDeviceFeatures2 ) \
 	X( vkGetPhysicalDeviceMemoryProperties ) \
+	X( vkGetPhysicalDeviceMemoryProperties2 ) \
 	X( vkGetPhysicalDeviceQueueFamilyProperties ) \
 	X( vkGetPhysicalDeviceFormatProperties ) \
 	X( vkEnumerateDeviceExtensionProperties ) \
@@ -159,7 +160,12 @@ If you have questions concerning this license or the applicable additional terms
 	X( vkCmdCopyBufferToImage ) \
 	X( vkCmdCopyImageToBuffer ) \
 	X( vkCmdBlitImage ) \
-	X( vkCmdFillBuffer )
+	X( vkCmdFillBuffer ) \
+	X( vkCreateQueryPool ) \
+	X( vkDestroyQueryPool ) \
+	X( vkCmdResetQueryPool ) \
+	X( vkCmdWriteTimestamp ) \
+	X( vkGetQueryPoolResults )
 
 #define VK_DECLARE_FUNC( name ) extern PFN_##name q##name;
 VK_GLOBAL_FUNCS( VK_DECLARE_FUNC )
@@ -186,7 +192,8 @@ typedef struct vkChunk_s {
 	VkDeviceSize	used;
 	uint64_t		busyUntil;	// timeline value the GPU is done with it at
 	qboolean		toStamp;	// stream: written, staging: copied from, by commands not yet submitted
-	int				pendingRefs;	// staging: texture levels not yet recorded
+	int				pendingRefs;	// staging: texture uploads (levels, bands) not yet recorded
+	int64_t			lastFrame;		// vk.frameCount when last handed out
 	VkDescriptorSet	uboSet;		// stream: set 0, the uniforms in this buffer
 	struct vkChunk_s *next;
 } vkChunk_t;
@@ -318,6 +325,22 @@ typedef struct {
 
 	vkRetire_t		*retired;
 	int				numRetired, maxRetired;
+
+	// r_vkStats: what the line it prints each second counts
+	qboolean		memoryBudget;	// VK_EXT_memory_budget: the driver's own count
+	VkDeviceSize	deviceBytes;	// the card memory we hold
+	VkDeviceSize	hostBytes;		// mapped buffers
+	VkQueryPool		queryPool;		// timestamps at both ends of each frame in flight
+	uint64_t		timestampMask;
+	qboolean		frameTimed;		// this frame's first timestamp is recorded
+	qboolean		frameSplit;		// and a read-back sent its first commands early: not timed
+	qboolean		slotTimed[VK_FRAMES_IN_FLIGHT];
+	struct {
+		uint64_t		start;		// SDL_GetPerformanceCounter, 0: not counting
+		int				frames, gpuFrames, draws, submits, pipelines, reads;
+		VkDeviceSize	streamBytes, uploadBytes;
+		double			waitMsec, presentMsec, gpuMsec;
+	} stats;
 } vkstate_t;
 
 extern vkstate_t vk;
@@ -361,6 +384,7 @@ void		VKGL_Init( void );
 void		VKGL_Shutdown( void );
 void		VKGL_DestroySetPools( void );
 void		VKGL_FinalizePendingTextures( void );
+void		VKGL_FinalizeOtherPending( void );
 void		VKGL_NewCommandBuffer( void );
 VkPipeline	VKGL_GetPipeline( uint64_t key );
 

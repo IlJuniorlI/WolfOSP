@@ -321,7 +321,13 @@ a +set cl_renderer on the command line or one in autoexec.cfg wins. With more
 than one graphics card, /r_vkDevice chooses one: 0, the default, takes the
 best; 1, 2, ... the first, the second, ...
 (the console lists them as Vulkan starts). Texture compression has no effect
-with it.
+with it, and the texture packs don't need it there: the Vulkan renderer
+keeps textures on the graphics card, not in the game's memory. They take
+more of the card's memory that way (all packs: about 0.8 GB on mp_beach).
+With less card memory than that, the console says so and the rest goes to
+slower memory. /r_vkStats 1 prints a line a second on what the frames cost
+(frame rate, the card's time, card memory): useful in a report about its
+speed.
 
 
 4. Running a server

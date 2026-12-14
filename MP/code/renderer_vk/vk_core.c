@@ -44,6 +44,7 @@ static PFN_vkGetInstanceProcAddr qvkGetInstanceProcAddr;
 #define VK_STREAM_CHUNK		( 4 * 1024 * 1024 )
 #define VK_STAGING_CHUNK	( 16 * 1024 * 1024 )
 #define VK_STAGING_CAP		( 64 * 1024 * 1024 )	// soft: waits for the GPU past it
+#define VK_IDLE_FRAMES		100		// mapped buffers unused this long go back
 #define VK_BLOCK_SIZE		( 64 * 1024 * 1024 )
 #define VK_DEDICATED_SIZE	( 16 * 1024 * 1024 )
 #define VK_MAX_BLOCKS		256
@@ -73,6 +74,8 @@ typedef struct {
 
 static vkBlock_t	vkBlocks[VK_MAX_BLOCKS];
 static int			vkNumBlocks;
+
+static cvar_t		*r_vkStats;
 
 void VK_Check( VkResult result, const char *what ) {
 	if ( result == VK_SUCCESS ) {
@@ -228,6 +231,7 @@ static qboolean VK_AllocOfType( const VkMemoryRequirements *req, uint32_t type, 
 			info.memoryTypeIndex = type;
 			if ( qvkAllocateMemory( vk.device, &info, NULL, &memory ) == VK_SUCCESS ) {
 				b->memory = memory;
+				vk.deviceBytes += VK_BLOCK_SIZE;
 				b->typeIndex = type;
 				b->size = VK_BLOCK_SIZE;
 				b->numFree = 0;
@@ -259,6 +263,7 @@ static qboolean VK_AllocOfType( const VkMemoryRequirements *req, uint32_t type, 
 		return qfalse;
 	}
 	mem->memory = memory;
+	vk.deviceBytes += req->size;
 	mem->offset = 0;
 	mem->size = req->size;
 	mem->block = -1;
@@ -317,12 +322,14 @@ static void VK_FreeMemory( vkMem_t *mem ) {
 	}
 	if ( mem->block < 0 ) {
 		qvkFreeMemory( vk.device, mem->memory, NULL );
+		vk.deviceBytes -= mem->size;
 	} else {
 		vkBlock_t *b = &vkBlocks[mem->block];
 		VK_BlockAddFree( b, mem->offset, mem->size );
-		// give an empty block back, unless it's the only one
+		// give an empty block back; block 0 stays for the next map's textures
 		if ( b->numFree == 1 && b->free[0].size == b->size && mem->block > 0 ) {
 			qvkFreeMemory( vk.device, b->memory, NULL );
+			vk.deviceBytes -= b->size;
 			free( b->free );
 			Com_Memset( b, 0, sizeof( *b ) );
 		}
@@ -344,6 +351,7 @@ static void VK_FreeAllBlocks( void ) {
 	}
 	Com_Memset( vkBlocks, 0, sizeof( vkBlocks ) );
 	vkNumBlocks = 0;
+	vk.deviceBytes = 0;
 }
 
 /*
@@ -395,46 +403,83 @@ static qboolean VK_CreateMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usa
 		*buffer = VK_NULL_HANDLE;
 		return qfalse;
 	}
-	VK_Check( qvkBindBufferMemory( vk.device, *buffer, *memory, 0 ), "vkBindBufferMemory" );
-	VK_Check( qvkMapMemory( vk.device, *memory, 0, VK_WHOLE_SIZE, 0, &p ), "vkMapMemory" );
+	if ( qvkBindBufferMemory( vk.device, *buffer, *memory, 0 ) != VK_SUCCESS ||
+		qvkMapMemory( vk.device, *memory, 0, VK_WHOLE_SIZE, 0, &p ) != VK_SUCCESS ) {
+		// the 32-bit client can be short of address space for the map
+		qvkDestroyBuffer( vk.device, *buffer, NULL );
+		qvkFreeMemory( vk.device, *memory, NULL );
+		*buffer = VK_NULL_HANDLE;
+		*memory = VK_NULL_HANDLE;
+		return qfalse;
+	}
 	*mapped = p;
+	vk.hostBytes += size;
 	if ( coherent ) {
 		*coherent = ( vk.memProps.memoryTypes[type].propertyFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT ) != 0;
 	}
 	return qtrue;
 }
 
-static void VK_DestroyChunks( vkChunk_t **list ) {
-	vkChunk_t *c, *next;
+// takes C out of LIST and gives its memory back; the GPU must be done with it
+static void VK_DestroyChunk( vkChunk_t **list, vkChunk_t *c ) {
+	vkChunk_t **p;
 
-	for ( c = *list; c; c = next ) {
-		next = c->next;
-		if ( c->uboSet ) {
-			qvkFreeDescriptorSets( vk.device, vk.uboPool, 1, &c->uboSet );
+	for ( p = list; *p; p = &( *p )->next ) {
+		if ( *p == c ) {
+			*p = c->next;
+			break;
 		}
-		qvkDestroyBuffer( vk.device, c->buffer, NULL );
-		qvkFreeMemory( vk.device, c->memory, NULL );
-		free( c );
 	}
-	*list = NULL;
+	if ( c->uboSet ) {
+		qvkFreeDescriptorSets( vk.device, vk.uboPool, 1, &c->uboSet );
+	}
+	qvkDestroyBuffer( vk.device, c->buffer, NULL );
+	qvkFreeMemory( vk.device, c->memory, NULL );
+	vk.hostBytes -= c->size;
+	free( c );
+}
+
+static void VK_DestroyChunks( vkChunk_t **list ) {
+	while ( *list ) {
+		VK_DestroyChunk( list, *list );
+	}
 }
 
 static qboolean VK_ChunkFree( const vkChunk_t *c ) {
 	return !c->toStamp && !c->pendingRefs && c->busyUntil <= vk.completed;
 }
 
-static vkChunk_t *VK_NewChunk( vkChunk_t **list, VkDeviceSize size, VkBufferUsageFlags usage ) {
+static void VK_TrimChunks( int idle );
+
+// a mapped chunk of SIZE in LIST; NULL when there's no room for one
+static vkChunk_t *VK_TryNewChunk( vkChunk_t **list, VkDeviceSize size, VkBufferUsageFlags usage ) {
 	vkChunk_t *c = calloc( 1, sizeof( *c ) );
 
 	if ( !c ) {
 		ri.Error( ERR_FATAL, "Vulkan: out of memory for a buffer" );
 	}
 	if ( !VK_CreateMappedBuffer( size, usage, qfalse, &c->buffer, &c->memory, &c->mapped, NULL ) ) {
-		ri.Error( ERR_FATAL, "Vulkan: couldn't make a mapped buffer of %u KB", (unsigned)( size / 1024 ) );
+		// short of address space (the 32-bit client): every mapped buffer the
+		// card is done with goes back first (VK_SubmitInternal never comes here)
+		VK_WaitSubmitted();
+		VK_TrimChunks( -1 );
+		if ( !VK_CreateMappedBuffer( size, usage, qfalse, &c->buffer, &c->memory, &c->mapped, NULL ) ) {
+			free( c );
+			return NULL;
+		}
 	}
 	c->size = size;
 	c->next = *list;
 	*list = c;
+	return c;
+}
+
+static vkChunk_t *VK_NewChunk( vkChunk_t **list, VkDeviceSize size, VkBufferUsageFlags usage ) {
+	vkChunk_t *c = VK_TryNewChunk( list, size, usage );
+
+	if ( !c ) {
+		ri.Error( ERR_FATAL, "Vulkan: couldn't make a mapped buffer of %u KB", (unsigned)( size / 1024 ) );
+	}
 	return c;
 }
 
@@ -496,6 +541,8 @@ void *VK_StreamAlloc( VkDeviceSize size, VkDeviceSize align, vkChunk_t **chunk, 
 found:
 	c->used = start + size;
 	c->toStamp = qtrue;
+	c->lastFrame = vk.frameCount;
+	vk.stats.streamBytes += size;
 	*chunk = c;
 	*offset = start;
 	return c->mapped + start;
@@ -503,10 +550,23 @@ found:
 
 static void VK_SubmitInternal( qboolean frame, qboolean finalize, VkSemaphore wait, VkSemaphore signal );
 
+static void VK_FreeStagingChunk( vkChunk_t *c ) {
+	if ( c == vk.staging ) {
+		vk.staging = NULL;
+	}
+	vk.stagingTotal -= c->size;
+	VK_DestroyChunk( &vk.stagingChunks, c );
+}
+
 // texture data on its way to the GPU; the copies go in vk.uploadCmd
 void *VK_StagingAlloc( VkDeviceSize size, vkChunk_t **chunk, VkDeviceSize *offset ) {
 	vkChunk_t *c = vk.staging;
-	VkDeviceSize start, align = 16;
+	VkDeviceSize start, align = 16, s = VK_STAGING_CHUNK;
+	qboolean finalized = qfalse, noRoom = qfalse;
+
+	while ( s < size ) {	// (a guard: vk_gl.c asks for VKGL_BAND_BYTES at most)
+		s *= 2;
+	}
 
 	if ( c ) {
 		start = ( c->used + align - 1 ) & ~( align - 1 );
@@ -520,19 +580,28 @@ void *VK_StagingAlloc( VkDeviceSize size, vkChunk_t **chunk, VkDeviceSize *offse
 		uint64_t oldest = 0;
 
 		for ( c = vk.stagingChunks; c; c = c->next ) {
-			if ( c != vk.staging && c->size >= size && VK_ChunkFree( c ) ) {
+			if ( c->size >= size && VK_ChunkFree( c ) ) {
 				break;
 			}
 		}
 		if ( c ) {
 			break;
 		}
-		if ( vk.stagingTotal + size <= VK_STAGING_CAP ) {
-			break;
+		if ( !noRoom && vk.stagingTotal + s <= VK_STAGING_CAP ) {
+			if ( ( c = VK_TryNewChunk( &vk.stagingChunks, s, VK_BUFFER_USAGE_TRANSFER_SRC_BIT ) ) != NULL ) {
+				vk.stagingTotal += s;
+				break;
+			}
+			noRoom = qtrue;		// the 32-bit client short of address space
 		}
-		// past the cap: send the copies recorded so far (not the texture
-		// being uploaded, its levels may not all be here yet) and wait for
-		// the oldest busy chunk
+		// past the cap, or no room for another chunk: the copies of every
+		// other texture waiting for them (not the one being uploaded, its
+		// levels may not all be here yet), sent, and a wait for the oldest
+		// busy chunk, to use it
+		if ( !finalized ) {
+			VKGL_FinalizeOtherPending();
+			finalized = qtrue;
+		}
 		VK_SubmitInternal( qfalse, qfalse, VK_NULL_HANDLE, VK_NULL_HANDLE );
 		for ( c = vk.stagingChunks; c; c = c->next ) {
 			if ( !c->toStamp && !c->pendingRefs && c->busyUntil > vk.completed && ( !oldest || c->busyUntil < oldest ) ) {
@@ -540,27 +609,18 @@ void *VK_StagingAlloc( VkDeviceSize size, vkChunk_t **chunk, VkDeviceSize *offse
 			}
 		}
 		if ( !oldest ) {
-			c = NULL;		// all held by textures not yet recorded: go past the cap
+			// nothing to wait for: past the cap, with a smaller chunk where
+			// a whole one has no room
+			c = NULL;
 			break;
 		}
-		{
-			VkSemaphoreWaitInfo wait;
-			Com_Memset( &wait, 0, sizeof( wait ) );
-			wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
-			wait.semaphoreCount = 1;
-			wait.pSemaphores = &vk.timeline;
-			wait.pValues = &oldest;
-			VK_Check( qvkWaitSemaphores( vk.device, &wait, UINT64_MAX ), "vkWaitSemaphores" );
-			VK_UpdateCompleted();
-		}
+		VK_WaitValue( oldest );
 	}
 	if ( !c ) {
-		VkDeviceSize s = VK_STAGING_CHUNK;
-		while ( s < size ) {
-			s *= 2;
+		if ( noRoom || !( c = VK_TryNewChunk( &vk.stagingChunks, s, VK_BUFFER_USAGE_TRANSFER_SRC_BIT ) ) ) {
+			c = VK_NewChunk( &vk.stagingChunks, size <= s / 4 ? s / 4 : size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT );
 		}
-		c = VK_NewChunk( &vk.stagingChunks, s, VK_BUFFER_USAGE_TRANSFER_SRC_BIT );
-		vk.stagingTotal += s;
+		vk.stagingTotal += c->size;
 	}
 	c->used = 0;
 	vk.staging = c;
@@ -568,6 +628,8 @@ void *VK_StagingAlloc( VkDeviceSize size, vkChunk_t **chunk, VkDeviceSize *offse
 
 found:
 	c->used = start + size;
+	c->lastFrame = vk.frameCount;
+	vk.stats.uploadBytes += size;
 	*chunk = c;
 	*offset = start;
 	return c->mapped + start;
@@ -582,6 +644,7 @@ void VK_EnsureReadBuffer( VkDeviceSize size ) {
 		qvkDestroyBuffer( vk.device, vk.readBuffer, NULL );
 		qvkFreeMemory( vk.device, vk.readMemory, NULL );
 		vk.readBuffer = VK_NULL_HANDLE;
+		vk.hostBytes -= vk.readSize;
 	}
 	size = ( size + 0xFFFF ) & ~(VkDeviceSize)0xFFFF;
 	if ( !VK_CreateMappedBuffer( size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, qtrue,
@@ -607,12 +670,19 @@ void VK_UpdateCompleted( void ) {
 	}
 }
 
+// milliseconds since a performance counter value
+static double VK_Msec( uint64_t since ) {
+	return ( SDL_GetPerformanceCounter() - since ) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+}
+
 static void VK_WaitValue( uint64_t value ) {
 	VkSemaphoreWaitInfo wait;
+	uint64_t start;
 
 	if ( value <= vk.completed ) {
 		return;
 	}
+	start = SDL_GetPerformanceCounter();
 	Com_Memset( &wait, 0, sizeof( wait ) );
 	wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
 	wait.semaphoreCount = 1;
@@ -620,6 +690,7 @@ static void VK_WaitValue( uint64_t value ) {
 	wait.pValues = &value;
 	VK_Check( qvkWaitSemaphores( vk.device, &wait, UINT64_MAX ), "vkWaitSemaphores" );
 	VK_UpdateCompleted();
+	vk.stats.waitMsec += VK_Msec( start );
 }
 
 // glFinish: what was sent is done
@@ -668,6 +739,15 @@ VkCommandBuffer VK_Cmd( void ) {
 		vk.cmd = vk.cmdBufs[vk.cmdIndex].cb;
 		vk.cmdSerial++;
 		VKGL_NewCommandBuffer();
+
+		// r_vkStats: the GPU's time for the frame starts with its first commands
+		// (its texture copies, in the upload commands that go before, aren't in it)
+		if ( !vk.frameTimed && vk.queryPool && r_vkStats && r_vkStats->integer ) {
+			int slot = VK_FRAME_SLOT( vk.frameCount );
+			qvkCmdResetQueryPool( vk.cmd, vk.queryPool, slot * 2, 2 );
+			qvkCmdWriteTimestamp( vk.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, vk.queryPool, slot * 2 );
+			vk.frameTimed = qtrue;
+		}
 	}
 	return vk.cmd;
 }
@@ -834,6 +914,7 @@ static void VK_SubmitInternal( qboolean frame, qboolean finalize, VkSemaphore wa
 	info.pSignalSemaphores = signals;
 	VK_Check( qvkQueueSubmit( vk.queue, 1, &info, VK_NULL_HANDLE ), "vkQueueSubmit" );
 	vk.submitted = value;
+	vk.stats.submits++;
 
 	for ( i = 0; i < (int)numCbs; i++ ) {
 		vk.cmdBufs[indexes[i]].busyUntil = value;
@@ -865,6 +946,7 @@ void VK_Submit( qboolean frame ) {
 
 // for glReadPixels: everything recorded is done when this returns
 void VK_SubmitAndWait( void ) {
+	vk.frameSplit |= vk.frameTimed;
 	VK_SubmitInternal( qtrue, qtrue, VK_NULL_HANDLE, VK_NULL_HANDLE );
 	VK_WaitValue( vk.submitted );
 }
@@ -1121,7 +1203,8 @@ static qboolean VK_CreateDevice( char *reason, int reasonSize ) {
 	VkPhysicalDeviceVulkan12Features want12;
 	VkDeviceQueueCreateInfo qinfo;
 	VkDeviceCreateInfo info;
-	const char *exts[] = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
+	const char *exts[2];
+	uint32_t numExts = 0;
 	float priority = 1.0f;
 	VkResult res;
 
@@ -1152,7 +1235,13 @@ static qboolean VK_CreateDevice( char *reason, int reasonSize ) {
 	info.pNext = &want2;
 	info.queueCreateInfoCount = 1;
 	info.pQueueCreateInfos = &qinfo;
-	info.enabledExtensionCount = ARRAY_LEN( exts );
+	exts[numExts++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+	// r_vkStats: the driver's count of the card memory in use
+	vk.memoryBudget = VK_HasDeviceExtension( vk.physicalDevice, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME );
+	if ( vk.memoryBudget ) {
+		exts[numExts++] = VK_EXT_MEMORY_BUDGET_EXTENSION_NAME;
+	}
+	info.enabledExtensionCount = numExts;
 	info.ppEnabledExtensionNames = exts;
 
 	res = qvkCreateDevice( vk.physicalDevice, &info, NULL, &vk.device );
@@ -1741,6 +1830,109 @@ qboolean VK_Probe( char *reason, int reasonSize ) {
 	return ok;
 }
 
+// r_vkStats: timestamps for the GPU's time a frame, where the queue has them
+static void VK_CreateQueryPool( void ) {
+	VkQueueFamilyProperties *families;
+	VkQueryPoolCreateInfo info;
+	uint32_t n = 0, bits = 0;
+
+	qvkGetPhysicalDeviceQueueFamilyProperties( vk.physicalDevice, &n, NULL );
+	families = calloc( n ? n : 1, sizeof( *families ) );
+	if ( !families ) {
+		return;
+	}
+	qvkGetPhysicalDeviceQueueFamilyProperties( vk.physicalDevice, &n, families );
+	if ( vk.queueFamily < n ) {
+		bits = families[vk.queueFamily].timestampValidBits;
+	}
+	free( families );
+	if ( !bits || vk.props.limits.timestampPeriod <= 0.0f ) {
+		return;
+	}
+	vk.timestampMask = ( bits >= 64 ) ? ~(uint64_t)0 : ( ( (uint64_t)1 << bits ) - 1 );
+
+	Com_Memset( &info, 0, sizeof( info ) );
+	info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+	info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+	info.queryCount = 2 * VK_FRAMES_IN_FLIGHT;
+	if ( qvkCreateQueryPool( vk.device, &info, NULL, &vk.queryPool ) != VK_SUCCESS ) {
+		vk.queryPool = VK_NULL_HANDLE;
+	}
+}
+
+// r_vkStats: the card memory in use and the budget, in MB, from the driver
+static qboolean VK_MemoryBudget( int *used, int *budget ) {
+	VkPhysicalDeviceMemoryBudgetPropertiesEXT b;
+	VkPhysicalDeviceMemoryProperties2 p;
+	VkDeviceSize best = 0;
+	uint32_t i;
+
+	if ( !vk.memoryBudget ) {
+		return qfalse;
+	}
+	Com_Memset( &b, 0, sizeof( b ) );
+	b.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
+	Com_Memset( &p, 0, sizeof( p ) );
+	p.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2;
+	p.pNext = &b;
+	qvkGetPhysicalDeviceMemoryProperties2( vk.physicalDevice, &p );
+	// the largest heap on the card
+	for ( i = 0; i < p.memoryProperties.memoryHeapCount; i++ ) {
+		const VkMemoryHeap *h = &p.memoryProperties.memoryHeaps[i];
+		if ( ( h->flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT ) && h->size > best ) {
+			best = h->size;
+			*used = (int)( b.heapUsage[i] >> 20 );
+			*budget = (int)( b.heapBudget[i] >> 20 );
+		}
+	}
+	return best != 0;
+}
+
+// r_vkStats 1: once a second, what the frames cost
+static void VK_FrameStats( void ) {
+	uint64_t now = SDL_GetPerformanceCounter();
+	double secs, f;
+	char gpu[32], mem[64];
+	int used, budget;
+
+	if ( !r_vkStats->integer ) {
+		Com_Memset( &vk.stats, 0, sizeof( vk.stats ) );		// (its counters don't run on)
+		return;
+	}
+	if ( !vk.stats.start ) {
+		Com_Memset( &vk.stats, 0, sizeof( vk.stats ) );
+		vk.stats.start = now;
+		return;
+	}
+	vk.stats.frames++;
+	secs = ( now - vk.stats.start ) / (double)SDL_GetPerformanceFrequency();
+	if ( secs < 1.0 ) {
+		return;
+	}
+
+	f = vk.stats.frames;
+	if ( vk.stats.gpuFrames ) {
+		Com_sprintf( gpu, sizeof( gpu ), "%.1f ms", vk.stats.gpuMsec / vk.stats.gpuFrames );
+	} else {
+		Q_strncpyz( gpu, "unknown", sizeof( gpu ) );
+	}
+	if ( VK_MemoryBudget( &used, &budget ) ) {
+		Com_sprintf( mem, sizeof( mem ), "%d MB used of %d MB", used, budget );
+	} else {
+		Q_strncpyz( mem, "no budget", sizeof( mem ) );
+	}
+	ri.Printf( PRINT_ALL, "vk: %.0f fps, a frame %.1f ms: GPU %s, waited %.1f ms, presenting %.1f ms, "
+		"%.0f draws, %.1f submits, %.1f MB streamed; in %.1f s %d new pipelines, %.1f MB uploaded, %d reads; "
+		"card %s (ours %d MB), mapped %d MB\n",
+		f / secs, secs * 1000.0 / f, gpu, vk.stats.waitMsec / f, vk.stats.presentMsec / f,
+		vk.stats.draws / f, vk.stats.submits / f, vk.stats.streamBytes / f / ( 1024.0 * 1024.0 ),
+		secs, vk.stats.pipelines, vk.stats.uploadBytes / ( 1024.0 * 1024.0 ), vk.stats.reads,
+		mem, (int)( vk.deviceBytes >> 20 ), (int)( vk.hostBytes >> 20 ) );
+
+	Com_Memset( &vk.stats, 0, sizeof( vk.stats ) );
+	vk.stats.start = now;
+}
+
 qboolean VK_Init( SDL_Window *window, char *reason, int reasonSize ) {
 	VkSemaphoreTypeCreateInfo tinfo;
 	VkSemaphoreCreateInfo sinfo;
@@ -1749,6 +1941,7 @@ qboolean VK_Init( SDL_Window *window, char *reason, int reasonSize ) {
 
 	Com_Memset( &vk, 0, sizeof( vk ) );
 	vk.window = window;
+	r_vkStats = ri.Cvar_Get( "r_vkStats", "0", 0 );
 
 	if ( !VK_LoadGlobals( reason, reasonSize ) || !VK_CreateInstance( window, reason, reasonSize ) ) {
 		goto fail;
@@ -1789,6 +1982,7 @@ qboolean VK_Init( SDL_Window *window, char *reason, int reasonSize ) {
 	cinfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
 	cinfo.queueFamilyIndex = vk.queueFamily;
 	VK_CheckMade( qvkCreateCommandPool( vk.device, &cinfo, NULL, &vk.commandPool ), &vk.commandPool, "vkCreateCommandPool" );
+	VK_CreateQueryPool();
 
 	vk.width = glConfig.vidWidth;
 	vk.height = glConfig.vidHeight;
@@ -1873,6 +2067,9 @@ void VK_Shutdown( void ) {
 		if ( vk.uboPool ) {
 			qvkDestroyDescriptorPool( vk.device, vk.uboPool, NULL );
 		}
+		if ( vk.queryPool ) {
+			qvkDestroyQueryPool( vk.device, vk.queryPool, NULL );
+		}
 		if ( vk.pipelineCache ) {
 			qvkDestroyPipelineCache( vk.device, vk.pipelineCache, NULL );
 		}
@@ -1926,13 +2123,44 @@ PRESENT
 ==============================================================================
 */
 
+// mapped buffers the card is done with and unused for more than IDLE frames
+// go back (-1: all of them): the 32-bit client is short of address space
+static void VK_TrimChunks( int idle ) {
+	vkChunk_t *c, *next;
+
+	for ( c = vk.stagingChunks; c; c = next ) {
+		next = c->next;
+		if ( VK_ChunkFree( c ) && vk.frameCount - c->lastFrame > idle ) {
+			VK_FreeStagingChunk( c );
+		}
+	}
+	for ( c = vk.streamChunks; c; c = next ) {
+		next = c->next;
+		if ( c != vk.stream && VK_ChunkFree( c ) && vk.frameCount - c->lastFrame > idle ) {
+			VK_DestroyChunk( &vk.streamChunks, c );
+		}
+	}
+}
+
+// r_vkStats: the frame's last timestamp, if it has a first and is in one piece
+// (between the pieces of a frame a read-back split, the card waits for the CPU)
+static void VK_EndFrameTimestamp( VkCommandBuffer cb, int slot ) {
+	vk.slotTimed[slot] = vk.frameTimed && !vk.frameSplit;
+	if ( vk.slotTimed[slot] ) {
+		qvkCmdWriteTimestamp( cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, vk.queryPool, slot * 2 + 1 );
+	}
+	vk.frameTimed = qfalse;
+	vk.frameSplit = qfalse;
+}
+
 void VK_EndFrame( void ) {
 	VkCommandBuffer cb;
 	uint32_t imageIndex = 0;
 	VkSemaphore acquire = vk.acquireSemaphores[VK_FRAME_SLOT( vk.frameCount )];
 	qboolean present = qfalse;
 	VkResult res;
-	int slot;
+	int slot = VK_FRAME_SLOT( vk.frameCount );
+	uint64_t start;
 
 	if ( !vk.initialized ) {
 		return;
@@ -1945,6 +2173,7 @@ void VK_EndFrame( void ) {
 		VK_CreateSwapchain();
 	}
 
+	start = SDL_GetPerformanceCounter();
 	if ( vk.swapchain && !vk.swapchainStale ) {
 		res = qvkAcquireNextImageKHR( vk.device, vk.swapchain, UINT64_MAX, acquire, VK_NULL_HANDLE, &imageIndex );
 		if ( res == VK_SUCCESS || res == VK_SUBOPTIMAL_KHR ) {
@@ -1958,6 +2187,7 @@ void VK_EndFrame( void ) {
 			VK_Check( res, "vkAcquireNextImageKHR" );
 		}
 	}
+	vk.stats.presentMsec += VK_Msec( start );
 
 	cb = VK_Cmd();
 	VK_EndRenderPass();
@@ -1994,6 +2224,7 @@ void VK_EndFrame( void ) {
 			VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
 			VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT );
 
+		VK_EndFrameTimestamp( cb, slot );
 		VK_SubmitInternal( qtrue, qtrue, acquire, vk.presentSemaphores[imageIndex] );
 
 		{
@@ -2005,7 +2236,9 @@ void VK_EndFrame( void ) {
 			pinfo.swapchainCount = 1;
 			pinfo.pSwapchains = &vk.swapchain;
 			pinfo.pImageIndices = &imageIndex;
+			start = SDL_GetPerformanceCounter();
 			res = qvkQueuePresentKHR( vk.queue, &pinfo );
+			vk.stats.presentMsec += VK_Msec( start );
 			if ( res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR ) {
 				vk.swapchainStale = qtrue;
 			} else if ( res != VK_SUCCESS ) {
@@ -2013,11 +2246,11 @@ void VK_EndFrame( void ) {
 			}
 		}
 	} else {
+		VK_EndFrameTimestamp( cb, slot );
 		VK_SubmitInternal( qtrue, qtrue, VK_NULL_HANDLE, VK_NULL_HANDLE );
 	}
 
 	// no more than VK_FRAMES_IN_FLIGHT frames ahead of the GPU
-	slot = VK_FRAME_SLOT( vk.frameCount );
 	vk.frameValues[slot] = vk.submitted;
 	if ( !vk.frameCount ) {
 		// the first frame waits for the card: a fault in its commands ends the
@@ -2025,7 +2258,22 @@ void VK_EndFrame( void ) {
 		VK_WaitValue( vk.frameValues[slot] );
 	}
 	vk.frameCount++;
-	VK_WaitValue( vk.frameValues[VK_FRAME_SLOT( vk.frameCount )] );
+	slot = VK_FRAME_SLOT( vk.frameCount );
+	VK_WaitValue( vk.frameValues[slot] );
+
+	// that frame is done: its time on the GPU
+	if ( vk.slotTimed[slot] ) {
+		uint64_t t[2];
+
+		if ( qvkGetQueryPoolResults( vk.device, vk.queryPool, slot * 2, 2, sizeof( t ), t, sizeof( t[0] ),
+			VK_QUERY_RESULT_64_BIT ) == VK_SUCCESS ) {
+			vk.stats.gpuMsec += ( ( t[1] - t[0] ) & vk.timestampMask ) * (double)vk.props.limits.timestampPeriod / 1.0e6;
+			vk.stats.gpuFrames++;
+		}
+		vk.slotTimed[slot] = qfalse;
+	}
 
 	VK_CollectRetired( qfalse );
+	VK_TrimChunks( VK_IDLE_FRAMES );
+	VK_FrameStats();
 }

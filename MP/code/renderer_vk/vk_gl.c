@@ -33,7 +33,9 @@ If you have questions concerning this license or the applicable additional terms
 #include "vk_local.h"
 
 #define VKGL_UNITS			2
-#define VKGL_MAX_PENDING	24
+#define VKGL_MAX_PENDING	256		// copies waiting for one texture: past this they go in
+#define VKGL_BAND_BYTES		( 4 * 1024 * 1024 )	// a bigger level is staged in bands of rows
+#define VKGL_MAX_SIZE		8192	// the texture size the renderer is told
 #define VKGL_MAX_NAMES		( 1 << 20 )	// texture names above this aren't taken
 #define VKGL_MV_DEPTH		32
 #define VKGL_PROJ_DEPTH		4
@@ -76,8 +78,8 @@ typedef struct {
 	VkDescriptorPool setPool;
 	uint32_t		setSampler;
 
-	vkglUpload_t	pending[VKGL_MAX_PENDING];
-	int				numPending;
+	vkglUpload_t	*pending;		// malloc'd, freed once the copies are in
+	int				numPending, maxPending;
 	qboolean		listed;			// in vkgl.pendingList
 } vkglTexture_t;
 
@@ -175,6 +177,7 @@ static struct {
 	vkglTexture_t	white;
 	int				*pendingList;
 	int				numPending, maxPending;
+	vkglTexture_t	*uploadTarget;		// the texture VK_StagingAlloc is getting room for
 
 	uint32_t		*corners;			// a GL_POLYGON's in line mode
 	int				maxCorners;
@@ -225,10 +228,6 @@ static struct {
 	vkChunk_t		*uboChunk;
 	uint32_t		uboOffset;
 
-	// the depth buffer read back whole for coronas' 1x1 reads, good until the next draw
-	uint32_t		drawSerial;
-	uint32_t		depthCopySerial;
-	qboolean		depthCopyValid;
 
 	char			extensions[512];
 	char			renderer[256];
@@ -237,6 +236,12 @@ static struct {
 } vkgl;
 
 #define S vkgl.s
+
+// the biggest texture side the renderer is told of, which keeps a banded
+// mip chain inside VKGL_MAX_PENDING
+static int VKGL_MaxSize( void ) {
+	return vk.props.limits.maxImageDimension2D < VKGL_MAX_SIZE ? (int)vk.props.limits.maxImageDimension2D : VKGL_MAX_SIZE;
+}
 
 static void VKGL_WarnOnce( int which, const char *msg ) {
 	if ( !vkgl.warned[which] ) {
@@ -751,7 +756,7 @@ GLenum APIENTRY vkgl_GetError( void ) {
 void APIENTRY vkgl_GetIntegerv( GLenum pname, GLint *params ) {
 	switch ( pname ) {
 		case GL_MAX_TEXTURE_SIZE:
-			*params = vk.props.limits.maxImageDimension2D;
+			*params = VKGL_MaxSize();
 			break;
 		case GL_MAX_TEXTURE_UNITS_ARB:
 			*params = VKGL_UNITS;
@@ -897,6 +902,9 @@ static void VKGL_FreeTexture( vkglTexture_t *t ) {
 	while ( t->numPending ) {
 		VKGL_DropPending( t, t->numPending - 1 );
 	}
+	free( t->pending );
+	t->pending = NULL;
+	t->maxPending = 0;
 	VKGL_RetireTexture( t, qtrue, qtrue );
 }
 
@@ -997,6 +1005,24 @@ static void VKGL_ListPending( vkglTexture_t *t, GLuint name ) {
 
 static void VKGL_FinalizeTexture( vkglTexture_t *t );
 
+static vkglUpload_t *VKGL_NewUpload( vkglTexture_t *t ) {
+	if ( t->numPending == VKGL_MAX_PENDING ) {
+		VKGL_FinalizeTexture( t );
+	}
+	if ( t->numPending == t->maxPending ) {
+		int max = t->maxPending ? t->maxPending * 2 : 16;
+		vkglUpload_t *n = realloc( t->pending, max * sizeof( *n ) );
+		if ( !n ) {
+			ri.Error( ERR_FATAL, "Vulkan: out of memory for texture uploads" );
+		}
+		t->pending = n;
+		t->maxPending = max;
+	}
+	// no chunk yet: an error on the way to one (a lost device) frees the texture with it
+	Com_Memset( &t->pending[t->numPending], 0, sizeof( vkglUpload_t ) );
+	return &t->pending[t->numPending++];
+}
+
 // the pixels VKGL_AddUpload takes: RGBA bytes, which is all the renderer uploads
 // (its other formats are OpenGL ES's, a build without this renderer)
 static qboolean VKGL_PixelsOk( GLenum format, GLenum type ) {
@@ -1007,25 +1033,40 @@ static qboolean VKGL_PixelsOk( GLenum format, GLenum type ) {
 	return qtrue;
 }
 
+// a big level goes in bands of rows, each with its own staging and copy, so
+// no mapping has to hold all of it in one piece
 static void VKGL_AddUpload( vkglTexture_t *t, GLuint name, int level, int x, int y, int w, int h,
 	const GLvoid *pixels ) {
 	vkglUpload_t *u;
+	int stride, rows, y0;
 
-	if ( t->numPending == VKGL_MAX_PENDING ) {
-		VKGL_FinalizeTexture( t );
-	}
-	u = &t->pending[t->numPending++];
-	u->level = level;
-	u->x = x;
-	u->y = y;
-	u->w = w;
-	u->h = h;
-	u->chunk = NULL;
-	u->offset = 0;
-	if ( pixels ) {
-		VKGL_CopyRows( VK_StagingAlloc( (VkDeviceSize)w * h * 4, &u->chunk, &u->offset ), pixels, w, h,
-			( w * 4 + S.unpackAlignment - 1 ) & ~( S.unpackAlignment - 1 ) );
-		u->chunk->pendingRefs++;
+	if ( !pixels ) {
+		u = VKGL_NewUpload( t );
+		u->level = level;
+		u->x = x;
+		u->y = y;
+		u->w = w;
+		u->h = h;
+	} else {
+		stride = ( w * 4 + S.unpackAlignment - 1 ) & ~( S.unpackAlignment - 1 );
+		rows = VKGL_BAND_BYTES / ( w * 4 );
+		if ( rows < 1 ) {
+			rows = 1;
+		}
+		vkgl.uploadTarget = t;
+		for ( y0 = 0; y0 < h; y0 += rows ) {
+			int n = ( h - y0 < rows ) ? h - y0 : rows;
+			u = VKGL_NewUpload( t );
+			u->level = level;
+			u->x = x;
+			u->y = y + y0;
+			u->w = w;
+			u->h = n;
+			VKGL_CopyRows( VK_StagingAlloc( (VkDeviceSize)w * n * 4, &u->chunk, &u->offset ),
+				(const byte *)pixels + (size_t)y0 * stride, w, n, stride );
+			u->chunk->pendingRefs++;
+		}
+		vkgl.uploadTarget = NULL;
 	}
 	if ( name ) {
 		VKGL_ListPending( t, name );
@@ -1039,8 +1080,7 @@ void APIENTRY vkgl_TexImage2D( GLenum target, GLint level, GLint internalFormat,
 	int i;
 
 	if ( !t || target != GL_TEXTURE_2D || level < 0 || level > 15 || width <= 0 || height <= 0 ||
-		width > (int)vk.props.limits.maxImageDimension2D || height > (int)vk.props.limits.maxImageDimension2D ||
-		( pixels && !VKGL_PixelsOk( format, type ) ) ) {
+		width > VKGL_MaxSize() || height > VKGL_MaxSize() || ( pixels && !VKGL_PixelsOk( format, type ) ) ) {
 		return;
 	}
 
@@ -1264,10 +1304,37 @@ static void VKGL_FinalizeTexture( vkglTexture_t *t ) {
 		u->chunk->toStamp = qtrue;
 	}
 	t->numPending = 0;
+	free( t->pending );
+	t->pending = NULL;
+	t->maxPending = 0;
 
 	VK_ImageBarrier( cb, t->image, VK_IMAGE_ASPECT_COLOR_BIT, 0, t->imageLevels, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 		VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
 		VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT );
+}
+
+// the staging is past its cap, or has no room for another chunk: every texture
+// waiting for its copies gets them, but the one taking a level now, whose other
+// levels may still come
+void VKGL_FinalizeOtherPending( void ) {
+	int i, n = 0;
+
+	for ( i = 0; i < vkgl.numPending; i++ ) {
+		vkglTexture_t *t = VKGL_Texture( vkgl.pendingList[i], qfalse );
+		if ( !t ) {
+			continue;
+		}
+		if ( t == vkgl.uploadTarget ) {
+			vkgl.pendingList[n++] = vkgl.pendingList[i];
+			continue;
+		}
+		VKGL_FinalizeTexture( t );
+		t->listed = qfalse;
+	}
+	vkgl.numPending = n;
+	if ( vkgl.uploadTarget != &vkgl.white ) {
+		VKGL_FinalizeTexture( &vkgl.white );
+	}
 }
 
 void VKGL_FinalizePendingTextures( void ) {
@@ -1698,6 +1765,7 @@ static VkPipeline VKGL_CreatePipeline( uint64_t key ) {
 	info.renderPass = vk.renderPass;
 	info.subpass = 0;
 	VK_Check( qvkCreateGraphicsPipelines( vk.device, vk.pipelineCache, 1, &info, NULL, &pipeline ), "vkCreateGraphicsPipelines" );
+	vk.stats.pipelines++;
 	return pipeline;
 }
 
@@ -2007,7 +2075,7 @@ static void VKGL_DrawIndexed( VkPrimitiveTopology topology, vkChunk_t *ichunk, V
 
 	VK_BeginRenderPass();
 	cb = vk.cmd;
-	vkgl.drawSerial++;
+	vk.stats.draws++;
 
 	pipeline = VKGL_GetPipeline( VKGL_PipelineKey( topology ) );
 	if ( pipeline != vkgl.boundPipeline ) {
@@ -2326,6 +2394,7 @@ static void VKGL_Draw( GLenum mode, const vkglIndexSrc_t *s, int count, const vk
 	}
 	// give back what the indexes didn't use
 	chunk->used = offset + (VkDeviceSize)n * sizeof( uint32_t );
+	vk.stats.streamBytes -= ( maxIndexes - n ) * sizeof( uint32_t );
 	if ( !n ) {
 		return;
 	}
@@ -2640,7 +2709,6 @@ void APIENTRY vkgl_Clear( GLbitfield mask ) {
 	rect.layerCount = 1;
 
 	VK_BeginRenderPass();
-	vkgl.drawSerial++;
 	qvkCmdClearAttachments( vk.cmd, n, att, 1, &rect );
 }
 
@@ -2669,6 +2737,7 @@ static void VKGL_ReadImage( VkImage image, VkImageAspectFlags aspect, int x, int
 	}
 
 	VK_EnsureReadBuffer( (VkDeviceSize)w * h * texel );
+	vk.stats.reads++;
 	cb = VK_Cmd();
 	VK_EndRenderPass();
 	VK_ImageBarrier( cb, image, barrierAspect, 0, 1, layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, stage, written,
@@ -2732,17 +2801,13 @@ void APIENTRY vkgl_ReadPixels( GLint x, GLint y, GLsizei w, GLsizei h, GLenum fo
 			VKGL_WarnOnce( 6, "glReadPixels: a format or type that isn't there" );
 			return;
 		}
-		// coronas read single depth values one after the other, with no draws
-		// between: the whole buffer is read once and answers the rest
-		if ( !vkgl.depthCopyValid || vkgl.depthCopySerial != vkgl.drawSerial ) {
-			VKGL_ReadImage( vk.depthImage, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, vk.width, vk.height, 4 );
-			vkgl.depthCopyValid = qtrue;
-			vkgl.depthCopySerial = vkgl.drawSerial;
-		}
+		// only the box asked for: a copy of the whole depth buffer takes
+		// the NVIDIA driver about 150 ms at 2560x1440 (coronas read 1x1)
+		VKGL_ReadImage( vk.depthImage, VK_IMAGE_ASPECT_DEPTH_BIT, x, vk.height - y - h, w, h, 4 );
 		stride = ( w * 4 + S.packAlignment - 1 ) & ~( S.packAlignment - 1 );
 		for ( r = 0; r < h; r++ ) {
 			// OpenGL's rows go up from the bottom, the copy's down from the top
-			const byte *src = vk.readMapped + ( (size_t)( vk.height - 1 - ( y + r ) ) * vk.width + x ) * 4;
+			const byte *src = vk.readMapped + (size_t)( h - 1 - r ) * w * 4;
 			float *d = (float *)( out + (size_t)r * stride );
 			for ( i = 0; i < w; i++ ) {
 				d[i] = VKGL_DepthValue( src + i * 4 );
@@ -2762,7 +2827,6 @@ void APIENTRY vkgl_ReadPixels( GLint x, GLint y, GLsizei w, GLsizei h, GLenum fo
 		}
 		VKGL_ReadImage( vk.colorImage, VK_IMAGE_ASPECT_COLOR_BIT, x, vk.height - y - h, w, h, 4 );
 	}
-	vkgl.depthCopyValid = qfalse;		// the read-back buffer holds something else now
 
 	rowBytes = w * bpp;
 	stride = ( rowBytes + S.packAlignment - 1 ) & ~( S.packAlignment - 1 );
