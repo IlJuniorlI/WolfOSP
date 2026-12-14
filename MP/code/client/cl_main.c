@@ -3864,6 +3864,17 @@ void CL_InitRef( void ) {
 #ifdef USE_RENDERER_DLOPEN
 	cl_renderer = Cvar_Get("cl_renderer", "opengl1", CVAR_ARCHIVE | CVAR_LATCH);
 
+	// WolfOSP: the player chose "safe" video settings after the game
+	// didn't exit properly (Sys_InitPIDFile): the default renderer too, or
+	// a renderer whose driver crashed the game while starting would crash
+	// it at every start (a crash isn't caught as a failed start is, at
+	// CL_Shutdown). GLimp_Init clears com_abnormalExit after this.
+	if ( Cvar_VariableIntegerValue( "com_abnormalExit" ) && strcmp( cl_renderer->string, cl_renderer->resetString ) ) {
+		Com_Printf( S_COLOR_YELLOW "Safe video settings: the %s renderer gives way to %s\n",
+			cl_renderer->string, cl_renderer->resetString );
+		Cvar_ForceReset( "cl_renderer" );
+	}
+
 	GetRefAPI = CL_LoadRenderer();
 #endif
 

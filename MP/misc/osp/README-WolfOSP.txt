@@ -317,10 +317,12 @@ on the command line), or when /r_vkDevice names it. If the Vulkan renderer
 fails while it starts, after its window is open, the game stops with the
 reason and sets the default renderer for its next start in wolfconfig_mp.cfg
 (the one of the mod in use: another mod's config keeps its renderer), though
-a +set cl_renderer on the command line or one in autoexec.cfg wins. With more
-than one graphics card, /r_vkDevice chooses one: 0, the default, takes the
-best; 1, 2, ... the first, the second, ...
-(the console lists them as Vulkan starts). Texture compression has no effect
+a +set cl_renderer on the command line or one in autoexec.cfg wins. If the
+game crashes while it starts, answer Yes to "safe video settings" at the
+next start: that sets the default renderer too. With more than one graphics
+card, /r_vkDevice chooses one, then /vid_restart: 0, the default, takes the
+best; 1, 2, ... the first, the second, ... (the console lists them as Vulkan
+starts). Texture compression has no effect
 with it, and the texture packs don't need it there: the Vulkan renderer
 keeps textures on the graphics card, not in the game's memory. They take
 more of the card's memory that way (all packs: about 0.8 GB on mp_beach).
