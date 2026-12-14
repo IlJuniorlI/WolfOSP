@@ -141,6 +141,19 @@ GLvoid APIENTRY GLDSA_GenerateTextureMipmapEXT(GLuint texture, GLenum target)
 	qglGenerateMipmap(target);
 }
 
+// WolfOSP: for the texture cache (R_TexCacheStore)
+GLvoid APIENTRY GLDSA_GetTextureLevelParameterivEXT(GLuint texture, GLenum target, GLint level, GLenum pname, GLint *params)
+{
+	GL_BindMultiTexture(glDsaState.texunit, target, texture);
+	qglGetTexLevelParameteriv(target, level, pname, params);
+}
+
+GLvoid APIENTRY GLDSA_GetCompressedTextureImageEXT(GLuint texture, GLenum target, GLint level, GLvoid *img)
+{
+	GL_BindMultiTexture(glDsaState.texunit, target, texture);
+	qglGetCompressedTexImage(target, level, img);
+}
+
 void GL_BindNullProgram(void)
 {
 	qglUseProgram(0);

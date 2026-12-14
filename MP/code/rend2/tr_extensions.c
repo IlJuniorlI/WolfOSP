@@ -30,6 +30,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "tr_local.h"
 #include "tr_dsa.h"
 
+void (APIENTRYP qglGetCompressedTexImage) (GLenum target, GLint level, void *img);
+
 void GLimp_InitExtraExtensions(void)
 {
 	char *extension;
@@ -240,6 +242,13 @@ void GLimp_InitExtraExtensions(void)
 		if (glRefConfig.directStateAccess)
 		{
 			QGL_EXT_direct_state_access_PROCS;
+
+			// WolfOSP: the texture cache's, from a driver that lacks them
+			if (!qglGetTextureLevelParameterivEXT || !qglGetCompressedTextureImageEXT)
+			{
+				qglGetTextureLevelParameterivEXT = GLDSA_GetTextureLevelParameterivEXT;
+				qglGetCompressedTextureImageEXT = GLDSA_GetCompressedTextureImageEXT;
+			}
 		}
 
 		ri.Printf(PRINT_ALL, result[glRefConfig.directStateAccess], extension);
@@ -248,6 +257,12 @@ void GLimp_InitExtraExtensions(void)
 	{
 		ri.Printf(PRINT_ALL, result[2], extension);
 	}
+
+	// WolfOSP: the texture cache reads compressed images back: desktop GL
+	// 1.3 and later (NULL turns the cache off)
+	qglGetCompressedTexImage = NULL;
+	if (!qglesMajorVersion && QGL_VERSION_ATLEAST(1, 3))
+		qglGetCompressedTexImage = SDL_GL_GetProcAddress("glGetCompressedTexImage");
 
 #undef GLE
 }

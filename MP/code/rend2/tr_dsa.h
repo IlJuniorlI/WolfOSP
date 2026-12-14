@@ -42,6 +42,8 @@ GLvoid APIENTRY GLDSA_CompressedTextureSubImage2DEXT(GLuint texture, GLenum targ
 	GLsizei imageSize, const GLvoid *data);
 
 GLvoid APIENTRY GLDSA_GenerateTextureMipmapEXT(GLuint texture, GLenum target);
+GLvoid APIENTRY GLDSA_GetTextureLevelParameterivEXT(GLuint texture, GLenum target, GLint level, GLenum pname, GLint *params);
+GLvoid APIENTRY GLDSA_GetCompressedTextureImageEXT(GLuint texture, GLenum target, GLint level, GLvoid *img);
 
 void GL_BindNullProgram(void);
 int GL_UseProgram(GLuint program);
