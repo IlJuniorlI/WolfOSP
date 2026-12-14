@@ -61,6 +61,9 @@ cvar_t	*cl_voip;
 
 #ifdef USE_RENDERER_DLOPEN
 cvar_t	*cl_renderer;
+static qboolean cl_rendererStarting;	// CL_InitRef started a renderer other than the default, which
+										// hasn't finished a frame yet (see CL_Shutdown)
+static qboolean cl_rendererFailed;		// the renderer raised an ERR_FATAL (CL_RefError)
 #endif
 
 cvar_t  *cl_wavefilerecord;
@@ -3474,6 +3477,21 @@ void CL_Frame( int msec ) {
 	cls.framecount++;
 }
 
+#ifdef USE_RENDERER_DLOPEN
+/*
+============
+CL_RendererFrameDone
+
+SCR_UpdateScreen: the renderer finished a frame, so it started (an error
+on the way doesn't return here). In a vid_restart in a map that is the
+cgame's loading screen, before the map's textures.
+============
+*/
+void CL_RendererFrameDone( void ) {
+	cl_rendererStarting = qfalse;
+}
+#endif
+
 
 //============================================================================
 // Ridah, startup-caching system
@@ -3728,6 +3746,30 @@ int CL_ScaledMilliseconds( void ) {
 	return Sys_Milliseconds() * com_timescale->value;
 }
 
+#ifdef USE_RENDERER_DLOPEN
+/*
+============
+CL_RefError
+
+The renderer's errors: CL_Shutdown blames a failed start on the renderer
+only when the fatal error is its own
+============
+*/
+static void QDECL CL_RefError( int code, const char *fmt, ... ) __attribute__ ((noreturn, format (printf, 2, 3)));
+static void QDECL CL_RefError( int code, const char *fmt, ... ) {
+	va_list argptr;
+	char msg[MAXPRINTMSG];
+
+	va_start( argptr, fmt );
+	Q_vsnprintf( msg, sizeof( msg ), fmt, argptr );
+	va_end( argptr );
+	if ( code == ERR_FATAL ) {
+		cl_rendererFailed = qtrue;
+	}
+	Com_Error( code, "%s", msg );
+}
+#endif
+
 /*
 ============
 CL_RefMalloc
@@ -3762,29 +3804,25 @@ void CL_RefTagFree( void ) {
 	return;
 }
 
+#ifdef USE_RENDERER_DLOPEN
 /*
 ============
-CL_InitRef
+CL_LoadRenderer
+
+cl_renderer's library and its GetRefAPI; where that library doesn't load,
+the default renderer's. The game ends without one.
 ============
 */
-void CL_InitRef( void ) {
-	refimport_t ri;
-	refexport_t *ret;
-#ifdef USE_RENDERER_DLOPEN
+static GetRefAPI_t CL_LoadRenderer( void ) {
 	GetRefAPI_t		GetRefAPI;
 	char			dllName[MAX_OSPATH];
-#endif
-
-	Com_Printf( "----- Initializing Renderer ----\n" );
-
-#ifdef USE_RENDERER_DLOPEN
-	cl_renderer = Cvar_Get("cl_renderer", "opengl1", CVAR_ARCHIVE | CVAR_LATCH);
 
 	Com_sprintf(dllName, sizeof(dllName), "renderer_mp_%s_" ARCH_STRING DLL_EXT, cl_renderer->string);
 
 	if(!(rendererLib = Sys_LoadDll(dllName, qfalse)) && strcmp(cl_renderer->string, cl_renderer->resetString))
 	{
-		Com_Printf("failed:\n\"%s\"\n", Sys_LibraryError());
+		Com_Printf( S_COLOR_YELLOW "The %s renderer couldn't be loaded, using %s: \"%s\"\n",
+			cl_renderer->string, cl_renderer->resetString, Sys_LibraryError() );
 		Cvar_ForceReset("cl_renderer");
 
 		Com_sprintf(dllName, sizeof(dllName), "renderer_mp_opengl1_" ARCH_STRING DLL_EXT);
@@ -3802,6 +3840,29 @@ void CL_InitRef( void ) {
 	{
 		Com_Error(ERR_FATAL, "Can't load symbol GetRefAPI: '%s'",  Sys_LibraryError());
 	}
+
+	return GetRefAPI;
+}
+#endif
+
+/*
+============
+CL_InitRef
+============
+*/
+void CL_InitRef( void ) {
+	refimport_t ri;
+	refexport_t *ret;
+#ifdef USE_RENDERER_DLOPEN
+	GetRefAPI_t		GetRefAPI;
+#endif
+
+	Com_Printf( "----- Initializing Renderer ----\n" );
+
+#ifdef USE_RENDERER_DLOPEN
+	cl_renderer = Cvar_Get("cl_renderer", "opengl1", CVAR_ARCHIVE | CVAR_LATCH);
+
+	GetRefAPI = CL_LoadRenderer();
 #endif
 
 	ri.Cmd_AddCommand = Cmd_AddCommand;
@@ -3810,7 +3871,11 @@ void CL_InitRef( void ) {
 	ri.Cmd_Argv = Cmd_Argv;
 	ri.Cmd_ExecuteText = Cbuf_ExecuteText;
 	ri.Printf = CL_RefPrintf;
+#ifdef USE_RENDERER_DLOPEN
+	ri.Error = CL_RefError;
+#else
 	ri.Error = Com_Error;
+#endif
 	ri.Milliseconds = CL_ScaledMilliseconds;
 #ifdef ZONE_DEBUG
 	ri.Z_MallocDebug = CL_RefMallocDebug;
@@ -3870,11 +3935,34 @@ void CL_InitRef( void ) {
 
 	ret = GetRefAPI( REF_API_VERSION, &ri );
 
+#ifdef USE_RENDERER_DLOPEN
+	// a renderer that can't run here (Vulkan without a device for it): the
+	// default one, as when its library doesn't load
+	if ( !ret && strcmp( cl_renderer->string, cl_renderer->resetString ) ) {
+		Com_Printf( S_COLOR_YELLOW "The %s renderer can't run here, using %s\n",
+			cl_renderer->string, cl_renderer->resetString );
+		Sys_UnloadLibrary( rendererLib );
+		Cvar_ForceReset( "cl_renderer" );
+		GetRefAPI = CL_LoadRenderer();
+		ret = GetRefAPI( REF_API_VERSION, &ri );
+	}
+#endif
+
 	if ( !ret ) {
 		Com_Error( ERR_FATAL, "Couldn't initialize refresh" );
 	}
 
 	re = *ret;
+
+#ifdef USE_RENDERER_DLOPEN
+	// a renderer other than the default can still fail once it has its
+	// window, up to its first frame (Vulkan: the device, the swapchain, card
+	// memory, the first submit; a window minimised from the start gets its
+	// swapchain only once shown, after this); see CL_Shutdown and
+	// CL_RendererFrameDone
+	cl_rendererStarting = strcmp( cl_renderer->string, cl_renderer->resetString ) != 0;
+	cl_rendererFailed = qfalse;
+#endif
 
 	Com_Printf( "---- Renderer Initialization Complete ----\n" );
 
@@ -4344,6 +4432,23 @@ void CL_Shutdown( char *finalmsg, qboolean disconnect, qboolean quit ) {
 		return;
 
 	Com_Printf( "----- Client Shutdown (%s) -----\n", finalmsg );
+
+#ifdef USE_RENDERER_DLOPEN
+	// the renderer ended the game in an error before it finished a frame,
+	// and it isn't the default: the config gets the default one, or the game
+	// would end the same way at every start (autoexec.cfg and command line
+	// +sets, which come after the config, still win). A quit, a crash or an
+	// error of the UI or the game on the way counts for nothing. The config
+	// is written now: Com_Shutdown doesn't write it before the game is fully
+	// started.
+	if ( cl_rendererStarting && cl_rendererFailed ) {
+		cl_rendererStarting = qfalse;
+		Com_Printf( S_COLOR_YELLOW "The %s renderer couldn't start; %s gets %s for the next start\n",
+			cl_renderer->string, Q3CONFIG_CFG, cl_renderer->resetString );
+		Cvar_ForceReset( "cl_renderer" );
+		Com_WriteConfigToFile( Q3CONFIG_CFG );
+	}
+#endif
 
 	if ( recursive ) {
 		Com_Printf( "WARNING: Recursive shutdown\n" );

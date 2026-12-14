@@ -580,6 +580,9 @@ int CL_GetPingQueueCount( void );
 
 void CL_ShutdownRef( void );
 void CL_InitRef( void );
+#ifdef USE_RENDERER_DLOPEN
+void CL_RendererFrameDone( void );
+#endif
 
 //
 // cl_texcache.c (WolfOSP)

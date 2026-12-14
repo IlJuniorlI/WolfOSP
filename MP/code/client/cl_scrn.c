@@ -622,6 +622,9 @@ void SCR_UpdateScreen( void ) {
 		} else {
 			re.EndFrame( NULL, NULL );
 		}
+#ifdef USE_RENDERER_DLOPEN
+		CL_RendererFrameDone();
+#endif
 	}
 
 	recursive = 0;

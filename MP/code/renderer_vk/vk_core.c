@@ -2019,6 +2019,11 @@ void VK_EndFrame( void ) {
 	// no more than VK_FRAMES_IN_FLIGHT frames ahead of the GPU
 	slot = VK_FRAME_SLOT( vk.frameCount );
 	vk.frameValues[slot] = vk.submitted;
+	if ( !vk.frameCount ) {
+		// the first frame waits for the card: a fault in its commands ends the
+		// start inside the client's start watch, which ends with this frame
+		VK_WaitValue( vk.frameValues[slot] );
+	}
 	vk.frameCount++;
 	VK_WaitValue( vk.frameValues[VK_FRAME_SLOT( vk.frameCount )] );
 

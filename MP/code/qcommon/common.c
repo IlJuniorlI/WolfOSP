@@ -138,7 +138,6 @@ qboolean	com_gameClientRestarting = qfalse;
 
 char com_errorMessage[MAXPRINTMSG];
 
-void Com_WriteConfigToFile( const char *filename );
 void Com_WriteConfig_f( void );
 void CIN_CloseAllVideos( void );
 
