@@ -321,6 +321,9 @@ typedef struct {
 	VkDeviceMemory	readMemory;
 	byte			*readMapped;
 	VkDeviceSize	readSize;
+	int64_t			readLastFrame;	// vk.frameCount at the last read
+	VkDeviceSize	readNoRoomSize;	// the last size there was no room for (said once)
+	int64_t			readRetry;		// and vk.frameCount to try it again
 	qboolean		readCoherent;
 
 	vkRetire_t		*retired;
@@ -366,7 +369,6 @@ void		VK_BeginRenderPass( void );
 void		VK_EndRenderPass( void );
 void		*VK_StreamAlloc( VkDeviceSize size, VkDeviceSize align, vkChunk_t **chunk, VkDeviceSize *offset );
 void		*VK_StagingAlloc( VkDeviceSize size, vkChunk_t **chunk, VkDeviceSize *offset );
-void		VK_Submit( qboolean frame );		// frame: the frame's commands too
 void		VK_SubmitAndWait( void );
 void		VK_WaitSubmitted( void );
 void		VK_UpdateCompleted( void );
@@ -374,7 +376,10 @@ void		VK_Retire( const vkRetire_t *r );
 void		VK_ImageBarrier( VkCommandBuffer cb, VkImage image, VkImageAspectFlags aspect, int baseLevel, int levels,
 				VkImageLayout from, VkImageLayout to, VkPipelineStageFlags srcStage, VkAccessFlags srcAccess,
 				VkPipelineStageFlags dstStage, VkAccessFlags dstAccess );
-void		VK_EnsureReadBuffer( VkDeviceSize size );
+qboolean	VK_EnsureReadBuffer( VkDeviceSize size );
+qboolean	VK_CreateMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage, qboolean readback,
+				VkBuffer *buffer, VkDeviceMemory *memory, byte **mapped, qboolean *coherent );
+void		VK_DestroyMappedBuffer( VkBuffer buffer, VkDeviceMemory memory, VkDeviceSize size );
 const char	*VK_DeviceVendor( void );
 
 //
@@ -386,7 +391,8 @@ void		VKGL_DestroySetPools( void );
 void		VKGL_FinalizePendingTextures( void );
 void		VKGL_FinalizeOtherPending( void );
 void		VKGL_NewCommandBuffer( void );
-VkPipeline	VKGL_GetPipeline( uint64_t key );
+void		VKGL_CopyDepthTests( void );
+void		VKGL_StampDepthTests( uint64_t value );
 
 //
 // vk_spirv.c

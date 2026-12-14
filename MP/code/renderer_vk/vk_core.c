@@ -362,11 +362,16 @@ MAPPED BUFFERS
 ==============================================================================
 */
 
-static qboolean VK_CreateMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage, qboolean readback,
+static void VK_TrimChunks( int idle );
+static void VK_SubmitInternal( qboolean frame, VkSemaphore wait, VkSemaphore signal, int presentCmd );
+
+static qboolean VK_TryMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage, qboolean readback,
 	VkBuffer *buffer, VkDeviceMemory *memory, byte **mapped, qboolean *coherent ) {
 	VkBufferCreateInfo binfo;
 	VkMemoryRequirements req;
 	VkMemoryAllocateInfo minfo;
+	VkBuffer b;
+	VkDeviceMemory m;
 	uint32_t type;
 	void *p;
 
@@ -375,10 +380,10 @@ static qboolean VK_CreateMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usa
 	binfo.size = size;
 	binfo.usage = usage;
 	binfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-	if ( qvkCreateBuffer( vk.device, &binfo, NULL, buffer ) != VK_SUCCESS ) {
+	if ( qvkCreateBuffer( vk.device, &binfo, NULL, &b ) != VK_SUCCESS ) {
 		return qfalse;
 	}
-	qvkGetBufferMemoryRequirements( vk.device, *buffer, &req );
+	qvkGetBufferMemoryRequirements( vk.device, b, &req );
 
 	if ( readback ) {
 		type = VK_FindMemoryType( req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 0 );
@@ -389,8 +394,7 @@ static qboolean VK_CreateMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usa
 		type = VK_FindMemoryType( req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0 );
 	}
 	if ( type == UINT32_MAX ) {
-		qvkDestroyBuffer( vk.device, *buffer, NULL );
-		*buffer = VK_NULL_HANDLE;
+		qvkDestroyBuffer( vk.device, b, NULL );
 		return qfalse;
 	}
 
@@ -398,26 +402,53 @@ static qboolean VK_CreateMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usa
 	minfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
 	minfo.allocationSize = req.size;
 	minfo.memoryTypeIndex = type;
-	if ( qvkAllocateMemory( vk.device, &minfo, NULL, memory ) != VK_SUCCESS ) {
-		qvkDestroyBuffer( vk.device, *buffer, NULL );
-		*buffer = VK_NULL_HANDLE;
+	if ( qvkAllocateMemory( vk.device, &minfo, NULL, &m ) != VK_SUCCESS ) {
+		qvkDestroyBuffer( vk.device, b, NULL );
 		return qfalse;
 	}
-	if ( qvkBindBufferMemory( vk.device, *buffer, *memory, 0 ) != VK_SUCCESS ||
-		qvkMapMemory( vk.device, *memory, 0, VK_WHOLE_SIZE, 0, &p ) != VK_SUCCESS ) {
+	if ( qvkBindBufferMemory( vk.device, b, m, 0 ) != VK_SUCCESS ||
+		qvkMapMemory( vk.device, m, 0, VK_WHOLE_SIZE, 0, &p ) != VK_SUCCESS ) {
 		// the 32-bit client can be short of address space for the map
-		qvkDestroyBuffer( vk.device, *buffer, NULL );
-		qvkFreeMemory( vk.device, *memory, NULL );
-		*buffer = VK_NULL_HANDLE;
-		*memory = VK_NULL_HANDLE;
+		qvkDestroyBuffer( vk.device, b, NULL );
+		qvkFreeMemory( vk.device, m, NULL );
 		return qfalse;
 	}
+	*buffer = b;
+	*memory = m;
 	*mapped = p;
 	vk.hostBytes += size;
 	if ( coherent ) {
 		*coherent = ( vk.memProps.memoryTypes[type].propertyFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT ) != 0;
 	}
 	return qtrue;
+}
+
+// a buffer the CPU writes or reads; qfalse (BUFFER and MEMORY null) when
+// there's no room for one (the 32-bit client short of address space) after
+// the texture copies waiting for the card were sent (but the one being
+// uploaded's) and the staging and stream chunks the card is done with (but
+// the stream being filled) and the read buffer went back: so not between a
+// read's copy and its wait, nor from VK_SubmitInternal
+qboolean VK_CreateMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage, qboolean readback,
+	VkBuffer *buffer, VkDeviceMemory *memory, byte **mapped, qboolean *coherent ) {
+	*buffer = VK_NULL_HANDLE;
+	*memory = VK_NULL_HANDLE;
+	if ( VK_TryMappedBuffer( size, usage, readback, buffer, memory, mapped, coherent ) ) {
+		return qtrue;
+	}
+	// staging holding copies not yet sent goes back only once they are
+	VKGL_FinalizeOtherPending();
+	VK_SubmitInternal( qfalse, VK_NULL_HANDLE, VK_NULL_HANDLE, -1 );
+	VK_WaitSubmitted();
+	VK_TrimChunks( -1 );
+	return VK_TryMappedBuffer( size, usage, readback, buffer, memory, mapped, coherent );
+}
+
+// the GPU must be done with it
+void VK_DestroyMappedBuffer( VkBuffer buffer, VkDeviceMemory memory, VkDeviceSize size ) {
+	qvkDestroyBuffer( vk.device, buffer, NULL );
+	qvkFreeMemory( vk.device, memory, NULL );
+	vk.hostBytes -= size;
 }
 
 // takes C out of LIST and gives its memory back; the GPU must be done with it
@@ -449,8 +480,6 @@ static qboolean VK_ChunkFree( const vkChunk_t *c ) {
 	return !c->toStamp && !c->pendingRefs && c->busyUntil <= vk.completed;
 }
 
-static void VK_TrimChunks( int idle );
-
 // a mapped chunk of SIZE in LIST; NULL when there's no room for one
 static vkChunk_t *VK_TryNewChunk( vkChunk_t **list, VkDeviceSize size, VkBufferUsageFlags usage ) {
 	vkChunk_t *c = calloc( 1, sizeof( *c ) );
@@ -459,14 +488,8 @@ static vkChunk_t *VK_TryNewChunk( vkChunk_t **list, VkDeviceSize size, VkBufferU
 		ri.Error( ERR_FATAL, "Vulkan: out of memory for a buffer" );
 	}
 	if ( !VK_CreateMappedBuffer( size, usage, qfalse, &c->buffer, &c->memory, &c->mapped, NULL ) ) {
-		// short of address space (the 32-bit client): every mapped buffer the
-		// card is done with goes back first (VK_SubmitInternal never comes here)
-		VK_WaitSubmitted();
-		VK_TrimChunks( -1 );
-		if ( !VK_CreateMappedBuffer( size, usage, qfalse, &c->buffer, &c->memory, &c->mapped, NULL ) ) {
-			free( c );
-			return NULL;
-		}
+		free( c );
+		return NULL;
 	}
 	c->size = size;
 	c->next = *list;
@@ -548,8 +571,6 @@ found:
 	return c->mapped + start;
 }
 
-static void VK_SubmitInternal( qboolean frame, qboolean finalize, VkSemaphore wait, VkSemaphore signal );
-
 static void VK_FreeStagingChunk( vkChunk_t *c ) {
 	if ( c == vk.staging ) {
 		vk.staging = NULL;
@@ -602,7 +623,7 @@ void *VK_StagingAlloc( VkDeviceSize size, vkChunk_t **chunk, VkDeviceSize *offse
 			VKGL_FinalizeOtherPending();
 			finalized = qtrue;
 		}
-		VK_SubmitInternal( qfalse, qfalse, VK_NULL_HANDLE, VK_NULL_HANDLE );
+		VK_SubmitInternal( qfalse, VK_NULL_HANDLE, VK_NULL_HANDLE, -1 );
 		for ( c = vk.stagingChunks; c; c = c->next ) {
 			if ( !c->toStamp && !c->pendingRefs && c->busyUntil > vk.completed && ( !oldest || c->busyUntil < oldest ) ) {
 				oldest = c->busyUntil;
@@ -635,23 +656,41 @@ found:
 	return c->mapped + start;
 }
 
-void VK_EnsureReadBuffer( VkDeviceSize size ) {
-	if ( vk.readBuffer && vk.readSize >= size ) {
-		return;
-	}
+// the last read waited for the GPU
+static void VK_FreeReadBuffer( void ) {
 	if ( vk.readBuffer ) {
-		// the last read waited for the GPU
-		qvkDestroyBuffer( vk.device, vk.readBuffer, NULL );
-		qvkFreeMemory( vk.device, vk.readMemory, NULL );
+		VK_DestroyMappedBuffer( vk.readBuffer, vk.readMemory, vk.readSize );
 		vk.readBuffer = VK_NULL_HANDLE;
-		vk.hostBytes -= vk.readSize;
+		vk.readMemory = VK_NULL_HANDLE;
+		vk.readSize = 0;
+	}
+}
+
+// qfalse when there's no room for it (a screenshot at a big size in the 32-bit client)
+qboolean VK_EnsureReadBuffer( VkDeviceSize size ) {
+	vk.readLastFrame = vk.frameCount;
+	if ( vk.readBuffer && vk.readSize >= size ) {
+		return qtrue;
 	}
 	size = ( size + 0xFFFF ) & ~(VkDeviceSize)0xFFFF;
+	// no room for this size lately: not tried again for 100 frames (cl_avi
+	// reads every frame), and the buffer there is kept for smaller reads
+	if ( vk.frameCount - vk.readRetry < 0 && size >= vk.readNoRoomSize ) {
+		return qfalse;
+	}
+	VK_FreeReadBuffer();
 	if ( !VK_CreateMappedBuffer( size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, qtrue,
 		&vk.readBuffer, &vk.readMemory, &vk.readMapped, &vk.readCoherent ) ) {
-		ri.Error( ERR_FATAL, "Vulkan: couldn't make a read-back buffer of %u KB", (unsigned)( size / 1024 ) );
+		vk.readRetry = vk.frameCount + 100;
+		// said once for a size
+		if ( vk.readNoRoomSize != size ) {
+			vk.readNoRoomSize = size;
+			ri.Printf( PRINT_WARNING, "Vulkan: no room for a read-back buffer of %u KB\n", (unsigned)( size / 1024 ) );
+		}
+		return qfalse;
 	}
 	vk.readSize = size;
+	return qtrue;
 }
 
 /*
@@ -789,6 +828,8 @@ void VK_BeginRenderPass( void ) {
 	if ( vk.inRenderPass ) {
 		return;
 	}
+	// depth tests queued since the last draw read the depth as it is now
+	VKGL_CopyDepthTests();
 	cb = VK_Cmd();
 	Com_Memset( &info, 0, sizeof( info ) );
 	info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
@@ -853,11 +894,15 @@ static void VK_CollectRetired( qboolean all ) {
 	vk.numRetired = j;
 }
 
-// send what's recorded: the texture copies, and with frame the frame's
-// commands too (ending its render pass); the next draw begins new ones
-static void VK_SubmitInternal( qboolean frame, qboolean finalize, VkSemaphore wait, VkSemaphore signal ) {
-	VkCommandBuffer cbs[2];
-	int indexes[2];
+// send what's recorded: the texture copies, and with FRAME every texture's
+// waiting copies and the frame's commands too (ending its render pass); the
+// next draw begins new ones.
+// PRESENTCMD (a recorded and ended command buffer, or -1) goes last; all of
+// the submit waits for WAIT (the window image), so VK_EndFrame sends the rest
+// first and only the present copy waits
+static void VK_SubmitInternal( qboolean frame, VkSemaphore wait, VkSemaphore signal, int presentCmd ) {
+	VkCommandBuffer cbs[3];
+	int indexes[3];
 	uint32_t numCbs = 0;
 	VkSubmitInfo info;
 	VkTimelineSemaphoreSubmitInfo tinfo;
@@ -865,10 +910,11 @@ static void VK_SubmitInternal( qboolean frame, qboolean finalize, VkSemaphore wa
 	uint64_t signalValues[2], waitValue = 0, value;
 	VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
 	vkChunk_t *c;
+	qboolean frameCmd = qfalse;
 	int i;
 
 	// every texture with data waiting gets its copies now
-	if ( finalize ) {
+	if ( frame ) {
 		VKGL_FinalizePendingTextures();
 	}
 
@@ -879,11 +925,17 @@ static void VK_SubmitInternal( qboolean frame, qboolean finalize, VkSemaphore wa
 		vk.uploadCmd = VK_NULL_HANDLE;
 	}
 	if ( frame && vk.cmd ) {
+		VKGL_CopyDepthTests();
 		VK_EndRenderPass();
 		VK_Check( qvkEndCommandBuffer( vk.cmd ), "vkEndCommandBuffer" );
+		frameCmd = qtrue;
 		indexes[numCbs] = vk.cmdIndex;
 		cbs[numCbs++] = vk.cmd;
 		vk.cmd = VK_NULL_HANDLE;
+	}
+	if ( presentCmd >= 0 ) {
+		indexes[numCbs] = presentCmd;
+		cbs[numCbs++] = vk.cmdBufs[presentCmd].cb;
 	}
 	if ( !numCbs && !wait && !signal ) {
 		return;
@@ -902,6 +954,9 @@ static void VK_SubmitInternal( qboolean frame, qboolean finalize, VkSemaphore wa
 	tinfo.signalSemaphoreValueCount = signal ? 2 : 1;
 	tinfo.pSignalSemaphoreValues = signalValues;
 
+	// WAIT: the window image's acquire, for the present copy alone (VK_EndFrame
+	// sends the frame before it); the signals come after everything before
+	// them on the queue
 	Com_Memset( &info, 0, sizeof( info ) );
 	info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 	info.pNext = &tinfo;
@@ -918,6 +973,9 @@ static void VK_SubmitInternal( qboolean frame, qboolean finalize, VkSemaphore wa
 
 	for ( i = 0; i < (int)numCbs; i++ ) {
 		vk.cmdBufs[indexes[i]].busyUntil = value;
+	}
+	if ( frameCmd ) {
+		VKGL_StampDepthTests( value );
 	}
 	for ( c = vk.stagingChunks; c; c = c->next ) {
 		if ( c->toStamp ) {
@@ -940,14 +998,10 @@ static void VK_SubmitInternal( qboolean frame, qboolean finalize, VkSemaphore wa
 	}
 }
 
-void VK_Submit( qboolean frame ) {
-	VK_SubmitInternal( frame, qtrue, VK_NULL_HANDLE, VK_NULL_HANDLE );
-}
-
 // for glReadPixels: everything recorded is done when this returns
 void VK_SubmitAndWait( void ) {
 	vk.frameSplit |= vk.frameTimed;
-	VK_SubmitInternal( qtrue, qtrue, VK_NULL_HANDLE, VK_NULL_HANDLE );
+	VK_SubmitInternal( qtrue, VK_NULL_HANDLE, VK_NULL_HANDLE, -1 );
 	VK_WaitValue( vk.submitted );
 }
 
@@ -2033,10 +2087,7 @@ void VK_Shutdown( void ) {
 
 		VK_DestroyChunks( &vk.streamChunks );
 		VK_DestroyChunks( &vk.stagingChunks );
-		if ( vk.readBuffer ) {
-			qvkDestroyBuffer( vk.device, vk.readBuffer, NULL );
-			qvkFreeMemory( vk.device, vk.readMemory, NULL );
-		}
+		VK_FreeReadBuffer();
 		if ( vk.zeroBuffer ) {
 			qvkDestroyBuffer( vk.device, vk.zeroBuffer, NULL );
 		}
@@ -2140,6 +2191,11 @@ static void VK_TrimChunks( int idle ) {
 			VK_DestroyChunk( &vk.streamChunks, c );
 		}
 	}
+	// a screenshot's: kept while reads come each frame (cl_avi); a read
+	// waits for the card, so it is idle here
+	if ( vk.readBuffer && vk.frameCount - vk.readLastFrame > idle ) {
+		VK_FreeReadBuffer();
+	}
 }
 
 // r_vkStats: the frame's last timestamp, if it has a first and is in one piece
@@ -2173,6 +2229,17 @@ void VK_EndFrame( void ) {
 		VK_CreateSwapchain();
 	}
 
+	cb = VK_Cmd();
+	VK_EndRenderPass();
+	// the corona depth copies now, inside the frame's time (the submit would
+	// record them after its end)
+	VKGL_CopyDepthTests();
+	// r_vkStats: the frame's time ends before the copy that waits for the window
+	VK_EndFrameTimestamp( cb, slot );
+	// the frame goes to the card before the wait for a window image (FIFO:
+	// up to a refresh), so the card draws it meanwhile, as with OpenGL
+	VK_SubmitInternal( qtrue, VK_NULL_HANDLE, VK_NULL_HANDLE, -1 );
+
 	start = SDL_GetPerformanceCounter();
 	if ( vk.swapchain && !vk.swapchainStale ) {
 		res = qvkAcquireNextImageKHR( vk.device, vk.swapchain, UINT64_MAX, acquire, VK_NULL_HANDLE, &imageIndex );
@@ -2189,12 +2256,12 @@ void VK_EndFrame( void ) {
 	}
 	vk.stats.presentMsec += VK_Msec( start );
 
-	cb = VK_Cmd();
-	VK_EndRenderPass();
-
 	if ( present ) {
 		VkImageBlit blit;
 		VkImage image = vk.swapchainImages[imageIndex];
+		int presentCmd = VK_GetCmdBuf();
+
+		cb = vk.cmdBufs[presentCmd].cb;
 
 		VK_ImageBarrier( cb, vk.colorImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
 			VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -2224,8 +2291,8 @@ void VK_EndFrame( void ) {
 			VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
 			VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT );
 
-		VK_EndFrameTimestamp( cb, slot );
-		VK_SubmitInternal( qtrue, qtrue, acquire, vk.presentSemaphores[imageIndex] );
+		VK_Check( qvkEndCommandBuffer( cb ), "vkEndCommandBuffer (present)" );
+		VK_SubmitInternal( qfalse, acquire, vk.presentSemaphores[imageIndex], presentCmd );
 
 		{
 			VkPresentInfoKHR pinfo;
@@ -2245,9 +2312,6 @@ void VK_EndFrame( void ) {
 				VK_Check( res, "vkQueuePresentKHR" );
 			}
 		}
-	} else {
-		VK_EndFrameTimestamp( cb, slot );
-		VK_SubmitInternal( qtrue, qtrue, VK_NULL_HANDLE, VK_NULL_HANDLE );
 	}
 
 	// no more than VK_FRAMES_IN_FLIGHT frames ahead of the GPU

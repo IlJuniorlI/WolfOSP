@@ -340,15 +340,45 @@ RB_TestFlare
 ==================
 */
 void RB_TestFlare( flare_t *f ) {
-#ifndef USE_OPENGLES
+#if !defined( USE_OPENGLES ) && !defined( USE_VULKAN )
 	float			depth;
 #endif
 	qboolean		visible;
 	float			fade;
+#ifndef USE_VULKAN
 	float			screenZ;
+#endif
 
 	backEnd.pc.c_flareTests++;
 
+#ifdef USE_VULKAN
+	// the Vulkan renderer doesn't wait for the card here: the answer is from a
+	// test made a frame or two ago, so it compares in depth buffer units with
+	// that frame's numbers. A flare is the same one from frame to frame by its
+	// id, scene and view (RB_AddFlare), so its answer is kept by those, its
+	// tag, not by its flare_t, which is reused. Every flare is tested, also one
+	// hidden or too near to test, so an answer is always on its way; no answer
+	// leaves it as it was (a new flare hidden)
+	{
+		const float *p = backEnd.viewParms.projectionMatrix;
+		float dist = -f->eyeZ - 24;		// a surface nearer than this hides the flare
+		float threshold = 0.0f;			// nothing is nearer
+		unsigned tag = ( (unsigned)f->id << 8 ) | ( ( (unsigned)f->frameSceneNum & 127u ) << 1 ) | (unsigned)f->inPortal;
+		int answer;
+
+		if ( dist > 0 ) {
+			threshold = 0.5f * ( p[10] * -dist + p[14] ) / ( p[11] * -dist ) + 0.5f;
+		}
+		answer = VKGL_DepthTest( tag, f->windowX, f->windowY, threshold );
+		if ( !f->cgvisible ) {
+			visible = qfalse;
+		} else if ( answer < 0 ) {
+			visible = f->visible;
+		} else {
+			visible = answer == 0;
+		}
+	}
+#else
 	// doing a readpixels is as good as doing a glFinish(), so
 	// don't bother with another sync
 	glState.finishCalled = qfalse;
@@ -367,6 +397,7 @@ void RB_TestFlare( flare_t *f ) {
 
 	if ( -f->eyeZ - -screenZ  > 24 )
 		visible = qfalse;
+#endif
 
 	if ( visible ) {
 		if ( !f->visible ) {

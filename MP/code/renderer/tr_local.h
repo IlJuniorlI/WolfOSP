@@ -1982,6 +1982,9 @@ void R_Hunk_End( void );
 #ifdef USE_VULKAN
 // the Vulkan renderer (renderer_vk/) as the renderer's own files call it
 qboolean VK_Probe( char *reason, int reasonSize );		// GetRefAPI: can a device run it?
+
+// corona depth tests (RB_TestFlare)
+int VKGL_DepthTest( unsigned tag, int x, int y, float threshold );
 #endif
 
 #endif //TR_LOCAL_H (THIS MUST BE LAST!!)

@@ -42,6 +42,9 @@ If you have questions concerning this license or the applicable additional terms
 #define VKGL_MAX_SAMPLERS	( 6 * 2 * 2 * 2 * 16 )	// every VKGL_SamplerKey: min, mag, wrap s and t, anisotropy
 #define VKGL_PIPELINE_SLOTS	1024		// hash slots at first; doubled when 3/4 full
 #define VKGL_SET_POOL_SIZE	1024
+#define VKGL_DEPTH_RING		1024		// depth tests in flight, a power of two
+#define VKGL_ANSWER_BITS	12			// 4096 slots for corona depth answers
+#define VKGL_ANSWER_PROBES	16			// the slots an answer can be in, from its tag's hash
 
 typedef enum {
 	VKGL_SWIZZLE_RGBA,
@@ -168,6 +171,23 @@ typedef struct {
 	int				packAlignment, unpackAlignment;
 } vkglState_t;
 
+// a depth test waiting for the card
+typedef struct {
+	unsigned		tag;
+	int64_t			frame;
+	int				x, y;			// in the image, rows from the top
+	float			threshold;
+	uint64_t		value;			// the submit it went with, 0 before that
+} vkglDepthTest_t;
+
+// the last answer for a tag
+typedef struct {
+	qboolean		known;
+	unsigned		tag;
+	int64_t			frame;
+	int				nearer;			// 1 if the depth there was nearer than the threshold
+} vkglDepthAnswer_t;
+
 static struct {
 	vkglState_t		s;
 
@@ -228,6 +248,17 @@ static struct {
 	vkChunk_t		*uboChunk;
 	uint32_t		uboOffset;
 
+	// depth tests without waiting (coronas): a ring, oldest first;
+	// copied <= head, stamped <= copied, tail <= stamped
+	VkBuffer		depthBuffer;	// a texel for each ring entry
+	VkDeviceMemory	depthMemory;
+	byte			*depthMapped;
+	qboolean		depthCoherent;
+	vkglDepthTest_t	depthTests[VKGL_DEPTH_RING];
+	unsigned		depthHead, depthCopied, depthStamped, depthTail;
+	vkglDepthAnswer_t depthAnswers[1 << VKGL_ANSWER_BITS];
+	int64_t			depthCollected;	// vk.frameCount + 1 at the last collect
+	int64_t			depthRetry;		// no room for the ring: vk.frameCount to try again
 
 	char			extensions[512];
 	char			renderer[256];
@@ -957,19 +988,6 @@ static vkglSwizzle_t VKGL_SwizzleFor( GLint internalFormat ) {
 			return VKGL_SWIZZLE_RGB;
 		default:
 			return VKGL_SWIZZLE_RGBA;
-	}
-}
-
-static int VKGL_FormatBytes( GLenum format ) {
-	switch ( format ) {
-		case GL_RGBA:
-		case GL_BGRA_EXT:			return 4;
-		case GL_RGB:
-		case GL_BGR_EXT:			return 3;
-		case GL_LUMINANCE_ALPHA:	return 2;
-		case GL_LUMINANCE:
-		case GL_ALPHA:				return 1;
-		default:					return 0;
 	}
 }
 
@@ -1792,7 +1810,7 @@ static vkglPipeline_t *VKGL_PipelineSlot( vkglPipeline_t *table, int max, uint64
 	}
 }
 
-VkPipeline VKGL_GetPipeline( uint64_t key ) {
+static VkPipeline VKGL_GetPipeline( uint64_t key ) {
 	vkglPipeline_t *p;
 	int i;
 
@@ -2712,8 +2730,9 @@ void APIENTRY vkgl_Clear( GLbitfield mask ) {
 	qvkCmdClearAttachments( vk.cmd, n, att, 1, &rect );
 }
 
-// copies a box of the render target to the read-back buffer, rows top down, and waits
-static void VKGL_ReadImage( VkImage image, VkImageAspectFlags aspect, int x, int y, int w, int h, int texel ) {
+// copies a box of the render target to the read-back buffer, rows top down, and waits;
+// qfalse when there's no room for the buffer
+static qboolean VKGL_ReadImage( VkImage image, VkImageAspectFlags aspect, int x, int y, int w, int h, int texel ) {
 	VkCommandBuffer cb;
 	VkBufferImageCopy copy;
 	VkBufferMemoryBarrier b;
@@ -2736,7 +2755,9 @@ static void VKGL_ReadImage( VkImage image, VkImageAspectFlags aspect, int x, int
 		access = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | written;
 	}
 
-	VK_EnsureReadBuffer( (VkDeviceSize)w * h * texel );
+	if ( !VK_EnsureReadBuffer( (VkDeviceSize)w * h * texel ) ) {
+		return qfalse;
+	}
 	vk.stats.reads++;
 	cb = VK_Cmd();
 	VK_EndRenderPass();
@@ -2774,6 +2795,121 @@ static void VKGL_ReadImage( VkImage image, VkImageAspectFlags aspect, int x, int
 		range.size = VK_WHOLE_SIZE;
 		qvkInvalidateMappedMemoryRanges( vk.device, 1, &range );
 	}
+	return qtrue;
+}
+
+void APIENTRY vkgl_ReadPixels( GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, GLvoid *pixels ) {
+	int bpp, rowBytes, stride, r, i;
+	byte *out = pixels;
+
+	if ( !vk.initialized || w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > vk.width || y + h > vk.height ) {
+		return;
+	}
+
+	// what the renderer reads: RGB (screenshots, cl_avi) and
+	// r_measureOverdraw's stencil (its RGBA reads are OpenGL ES's, a build
+	// without this renderer); depth goes through VKGL_DepthTest
+	bpp = format == GL_STENCIL_INDEX ? 1 : format == GL_RGB ? 3 : 0;
+	if ( !bpp || type != GL_UNSIGNED_BYTE ) {
+		VKGL_WarnOnce( 6, "glReadPixels: a format or type that isn't there" );
+		return;
+	}
+	rowBytes = w * bpp;
+	stride = ( rowBytes + S.packAlignment - 1 ) & ~( S.packAlignment - 1 );
+	if ( format == GL_STENCIL_INDEX ? !VKGL_ReadImage( vk.depthImage, VK_IMAGE_ASPECT_STENCIL_BIT, x, vk.height - y - h, w, h, 1 ) :
+		!VKGL_ReadImage( vk.colorImage, VK_IMAGE_ASPECT_COLOR_BIT, x, vk.height - y - h, w, h, 4 ) ) {
+		// black, not what the memory held
+		Com_Memset( out, 0, (size_t)( h - 1 ) * stride + rowBytes );
+		return;
+	}
+
+	for ( r = 0; r < h; r++ ) {
+		// OpenGL's first row is the bottom one
+		const byte *src = vk.readMapped + (size_t)( h - 1 - r ) * w * ( format == GL_STENCIL_INDEX ? 1 : 4 );
+		byte *dst = out + (size_t)r * stride;
+
+		if ( format == GL_STENCIL_INDEX ) {
+			Com_Memcpy( dst, src, rowBytes );
+			continue;
+		}
+		for ( i = 0; i < w; i++ ) {
+			dst[i * 3 + 0] = src[i * 4 + 0];
+			dst[i * 3 + 1] = src[i * 4 + 1];
+			dst[i * 3 + 2] = src[i * 4 + 2];
+		}
+	}
+}
+
+/*
+==============================================================================
+
+DEPTH TESTS WITHOUT WAITING
+
+Coronas ask once a frame whether something is in front of each flare. With
+glReadPixels the CPU waits for the card every time; here the depth under the
+flare is copied into a ring when the view is drawn, and the answer is taken
+once the card has finished that frame, VK_FRAMES_IN_FLIGHT frames later at most.
+
+==============================================================================
+*/
+
+// records the copies of the tests queued since the last call; called before
+// anything else is drawn and before the frame's commands are sent
+void VKGL_CopyDepthTests( void ) {
+	VkBufferImageCopy copies[64];
+	VkBufferMemoryBarrier b;
+	VkCommandBuffer cb;
+	const VkImageAspectFlags aspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
+	const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+	const VkAccessFlags access = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+	int n;
+
+	if ( vkgl.depthCopied == vkgl.depthHead ) {
+		return;
+	}
+
+	cb = VK_Cmd();
+	VK_EndRenderPass();
+	VK_ImageBarrier( cb, vk.depthImage, aspect, 0, 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+		VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, stage, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+		VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT );
+
+	while ( vkgl.depthCopied != vkgl.depthHead ) {
+		for ( n = 0; n < ARRAY_LEN( copies ) && vkgl.depthCopied != vkgl.depthHead; n++, vkgl.depthCopied++ ) {
+			unsigned index = vkgl.depthCopied & ( VKGL_DEPTH_RING - 1 );
+			const vkglDepthTest_t *t = &vkgl.depthTests[index];
+
+			Com_Memset( &copies[n], 0, sizeof( copies[n] ) );
+			copies[n].bufferOffset = (VkDeviceSize)index * 4;
+			copies[n].imageSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+			copies[n].imageSubresource.layerCount = 1;
+			copies[n].imageOffset.x = t->x;
+			copies[n].imageOffset.y = t->y;
+			copies[n].imageExtent.width = 1;
+			copies[n].imageExtent.height = 1;
+			copies[n].imageExtent.depth = 1;
+		}
+		qvkCmdCopyImageToBuffer( cb, vk.depthImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, vkgl.depthBuffer, n, copies );
+	}
+
+	VK_ImageBarrier( cb, vk.depthImage, aspect, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+		VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, stage, access );
+	Com_Memset( &b, 0, sizeof( b ) );
+	b.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+	b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	b.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+	b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	b.buffer = vkgl.depthBuffer;
+	b.size = VK_WHOLE_SIZE;
+	qvkCmdPipelineBarrier( cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, NULL, 1, &b, 0, NULL );
+}
+
+// the frame's commands went with submit VALUE: the copies recorded so far are in it
+void VKGL_StampDepthTests( uint64_t value ) {
+	for ( ; vkgl.depthStamped != vkgl.depthCopied; vkgl.depthStamped++ ) {
+		vkgl.depthTests[vkgl.depthStamped & ( VKGL_DEPTH_RING - 1 )].value = value;
+	}
 }
 
 static float VKGL_DepthValue( const byte *texel ) {
@@ -2788,70 +2924,123 @@ static float VKGL_DepthValue( const byte *texel ) {
 	return ( v & 0xFFFFFF ) / 16777215.0f;
 }
 
-void APIENTRY vkgl_ReadPixels( GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, GLvoid *pixels ) {
-	int bpp, rowBytes, stride, r, i;
-	byte *out = pixels;
+// an answer recent enough to use: tests are answered within two frames (one more as a margin)
+static qboolean VKGL_AnswerFresh( const vkglDepthAnswer_t *a ) {
+	return a->known && vk.frameCount - a->frame <= VK_FRAMES_IN_FLIGHT + 1;
+}
 
-	if ( !vk.initialized || w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > vk.width || y + h > vk.height ) {
+// TAG's answer slot, among a few from its hash; with ADD, when it has none,
+// one free or too old to use (NULL when all are taken: that answer is lost)
+static vkglDepthAnswer_t *VKGL_DepthAnswer( unsigned tag, qboolean add ) {
+	unsigned h = ( tag * 2654435761u ) >> ( 32 - VKGL_ANSWER_BITS ), i;
+	vkglDepthAnswer_t *spare = NULL;
+
+	for ( i = 0; i < VKGL_ANSWER_PROBES; i++ ) {
+		vkglDepthAnswer_t *a = &vkgl.depthAnswers[( h + i ) & ( ( 1 << VKGL_ANSWER_BITS ) - 1 )];
+		if ( a->known && a->tag == tag ) {
+			return a;
+		}
+		if ( !spare && !VKGL_AnswerFresh( a ) ) {
+			spare = a;
+		}
+	}
+	return add ? spare : NULL;
+}
+
+// takes the answers of the tests the card has finished, once a frame
+static void VKGL_CollectDepthTests( void ) {
+	qboolean invalidated = qfalse;
+
+	if ( vkgl.depthCollected == vk.frameCount + 1 ) {
 		return;
 	}
+	vkgl.depthCollected = vk.frameCount + 1;
+	VK_UpdateCompleted();
+	while ( vkgl.depthTail != vkgl.depthStamped ) {
+		unsigned index = vkgl.depthTail & ( VKGL_DEPTH_RING - 1 );
+		const vkglDepthTest_t *t = &vkgl.depthTests[index];
+		vkglDepthAnswer_t *a;
 
-	if ( format == GL_DEPTH_COMPONENT ) {
-		if ( type != GL_FLOAT ) {
-			VKGL_WarnOnce( 6, "glReadPixels: a format or type that isn't there" );
-			return;
+		if ( t->value > vk.completed ) {
+			break;
 		}
-		// only the box asked for: a copy of the whole depth buffer takes
-		// the NVIDIA driver about 150 ms at 2560x1440 (coronas read 1x1)
-		VKGL_ReadImage( vk.depthImage, VK_IMAGE_ASPECT_DEPTH_BIT, x, vk.height - y - h, w, h, 4 );
-		stride = ( w * 4 + S.packAlignment - 1 ) & ~( S.packAlignment - 1 );
-		for ( r = 0; r < h; r++ ) {
-			// OpenGL's rows go up from the bottom, the copy's down from the top
-			const byte *src = vk.readMapped + (size_t)( h - 1 - r ) * w * 4;
-			float *d = (float *)( out + (size_t)r * stride );
-			for ( i = 0; i < w; i++ ) {
-				d[i] = VKGL_DepthValue( src + i * 4 );
+		if ( !invalidated && !vkgl.depthCoherent ) {
+			VkMappedMemoryRange range;
+
+			Com_Memset( &range, 0, sizeof( range ) );
+			range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+			range.memory = vkgl.depthMemory;
+			range.size = VK_WHOLE_SIZE;
+			qvkInvalidateMappedMemoryRanges( vk.device, 1, &range );
+			invalidated = qtrue;
+		}
+		a = VKGL_DepthAnswer( t->tag, qtrue );
+		if ( a ) {
+			a->known = qtrue;
+			a->tag = t->tag;
+			a->frame = t->frame;
+			a->nearer = VKGL_DepthValue( vkgl.depthMapped + index * 4 ) < t->threshold;
+		}
+		vkgl.depthTail++;
+	}
+}
+
+/*
+VKGL_DepthTest
+
+Queues a test of the depth at window point X, Y (OpenGL's, from the bottom)
+against THRESHOLD, as it is when the view is drawn. Returns the answer of the
+last finished test with the same TAG: 1 if the depth there was nearer than its
+threshold, 0 if not, -1 if there is none from the last few frames.
+*/
+int VKGL_DepthTest( unsigned tag, int x, int y, float threshold ) {
+	const vkglDepthAnswer_t *a;
+	vkglDepthTest_t *t;
+	int answer = -1;
+
+	if ( !vk.initialized ) {
+		return -1;
+	}
+
+	VKGL_CollectDepthTests();
+	a = VKGL_DepthAnswer( tag, qfalse );
+	if ( a && VKGL_AnswerFresh( a ) ) {
+		answer = a->nearer;
+	}
+
+	if ( x < 0 || y < 0 || x >= vk.width || y >= vk.height || vkgl.depthHead - vkgl.depthTail >= VKGL_DEPTH_RING ) {
+		return answer;
+	}
+	if ( !vkgl.depthBuffer ) {
+		if ( vk.frameCount - vkgl.depthRetry < 0 || !VK_CreateMappedBuffer( VKGL_DEPTH_RING * 4,
+			VK_BUFFER_USAGE_TRANSFER_DST_BIT, qtrue, &vkgl.depthBuffer, &vkgl.depthMemory, &vkgl.depthMapped,
+			&vkgl.depthCoherent ) ) {
+			// the address space may be back later (staging goes after 100 idle frames)
+			if ( vk.frameCount - vkgl.depthRetry >= 0 ) {
+				vkgl.depthRetry = vk.frameCount + 100;
 			}
-		}
-		return;
-	}
-
-	if ( format == GL_STENCIL_INDEX ) {
-		bpp = 1;
-		VKGL_ReadImage( vk.depthImage, VK_IMAGE_ASPECT_STENCIL_BIT, x, vk.height - y - h, w, h, 1 );
-	} else {
-		bpp = VKGL_FormatBytes( format );
-		if ( !bpp || type != GL_UNSIGNED_BYTE ) {
-			VKGL_WarnOnce( 6, "glReadPixels: a format or type that isn't there" );
-			return;
-		}
-		VKGL_ReadImage( vk.colorImage, VK_IMAGE_ASPECT_COLOR_BIT, x, vk.height - y - h, w, h, 4 );
-	}
-
-	rowBytes = w * bpp;
-	stride = ( rowBytes + S.packAlignment - 1 ) & ~( S.packAlignment - 1 );
-	for ( r = 0; r < h; r++ ) {
-		// OpenGL's first row is the bottom one
-		const byte *src = vk.readMapped + (size_t)( h - 1 - r ) * w * ( format == GL_STENCIL_INDEX ? 1 : 4 );
-		byte *dst = out + (size_t)r * stride;
-
-		if ( format == GL_STENCIL_INDEX || format == GL_RGBA ) {
-			Com_Memcpy( dst, src, rowBytes );
-			continue;
-		}
-		for ( i = 0; i < w; i++ ) {
-			const byte *s = src + i * 4;
-			byte *d = dst + i * bpp;
-			switch ( format ) {
-				case GL_RGB:		d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; break;
-				case GL_BGR_EXT:	d[0] = s[2]; d[1] = s[1]; d[2] = s[0]; break;
-				case GL_BGRA_EXT:	d[0] = s[2]; d[1] = s[1]; d[2] = s[0]; d[3] = s[3]; break;
-				case GL_LUMINANCE_ALPHA: d[0] = s[0]; d[1] = s[3]; break;
-				case GL_ALPHA:		d[0] = s[3]; break;
-				default:			d[0] = s[0]; break;
+			// (not a developer's message: the coronas aren't shown)
+			if ( !vkgl.warned[7] ) {
+				vkgl.warned[7] = qtrue;
+				ri.Printf( PRINT_WARNING, "Vulkan: no room for the corona depth tests; coronas are hidden until there is\n" );
 			}
+			return answer;
 		}
 	}
+
+	t = &vkgl.depthTests[vkgl.depthHead & ( VKGL_DEPTH_RING - 1 )];
+	t->tag = tag;
+	t->frame = vk.frameCount;
+	t->x = x;
+	t->y = vk.height - 1 - y;
+	t->threshold = threshold;
+	t->value = 0;
+	vkgl.depthHead++;
+
+	// the copy goes in before the next draw, which could change the depth
+	VK_Cmd();
+	VK_EndRenderPass();
+	return answer;
 }
 
 /*
@@ -2969,8 +3158,9 @@ void VKGL_Shutdown( void ) {
 	for ( i = 0; i < vkgl.numSamplers; i++ ) {
 		qvkDestroySampler( vk.device, vkgl.samplers[i].sampler, NULL );
 	}
-	// the retired sets go back with VK_CollectRetired before the pools go
-	vk.completed = vk.submitted;
+	if ( vkgl.depthBuffer ) {
+		VK_DestroyMappedBuffer( vkgl.depthBuffer, vkgl.depthMemory, VKGL_DEPTH_RING * 4 );
+	}
 
 	free( vkgl.immPos );
 	free( vkgl.immColor );
