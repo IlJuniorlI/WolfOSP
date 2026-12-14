@@ -466,7 +466,7 @@ void CL_ParseSnapshot( msg_t *msg ) {
 int cl_connectedToPureServer;
 int cl_connectedToCheatServer;
 
-static void CL_SetSystemInfoCvars( const char *systemInfo );
+static void CL_SetSystemInfoCvars( const char *systemInfo, qboolean gamestate );
 
 /*
 ==================
@@ -475,9 +475,10 @@ CL_SystemInfoChanged
 The systeminfo configstring has been changed, so parse
 new information out of it.  This will happen at every
 gamestate, and possibly during gameplay.
+WolfOSP: gamestate says which
 ==================
 */
-void CL_SystemInfoChanged( void ) {
+void CL_SystemInfoChanged( qboolean gamestate ) {
 	char	*systemInfo;
 	const char	*s, *t;
 
@@ -518,7 +519,7 @@ void CL_SystemInfoChanged( void ) {
 	t = Info_ValueForKey( systemInfo, "sv_referencedPakNames" );
 	FS_PureServerSetReferencedPaks( s, t );
 
-	CL_SetSystemInfoCvars( systemInfo );
+	CL_SetSystemInfoCvars( systemInfo, gamestate );
 	cl_connectedToPureServer = Cvar_VariableValue( "sv_pure" );
 }
 
@@ -531,7 +532,7 @@ WolfOSP: on its own, so that the gamestate can set them again after the
 game restart of a client following a server into another game folder
 ==================
 */
-static void CL_SetSystemInfoCvars( const char *systemInfo ) {
+static void CL_SetSystemInfoCvars( const char *systemInfo, qboolean gamestate ) {
 	const char	*s;
 	char	key[BIG_INFO_KEY];
 	char	value[BIG_INFO_VALUE];
@@ -551,6 +552,15 @@ static void CL_SetSystemInfoCvars( const char *systemInfo ) {
 		// ehw!
 		if (!Q_stricmp(key, "fs_game"))
 		{
+			// WolfOSP: the game folder changes at a gamestate, where the
+			// client follows it and keeps the folder to go back to. A
+			// change during the game only set the cvar: the client stayed
+			// in its folder until it left, then went to the server's
+			// at its next restart, a folder the player never chose
+			if ( !gamestate ) {
+				continue;
+			}
+
 			if(FS_InvalidGameDir(value))
 			{
 				Com_Printf(S_COLOR_YELLOW "WARNING: Server sent invalid fs_game value %s\n", value);
@@ -583,7 +593,7 @@ static void CL_SetSystemInfoCvars( const char *systemInfo ) {
 		}
 	}
 	// if game folder should not be set and it is set at the client side
-	if ( !gameSet && *Cvar_VariableString("fs_game") ) {
+	if ( gamestate && !gameSet && *Cvar_VariableString("fs_game") ) {
 		Cvar_Set( "fs_game", "" );
 	}
 }
@@ -756,7 +766,7 @@ void CL_ParseGamestate( msg_t *msg ) {
 	CL_ParseServerInfo();
 
 	// parse serverId and other cvars
-	CL_SystemInfoChanged();
+	CL_SystemInfoChanged( qtrue );
 
 	// stop recording now so the demo won't have an unnecessary level load at the end.
 	if(cl_autoRecordDemo->integer && clc.demorecording)
@@ -788,7 +798,7 @@ void CL_ParseGamestate( msg_t *msg ) {
 		// with its own until the next map: a server forcing pmove_fixed 1
 		// had prediction errors all along
 		if ( !clc.demoplaying ) {
-			CL_SetSystemInfoCvars( cl.gameState.stringData + cl.gameState.stringOffsets[ CS_SYSTEMINFO ] );
+			CL_SetSystemInfoCvars( cl.gameState.stringData + cl.gameState.stringOffsets[ CS_SYSTEMINFO ], qtrue );
 		}
 
 		// restarting the game cleared cls, so cls.realtime counts from 0
