@@ -1399,6 +1399,12 @@ void CL_InitCGame( void ) {
 	}
 	clc.state = CA_LOADING;
 
+	// WolfOSP: and before CG_INIT loads the map, as the ui or cgame may
+	// have set one since the gamestate reset them (CL_SystemInfoChanged):
+	// a menu that sets r_fullbright, then vid_restart, would light the map
+	if ( !clc.demoplaying && !cl_connectedToCheatServer )
+		Cvar_SetCheatState();
+
 	// init for this gamestate
 	// use the lastExecutedServerCommand instead of the serverCommandSequence
 	// otherwise server commands sent just before a gamestate are dropped
