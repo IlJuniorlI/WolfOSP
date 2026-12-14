@@ -832,22 +832,21 @@ static void SV_BanNum_f( void ) {
 
 /*
 ==================
-SV_RehashBans_f
+SV_LoadBans
 
 Load saved bans from file.
+WolfOSP: also at the program's first map (SV_SpawnServer), not only by
+rehashbans: SV_Init's "rehashbans" ran before the first map, when
+rehashbans does nothing, so saved bans were never loaded, and the next
+banaddr wrote the file again with only its own ban
 ==================
 */
-static void SV_RehashBans_f(void)
+void SV_LoadBans(void)
 {
 	int index, filelen;
 	fileHandle_t readfrom;
 	char *textbuf, *curpos, *maskpos, *newlinepos, *endpos;
 	char filepath[MAX_QPATH];
-	
-	// make sure server is running
-	if ( !com_sv_running->integer ) {
-		return;
-	}
 	
 	serverBansCount = 0;
 	
@@ -915,6 +914,16 @@ static void SV_RehashBans_f(void)
 		
 		Z_Free(textbuf);
 	}
+}
+
+static void SV_RehashBans_f(void)
+{
+	// make sure server is running
+	if ( !com_sv_running->integer ) {
+		return;
+	}
+
+	SV_LoadBans();
 }
 
 /*

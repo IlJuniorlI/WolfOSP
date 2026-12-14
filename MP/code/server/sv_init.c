@@ -506,6 +506,7 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 	int i;
 	int checksum;
 	qboolean isBot;
+	static char bansGame[MAX_QPATH];	// the game folder the bans are from
 	char systemInfo[16384];
 	const char  *p;
 
@@ -592,6 +593,17 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 	sv.checksumFeed = ( ( (unsigned int)rand() << 16 ) ^ (unsigned int)rand() ) ^ Com_Milliseconds();
 
 	FS_Restart( sv.checksumFeed );
+
+	// WolfOSP: the saved bans, at the program's first map and when the game
+	// folder changed (SV_Init's rehashbans came before the first map: see
+	// SV_LoadBans): SV_WriteBans writes to the folder the server runs in, so
+	// another folder's list would go into its file. Not again after
+	// killserver in the same folder: the bans in memory stay, as before,
+	// also with no sv_banFile (rehashbans reads the file again)
+	if ( Q_stricmp( bansGame, FS_GetCurrentGameDir() ) ) {
+		Q_strncpyz( bansGame, FS_GetCurrentGameDir(), sizeof( bansGame ) );
+		SV_LoadBans();
+	}
 
 	// Load map config if present
 	Cbuf_ExecuteText(EXEC_NOW, va( "exec mapcfgs/%s.cfg\n", server ) );
@@ -1001,8 +1013,7 @@ void SV_Init( void ) {
 	}
 #endif
 
-	// Load saved bans
-	Cbuf_AddText("rehashbans\n");
+	// WolfOSP: saved bans are loaded at the first map (SV_SpawnServer)
 }
 
 
