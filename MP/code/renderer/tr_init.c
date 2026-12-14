@@ -1243,7 +1243,10 @@ void R_Register( void ) {
 	//
 	// temporary latched variables that can only change over a restart
 	//
-	r_fullbright = ri.Cvar_Get ("r_fullbright", "0", CVAR_LATCH ); // JPW NERVE removed per atvi request
+	// WolfOSP: a cheat, as in ioquake3. RtCW 1.41 had removed it ("per atvi
+	// request"); with CVAR_LATCH alone any player could light the whole map
+	// on any server with a vid_restart
+	r_fullbright = ri.Cvar_Get ("r_fullbright", "0", CVAR_LATCH | CVAR_CHEAT ); // JPW NERVE removed per atvi request
 	r_mapOverBrightBits = ri.Cvar_Get( "r_mapOverBrightBits", "2", CVAR_LATCH );
 	r_intensity = ri.Cvar_Get( "r_intensity", "1", CVAR_LATCH );
 	r_singleShader = ri.Cvar_Get( "r_singleShader", "0", CVAR_CHEAT | CVAR_LATCH );
