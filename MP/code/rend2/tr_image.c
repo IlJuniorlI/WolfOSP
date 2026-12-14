@@ -3112,9 +3112,6 @@ static void R_MakeNormalMapStock( byte *pic, byte *normalPic, int width, int hei
 
 // WolfOSP: R_MakeNormalMapFast's threads (see there)
 
-// see R_RunImageJobs
-#define NORMALMAP_MAX_JOBS IMAGE_MAX_JOBS
-#define NORMALMAP_JOB_PIXELS IMAGE_JOB_PIXELS
 
 #if defined( __GNUC__ ) && defined( __i386__ )
 // SSE2 for R_NormalMapPixels only, where the 32-bit build has x87 maths; the
@@ -3249,7 +3246,7 @@ NORMALMAP_SSE2 static int SDLCALL R_NormalMapPixels( void *data )
 R_MakeNormalMapFast
 
 WolfOSP: what R_MakeNormalMapStock does, split by rows over up to
-NORMALMAP_MAX_JOBS threads, with the floating-point maths in SSE2 rather
+IMAGE_MAX_JOBS threads (R_ImageJobs), with the floating-point maths in SSE2 rather
 than the x87 unit the 32-bit build (-march=i586) uses. rend2 took about
 26 ms for each 1024x1024 texture of the HD packs, some 22 s of a map's load;
 this takes about 6 ms. The normal map comes out the same but for a rare byte
@@ -3265,7 +3262,7 @@ for the heights: R_MakeNormalMapStock then does it.
 */
 static qboolean R_MakeNormalMapFast( byte *pic, byte *normalPic, int width, int height, qboolean clampToEdge )
 {
-	normalMapJob_t jobs[NORMALMAP_MAX_JOBS];
+	normalMapJob_t jobs[IMAGE_MAX_JOBS];
 	byte *heights;
 	int numJobs, max, i;
 
@@ -3278,12 +3275,7 @@ static qboolean R_MakeNormalMapFast( byte *pic, byte *normalPic, int width, int 
 		return qfalse;
 	}
 
-	// a job for each NORMALMAP_JOB_PIXELS, but no more than the CPUs, the
-	// rows or NORMALMAP_MAX_JOBS
-	numJobs = width * height / NORMALMAP_JOB_PIXELS;
-	numJobs = MIN( numJobs, SDL_GetCPUCount() );
-	numJobs = MIN( numJobs, height );
-	numJobs = CLAMP( numJobs, 1, NORMALMAP_MAX_JOBS );
+	numJobs = R_ImageJobs( width * height, height );
 	for ( i = 0; i < numJobs; i++ ) {
 		jobs[i].pic = pic;
 		jobs[i].heights = heights;
