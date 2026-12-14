@@ -1098,6 +1098,13 @@ intptr_t CL_UISystemCalls( intptr_t *args ) {
 		return 0;
 
 	case UI_R_REMAP_SHADER:
+		// WolfOSP: only with cheats. The ui's remapShader console command
+		// put any shader on any surface of the map: a see-through one on
+		// its walls, on any server.
+		if ( !Cvar_VariableIntegerValue( "sv_cheats" ) ) {
+			Com_Printf( S_COLOR_YELLOW "remapShader is cheat protected.\n" );
+			return 0;
+		}
 		re.RemapShader( VMA( 1 ), VMA( 2 ), VMA( 3 ) );
 		return 0;
 
