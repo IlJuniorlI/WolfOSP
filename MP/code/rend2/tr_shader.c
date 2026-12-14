@@ -3631,6 +3631,79 @@ static shader_t *FinishShader( void ) {
 
 /*
 ====================
+IndexShaderText
+
+WolfOSP: finds the labels of s_shaderText once, after ScanAndLoadShaderFiles,
+by the same walk FindShaderInShaderText made for every new shader name, and
+keeps the first place of each name, as that walk found it. The walk took
+about 0.75 s of every map load.
+
+The walk goes into each shader's body: the '{' is read before
+SkipBracedSection starts at depth 0, so it reads only the next token (a
+whole stage if that is a '{'; after an empty body's '}' it takes the
+next shader's name and '{' as well, and that shader isn't found there),
+and the rest of the body is read line by line, its first words taken as
+labels too. Keep it so: the stock common.shader and some maps' shader files
+have a body without its closing brace, and a walk that skipped whole
+bodies would lose every shader after it (7451 labels down to 223 with
+the stock and 23 custom maps). Of those maps' shader names, only two
+q3map_baseshader names (never asked for by a map) are found inside a
+body before their own shader.
+====================
+*/
+typedef struct shaderLabel_s {
+	char *name;
+	char *text;                     // just after the label, as the walk returned it
+	struct shaderLabel_s *next;
+} shaderLabel_t;
+
+static shaderLabel_t *shaderLabels[FILE_HASH_SIZE];
+
+static void IndexShaderText( void ) {
+	char *p = s_shaderText;
+	char *token;
+	shaderLabel_t *label;
+	long hash;
+
+	Com_Memset( shaderLabels, 0, sizeof( shaderLabels ) );
+	if ( !p ) {
+		return;
+	}
+
+	while ( 1 ) {
+		token = COM_ParseExt( &p, qtrue );
+		if ( token[0] == 0 ) {
+			break;
+		}
+
+		if ( token[0] == '{' ) {
+			// skip the definition
+			SkipBracedSection( &p, 0 );
+			continue;
+		}
+
+		hash = generateHashValue( token );
+		for ( label = shaderLabels[hash]; label; label = label->next ) {
+			if ( !Q_stricmp( label->name, token ) ) {
+				break;
+			}
+		}
+		if ( !label ) {
+			label = ri.Hunk_Alloc( sizeof( *label ) + strlen( token ) + 1, h_low );
+			label->name = (char *)( label + 1 );
+			strcpy( label->name, token );
+			label->text = p;
+			label->next = shaderLabels[hash];
+			shaderLabels[hash] = label;
+		}
+
+		// skip to end of line
+		SkipRestOfLine( &p );
+	}
+}
+
+/*
+====================
 FindShaderInShaderText
 
 Scans the combined text description of all the shader files for
@@ -3642,35 +3715,12 @@ If found, it will return a valid shader
 =====================
 */
 static char *FindShaderInShaderText( const char *shadername ) {
-	char *p = s_shaderText;
-	char *token;
+	shaderLabel_t *label;
 
-	if ( !p ) {
-		return NULL;
-	}
-
-	// look for label
-	// note that this could get confused if a shader name is used inside
-	// another shader definition
-	while ( 1 ) {
-		token = COM_ParseExt( &p, qtrue );
-		if ( token[0] == 0 ) {
-			break;
-		}
-
-		if ( token[0] == '{' )
-		{
-			// skip the definition
-			SkipBracedSection( &p, 0 );
-		}
-		else if ( !Q_stricmp( token, shadername ) )
-		{
-			return p;
-		}
-		else
-		{
-			// skip to end of line
-			SkipRestOfLine( &p );
+	// WolfOSP: from the labels IndexShaderText found
+	for ( label = shaderLabels[generateHashValue( shadername )]; label; label = label->next ) {
+		if ( !Q_stricmp( label->name, shadername ) ) {
+			return label->text;
 		}
 	}
 
@@ -4178,6 +4228,7 @@ static void ScanAndLoadShaderFiles( void )
 	// WolfOSP: nothing of the last load's (freed with the hunk), also if
 	// no shader files are found or this load ends in an error
 	s_shaderText = NULL;
+	Com_Memset( shaderLabels, 0, sizeof( shaderLabels ) );
 
 	// scan for shader files
 	shaderFiles = ri.FS_ListFiles( "scripts", ".shader", &numShaderFiles );
@@ -4297,6 +4348,8 @@ static void ScanAndLoadShaderFiles( void )
 
 	// free up memory
 	ri.FS_FreeFileList( shaderFiles );
+
+	IndexShaderText();
 }
 
 
