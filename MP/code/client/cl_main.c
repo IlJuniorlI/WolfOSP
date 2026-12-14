@@ -1599,8 +1599,18 @@ void CL_Disconnect( qboolean showMainMenu ) {
 
 	CL_UpdateGUID( NULL, 0 );
 
+	// WolfOSP: not back to the game folder before a server's while a game
+	// restart is changing the folder itself (game_restart after following
+	// a server into its folder): the old name went over the one asked
+	// for, and the restart went there. That restart chose the folder, so
+	// the old one is forgotten.
 	if(!noGameRestart)
-		CL_OldGame();
+	{
+		if(com_gameRestarting)
+			cl_oldGameSet = qfalse;
+		else
+			CL_OldGame();
+	}
 	else
 		noGameRestart = qfalse;
 }
