@@ -1322,8 +1322,8 @@ R_RunImageJobs
 
 WolfOSP: runs FN on each of NUMJOBS jobs of SIZE bytes, the first here and
 the others in threads, and waits for them; a job whose thread didn't start
-is done here too. For the normal maps and the RGTC2 packing, each split by
-rows; R_ImageJobs says how many jobs to make.
+is done here too. For the normal maps, the RGTC2 packing and the gamma-correct
+mipmaps, each split by rows; R_ImageJobs says how many jobs to make.
 ================
 */
 // at most this many threads: a 1024x1024 normal map took 17 ms in one and
@@ -1360,6 +1360,42 @@ static void R_RunImageJobs( SDL_ThreadFunction fn, void *jobs, int size, int num
 			fn( job + i * size );
 		}
 	}
+}
+
+// WolfOSP: one thread's rows of R_MipMapsRGB, from IN into OUT (a new buffer,
+// not IN as there: a thread's rows would overwrite what another still reads)
+typedef struct {
+	const byte *in;
+	byte *out;
+	int inWidth;			// even and over 1
+	int y0, y1;				// the rows of OUT
+	const float *lookup;
+} mipMapsRGBJob_t;
+
+static int SDLCALL R_MipMapsRGBRows( void *data )
+{
+	mipMapsRGBJob_t *job = data;
+	int stride = job->inWidth * 4;
+	int x, y, c;
+	const byte *in, *in2;
+	byte *out = job->out + job->y0 * stride / 2;
+	float total;
+
+	for ( y = job->y0; y < job->y1; y++ ) {
+		in = job->in + y * 2 * stride;
+		in2 = in + stride;
+		for ( x = job->inWidth >> 1; x; x-- ) {
+			for ( c = 3; c; c--, in++, in2++ ) {
+				total = job->lookup[*(in)]  + job->lookup[*(in + 4)]
+				      + job->lookup[*(in2)] + job->lookup[*(in2 + 4)];
+
+				*out++ = (byte)(powf(total, 1.0f / 2.2f) * 255.0f);
+			}
+
+			*out++ = (*(in) + *(in + 4) + *(in2) + *(in2 + 4)) >> 2; in += 5, in2 += 5;
+		}
+	}
+	return 0;
 }
 
 /*
@@ -1399,6 +1435,30 @@ static void R_MipMapsRGB( byte *in, int inWidth, int inHeight)
 		}
 		
 		return;
+	}
+
+	// WolfOSP: split by rows over threads, into a new buffer, when it's big
+	// enough to be worth it: 2 s of a rend2 load with the HD packs at
+	// r_picmip 1. The same sums, so the same bytes.
+	{
+		mipMapsRGBJob_t jobs[IMAGE_MAX_JOBS];
+		int numJobs = R_ImageJobs( inWidth * inHeight / 4, inHeight / 2 );
+		byte *half = numJobs > 1 ? ri.Z_TryMalloc( inWidth * inHeight ) : NULL;
+
+		if ( half ) {
+			for ( y = 0; y < numJobs; y++ ) {
+				jobs[y].in = in;
+				jobs[y].out = half;
+				jobs[y].inWidth = inWidth;
+				jobs[y].y0 = inHeight / 2 * y / numJobs;
+				jobs[y].y1 = inHeight / 2 * ( y + 1 ) / numJobs;
+				jobs[y].lookup = downmipSrgbLookup;
+			}
+			R_RunImageJobs( R_MipMapsRGBRows, jobs, sizeof( jobs[0] ), numJobs );
+			Com_Memcpy( in, half, inWidth * inHeight );
+			ri.Free( half );
+			return;
+		}
 	}
 
 	stride = inWidth * 4;
