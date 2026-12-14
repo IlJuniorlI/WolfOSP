@@ -4223,6 +4223,13 @@ qboolean FS_InvalidGameDir( const char *gamedir ) {
 		|| strchr( gamedir, '/' ) || strchr( gamedir, '\\' ) ) {
 		return qtrue;
 	}
+	// WolfOSP: a name the game's paths hold whole (MAX_QPATH: a pk3's game
+	// name, cl_oldGame): a server's of 240 characters or more was followed,
+	// and the folder's config and pid file went, cut short, to the home
+	// folder itself
+	if ( strlen( gamedir ) >= MAX_QPATH ) {
+		return qtrue;
+	}
 #ifdef _WIN32
 	// WolfOSP: with a ':' the name reaches a folder through a stream name
 	// ("osp::$INDEX_ALLOCATION" is osp under another name)
