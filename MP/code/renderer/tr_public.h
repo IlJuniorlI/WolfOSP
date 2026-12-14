@@ -31,7 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "tr_types.h"
 
-#define REF_API_VERSION     11	// WolfOSP: 9 with Z_TryMalloc, 10 with the texture cache, 11 with TexEncode
+#define REF_API_VERSION     12	// WolfOSP: 9 with Z_TryMalloc, 10 with the texture cache, 11 with TexEncode, 12 FS_FileSource's pak
 
 //
 // these are the functions exported by the refresh module
@@ -193,8 +193,8 @@ typedef struct {
 	void ( *FS_WriteFile )( const char *qpath, const void *buffer, int size );
 	qboolean ( *FS_FileExists )( const char *file );
 	// WolfOSP: where FS_ReadFile would read the file from: 1 = a pk3 (its
-	// size and CRC-32 set), 0 = a folder, -1 = nowhere
-	int ( *FS_FileSource )( const char *name, int *len, unsigned *crc );
+	// size and CRC-32, and the pk3's checksum, set), 0 = a folder, -1 = nowhere
+	int ( *FS_FileSource )( const char *name, int *len, unsigned *crc, int *pak );
 
 	// WolfOSP: the texture cache (client/cl_texcache.c): Read gives the data
 	// stored under KEY, in memory to Free, or NULL; Write stores data under KEY

@@ -769,6 +769,10 @@ static void R_SetTextureFilter( qboolean mipmap ) {
 }
 
 #ifndef USE_OPENGLES
+// WolfOSP: the engine's encoder was to compress the image Upload32 just
+// uploaded, but couldn't (no memory), so the driver did
+static qboolean encodeFellBack;
+
 /*
 ================
 R_EncodeUpload
@@ -810,6 +814,9 @@ static qboolean R_EncodeUpload( byte *data, int width, int height, qboolean mipm
 	if ( !qglCompressedTexImage2DARB || !ri.TexEncoder() ) {
 		return qfalse;
 	}
+	// from here on a failure leaves the driver to compress it, which the
+	// texture cache's key doesn't name (R_CreateImageCached)
+	encodeFellBack = qtrue;
 
 	// the levels, halved as Upload32 halves them
 	for ( numLevels = 0; numLevels < TEXENC_MAX_LEVELS; ) {
@@ -869,6 +876,7 @@ static qboolean R_EncodeUpload( byte *data, int width, int height, qboolean mipm
 		qglCompressedTexImage2DARB( GL_TEXTURE_2D, i, internalFormat, widths[i], heights[i], 0, sizes[i], blocks[i] );
 	}
 	free( buf );
+	encodeFellBack = qfalse;
 	return qtrue;
 }
 #endif
@@ -1272,19 +1280,19 @@ typedef struct texCacheKey_s texCacheKey_t;
 typedef struct texCacheData_s texCacheData_t;
 static void R_TexCacheStore( const texCacheKey_t *key, image_t *image );
 static void R_TexCacheUpload( const texCacheData_t *cached, image_t *image );
-// the key R_CreateImage stores the image under, when R_FindImageFile set it
-static const texCacheKey_t *texCacheKeyToStore;
 
 /*
 ================
 R_CreateImageCached
 
 R_CreateImage, uploading CACHED (texture cache data) in place of PIC when
-it is set. WolfOSP: R_CreateImage was this with CACHED NULL.
+it is set, and storing the upload in the cache under STOREKEY when it is
+set. WolfOSP: R_CreateImage was this with both NULL.
 ================
 */
 static image_t *R_CreateImageCached( const char *name, byte *pic, int width, int height,
-		imgType_t type, imgFlags_t flags, int internalFormat, const texCacheData_t *cached ) {
+		imgType_t type, imgFlags_t flags, int internalFormat, const texCacheData_t *cached,
+		const texCacheKey_t *storeKey ) {
 
 	image_t     *image;
 	qboolean isLightmap = qfalse;
@@ -1336,6 +1344,7 @@ static image_t *R_CreateImageCached( const char *name, byte *pic, int width, int
 	if ( cached ) {
 		R_TexCacheUpload( cached, image );
 	} else {
+		encodeFellBack = qfalse;
 		Upload32( (unsigned *)pic,
 				  image->width, image->height,
 				  image->flags & IMGFLAG_MIPMAP,
@@ -1346,10 +1355,10 @@ static image_t *R_CreateImageCached( const char *name, byte *pic, int width, int
 				  &image->uploadHeight,
 				  noCompress );
 
-		// WolfOSP: the blocks the driver made, for the next load
-		if ( texCacheKeyToStore ) {
-			R_TexCacheStore( texCacheKeyToStore, image );
-			texCacheKeyToStore = NULL;
+		// WolfOSP: the blocks made, for the next load, when what made them
+		// is what the key names
+		if ( storeKey && !encodeFellBack ) {
+			R_TexCacheStore( storeKey, image );
 		}
 	}
 
@@ -1382,7 +1391,7 @@ This is the only way any image_t are created
 */
 image_t *R_CreateImage( const char *name, byte *pic, int width, int height,
 		imgType_t type, imgFlags_t flags, int internalFormat ) {
-	return R_CreateImageCached( name, pic, width, height, type, flags, internalFormat, NULL );
+	return R_CreateImageCached( name, pic, width, height, type, flags, internalFormat, NULL, NULL );
 }
 
 //===================================================================
@@ -1519,14 +1528,15 @@ by the engine (client/cl_texcache.c) under a key of everything that made
 them: a later load uploads them as they are, without reading the image file,
 making its mipmaps or the driver compressing it (72 to 127 ms a megapixel).
 Only images from pk3s are kept: the key holds the file's size and CRC-32 from
-the pk3's index, so the file needn't be read to make it.
+the pk3's index, and the pk3's checksum, so the file needn't be read to make
+it.
 
 =============================================================================
 */
 
 // what this renderer stores; raise it when a change here, in Upload32 or in
 // what it calls changes the blocks an image gets with the same key
-#define TEXCACHE_KEY_VERSION	2		// 2: opaque images in DXT1
+#define TEXCACHE_KEY_VERSION	3		// 2: opaque images in DXT1; 3: the pk3's checksum
 #define TEXCACHE_DATA_VERSION	1
 #define TEXCACHE_MAX_LEVELS		16
 
@@ -1577,7 +1587,7 @@ and the size and CRC-32 the pk3 gives for it; qfalse when it is in a folder
 (or not found), whose contents are only known by reading it.
 ================
 */
-static qboolean R_TexCacheSource( const char *name, char *file, int *len, unsigned *crc ) {
+static qboolean R_TexCacheSource( const char *name, char *file, int *len, unsigned *crc, int *pak ) {
 	char localName[MAX_QPATH];
 	const char *ext;
 	int i, orgLoader = -1, source;
@@ -1592,7 +1602,7 @@ static qboolean R_TexCacheSource( const char *name, char *file, int *len, unsign
 			}
 		}
 		if ( i < numImageLoaders ) {
-			source = ri.FS_FileSource( localName, len, crc );
+			source = ri.FS_FileSource( localName, len, crc, pak );
 			if ( source >= 0 ) {
 				Q_strncpyz( file, localName, MAX_QPATH );
 				return source == 1;
@@ -1609,7 +1619,7 @@ static qboolean R_TexCacheSource( const char *name, char *file, int *len, unsign
 			continue;
 		}
 		altName = va( "%s.%s", localName, imageLoaders[i].ext );
-		source = ri.FS_FileSource( altName, len, crc );
+		source = ri.FS_FileSource( altName, len, crc, pak );
 		if ( source >= 0 ) {
 			Q_strncpyz( file, altName, MAX_QPATH );
 			return source == 1;
@@ -1630,7 +1640,7 @@ pk3).
 static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, imgType_t type, imgFlags_t flags ) {
 	char file[MAX_QPATH];
 	const char *encoder;
-	int len;
+	int len, pak;
 	unsigned crc;
 
 	// Upload32 compresses it: GL_ARB_texture_compression (DXT1 or DXT5, or BPTC),
@@ -1640,7 +1650,7 @@ static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, imgType_t t
 		 R_NoCompress( name ) || !qglGetCompressedTexImageARB || !qglCompressedTexImage2DARB ) {
 		return qfalse;
 	}
-	if ( !R_TexCacheSource( name, file, &len, &crc ) ) {
+	if ( !R_TexCacheSource( name, file, &len, &crc, &pak ) ) {
 		return qfalse;
 	}
 
@@ -1660,6 +1670,7 @@ static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, imgType_t t
 	TCK_String( key, file );
 	TCK_Int( key, len );
 	TCK_Int( key, (int)crc );
+	TCK_Int( key, pak );
 	TCK_Int( key, type );
 	TCK_Int( key, flags );
 	// what Upload32 does with it
@@ -1747,19 +1758,42 @@ R_TexCacheCheck
 Whether DATA, LEN bytes from the cache, holds what R_TexCacheStore stored.
 ================
 */
+// the bytes of a 4x4 block of FORMAT, one of those this renderer stores;
+// 0 for any other
+static int R_TexCacheBlockSize( int format ) {
+	switch ( format ) {
+	case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
+	case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
+	case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT:
+		return 8;
+	case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
+	case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT:
+	case GL_COMPRESSED_RGBA_BPTC_UNORM_ARB:
+	case GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM_ARB:
+	case GL_COMPRESSED_LUMINANCE_ALPHA_LATC2_EXT:
+		return 16;
+	default:
+		return 0;
+	}
+}
+
 static qboolean R_TexCacheCheck( const texCacheData_t *data, int len ) {
-	int i, w, h, total = sizeof( *data );
+	int i, w, h, block, total = sizeof( *data );
 
 	if ( len < sizeof( *data ) || data->version != TEXCACHE_DATA_VERSION ||
 		 data->numLevels < 1 || data->numLevels > TEXCACHE_MAX_LEVELS ||
-		 data->width < 1 || data->height < 1 ) {
+		 data->width < 1 || data->height < 1 ||
+		 data->uploadWidth < 1 || data->uploadHeight < 1 ||
+		 ( block = R_TexCacheBlockSize( data->internalFormat ) ) == 0 ) {
 		return qfalse;
 	}
 	w = data->uploadWidth;
 	h = data->uploadHeight;
 	for ( i = 0; i < data->numLevels; i++ ) {
+		// each level holds its blocks exactly, so the upload reads no more
 		if ( data->levels[i].width != w || data->levels[i].height != h ||
-			 data->levels[i].size <= 0 || data->levels[i].size > len - total ) {
+			 data->levels[i].size != ( ( w + 3 ) / 4 ) * ( ( h + 3 ) / 4 ) * block ||
+			 data->levels[i].size > len - total ) {
 			return qfalse;
 		}
 		total += data->levels[i].size;
@@ -1808,7 +1842,7 @@ static image_t *R_TexCacheCreate( const texCacheKey_t *key, const char *name, im
 		return NULL;
 	}
 	if ( R_TexCacheCheck( cached, len ) ) {
-		image = R_CreateImageCached( name, NULL, cached->width, cached->height, type, flags, 0, cached );
+		image = R_CreateImageCached( name, NULL, cached->width, cached->height, type, flags, 0, cached, NULL );
 	}
 	ri.Free( cached );
 	return image;
@@ -1866,9 +1900,7 @@ image_t  *R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 		return NULL;
 	}
 
-	texCacheKeyToStore = cacheable ? &key : NULL;
-	image = R_CreateImage( ( char * ) name, pic, width, height, type, flags, 0 );
-	texCacheKeyToStore = NULL;
+	image = R_CreateImageCached( name, pic, width, height, type, flags, 0, NULL, cacheable ? &key : NULL );
 	ri.Free( pic );
 	return image;
 }

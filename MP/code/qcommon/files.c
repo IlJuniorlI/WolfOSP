@@ -2781,13 +2781,17 @@ FS_FileSource
 
 WolfOSP: where FS_ReadFile would read FILENAME from, found as
 FS_FOpenFileRead finds it, without opening it: 1 = a pk3, with the file's
-size and the zip's CRC-32 of its contents set in LEN and CRC, and the pk3
-marked as used as reading the file would mark it; 0 = a folder; -1 =
-nowhere. The renderers' texture cache keys an image by it, so a cached
-image's file isn't read.
+size and the zip's CRC-32 of its contents set in LEN and CRC, the pk3's
+checksum (of all its files' CRC-32s) in PAK, and the pk3 marked as used as
+reading the file would mark it; 0 = a folder; -1 = nowhere. The renderers'
+texture cache keys an image by it, so a cached image's file isn't read. (A
+zip's CRC-32s aren't checked against what is read: PAK ties a cached image
+to the whole pk3, so one forged file with another's name, size and CRC
+doesn't take that file's place in the cache, as a pure server's check is
+of the same checksums.)
 ============
 */
-int FS_FileSource( const char *filename, int *len, unsigned *crc ) {
+int FS_FileSource( const char *filename, int *len, unsigned *crc, int *pak ) {
 	searchpath_t    *search;
 	fileInPack_t    *pakFile;
 	FILE            *filep;
@@ -2831,6 +2835,7 @@ int FS_FileSource( const char *filename, int *len, unsigned *crc ) {
 			FS_MarkPakReferenced( search->pack, filename );
 			*len = pakFile->len;
 			*crc = pakFile->crc;
+			*pak = search->pack->checksum;
 			return 1;
 		} else if ( search->dir && !( fs_filter_flag & FS_EXCLUDE_DIR ) ) {
 			// on a pure server, only these are read from folders
