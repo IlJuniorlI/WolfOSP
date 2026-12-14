@@ -318,15 +318,23 @@ int get_num( char *str, int *len );
 
 
 char *Com_PBMD5File( char *key ) {
+	return Com_PBMD5Buffer( key, 16 );
+}
+
+/*
+WolfOSP: Com_PBMD5File's hash of len bytes of data, a CD key's 16 or the
+wkey file's (the cl_guid of a player without a CD key: CL_UpdateGUID)
+*/
+char *Com_PBMD5Buffer( char *data, int len ) {
 	char    *k;
 	char	*guid;
 
-	k = key;
+	k = data;
 
 //	Com_DPrintf( "cdkey: %s\n", k );
 
 	// Process first seed
-	k = do_md5x( k, 16, get_num( "0x00b684a3", NULL ) );
+	k = do_md5x( k, len, get_num( "0x00b684a3", NULL ) );
 
 	// Process second seed
 	k = do_md5x( k, 32, get_num( "0x00051a56", NULL ) );

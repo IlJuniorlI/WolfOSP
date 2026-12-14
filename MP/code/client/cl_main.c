@@ -1424,17 +1424,42 @@ static void CL_UpdateGUID( const char *prefix, int prefix_len )
 		Cvar_Set( "cl_guid", Com_MD5File( QKEY_FILE, QKEY_SIZE,
 			prefix, prefix_len ) );
 #else
-	if ( !Q_stricmp( cl_cdkey, "                " )  )
-	{
-		Cvar_Set( "cl_guid", "NO_GUID" );
+	fileHandle_t f;
+	char key[QKEY_SIZE];
+	int len;
 
+	if ( Q_stricmp( cl_guid->string, "unknown" ) ) {
 		return;
 	}
 
-	if ( !Q_stricmp( cl_guid->string, "unknown" ) )
+	// the CD key in main, or else (WolfOSP) the game folder's own: OSP's
+	// menu saves a key typed in to osp/rtcwkey (Com_AppendCDKey reads it in
+	// after cl_cdkey[16]), which was passed over for main's empty key
+	if ( cl_cdkey[0] && cl_cdkey[0] != ' ' ) {
 		Cvar_Set( "cl_guid", Com_PBMD5File( cl_cdkey ) );
-	else
 		return;
+	}
+	if ( cl_cdkey[16] && cl_cdkey[16] != ' ' ) {
+		Cvar_Set( "cl_guid", Com_PBMD5File( &cl_cdkey[16] ) );
+		return;
+	}
+
+	// WolfOSP: no valid CD key. That leaves cl_cdkey empty (Com_ReadCDKey),
+	// not the 16 spaces looked for here before, so every player without one
+	// sent the hash of the same empty key: one cl_guid for them all (with
+	// OSP's g_enforcemaxlives, once one of them had joined, the others were
+	// turned away until the next map). Theirs is the hash of the wkey file,
+	// CL_GenerateQKey's random bytes in their home folder, or of new random
+	// bytes for this run when that can't be read. Not NO_GUID: servers turn
+	// that away from the internet unless sv_allowAnonymous is on
+	len = FS_SV_FOpenFileRead( QKEY_FILE, &f );
+	if ( !f || len != QKEY_SIZE || FS_Read( key, QKEY_SIZE, f ) != QKEY_SIZE ) {
+		Com_RandomBytes( (byte *)key, QKEY_SIZE );
+	}
+	if ( f ) {
+		FS_FCloseFile( f );
+	}
+	Cvar_Set( "cl_guid", Com_PBMD5Buffer( key, QKEY_SIZE ) );
 #endif
 }
 

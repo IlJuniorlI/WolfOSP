@@ -976,6 +976,7 @@ unsigned    Com_BlockChecksum( const void *buffer, int length );
 char		*Com_MD5File(const char *filename, int length, const char *prefix, int prefix_len);
 #else
 char		*Com_PBMD5File( char *key );
+char		*Com_PBMD5Buffer( char *data, int len );
 #endif
 // ed25519.c (client only): qtrue when sig (64 bytes) is pk's (32 bytes)
 // Ed25519 signature of the len bytes at msg
