@@ -600,6 +600,18 @@ cvar_t *Cvar_Set2( const char *var_name, const char *value, qboolean force ) {
 		value = var->resetString;
 	}
 
+	// WolfOSP: a game folder cvar never takes a name that isn't one. A game
+	// module could set them (CVAR_INIT only, and a module's set is forced)
+	// or give fs_basegame a reset value by registering it; a name
+	// FS_Startup refuses ended the next file system restart in Com_Error
+	// with the file system shut down, and until then a server sent it to
+	// its clients and kept its ban files there
+	if ( ( !Q_stricmp( var->name, "fs_game" ) || !Q_stricmp( var->name, "fs_basegame" )
+		|| !Q_stricmp( var->name, "com_basegame" ) ) && FS_InvalidGameDir( value ) ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: %s %s is not a game folder name\n", var->name, value );
+		return var;
+	}
+
 	if ( var->flags & CVAR_USERINFO ) {
 		char *cleaned = Cvar_ClearForeignCharacters( value );
 		if ( strcmp( value, cleaned ) ) {

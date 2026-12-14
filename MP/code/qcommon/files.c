@@ -5335,10 +5335,11 @@ void FS_InitFilesystem( void ) {
 ================
 FS_KeepValidGameDir
 
-WolfOSP: a module may set fs_game to anything (trap_Cvar_Set); a name
-FS_Startup refuses ends in Com_Error with the file system shut down
-("Filesystem call made without initialization" on a server). Stay in
-the folder we are in instead.
+WolfOSP: a name FS_Startup refuses ends in Com_Error with the file
+system shut down ("Filesystem call made without initialization" on a
+server). Nothing should set one any more (game_restart and Cvar_Set2
+refuse them, a server's is skipped, cl_oldGame holds one that loaded),
+but if fs_game has one anyway, stay in the folder we are in.
 ================
 */
 static void FS_KeepValidGameDir( void ) {
