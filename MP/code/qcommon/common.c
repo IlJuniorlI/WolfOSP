@@ -2582,6 +2582,15 @@ void Com_GameRestart_f(void)
 	if ( SV_OspStatsRefusesGame( Cmd_Argv( 1 ) ) )
 		return;
 
+	// WolfOSP: not into a name the file system refuses (.., a/b): it was
+	// let in, and FS_Startup's error then came with no file system left,
+	// a recursive error that closed the game, or a dedicated server's
+	// "Filesystem call made without initialization" (rcon too)
+	if ( FS_InvalidGameDir( Cmd_Argv( 1 ) ) ) {
+		Com_Printf( S_COLOR_YELLOW "game_restart: %s is not a game folder name\n", Cmd_Argv( 1 ) );
+		return;
+	}
+
 	Cvar_Set("fs_game", Cmd_Argv(1));
 
 	Com_GameRestart(0, qtrue);
