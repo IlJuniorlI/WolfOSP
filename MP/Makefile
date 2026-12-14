@@ -718,6 +718,10 @@ ifdef MINGW
   ifeq ($(ARCH),x86)
     OPTIMIZEVM = -O3 -march=i586
     OPTIMIZE = $(OPTIMIZEVM) -ffast-math
+    # WolfOSP: the 32-bit exe may use 4 GB on 64-bit Windows, not 2: rend2
+    # with the HD texture packs comes near 2 GB (the flag means nothing in
+    # a dll)
+    LDFLAGS += -Wl,--large-address-aware
   endif
 
   SHLIBEXT=dll
