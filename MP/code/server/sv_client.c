@@ -1525,9 +1525,17 @@ void SV_UserinfoChanged( client_t *cl ) {
 		// name); the game keeps 35 (MAX_NETNAME 36), so a long name lost it
 		char suffix[16];
 		char base[MAX_NAME_LENGTH];
+		char before[MAX_INFO_STRING];
 		int room, j;
 
 		Q_strncpyz( base, name, sizeof( base ) );	// Info_ValueForKey below reuses its buffers
+		// what an info string can't hold (a client sent it quoted), so the
+		// set below can't be refused, the name kept without its ending
+		for ( j = 0; base[j]; j++ ) {
+			if ( base[j] == '\\' || base[j] == ';' || base[j] == '"' ) {
+				base[j] = '.';
+			}
+		}
 		suffix[0] = '\0';
 		if ( strlen( guid ) >= 32 ) {
 			Q_strncpyz( suffix, guid + 24, 9 );
@@ -1549,7 +1557,13 @@ void SV_UserinfoChanged( client_t *cl ) {
 		}
 		room = (int)sizeof( cl->name ) - 2 - (int)strlen( suffix );
 		Com_sprintf( gname, sizeof( gname ), "%.*s %s", room, base, suffix );
+		Q_strncpyz( before, cl->userinfo, sizeof( before ) );
 		Info_SetValueForKey( cl->userinfo, "name", gname );
+		if ( strcmp( Info_ValueForKey( cl->userinfo, "name" ), gname ) ) {
+			// no room for the longer name in an userinfo near its limit: the
+			// set took the name out and put none in; the name as sent stays
+			Q_strncpyz( cl->userinfo, before, sizeof( cl->userinfo ) );
+		}
 		name = Info_ValueForKey( cl->userinfo, "name" );	// for cl->name
 	}
 
