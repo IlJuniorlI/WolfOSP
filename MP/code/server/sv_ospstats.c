@@ -2866,6 +2866,9 @@ static int OS_MoveErrno( void ) {
 	if ( e == ERROR_ALREADY_EXISTS || e == ERROR_FILE_EXISTS ) {
 		return EEXIST;
 	}
+	if ( e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ) {
+		return ENOENT;
+	}
 	return e == ERROR_ACCESS_DENIED || e == ERROR_SHARING_VIOLATION ? EACCES : EIO;
 }
 #endif
@@ -3497,7 +3500,11 @@ static char *OS_ReadFile( const char *path, int *len ) {
 // puts from in to's place (replacing a file there)
 static qboolean OS_Rename( const char *from, const char *to ) {
 #ifdef _WIN32
-	return MoveFileExA( from, to, MOVEFILE_REPLACE_EXISTING ) != 0;
+	if ( MoveFileExA( from, to, MOVEFILE_REPLACE_EXISTING ) ) {
+		return qtrue;
+	}
+	errno = OS_MoveErrno();		// (its callers print it)
+	return qfalse;
 #else
 	return rename( from, to ) == 0;
 #endif
@@ -3626,9 +3633,13 @@ static void OS_DropLock( void ) {
 // nothing in it is lost and a new one can be written
 static void OS_SetAsideDamaged( const char *path, const char *why ) {
 	char aside[MAX_OSPATH];
+	qboolean moved = qfalse;
 
-	Com_sprintf( aside, sizeof( aside ), "%s.damaged", path );
-	if ( OS_Rename( path, aside ) ) {
+	if ( strlen( path ) + 8 < sizeof( aside ) ) {	// (cut short, the name could even be the file's own)
+		Com_sprintf( aside, sizeof( aside ), "%s.damaged", path );
+		moved = OS_Rename( path, aside );
+	}
+	if ( moved ) {
 		Com_Printf( S_COLOR_YELLOW "ospstats: %s is damaged; moved aside as %s (%s)\n", path, aside, why );
 	} else {
 		Com_Printf( S_COLOR_YELLOW "ospstats: %s is damaged, and cannot be moved aside (%s)\n", path, why );
@@ -4168,7 +4179,7 @@ typedef struct {
 static int64_t os_waitUntil;		// nothing is sent before (the site asked to wait, or was down)
 static osNames_t os_nextTry;		// when to try a file again
 static osNames_t os_unknown;		// how often a file got an answer that wasn't the site's
-static osNames_t os_stuck;			// sent, but not moved to sent/: not sent again by this run
+static osNames_t os_stuck;			// sent but not moved to sent/, or not moved aside: not tried again by this run
 static qboolean os_stateChanged;
 static char *os_posting;			// the file being sent
 static int64_t os_postedAt;
@@ -4480,7 +4491,11 @@ static void OS_LoadState( void ) {
 	}
 	for ( i = 0; unknown && i < unknown->num; i++ ) {
 		if ( OS_IsJsonName( unknown->keys[i] ) && OS_Pending( names, num, unknown->keys[i] ) ) {
-			OS_NamedSet( &os_unknown, unknown->keys[i], unknown->items[i].i );
+			int64_t c = unknown->items[i].i;
+
+			// (one past the limit, from a move aside that failed again or made by hand, is
+			// counted on from the limit)
+			OS_NamedSet( &os_unknown, unknown->keys[i], c < 0 ? 0 : c > OS_UNKNOWN_TRIES ? OS_UNKNOWN_TRIES : c );
 		}
 	}
 	OS_FreeNames( names, num );
@@ -4546,14 +4561,28 @@ static void OS_SaveState( void ) {
 // moves a file that can't be sent out of the way (name + suffix in the outbox)
 static void OS_SetAside( const char *outbox, const char *name, const char *suffix, const char *why ) {
 	char path[MAX_OSPATH], aside[MAX_OSPATH];
+	qboolean moved = qfalse;
+	int err = ENAMETOOLONG;		// (cut short, the name could even be the file's own)
 
 	Q_strncpyz( path, OS_Path( outbox, name, NULL ), sizeof( path ) );
-	Com_sprintf( aside, sizeof( aside ), "%s%s", path, suffix );
-	if ( OS_Rename( path, aside ) ) {
+	if ( strlen( path ) + strlen( suffix ) < sizeof( aside ) ) {
+		Com_sprintf( aside, sizeof( aside ), "%s%s", path, suffix );
+		moved = OS_Rename( path, aside );
+		err = errno;
+	}
+	os_stateChanged = qtrue;
+	if ( moved ) {
+		// what was kept about it goes, so it starts anew if it is renamed back
+		OS_NamedDrop( &os_nextTry, name );
+		OS_NamedDrop( &os_unknown, name );
 		OS_Say( NULL, "%s: %s; moved aside as %s%s", name, why, name, suffix );
 	} else {
+		// not tried again by this run; a count it has stays (at the limit, or past
+		// it if this failed before), so the next such answer after a restart sets
+		// it aside
 		OS_NamedSet( &os_stuck, name, 0 );
-		OS_Say( NULL, "%s: %s", name, why );
+		OS_Say( NULL, "%s: %s; could not move it aside as %s%s (%s): move it there, or it is tried again when "
+			"the server starts again", name, why, name, suffix, strerror( err ) );
 	}
 }
 
@@ -4637,9 +4666,11 @@ static void OS_Answered( const ospAnswer_t *a ) {
 			OS_Touch( OS_Path( sent, name, NULL ) );	// sv_ospStatsKeepSentDays counts from now
 			OS_Say( NULL, "sent %s: %s", name, msg );
 		} else {
+			int err = errno;
+
 			OS_NamedSet( &os_stuck, name, 0 );
 			OS_Say( NULL, "sent %s, but could not move it to %s (%s): move it there, or it is sent again when "
-				"the server starts again", name, sent, strerror( errno ) );
+				"the server starts again", name, sent, strerror( err ) );
 		}
 		break;
 	case OSR_BUSY:
@@ -4647,8 +4678,6 @@ static void OS_Answered( const ospAnswer_t *a ) {
 		OS_Say( NULL, "%s not sent: %s; sending again in %d s", name, msg, (int)wait );
 		break;
 	case OSR_REJECTED:
-		OS_NamedDrop( &os_nextTry, name );
-		OS_NamedDrop( &os_unknown, name );
 		OS_SetAside( outbox, name, ".rejected", msg );
 		break;
 	case OSR_FAILED:
@@ -4663,9 +4692,7 @@ static void OS_Answered( const ospAnswer_t *a ) {
 			OS_NamedSet( &os_unknown, name, count );
 			if ( count >= OS_UNKNOWN_TRIES ) {
 				// if the site did store it, sending it on would store it again and again
-				OS_NamedDrop( &os_nextTry, name );
-				OS_NamedDrop( &os_unknown, name );
-				OS_SetAside( outbox, name, ".unknown", va( "%s (%d times)", msg, OS_UNKNOWN_TRIES ) );
+				OS_SetAside( outbox, name, ".unknown", va( "%s (%d times)", msg, (int)count ) );
 				break;
 			}
 		}
