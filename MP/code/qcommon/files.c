@@ -4124,6 +4124,13 @@ qboolean FS_InvalidGameDir( const char *gamedir ) {
 		|| strchr( gamedir, '/' ) || strchr( gamedir, '\\' ) ) {
 		return qtrue;
 	}
+#ifdef _WIN32
+	// WolfOSP: with a ':' the name reaches a folder through a stream name
+	// ("osp::$INDEX_ALLOCATION" is osp under another name)
+	if ( strchr( gamedir, ':' ) ) {
+		return qtrue;
+	}
+#endif
 
 	return qfalse;
 }

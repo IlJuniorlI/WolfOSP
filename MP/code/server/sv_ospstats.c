@@ -4098,17 +4098,11 @@ qboolean SV_OspStatsRefusesGame( const char *game ) {
 	if ( !game[0] ) {
 		game = BASEGAME;
 	}
+	// (FS_InvalidGameDir also refuses a name with a ':' on Windows, which
+	// reaches a folder through a stream name: game_restart says so)
 	if ( FS_InvalidGameDir( game ) ) {
 		return qfalse;
 	}
-#ifdef _WIN32
-	// with a ':' the name reaches a folder through a stream name
-	// (osp::$INDEX_ALLOCATION), and which one can't be told
-	if ( strchr( game, ':' ) ) {
-		Com_Printf( "game_restart %s: a game folder's name has no ':': not done\n", game );
-		return qtrue;
-	}
-#endif
 	if ( os_fixed ) {
 		Q_strncpyz( dir, os_dir, sizeof( dir ) );
 		Q_strncpyz( keyFile, os_keyFile, sizeof( keyFile ) );
