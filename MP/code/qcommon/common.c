@@ -2477,6 +2477,10 @@ void Com_GameRestart(int checksumFeed, qboolean disconnect)
 		com_gameRestarting = qtrue;
 		com_gameClientRestarting = com_cl_running->integer;
 
+		// WolfOSP: commands queued after this run after it, as the
+		// command line's commands run after the config files at start
+		Cbuf_Hold();
+
 		// Kill server if we have one
 		if(com_sv_running->integer)
 			SV_Shutdown("Game directory changed");
@@ -2518,6 +2522,8 @@ void Com_GameRestart(int checksumFeed, qboolean disconnect)
 		
 		com_gameRestarting = qfalse;
 		com_gameClientRestarting = qfalse;
+
+		Cbuf_Release();
 	}
 }
 

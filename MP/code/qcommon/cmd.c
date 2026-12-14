@@ -88,6 +88,50 @@ void Cbuf_Init( void ) {
 
 /*
 ============
+Cbuf_Hold, Cbuf_Release
+
+WolfOSP: game_restart holds the commands waiting in the buffer, and the
+wait, while it reads the config files again, and puts them back after,
+as the command line's commands run after the config files at start.
+Commands queued after game_restart (a map, an exec) ran in the middle of
+the restart: before the config files, before the command line's
+settings came back (which then went over what they had set), and before
+the client and its commands were back. And a wait among them left the
+config files' commands for after the restart.
+A restart that fails (a game folder without default.cfg) ends in
+Com_Error and never puts them back: they were meant for that folder.
+============
+*/
+static byte cmd_held_buf[MAX_CMD_BUFFER];
+static int cmd_held_size;
+static int cmd_held_wait;
+
+void Cbuf_Hold( void ) {
+	memcpy( cmd_held_buf, cmd_text.data, cmd_text.cursize );
+	cmd_held_size = cmd_text.cursize;
+	cmd_held_wait = cmd_wait;
+	cmd_text.cursize = 0;
+	cmd_wait = 0;
+}
+
+void Cbuf_Release( void ) {
+	if ( cmd_held_size && cmd_text.cursize + cmd_held_size >= cmd_text.maxsize ) {
+		Com_Printf( "Cbuf_Release: overflow\n" );
+	} else {
+		memcpy( &cmd_text.data[cmd_text.cursize], cmd_held_buf, cmd_held_size );
+		cmd_text.cursize += cmd_held_size;
+	}
+
+	if ( cmd_held_wait > cmd_wait ) {
+		cmd_wait = cmd_held_wait;
+	}
+
+	cmd_held_size = 0;
+	cmd_held_wait = 0;
+}
+
+/*
+============
 Cbuf_AddText
 
 Adds command text at the end of the buffer, does NOT add a final \n

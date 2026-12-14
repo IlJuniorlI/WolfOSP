@@ -491,6 +491,10 @@ void Cbuf_Init( void );
 void Cbuf_AddText( const char *text );
 // Adds command text at the end of the buffer, does NOT add a final \n
 
+void Cbuf_Hold( void );
+void Cbuf_Release( void );
+// WolfOSP: game_restart holds the buffer's commands while it runs
+
 void Cbuf_ExecuteText( int exec_when, const char *text );
 // this can be used in place of either Cbuf_AddText or Cbuf_InsertText
 
