@@ -2610,6 +2610,34 @@ static qboolean R_ImageChangedOnUpload( imgType_t type, imgFlags_t flags ) {
 
 /*
 =================
+R_DDSName
+
+WolfOSP: the name of the image NAME's DDS: its image extension (a loader's,
+or .dds) replaced by .dds, or .dds added. COM_StripExtension took any
+extension off, so the normal map "light_m5.blend_n" of a light's
+"light_m5.blend.tga" looked for "light_m5.dds", the light's own DDS, and
+took it as a normal map.
+=================
+*/
+static void R_DDSName( const char *name, char *ddsName, int size )
+{
+	const char *ext = COM_GetExtension( name );
+	qboolean image = !Q_stricmp( ext, "dds" );
+	int i;
+
+	for ( i = 0; i < numImageLoaders && !image; i++ ) {
+		image = !Q_stricmp( ext, imageLoaders[i].ext );
+	}
+	if ( image ) {
+		COM_StripExtension( name, ddsName, size );
+	} else {
+		Q_strncpyz( ddsName, name, size );
+	}
+	Q_strcat( ddsName, size, ".dds" );
+}
+
+/*
+=================
 R_LoadImageDDS
 
 The DDS of the image NAME, as R_LoadImage takes it.
@@ -2619,8 +2647,7 @@ static void R_LoadImageDDS( const char *name, byte **pic, int *width, int *heigh
 {
 	char ddsName[MAX_QPATH];
 
-	COM_StripExtension(name, ddsName, MAX_QPATH);
-	Q_strcat(ddsName, MAX_QPATH, ".dds");
+	R_DDSName(name, ddsName, MAX_QPATH);
 
 	if (!Q_stricmp(COM_GetExtension(name), "dds") || ri.FS_FileIsInPAK(ddsName, NULL) == 1)
 		R_LoadDDS(ddsName, pic, width, height, picFormat, numMips, faces);
@@ -3129,8 +3156,7 @@ static int R_TexCacheSource( const char *name, char *file, int *len, unsigned *c
 	if ( !Q_stricmp( ext, "dds" ) ) {
 		return 0;
 	}
-	COM_StripExtension( name, ddsName, MAX_QPATH );
-	Q_strcat( ddsName, MAX_QPATH, ".dds" );
+	R_DDSName( name, ddsName, MAX_QPATH );
 	dds = ri.FS_FileIsInPAK( ddsName, NULL ) == 1;
 	if ( dds && !ddsLast ) {
 		return 0;
