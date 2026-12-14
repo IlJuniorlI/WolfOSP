@@ -2132,17 +2132,14 @@ static int SDLCALL R_Rgtc2Rows( void *arg )
 	return 0;
 }
 
-static void RawImage_UploadToRgtc2Texture(GLuint texture, int miplevel, int x, int y, int width, int height, byte *data)
+// WolfOSP: packs DATA into OUT, RGTC2SIZE( width, height ) bytes
+#define RGTC2SIZE( w, h ) ( ( ( w ) + 3 ) / 4 * ( ( ( h ) + 3 ) / 4 ) * 16 )
+static void RawImage_PackRgtc2(const byte *data, int width, int height, byte *out)
 {
-	int wBlocks, hBlocks, size, numJobs, i;
-	byte *compressedData;
+	int hBlocks, numJobs, i;
 	rgtc2Job_t jobs[IMAGE_MAX_JOBS];
 
-	wBlocks = (width + 3) / 4;
 	hBlocks = (height + 3) / 4;
-	size = wBlocks * hBlocks * 16;
-
-	compressedData = ri.Hunk_AllocateTempMemory(size);
 
 	// WolfOSP: split by block rows over threads, 1.2 s of a rend2 load with
 	// the HD packs in one; the same blocks
@@ -2150,13 +2147,25 @@ static void RawImage_UploadToRgtc2Texture(GLuint texture, int miplevel, int x, i
 	for (i = 0; i < numJobs; i++)
 	{
 		jobs[i].data = data;
-		jobs[i].out = compressedData;
+		jobs[i].out = out;
 		jobs[i].width = width;
 		jobs[i].height = height;
 		jobs[i].by0 = hBlocks * i / numJobs;
 		jobs[i].by1 = hBlocks * (i + 1) / numJobs;
 	}
 	R_RunImageJobs(R_Rgtc2Rows, jobs, sizeof(jobs[0]), numJobs);
+}
+
+static void RawImage_UploadToRgtc2Texture(GLuint texture, int miplevel, int x, int y, int width, int height, byte *data)
+{
+	int size;
+	byte *compressedData;
+
+	size = RGTC2SIZE(width, height);
+
+	compressedData = ri.Hunk_AllocateTempMemory(size);
+
+	RawImage_PackRgtc2(data, width, height, compressedData);
 
 	// FIXME: Won't work for x/y that aren't multiples of 4.
 	qglCompressedTextureSubImage2DEXT(texture, GL_TEXTURE_2D, miplevel, x, y, width, height, GL_COMPRESSED_RG_RGTC2, size, compressedData);
@@ -2312,6 +2321,69 @@ static qboolean RawImage_EncodeUpload( GLuint texture, const byte *data, int wid
 	return qtrue;
 }
 
+/*
+================
+RawImage_UploadRgtc2Levels
+
+WolfOSP: uploads the normal map DATA (WIDTH x HEIGHT RGBA8) to TEXTURE in
+RGTC2, every level packed here (RawImage_UploadToRgtc2Texture) from a
+mipmap made as glGenerateMipmap makes it (R_MipMapBox). Before, level 0
+was packed here and glGenerateMipmap had the driver decode its blocks,
+halve them and pack the levels again, on one thread. With the engine's
+encoder only (r_textureEncoder 0 goes as before). DATA is kept. qfalse
+when nothing was done. The blocks go in BUF too, not the temp hunk: a full
+one would end the load with BUF lost.
+================
+*/
+static qboolean RawImage_UploadRgtc2Levels( GLuint texture, byte *data, int width, int height )
+{
+	byte *levels[TEXENC_MAX_LEVELS];
+	int widths[TEXENC_MAX_LEVELS], heights[TEXENC_MAX_LEVELS];
+	int numLevels, mipBytes = 0, blockBytes, i;
+	byte *buf, *p;
+
+	if ( !ri.TexEncoder() ) {
+		return qfalse;
+	}
+
+	for ( numLevels = 0; numLevels < TEXENC_MAX_LEVELS; ) {
+		widths[numLevels] = width;
+		heights[numLevels] = height;
+		if ( numLevels ) {
+			mipBytes += width * height * 4;
+		}
+		numLevels++;
+		if ( width == 1 && height == 1 ) {
+			break;
+		}
+		width = MAX( 1, width >> 1 );
+		height = MAX( 1, height >> 1 );
+	}
+
+	// from the system, as RawImage_EncodeUpload's; the mipmaps, then room
+	// for the biggest level's blocks
+	blockBytes = RGTC2SIZE( widths[0], heights[0] );
+	buf = malloc( mipBytes + blockBytes );
+	if ( !buf ) {
+		return qfalse;
+	}
+	levels[0] = data;
+	for ( i = 1, p = buf; i < numLevels; p += widths[i] * heights[i] * 4, i++ ) {
+		R_MipMapBox( levels[i - 1], widths[i - 1], heights[i - 1], p );
+		if ( r_colorMipLevels->integer && i < ARRAY_LEN( mipBlendColors ) ) {
+			R_BlendOverTexture( p, widths[i] * heights[i], mipBlendColors[i] );
+		}
+		levels[i] = p;
+	}
+	for ( i = 0, p = buf + mipBytes; i < numLevels; i++ ) {
+		RawImage_PackRgtc2( levels[i], widths[i], heights[i], p );
+		qglCompressedTextureSubImage2DEXT( texture, GL_TEXTURE_2D, i, 0, 0, widths[i], heights[i], GL_COMPRESSED_RG_RGTC2,
+			RGTC2SIZE( widths[i], heights[i] ), p );
+	}
+	free( buf );
+	return qtrue;
+}
+
 // WolfOSP: SUBTEXTURE when DATA is a part of the image, not all of it
 static void RawImage_UploadTexture(GLuint texture, byte *data, int x, int y, int width, int height, GLenum target, GLenum picFormat, int numMips, GLenum internalFormat, imgType_t type, imgFlags_t flags, qboolean subtexture )
 {
@@ -2331,6 +2403,9 @@ static void RawImage_UploadTexture(GLuint texture, byte *data, int x, int y, int
 	// FBOs: CPU mipmaps, as before)
 	if (rgba8 && !subtexture && numMips < 2 && target == GL_TEXTURE_2D && (!mipmap || glRefConfig.framebufferObject) &&
 		RawImage_EncodeUpload(texture, data, width, height, target, internalFormat, mipmap))
+		return;
+	if (rgba8 && rgtc && mipmap && !subtexture && numMips < 2 && target == GL_TEXTURE_2D && glRefConfig.framebufferObject &&
+		RawImage_UploadRgtc2Levels(texture, data, width, height))
 		return;
 
 	miplevel = 0;
