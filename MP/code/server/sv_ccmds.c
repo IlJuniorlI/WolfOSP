@@ -864,35 +864,54 @@ void SV_LoadBans(void)
 			return;
 		}
 
-		curpos = textbuf = Z_Malloc(filelen);
+		curpos = textbuf = Z_Malloc(filelen + 1);
 		
 		filelen = FS_Read(textbuf, filelen, readfrom);
 		FS_FCloseFile(readfrom);
+
+		if(filelen < 0)
+			filelen = 0;
 		
 		endpos = textbuf + filelen;
+		*endpos = '\0';
 		
-		for(index = 0; index < SERVER_MAXBANS && curpos + 2 < endpos; index++)
+		// WolfOSP: line by line, each read only within itself. The lines ran
+		// into each other: a line with no subnet (written by hand), a blank
+		// line or one of only "0" took the next line's address as its own,
+		// and that ban was lost or read wrong; a last line without a line
+		// break was dropped. A line whose address can't be read takes no
+		// place (index counts only bans read): its place kept what was in
+		// it, zeros at a start (NA_BAD, which SV_WriteBans wrote out as the
+		// last address NET_AdrToString had made, someone else's) or after
+		// rehashbans a ban taken out of the file
+		for(index = 0; index < SERVER_MAXBANS && curpos < endpos; curpos = newlinepos + 1)
 		{
-			// find the end of the address string
-			for(maskpos = curpos + 2; maskpos < endpos && *maskpos != ' '; maskpos++);
-			
-			if(maskpos + 1 >= endpos)
-				break;
+			// the line: up to its line break or the end of the file, without
+			// a carriage return (a Windows editor's)
+			for(newlinepos = curpos; newlinepos < endpos && *newlinepos != '\n'; newlinepos++);
 
-			*maskpos = '\0';
-			maskpos++;
-			
-			// find the end of the subnet specifier
-			for(newlinepos = maskpos; newlinepos < endpos && *newlinepos != '\n'; newlinepos++);
-			
-			if(newlinepos >= endpos)
-				break;
-			
 			*newlinepos = '\0';
-			
+
+			if(newlinepos > curpos && newlinepos[-1] == '\r')
+				newlinepos[-1] = '\0';
+
+			// "<0 ban|1 exception> <address> [subnet]": a shorter line, or one
+			// starting otherwise, holds no ban (anything but 0 was read as an
+			// exception: a ban put out of use as "# 1.2.3.4" let that address
+			// past every ban)
+			if((curpos[0] != '0' && curpos[0] != '1') || curpos[1] != ' ' || !curpos[2])
+				continue;
+
+			// the end of the address: the subnet follows, or none (the whole
+			// address: an empty subnet is read as that below)
+			for(maskpos = curpos + 2; *maskpos && *maskpos != ' '; maskpos++);
+
+			if(*maskpos)
+				*maskpos++ = '\0';
+
 			if(NET_StringToAdr(curpos + 2, &serverBans[index].ip, NA_UNSPEC))
 			{
-				serverBans[index].isexception = (curpos[0] != '0');
+				serverBans[index].isexception = (curpos[0] == '1');
 				serverBans[index].subnet = atoi(maskpos);
 				
 				if(serverBans[index].ip.type == NA_IP &&
@@ -905,9 +924,9 @@ void SV_LoadBans(void)
 				{
 					serverBans[index].subnet = 128;
 				}
+
+				index++;
 			}
-			
-			curpos = newlinepos + 1;
 		}
 			
 		serverBansCount = index;
