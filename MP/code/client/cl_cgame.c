@@ -1399,9 +1399,11 @@ void CL_InitCGame( void ) {
 	}
 	clc.state = CA_LOADING;
 
-	// WolfOSP: and before CG_INIT loads the map, as the ui or cgame may
-	// have set one since the gamestate reset them (CL_SystemInfoChanged):
-	// a menu that sets r_fullbright, then vid_restart, would light the map
+	// WolfOSP: and before CG_INIT loads the map, as a backstop: since the
+	// gamestate reset them (CL_SystemInfoChanged) a module can set a cheat
+	// cvar only to its default (Cvar_SetFromModule), but anything set
+	// otherwise would show in this map (a menu's r_fullbright, then
+	// vid_restart, lit it)
 	if ( !clc.demoplaying && !cl_connectedToCheatServer )
 		Cvar_SetCheatState();
 
