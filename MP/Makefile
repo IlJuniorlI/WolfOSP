@@ -35,6 +35,9 @@ endif
 ifndef BUILD_RENDERER_REND2
   BUILD_RENDERER_REND2 =
 endif
+ifndef BUILD_RENDERER_VULKAN
+  BUILD_RENDERER_VULKAN =
+endif
 
 #############################################################################
 #
@@ -293,6 +296,7 @@ CDIR=$(MOUNT_DIR)/client
 SDIR=$(MOUNT_DIR)/server
 RDIR=$(MOUNT_DIR)/renderer
 R2DIR=$(MOUNT_DIR)/rend2
+VKDIR=$(MOUNT_DIR)/renderer_vk
 CMDIR=$(MOUNT_DIR)/qcommon
 SDLDIR=$(MOUNT_DIR)/sdl
 ASMDIR=$(MOUNT_DIR)/asm
@@ -450,6 +454,7 @@ ifneq (,$(findstring "$(PLATFORM)", "linux" "gnu_kfreebsd" "kfreebsd-gnu" "gnu")
 
   ifeq ($(USE_OPENGLES),1)
     BUILD_RENDERER_REND2 = 0
+    BUILD_RENDERER_VULKAN = 0
     BASE_CFLAGS += -DUSE_OPENGLES
     CLIENT_LIBS = $(SDL_LIBS)
     RENDERER_LIBS = $(SDL_LIBS)
@@ -494,6 +499,11 @@ ifeq ($(PLATFORM),darwin)
   CLIENT_LIBS=
   RENDERER_LIBS=
   OPTIMIZEVM = -O3
+
+  # the PPC SDL (2.0.1) has no Vulkan
+  ifneq ($(findstring $(ARCH),ppc ppc64),)
+    BUILD_RENDERER_VULKAN = 0
+  endif
 
   # Default minimum Mac OS X version
   ifeq ($(MACOSX_VERSION_MIN),)
@@ -1177,6 +1187,9 @@ ifneq ($(BUILD_CLIENT),0)
     ifneq ($(BUILD_RENDERER_REND2), 0)
       TARGETS += $(B)/renderer_mp_rend2_$(SHLIBNAME)
     endif
+    ifneq ($(BUILD_RENDERER_VULKAN), 0)
+      TARGETS += $(B)/renderer_mp_vulkan_$(SHLIBNAME)
+    endif
   else
     TARGETS += $(B)/$(CLIENTBIN)$(FULLBINEXT)
     ifneq ($(BUILD_RENDERER_REND2), 0)
@@ -1431,6 +1444,11 @@ $(echo_cmd) "REF_CC $<"
 $(Q)$(CC) $(SHLIBCFLAGS) $(CFLAGS) $(CLIENT_CFLAGS) $(OPTIMIZE) -o $@ -c $<
 endef
 
+define DO_VK_CC
+$(echo_cmd) "VK_CC $<"
+$(Q)$(CC) $(SHLIBCFLAGS) $(CFLAGS) $(CLIENT_CFLAGS) $(OPTIMIZE) -DUSE_VULKAN -o $@ -c $<
+endef
+
 define DO_REF_CC_ALTIVEC
 $(echo_cmd) "REF_CC $<"
 $(Q)$(CC) $(SHLIBCFLAGS) $(CFLAGS) $(CLIENT_CFLAGS) $(OPTIMIZE) $(ALTIVEC_CFLAGS) -o $@ -c $<
@@ -1651,6 +1669,7 @@ makedirs:
 	@$(MKDIR) $(B)/renderer
 	@$(MKDIR) $(B)/rend2
 	@$(MKDIR) $(B)/rend2/glsl
+	@$(MKDIR) $(B)/renderer_vk
 	@$(MKDIR) $(B)/ded
 	@$(MKDIR) $(B)/$(BASEGAME)/cgame
 	@$(MKDIR) $(B)/$(BASEGAME)/game
@@ -2098,6 +2117,19 @@ ifneq ($(USE_RENDERER_DLOPEN), 0)
     $(B)/renderer/q_math.o \
     $(B)/renderer/tr_subs.o
 endif
+
+# renderer_mp_vulkan: the opengl1 renderer built again with USE_VULKAN, its
+# OpenGL calls going to an OpenGL 1.x of its own on Vulkan (renderer_vk)
+Q3RVKOBJ = $(patsubst $(B)/renderer/%,$(B)/renderer_vk/%,$(filter-out \
+  $(B)/renderer/q_shared.o $(B)/renderer/puff.o $(B)/renderer/q_math.o $(B)/renderer/tr_subs.o,$(Q3ROBJ)))
+Q3RVKOBJ += \
+  $(B)/renderer_vk/vk_core.o \
+  $(B)/renderer_vk/vk_gl.o \
+  $(B)/renderer_vk/vk_spirv.o \
+  $(B)/renderer/q_shared.o \
+  $(B)/renderer/puff.o \
+  $(B)/renderer/q_math.o \
+  $(B)/renderer/tr_subs.o
 
 ifneq ($(USE_INTERNAL_JPEG),0)
   JPGOBJ = \
@@ -2568,6 +2600,11 @@ $(B)/renderer_mp_rend2_$(SHLIBNAME): $(Q3R2OBJ) $(Q3R2STRINGOBJ) $(JPGOBJ) $(FTO
 	$(echo_cmd) "LD $@"
 	$(Q)$(CC) $(CFLAGS) $(SHLIBLDFLAGS) -o $@ $(Q3R2OBJ) $(Q3R2STRINGOBJ) $(JPGOBJ) $(FTOBJ) \
 		$(THREAD_LIBS) $(LIBSDLMAIN) $(RENDERER_LIBS) $(LIBS)
+
+$(B)/renderer_mp_vulkan_$(SHLIBNAME): $(Q3RVKOBJ) $(JPGOBJ) $(FTOBJ)
+	$(echo_cmd) "LD $@"
+	$(Q)$(CC) $(CFLAGS) $(SHLIBLDFLAGS) -o $@ $(Q3RVKOBJ) $(JPGOBJ) $(FTOBJ) \
+		$(THREAD_LIBS) $(LIBSDLMAIN) $(RENDERER_LIBS) $(LIBS)
 else
 $(B)/$(CLIENTBIN)$(FULLBINEXT): $(Q3OBJ) $(Q3ROBJ) $(JPGOBJ) $(FTOBJ) $(LIBSDLMAIN)
 	$(echo_cmd) "LD $@"
@@ -3012,6 +3049,15 @@ $(B)/rend2/glsl/%.o: $(B)/rend2/glsl/%.c
 $(B)/rend2/%.o: $(R2DIR)/%.c
 	$(DO_REF_CC)
 
+$(B)/renderer_vk/%.o: $(RDIR)/%.c
+	$(DO_VK_CC)
+
+$(B)/renderer_vk/%.o: $(SDLDIR)/%.c
+	$(DO_VK_CC)
+
+$(B)/renderer_vk/%.o: $(VKDIR)/%.c
+	$(DO_VK_CC)
+
 $(B)/renderer/%.o: $(FTDIR)/src/autofit/%.c
 	$(DO_REF_CC)
 
@@ -3176,7 +3222,7 @@ $(B)/$(BASEGAME)/qcommon/%.asm: $(CMDIR)/%.c $(Q3LCC)
 # MISC
 #############################################################################
 
-OBJ = $(Q3OBJ) $(Q3ROBJ) $(Q3R2OBJ) $(Q3DOBJ) $(JPGOBJ) $(FTOBJ) \
+OBJ = $(Q3OBJ) $(Q3ROBJ) $(Q3R2OBJ) $(Q3RVKOBJ) $(Q3DOBJ) $(JPGOBJ) $(FTOBJ) \
   $(Q3GOBJ) $(Q3CGOBJ) $(Q3UIOBJ) \
   $(Q3GVMOBJ) $(Q3CGVMOBJ) $(Q3UIVMOBJ) 
 TOOLSOBJ = $(LBURGOBJ) $(Q3CPPOBJ) $(Q3RCCOBJ) $(Q3LCCOBJ) $(Q3ASMOBJ)
@@ -3197,6 +3243,9 @@ ifneq ($(BUILD_CLIENT),0)
 	$(INSTALL) $(STRIP_FLAG) -m 0755 $(BR)/renderer_mp_opengl1_$(SHLIBNAME) $(COPYBINDIR)/renderer_mp_opengl1_$(SHLIBNAME)
     ifneq ($(BUILD_RENDERER_REND2),0)
 	$(INSTALL) $(STRIP_FLAG) -m 0755 $(BR)/renderer_mp_rend2_$(SHLIBNAME) $(COPYBINDIR)/renderer_mp_rend2_$(SHLIBNAME)
+    endif
+    ifneq ($(BUILD_RENDERER_VULKAN),0)
+	$(INSTALL) $(STRIP_FLAG) -m 0755 $(BR)/renderer_mp_vulkan_$(SHLIBNAME) $(COPYBINDIR)/renderer_mp_vulkan_$(SHLIBNAME)
     endif
   else
     ifneq ($(BUILD_RENDERER_REND2),0)

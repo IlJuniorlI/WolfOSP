@@ -1571,6 +1571,18 @@ refexport_t *GetRefAPI( int apiVersion, refimport_t *rimp ) {
 		return NULL;
 	}
 
+#ifdef USE_VULKAN
+	// no device for it: the client goes back to its default renderer
+	{
+		char reason[256];
+
+		if ( !VK_Probe( reason, sizeof( reason ) ) ) {
+			ri.Printf( PRINT_WARNING, "Vulkan can't be used: %s\n", reason );
+			return NULL;
+		}
+	}
+#endif
+
 	// the RE_ functions are Renderer Entry points
 
 	re.Shutdown = RE_Shutdown;

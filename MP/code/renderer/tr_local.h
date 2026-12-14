@@ -1979,4 +1979,9 @@ extern int skyboxportal;
 void *R_Hunk_Begin( void );
 void R_Hunk_End( void );
 
+#ifdef USE_VULKAN
+// the Vulkan renderer (renderer_vk/) as the renderer's own files call it
+qboolean VK_Probe( char *reason, int reasonSize );		// GetRefAPI: can a device run it?
+#endif
+
 #endif //TR_LOCAL_H (THIS MUST BE LAST!!)

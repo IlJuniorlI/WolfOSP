@@ -35,6 +35,16 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../sys/sys_local.h"
 #include "sdl_icon.h"
 
+#ifdef USE_VULKAN
+// renderer_mp_vulkan: an OpenGL 1.x of its own, on Vulkan, in place of the system's
+#include "../renderer_vk/vk_public.h"
+#define GLimp_ExtensionSupported( name )	VKGL_ExtensionSupported( name )
+#define GLimp_ExtensionProc( name )			VKGL_GetProcAddress( name )
+#else
+#define GLimp_ExtensionSupported( name )	SDL_GL_ExtensionSupported( name )
+#define GLimp_ExtensionProc( name )			SDL_GL_GetProcAddress( name )
+#endif
+
 #ifdef USE_OPENGLES
 #ifdef USE_LOCAL_HEADERS
 #	include "EGL/egl.h"
@@ -58,7 +68,9 @@ typedef enum
 } rserr_t;
 
 SDL_Window *SDL_window = NULL;
+#ifndef USE_VULKAN
 static SDL_GLContext SDL_glContext = NULL;
+#endif
 
 static void GLimp_ClearProcAddresses( void );
 
@@ -68,6 +80,9 @@ static void GLimp_ClearProcAddresses( void );
 static qboolean glimp_defaultVisual = qfalse;
 // the last driver refused for its OpenGL version or functions, "" if none was
 static char glimp_refusedDriver[256];
+#ifdef USE_VULKAN
+static char glimp_vulkanReason[256];	// why VK_Init, the window or its mode failed
+#endif
 
 cvar_t *r_allowSoftwareGL; // Don't abort out if a hardware visual can't be obtained
 cvar_t *r_allowResize; // make window resizable
@@ -118,12 +133,17 @@ void GLimp_Shutdown( void )
 	// the display makes Mesa unload its driver and load it again at the
 	// next GLimp_Init, which can corrupt the heap. SDL_Quit in Sys_Exit
 	// closes it.
+#ifdef USE_VULKAN
+	VK_Shutdown();
+	GLimp_ClearProcAddresses();
+#else
 	if( SDL_glContext != NULL )
 	{
 		GLimp_ClearProcAddresses();
 		SDL_GL_DeleteContext( SDL_glContext );
 		SDL_glContext = NULL;
 	}
+#endif
 
 	if( SDL_window != NULL )
 	{
@@ -341,6 +361,16 @@ Get addresses for OpenGL functions.
 ===============
 */
 static qboolean GLimp_GetProcAddresses( qboolean fixedFunction ) {
+#ifdef USE_VULKAN
+#define GLE( ret, name, ... ) qgl##name = vkgl_##name;
+	QGL_1_1_PROCS;
+	QGL_1_1_FIXED_FUNCTION_PROCS;
+	QGL_DESKTOP_1_1_PROCS;
+	QGL_DESKTOP_1_1_FIXED_FUNCTION_PROCS;
+#undef GLE
+	sscanf( (const char *)qglGetString( GL_VERSION ), "%d.%d", &qglMajorVersion, &qglMinorVersion );
+	return qtrue;
+#else
 	qboolean success = qtrue;
 	const char *version;
 
@@ -439,6 +469,7 @@ static qboolean GLimp_GetProcAddresses( qboolean fixedFunction ) {
 #undef GLE
 
 	return success;
+#endif
 }
 
 /*
@@ -497,12 +528,20 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 	qboolean stereo;
 	int i = 0;
 	SDL_Surface *icon = NULL;
+#ifdef USE_VULKAN
+	Uint32 flags = SDL_WINDOW_SHOWN | SDL_WINDOW_VULKAN;
+#else
 	Uint32 flags = SDL_WINDOW_SHOWN | SDL_WINDOW_OPENGL;
+#endif
 	SDL_DisplayMode desktopMode;
 	int display = 0;
 	int x = SDL_WINDOWPOS_UNDEFINED, y = SDL_WINDOWPOS_UNDEFINED;
 
+#ifdef USE_VULKAN
+	ri.Printf( PRINT_ALL, "Initializing Vulkan display\n");
+#else
 	ri.Printf( PRINT_ALL, "Initializing OpenGL display\n");
+#endif
 
 	if ( r_allowResize->integer )
 		flags |= SDL_WINDOW_RESIZABLE;
@@ -582,12 +621,17 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 	}
 
 	// Destroy existing state if it exists
+#ifdef USE_VULKAN
+	VK_Shutdown();
+	GLimp_ClearProcAddresses();
+#else
 	if( SDL_glContext != NULL )
 	{
 		GLimp_ClearProcAddresses();
 		SDL_GL_DeleteContext( SDL_glContext );
 		SDL_glContext = NULL;
 	}
+#endif
 
 	if( SDL_window != NULL )
 	{
@@ -625,6 +669,10 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 	stencilBits = r_stencilbits->value;
 	samples = r_ext_multisample->value;
 	stereo = r_stereoEnabled->integer != 0;
+#ifdef USE_VULKAN
+	// no stereo buffers: both eyes would be drawn into one picture
+	stereo = qfalse;
+#endif
 
 	if (glimp_defaultVisual)
 	{
@@ -637,7 +685,9 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 	for (i = 0; i < 16; i++)
 	{
 		int testColorBits, testDepthBits, testStencilBits;
+#ifndef USE_VULKAN
 		int realColorBits[3];
+#endif
 
 		// 0 - default
 		// 1 - minus colorBits
@@ -741,8 +791,16 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 		if( ( SDL_window = SDL_CreateWindow( CLIENT_WINDOW_TITLE, x, y,
 				glConfig.vidWidth, glConfig.vidHeight, flags ) ) == NULL )
 		{
+#ifdef USE_VULKAN
+			// fewer bits change nothing for a Vulkan window: say why, and
+			// GLimp_Init tries the other modes
+			ri.Printf( PRINT_ALL, "SDL_CreateWindow failed: %s\n", SDL_GetError( ) );
+			Com_sprintf( glimp_vulkanReason, sizeof( glimp_vulkanReason ), "SDL_CreateWindow failed: %s", SDL_GetError( ) );
+			break;
+#else
 			ri.Printf( PRINT_DEVELOPER, "SDL_CreateWindow failed: %s\n", SDL_GetError( ) );
 			continue;
+#endif
 		}
 
 		if( fullscreen )
@@ -755,6 +813,9 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 				case 24: mode.format = SDL_PIXELFORMAT_RGB24;  break;
 				default:
 					ri.Printf( PRINT_DEVELOPER, "testColorBits is %d, can't fullscreen\n", testColorBits );
+#ifdef USE_VULKAN
+					Com_sprintf( glimp_vulkanReason, sizeof( glimp_vulkanReason ), "no fullscreen mode at %d colour bits", testColorBits );
+#endif
 					SDL_DestroyWindow( SDL_window );
 					SDL_window = NULL;
 					continue;
@@ -768,6 +829,9 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 			if( SDL_SetWindowDisplayMode( SDL_window, &mode ) < 0 )
 			{
 				ri.Printf( PRINT_DEVELOPER, "SDL_SetWindowDisplayMode failed: %s\n", SDL_GetError( ) );
+#ifdef USE_VULKAN
+				Com_sprintf( glimp_vulkanReason, sizeof( glimp_vulkanReason ), "SDL_SetWindowDisplayMode failed: %s", SDL_GetError( ) );
+#endif
 				SDL_DestroyWindow( SDL_window );
 				SDL_window = NULL;
 				continue;
@@ -792,6 +856,21 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 
 		SDL_SetWindowIcon( SDL_window, icon );
 
+#ifdef USE_VULKAN
+		// VK_Init sets the colour, depth and stencil bits; fewer bits
+		// wouldn't help it, so no more tries
+		if( !VK_Init( SDL_window, glimp_vulkanReason, sizeof( glimp_vulkanReason ) ) )
+		{
+			SDL_DestroyWindow( SDL_window );
+			SDL_window = NULL;
+			break;
+		}
+		GLimp_GetProcAddresses( fixedFunction );
+
+		ri.Printf( PRINT_ALL, "Using %d color bits, %d depth, %d stencil display.\n",
+				glConfig.colorBits, glConfig.depthBits, glConfig.stencilBits );
+		break;
+#else
 #ifdef USE_OPENGLES
 		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
 		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 1);
@@ -898,6 +977,7 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 		ri.Printf( PRINT_ALL, "Using %d color bits, %d depth, %d stencil display.\n",
 				glConfig.colorBits, glConfig.depthBits, glConfig.stencilBits );
 		break;
+#endif
 	}
 
 	SDL_FreeSurface( icon );
@@ -989,8 +1069,8 @@ static void GLimp_InitExtensions( qboolean fixedFunction )
 	qglGetCompressedTexImageARB = NULL;
 
 	// GL_EXT_texture_compression_s3tc
-	if ( SDL_GL_ExtensionSupported( "GL_ARB_texture_compression" ) &&
-	     SDL_GL_ExtensionSupported( "GL_EXT_texture_compression_s3tc" ) )
+	if ( GLimp_ExtensionSupported( "GL_ARB_texture_compression" ) &&
+	     GLimp_ExtensionSupported( "GL_EXT_texture_compression_s3tc" ) )
 	{
 		if ( r_ext_compressed_textures->value )
 		{
@@ -998,8 +1078,8 @@ static void GLimp_InitExtensions( qboolean fixedFunction )
 			ri.Printf( PRINT_ALL, "...using GL_EXT_texture_compression_s3tc\n" );
 			// WolfOSP: opengl1's texture cache reads the blocks back and uploads
 			// them (NULL stops it)
-			qglCompressedTexImage2DARB = SDL_GL_GetProcAddress( "glCompressedTexImage2DARB" );
-			qglGetCompressedTexImageARB = SDL_GL_GetProcAddress( "glGetCompressedTexImageARB" );
+			qglCompressedTexImage2DARB = GLimp_ExtensionProc( "glCompressedTexImage2DARB" );
+			qglGetCompressedTexImageARB = GLimp_ExtensionProc( "glGetCompressedTexImageARB" );
 		}
 		else
 		{
@@ -1014,7 +1094,7 @@ static void GLimp_InitExtensions( qboolean fixedFunction )
 	// GL_S3_s3tc ... legacy extension before GL_EXT_texture_compression_s3tc.
 	if (glConfig.textureCompression == TC_NONE)
 	{
-		if ( SDL_GL_ExtensionSupported( "GL_S3_s3tc" ) )
+		if ( GLimp_ExtensionSupported( "GL_S3_s3tc" ) )
 		{
 			if ( r_ext_compressed_textures->value )
 			{
@@ -1037,7 +1117,7 @@ static void GLimp_InitExtensions( qboolean fixedFunction )
 	{
 		// GL_ARB_texture_compression_bptc, in place of S3TC; rend2 looks for it itself
 		textureCompressionBptc = qfalse;
-		if ( SDL_GL_ExtensionSupported( "GL_ARB_texture_compression_bptc" ) )
+		if ( GLimp_ExtensionSupported( "GL_ARB_texture_compression_bptc" ) )
 		{
 			if ( r_ext_compressed_textures->integer < 2 || glConfig.textureCompression != TC_S3TC_ARB )
 			{
@@ -1066,7 +1146,7 @@ static void GLimp_InitExtensions( qboolean fixedFunction )
 		ri.Printf( PRINT_ALL, "...using GL_EXT_texture_env_add\n" );
 #else
 		glConfig.textureEnvAddAvailable = qfalse;
-		if ( SDL_GL_ExtensionSupported( "GL_EXT_texture_env_add" ) )
+		if ( GLimp_ExtensionSupported( "GL_EXT_texture_env_add" ) )
 		{
 			if ( r_ext_texture_env_add->integer )
 			{
@@ -1094,8 +1174,8 @@ static void GLimp_InitExtensions( qboolean fixedFunction )
 		//ri.Printf( PRINT_ALL, "...not using GL_ARB_multitexture, %i texture units\n", glConfig.maxActiveTextures );
 		//glConfig.maxActiveTextures=4;
 		qglMultiTexCoord2fARB = myglMultiTexCoord2f;
-		qglActiveTextureARB = SDL_GL_GetProcAddress( "glActiveTexture" );
-		qglClientActiveTextureARB = SDL_GL_GetProcAddress( "glClientActiveTexture" );
+		qglActiveTextureARB = GLimp_ExtensionProc( "glActiveTexture" );
+		qglClientActiveTextureARB = GLimp_ExtensionProc( "glClientActiveTexture" );
 		if ( glConfig.numTextureUnits > 1 )
 		{
 			ri.Printf( PRINT_ALL, "...using GL_ARB_multitexture (%i texture units)\n", glConfig.numTextureUnits );
@@ -1108,13 +1188,13 @@ static void GLimp_InitExtensions( qboolean fixedFunction )
 			ri.Printf( PRINT_ALL, "...not using GL_ARB_multitexture, < 2 texture units\n" );
 		}
 #else
-		if ( SDL_GL_ExtensionSupported( "GL_ARB_multitexture" ) )
+		if ( GLimp_ExtensionSupported( "GL_ARB_multitexture" ) )
 		{
 			if ( r_ext_multitexture->value )
 			{
-				qglMultiTexCoord2fARB = SDL_GL_GetProcAddress( "glMultiTexCoord2fARB" );
-				qglActiveTextureARB = SDL_GL_GetProcAddress( "glActiveTextureARB" );
-				qglClientActiveTextureARB = SDL_GL_GetProcAddress( "glClientActiveTextureARB" );
+				qglMultiTexCoord2fARB = GLimp_ExtensionProc( "glMultiTexCoord2fARB" );
+				qglActiveTextureARB = GLimp_ExtensionProc( "glActiveTextureARB" );
+				qglClientActiveTextureARB = GLimp_ExtensionProc( "glClientActiveTextureARB" );
 
 				if ( qglActiveTextureARB )
 				{
@@ -1146,13 +1226,13 @@ static void GLimp_InitExtensions( qboolean fixedFunction )
 #endif
 
 		// GL_EXT_compiled_vertex_array
-		if ( SDL_GL_ExtensionSupported( "GL_EXT_compiled_vertex_array" ) )
+		if ( GLimp_ExtensionSupported( "GL_EXT_compiled_vertex_array" ) )
 		{
 			if ( r_ext_compiled_vertex_array->value )
 			{
 				ri.Printf( PRINT_ALL, "...using GL_EXT_compiled_vertex_array\n" );
-				qglLockArraysEXT = ( void ( APIENTRY * )( GLint, GLint ) ) SDL_GL_GetProcAddress( "glLockArraysEXT" );
-				qglUnlockArraysEXT = ( void ( APIENTRY * )( void ) ) SDL_GL_GetProcAddress( "glUnlockArraysEXT" );
+				qglLockArraysEXT = ( void ( APIENTRY * )( GLint, GLint ) ) GLimp_ExtensionProc( "glLockArraysEXT" );
+				qglUnlockArraysEXT = ( void ( APIENTRY * )( void ) ) GLimp_ExtensionProc( "glUnlockArraysEXT" );
 				if (!qglLockArraysEXT || !qglUnlockArraysEXT)
 				{
 					ri.Error (ERR_FATAL, "bad getprocaddress");
@@ -1170,7 +1250,7 @@ static void GLimp_InitExtensions( qboolean fixedFunction )
 	}
 
 	textureFilterAnisotropic = qfalse;
-	if ( SDL_GL_ExtensionSupported( "GL_EXT_texture_filter_anisotropic" ) )
+	if ( GLimp_ExtensionSupported( "GL_EXT_texture_filter_anisotropic" ) )
 	{
 		if ( r_ext_texture_filter_anisotropic->integer ) {
 			qglGetIntegerv( GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, (GLint *)&maxAnisotropy );
@@ -1195,7 +1275,7 @@ static void GLimp_InitExtensions( qboolean fixedFunction )
 	}
 
 	haveClampToEdge = qfalse;
-	if ( QGL_VERSION_ATLEAST( 1, 2 ) || QGLES_VERSION_ATLEAST( 1, 0 ) || SDL_GL_ExtensionSupported( "GL_SGIS_texture_edge_clamp" ) )
+	if ( QGL_VERSION_ATLEAST( 1, 2 ) || QGLES_VERSION_ATLEAST( 1, 0 ) || GLimp_ExtensionSupported( "GL_SGIS_texture_edge_clamp" ) )
 	{
 		ri.Printf( PRINT_ALL, "...using GL_SGIS_texture_edge_clamp\n" );
 		haveClampToEdge = qtrue;
@@ -1262,6 +1342,11 @@ void GLimp_Init( qboolean fixedFunction )
 	}
 
 	// Nothing worked, give up
+#ifdef USE_VULKAN
+	ri.Error( ERR_FATAL, "GLimp_Init() - could not initialize Vulkan: %s; "
+		"start the game with +set cl_renderer opengl1 for the default renderer",
+		glimp_vulkanReason[0] ? glimp_vulkanReason : "no window in any mode" );
+#else
 	if( strstr( glimp_refusedDriver, "GDI Generic" ) )
 		ri.Error( ERR_FATAL, "GLimp_Init() - Windows gave its software OpenGL (%s), "
 				"not the graphics card's: check that the card's driver is installed", glimp_refusedDriver );
@@ -1269,6 +1354,7 @@ void GLimp_Init( qboolean fixedFunction )
 		ri.Error( ERR_FATAL, "GLimp_Init() - could not load OpenGL subsystem (%s; OpenGL %s is needed)",
 				glimp_refusedDriver, fixedFunction ? "1.3" : "2.0" );
 	ri.Error( ERR_FATAL, "GLimp_Init() - could not load OpenGL subsystem" );
+#endif
 
 success:
 	// These values force the UI to disable driver selection
@@ -1338,11 +1424,16 @@ Responsible for doing a swapbuffers
 */
 void GLimp_EndFrame( void )
 {
+#ifdef USE_VULKAN
+	// one buffer, presented each frame
+	VK_EndFrame();
+#else
 	// don't flip if drawing to front buffer
 	if ( Q_stricmp( r_drawBuffer->string, "GL_FRONT" ) != 0 )
 	{
 		SDL_GL_SwapWindow( SDL_window );
 	}
+#endif
 
 	if( r_fullscreen->modified )
 	{
