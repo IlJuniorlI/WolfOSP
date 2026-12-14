@@ -265,6 +265,15 @@ Cvars for the sunlight and cascaded shadow maps:
 
 *  `r_forceSunAmbientScale`         - Cheat. Scale sun ambient brightness by this factor when r_forceSun 1. 0.5 - Default
 
+*  `r_terrainLit`                   - Light terrain (q3map's vertex-lit terrain
+                                   shaders) like the rest of the world:
+                                   sunlight and shadows with r_forceSun,
+                                   normal and specular maps, instead of
+                                   its baked vertex colours alone.
+                                   (WolfOSP)
+                                     0 - Don't. (default)
+                                     1 - Do.
+
 *  `r_sunShadows`                   - Enable sunlight and cascaded shadow maps for
                                    it on maps that support it.
                                      0 - No.

@@ -60,6 +60,7 @@ r_specularMapping "1"
 r_ssao "0"
 r_sunlightMode "1"
 r_sunShadows "1"
+r_terrainLit "0"
 r_toneMap "1"
 r_tonemapGamma "1.0"
 

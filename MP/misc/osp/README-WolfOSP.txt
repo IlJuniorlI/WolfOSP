@@ -273,6 +273,11 @@ needs more from them. To use it, type in the console:
 
 /cl_renderer opengl1 and /vid_restart go back to the default one.
 
+With rend2, /r_terrainLit 1 and /vid_restart light the ground of maps
+like mp_beach and mp_dam as rend2 lights the rest: with its sunlight
+(r_forceSun 1) and shadows. Off by default; on night maps it makes the
+ground brighter than the walls.
+
 
 4. Running a server
 -------------------

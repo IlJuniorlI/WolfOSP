@@ -1939,7 +1939,8 @@ will optimize it.
 static qboolean ParseShader( char **text )
 {
 	char *token;
-	int s;
+	int s, i;
+	qboolean forceSunlight = qfalse;
 
 	s = 0;
 
@@ -2074,6 +2075,10 @@ static qboolean ParseShader( char **text )
 		}
 		// skip stuff that only the q3map needs
 		else if ( !Q_stricmpn( token, "q3map", 5 ) ) {
+			// WolfOSP: one of the marks of terrain, for r_terrainLit below
+			if ( !Q_stricmp( token, "q3map_forcesunlight" ) ) {
+				forceSunlight = qtrue;
+			}
 			SkipRestOfLine( text );
 			continue;
 		}
@@ -2371,6 +2376,22 @@ static qboolean ParseShader( char **text )
 	//
 	if ( s == 0 && !shader.isSky && !(shader.contentFlags & CONTENTS_FOG ) ) {
 		return qfalse;
+	}
+
+	// WolfOSP: r_terrainLit 1 lights terrain the way this renderer lights
+	// the world (r_forceSun's sun and shadows, normal and specular maps)
+	// instead of with its baked vertex colours alone. Terrain shaders are
+	// the vertex-lit ones with q3map_forcesunlight (q3map's terrain, in
+	// RtCW's maps and in custom ones; not the weeds and trees in
+	// textures/terrain); their rgbGen vertex stages are read as vertexLit,
+	// as a scripts/terrain.mtr saying so would make them. The shader text
+	// stays RtCW's, so pure servers don't mind.
+	if ( r_terrainLit->integer && forceSunlight && ( shader.surfaceFlags & SURF_NOLIGHTMAP ) ) {
+		for ( i = 0; i < s; i++ ) {
+			if ( stages[i].rgbGen == CGEN_VERTEX ) {
+				stages[i].rgbGen = CGEN_VERTEX_LIT;
+			}
+		}
 	}
 
 	shader.explicitlyDefined = qtrue;
