@@ -1975,13 +1975,23 @@ static void VK_FrameStats( void ) {
 	} else {
 		Q_strncpyz( mem, "no budget", sizeof( mem ) );
 	}
-	ri.Printf( PRINT_ALL, "vk: %.0f fps, a frame %.1f ms: GPU %s, waited %.1f ms, presenting %.1f ms, "
-		"%.0f draws, %.1f submits, %.1f MB streamed; in %.1f s %d new pipelines, %.1f MB uploaded, %d reads; "
-		"card %s (ours %d MB), mapped %d MB\n",
-		f / secs, secs * 1000.0 / f, gpu, vk.stats.waitMsec / f, vk.stats.presentMsec / f,
-		vk.stats.draws / f, vk.stats.submits / f, vk.stats.streamBytes / f / ( 1024.0 * 1024.0 ),
-		secs, vk.stats.pipelines, vk.stats.uploadBytes / ( 1024.0 * 1024.0 ), vk.stats.reads,
-		mem, (int)( vk.deviceBytes >> 20 ), (int)( vk.hostBytes >> 20 ) );
+	// what the scene holds (draws, data streamed, new pipelines, uploads)
+	// only with cheats, as r_speeds: an enemy behind a wall but in view
+	// adds draws
+	if ( ri.Cvar_VariableIntegerValue( "sv_cheats" ) ) {
+		ri.Printf( PRINT_ALL, "vk: %.0f fps, a frame %.1f ms: GPU %s, waited %.1f ms, presenting %.1f ms, "
+			"%.0f draws, %.1f submits, %.1f MB streamed; in %.1f s %d new pipelines, %.1f MB uploaded, %d reads; "
+			"card %s (ours %d MB), mapped %d MB\n",
+			f / secs, secs * 1000.0 / f, gpu, vk.stats.waitMsec / f, vk.stats.presentMsec / f,
+			vk.stats.draws / f, vk.stats.submits / f, vk.stats.streamBytes / f / ( 1024.0 * 1024.0 ),
+			secs, vk.stats.pipelines, vk.stats.uploadBytes / ( 1024.0 * 1024.0 ), vk.stats.reads,
+			mem, (int)( vk.deviceBytes >> 20 ), (int)( vk.hostBytes >> 20 ) );
+	} else {
+		ri.Printf( PRINT_ALL, "vk: %.0f fps, a frame %.1f ms: GPU %s, waited %.1f ms, presenting %.1f ms; "
+			"card %s (ours %d MB), mapped %d MB\n",
+			f / secs, secs * 1000.0 / f, gpu, vk.stats.waitMsec / f, vk.stats.presentMsec / f,
+			mem, (int)( vk.deviceBytes >> 20 ), (int)( vk.hostBytes >> 20 ) );
+	}
 
 	Com_Memset( &vk.stats, 0, sizeof( vk.stats ) );
 	vk.stats.start = now;

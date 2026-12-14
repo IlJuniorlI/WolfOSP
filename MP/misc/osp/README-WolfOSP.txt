@@ -326,8 +326,8 @@ keeps textures on the graphics card, not in the game's memory. They take
 more of the card's memory that way (all packs: about 0.8 GB on mp_beach).
 With less card memory than that, the console says so and the rest goes to
 slower memory. /r_vkStats 1 prints a line a second on what the frames cost
-(frame rate, the card's time, card memory): useful in a report about its
-speed.
+(frame rate, the card's time, card memory; with cheats also what the scene
+holds): useful in a report about its speed.
 
 
 4. Running a server
