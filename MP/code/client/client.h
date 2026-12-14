@@ -655,7 +655,6 @@ void CL_ReadPackets( void );
 void CL_WritePacket( void );
 void CL_ClampMaxPackets( void );
 void CL_ClampPacketDup( void );
-void IN_CenterView( void );
 void IN_Notebook( void );
 void IN_Help( void );
 

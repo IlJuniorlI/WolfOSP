@@ -169,6 +169,9 @@ for OSP:
 Change them with bind in the console. OSP's controls menu has them too,
 except ready, not ready and stop recording.
 
+WolfOSP has no centerview (RtCW binds it to END), which set the view level
+in one keypress: the command does nothing, whatever a server allows.
+
 A new install starts fullscreen at the desktop's resolution (r_mode -2,
 r_fullscreen 1); a saved config keeps its own. The menu's Options, System
 has the other sizes, up to 2560x1600 (the right mouse button goes back one

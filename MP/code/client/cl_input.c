@@ -65,9 +65,8 @@ void IN_MLookDown( void ) {
 
 void IN_MLookUp( void ) {
 	kb[KB_MLOOK].active = qfalse;
-	if ( !cl_freelook->integer ) {
-		IN_CenterView();
-	}
+	// WolfOSP: letting go of +mlook with cl_freelook 0 no longer sets the
+	// view level: that was centerview too (IN_CenterView, gone)
 }
 
 void IN_KeyDown( kbutton_t *b ) {
@@ -284,13 +283,19 @@ void IN_MP_DropWeaponUp( void ) {IN_KeyUp( &kb[KB_WBUTTONS6] );}
 void IN_Wbutton7Down( void )  { IN_KeyDown( &kb[KB_WBUTTONS7] );    }
 void IN_Wbutton7Up( void )    { IN_KeyUp( &kb[KB_WBUTTONS7] );  }
 
-void IN_CenterView( void ) {
-	qboolean ok = qtrue;
-	if ( cgvm ) {
-		ok = VM_Call( cgvm, CG_CHECKCENTERVIEW );
-	}
-	if ( ok ) {
-		cl.viewangles[PITCH] = -SHORT2ANGLE( cl.snap.ps.delta_angles[PITCH] );
+/*
+WolfOSP: no centerview, which set the view level in one keypress (an aim
+aid), on any server, whatever the server or its game allows (OSP's
+server_allowCenterview, the cgame's CG_CHECKCENTERVIEW). The command is
+kept, doing nothing, so RtCW's own "bind END centerview" isn't sent on to
+the server as an unknown command
+*/
+static void IN_CenterView_f( void ) {
+	static qboolean said;
+
+	if ( !said ) {
+		Com_Printf( S_COLOR_YELLOW "centerview is not available in WolfOSP\n" );
+		said = qtrue;
 	}
 }
 
@@ -1162,7 +1167,7 @@ CL_InitInput
 ============
 */
 void CL_InitInput( void ) {
-	Cmd_AddCommand( "centerview",IN_CenterView );
+	Cmd_AddCommand( "centerview",IN_CenterView_f );
 
 	Cmd_AddCommand( "+moveup",IN_UpDown );
 	Cmd_AddCommand( "-moveup",IN_UpUp );
