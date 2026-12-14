@@ -4172,6 +4172,7 @@ this server's count of the times a file was too large for the site).
 #define OS_STATE_VERSION	1
 #define OS_UNKNOWN_TRIES	3		// answers that aren't the site's before a file is set aside
 #define OS_TOOLARGE_TRIES	3		// "too large" answers (HTTP 413) before a file is set aside
+#define OS_SITE_MAX_BODY	( 1024 * 1024 )	// the stats site's limit on a request body: larger ones only are "too large" for it
 #define OS_MAX_KEY			1024	// a longer API key is not one
 
 typedef struct {
@@ -4192,6 +4193,7 @@ static osNames_t os_stuck;			// sent but not moved to sent/, or not moved aside:
 static qboolean os_stateChanged;
 static char *os_posting;			// the file being sent
 static int64_t os_postedAt;
+static int os_postSize;				// the bytes of its request body
 static char os_postKey[OS_MAX_KEY + 1];	// the key it went with: never printed
 static int os_nextPost;				// Sys_Milliseconds when the outbox is looked at next
 static int os_keyState = 1;			// what the key file held last time (to say when it changes)
@@ -4663,8 +4665,11 @@ static void OS_Answered( const ospAnswer_t *a ) {
 			// about this request: the other files may go
 			Com_sprintf( msg, sizeof( msg ), "the stats site answered HTTP %d: %s", a->status, text );
 			// too large for the site (or for a proxy in front of it) is about the
-			// file alone; a 400 or 422 may come of a fault there, for every file
-			result = a->status == 413 ? OSR_TOOLARGE : OSR_FAILED;
+			// file alone; a 400 or 422 may come of a fault there, for every file.
+			// A body within the site's own limit (OS_SITE_MAX_BODY) isn't too
+			// large for it: a proxy's lower limit would set every round aside
+			// in minutes, so such a file is tried again as for a 400
+			result = a->status == 413 && os_postSize > OS_SITE_MAX_BODY ? OSR_TOOLARGE : OSR_FAILED;
 		} else if ( a->status < 200 || a->status >= 300 ) {
 			// a redirect, a wrong address, a proxy, a server error
 			Com_sprintf( msg, sizeof( msg ), "the stats site answered HTTP %d: %s", a->status, text );
@@ -4888,6 +4893,7 @@ static void OS_SendNext( void ) {
 			free( b64 );
 			os_posting = OS_StrDup( name );
 			os_postedAt = now;
+			os_postSize = b64len;
 			Q_strncpyz( os_postKey, key, sizeof( os_postKey ) );
 			break;
 		}

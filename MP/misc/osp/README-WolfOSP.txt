@@ -556,7 +556,9 @@ sent for sv_ospStatsRetryMinutes; when it answers "too many requests" (HTTP
 429), nothing for as long as it asks (30 s to an hour). An error about the
 file itself (HTTP 400, 413, 422) holds back only that file, for
 sv_ospStatsRetryMinutes; at the third "too large" (HTTP 413) it is set
-aside (below). Rounds that end meanwhile wait in outbox/. The waits and
+aside (below), if it went as more than 1 MiB (the site's limit; a proxy
+with a lower one isn't the file's fault, so a smaller file is only held
+back). Rounds that end meanwhile wait in outbox/. The waits and
 each file's counts (of "too large" answers, and of answers that weren't the
 site's) are kept in state.json, so a restart keeps them too (no wait longer
 than an hour, or sv_ospStatsRetryMinutes if longer, in case the clock was
@@ -566,7 +568,8 @@ Files set aside, in outbox/, not sent again:
 
     NAME.rejected  the site put the file aside as malformed ("UPLOADED
                    intake_dlq/...")
-    NAME.toolarge  three times too large for the site (HTTP 413)
+    NAME.toolarge  three times too large for the site (HTTP 413), and sent
+                   as more than 1 MiB
     NAME.bad       the file can't be read
     NAME.unknown   three answers that weren't the site's (a proxy's or a
                    network's login page, a wrong address): the site may have
