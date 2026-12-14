@@ -37,7 +37,8 @@ reading and decoding the image or compressing it again (the driver's
 compression took 8 to 19 s of a first load with the HD texture packs).
 
 A file holds one image: a header, the key the renderer made it under (the
-image file's name, size and CRC-32, the settings that change its pixels,
+image file's name, size and CRC-32, its pk3's checksum, the settings that
+change its pixels,
 the format, the GL renderer and driver version), and the renderer's data,
 with a CRC-32 of the key and the data. It is written under a name of its
 own and then renamed, so a half-written file is never read; a file that
@@ -69,9 +70,13 @@ says where it is and how full.
 #include <sys/types.h>
 #ifdef _WIN32
 #	include <sys/utime.h>
+#	include <io.h>
 #else
 #	include <utime.h>
+#	include <dirent.h>
 #endif
+
+int Sys_PID( void );
 
 #define TEXCACHE_DIR		"texcache"
 #define TEXCACHE_EXT		".wtc"
@@ -83,6 +88,9 @@ says where it is and how full.
 #define TEXCACHE_MAX_DATA	( 128 << 20 )
 // what may wait for the writer thread, beyond the one file it writes
 #define TEXCACHE_MAX_QUEUED	( 32 << 20 )
+// a temporary file older than this is left over from a run that ended
+// while writing it (younger ones may be another game's, writing now)
+#define TEXCACHE_TEMP_AGE	600
 
 typedef struct {
 	int magic;
@@ -175,8 +183,10 @@ static void TC_RemoveFile( int i ) {
 	tcFiles[i] = tcFiles[--tcNumFiles];
 }
 
-static void TC_AddFile( const char *name, int size, int time ) {
-	int i = TC_FindFile( name );
+// FRESH: the name isn't listed yet (TC_ListFiles: a folder's names are
+// unique), so it isn't looked for: that took a while with many files
+static void TC_AddFile2( const char *name, int size, int time, qboolean fresh ) {
+	int i = fresh ? -1 : TC_FindFile( name );
 
 	if ( i >= 0 ) {
 		tcTotal -= tcFiles[i].size;
@@ -200,42 +210,90 @@ static void TC_AddFile( const char *name, int size, int time ) {
 	tcTotal += size;
 }
 
+static void TC_AddFile( const char *name, int size, int time ) {
+	TC_AddFile2( name, size, time, qfalse );
+}
+
+// calls FN for each file in the folder whose name ends in EXT, however
+// many there are (Sys_ListFiles gives at most 4095: a cache of stock-size
+// textures has more, and then its cap and texcache_clear missed the rest)
+static void TC_EachFile( const char *ext, void ( *fn )( const char *name ) ) {
+#ifdef _WIN32
+	struct _finddata_t found;
+	intptr_t handle;
+
+	handle = _findfirst( va( "%s\\*%s", TC_Dir(), ext ), &found );
+	if ( handle == -1 ) {
+		return;
+	}
+	do {
+		if ( !( found.attrib & _A_SUBDIR ) ) {
+			fn( found.name );
+		}
+	} while ( _findnext( handle, &found ) == 0 );
+	_findclose( handle );
+#else
+	DIR *dir;
+	struct dirent *d;
+	size_t extLen = strlen( ext );
+
+	dir = opendir( TC_Dir() );
+	if ( !dir ) {
+		return;
+	}
+	while ( ( d = readdir( dir ) ) != NULL ) {
+		size_t len = strlen( d->d_name );
+
+		if ( len > extLen && !strcmp( d->d_name + len - extLen, ext ) ) {
+			fn( d->d_name );
+		}
+	}
+	closedir( dir );
+#endif
+}
+
+static void TC_ListOne( const char *name ) {
+	struct stat st;
+
+	if ( strlen( name ) < sizeof( tcFiles[0].name ) && !stat( TC_Path( name ), &st ) ) {
+		TC_AddFile2( name, (int)st.st_size, (int)st.st_mtime, qtrue );
+	}
+}
+
+static void TC_RemoveOldTemp( const char *name ) {
+	struct stat st;
+
+	if ( !stat( TC_Path( name ), &st ) && (long long)time( NULL ) - (long long)st.st_mtime > TEXCACHE_TEMP_AGE ) {
+		remove( TC_Path( name ) );
+	}
+}
+
 // lists the folder's files, and deletes the temporary ones a run that
 // ended while writing left
 static void TC_ListFiles( void ) {
-	char **list;
-	int i, n;
-	struct stat st;
-
 	if ( tcListed ) {
 		return;
 	}
 	tcListed = qtrue;
 
-	list = Sys_ListFiles( TC_Dir(), ".tmp", NULL, &n, qfalse );
-	for ( i = 0; i < n; i++ ) {
-		remove( TC_Path( list[i] ) );
-	}
-	Sys_FreeFileList( list );
-
-	list = Sys_ListFiles( TC_Dir(), TEXCACHE_EXT, NULL, &n, qfalse );
-	for ( i = 0; i < n; i++ ) {
-		if ( strlen( list[i] ) < sizeof( tcFiles[0].name ) && !stat( TC_Path( list[i] ), &st ) ) {
-			TC_AddFile( list[i], (int)st.st_size, (int)st.st_mtime );
-		}
-	}
-	Sys_FreeFileList( list );
+	TC_EachFile( ".tmp", TC_RemoveOldTemp );
+	TC_EachFile( TEXCACHE_EXT, TC_ListOne );
 }
 
+// the cap, and what the folder is brought down to when it would be over it
+// (a tenth under it, not one file at each write)
+#define TC_CAP()	( (long long)r_textureCacheMB->integer << 20 )
+#define TC_EVICT_TO( cap )	( ( cap ) - ( cap ) / 10 )
+
 // when the folder would be over its cap with ROOM bytes more, deletes the
-// files used longest ago until it is a tenth under it (not one at each write)
+// files used longest ago until it is a tenth under it
 static void TC_Evict( int room ) {
-	long long cap = (long long)r_textureCacheMB->integer << 20;
+	long long cap = TC_CAP();
 
 	if ( tcTotal + room <= cap ) {
 		return;
 	}
-	while ( tcNumFiles && tcTotal + room > cap - cap / 10 ) {
+	while ( tcNumFiles && tcTotal + room > TC_EVICT_TO( cap ) ) {
 		int i, oldest = 0;
 
 		for ( i = 1; i < tcNumFiles; i++ ) {
@@ -473,8 +531,9 @@ void CL_TexCacheWrite( const void *key, int keyLen, const void *data, int dataLe
 		return;
 	}
 
-	// a file larger than the whole cap is not kept (and empties nothing)
-	if ( (long long)size > (long long)r_textureCacheMB->integer << 20 ) {
+	// a file larger than the folder is brought down to is not kept (and
+	// empties nothing)
+	if ( (long long)size > TC_EVICT_TO( TC_CAP() ) ) {
 		return;
 	}
 	TC_ListFiles();
@@ -495,7 +554,7 @@ void CL_TexCacheWrite( const void *key, int keyLen, const void *data, int dataLe
 	}
 	TC_Name( key, keyLen, name, sizeof( name ) );
 	// a name no other run of the game uses at the same time
-	Com_sprintf( temp, sizeof( temp ), "%.16s-%x-%x.tmp", name, Sys_Milliseconds(), ++tcTempCount );
+	Com_sprintf( temp, sizeof( temp ), "%.16s-%x-%x.tmp", name, (unsigned)Sys_PID(), ++tcTempCount );
 	Q_strncpyz( job->temp, TC_Path( temp ), sizeof( job->temp ) );
 	Q_strncpyz( job->path, TC_Path( name ), sizeof( job->path ) );
 	Q_strncpyz( job->dir, TC_Dir(), sizeof( job->dir ) );
@@ -531,19 +590,22 @@ void CL_TexCacheWrite( const void *key, int keyLen, const void *data, int dataLe
 CL_TexCacheClear_f
 =================
 */
+static int tcRemoved;
+
+static void TC_ClearOne( const char *name ) {
+	if ( !remove( TC_Path( name ) ) ) {
+		tcRemoved++;
+	}
+}
+
 static void CL_TexCacheClear_f( void ) {
-	char **list;
-	int i, n, removed = 0;
+	int removed;
 
 	// the files waiting go first (and their temporary files with them)
 	TC_Flush();
-	list = Sys_ListFiles( TC_Dir(), TEXCACHE_EXT, NULL, &n, qfalse );
-	for ( i = 0; i < n; i++ ) {
-		if ( !remove( TC_Path( list[i] ) ) ) {
-			removed++;
-		}
-	}
-	Sys_FreeFileList( list );
+	tcRemoved = 0;
+	TC_EachFile( TEXCACHE_EXT, TC_ClearOne );
+	removed = tcRemoved;
 
 	tcNumFiles = 0;
 	tcTotal = 0;
