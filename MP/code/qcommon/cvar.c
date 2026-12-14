@@ -1364,8 +1364,12 @@ void Cvar_Register( vmCvar_t *vmCvar, const char *varName, const char *defaultVa
 		flags &= ~CVAR_USER_CREATED;
 	}
 	if ( flags & CVAR_SERVER_CREATED ) {
-		Com_DPrintf( S_COLOR_YELLOW "WARNING: VM tried to set CVAR_SERVER_CREATED on cvar '%s'\n", varName );
-		flags &= ~CVAR_SERVER_CREATED;
+		// WolfOSP: that bit is CVAR_WOLFINFO in RtCW 1.41's game code (2048,
+		// moved to 0x4000 here), so a 1.41 mod's wolfinfo cvars (OSP's
+		// server_allowCenterview) never reached CS_WOLFINFO: only the three
+		// the server makes itself (SV_Init) did. A module never sets the
+		// engine's own bit, so it is read as the old wolfinfo
+		flags = ( flags & ~CVAR_SERVER_CREATED ) | CVAR_WOLFINFO;
 	}
 	if ( flags & CVAR_PROTECTED ) {
 		Com_DPrintf( S_COLOR_YELLOW "WARNING: VM tried to set CVAR_PROTECTED on cvar '%s'\n", varName );
