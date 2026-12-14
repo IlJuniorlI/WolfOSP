@@ -2463,6 +2463,36 @@ void Com_ExecuteCfg(void)
 
 /*
 ==================
+Com_StartupVariablesAgain
+
+WolfOSP: the command line's settings again after Cvar_Restart and the
+config files, as Com_Init sets them after the config files. Settings
+Cvar_Restart leaves alone stay as they are (fs_game is the new game
+folder).
+==================
+*/
+static void Com_StartupVariablesAgain( void ) {
+	int i, flags;
+	char *s;
+
+	for ( i = 0 ; i < com_numConsoleLines ; i++ ) {
+		Cmd_TokenizeString( com_consoleLines[i] );
+		if ( strcmp( Cmd_Argv( 0 ), "set" ) ) {
+			continue;
+		}
+
+		s = Cmd_Argv( 1 );
+		flags = Cvar_Flags( s );
+		if ( flags == CVAR_NONEXISTENT ) {
+			Cvar_Get( s, Cmd_ArgsFrom( 2 ), CVAR_USER_CREATED );
+		} else if ( !( flags & ( CVAR_ROM | CVAR_INIT | CVAR_NORESTART ) ) ) {
+			Cvar_Set2( s, Cmd_ArgsFrom( 2 ), qfalse );
+		}
+	}
+}
+
+/*
+==================
 Com_GameRestart
 
 Change to a new mod properly with cleaning up cvars before switching.
@@ -2505,6 +2535,14 @@ void Com_GameRestart(int checksumFeed, qboolean disconnect)
 		// Clean out any user and VM created cvars
 		Cvar_Restart(qtrue);
 		Com_ExecuteCfg();
+
+		// WolfOSP: and the command line's settings again, after the config
+		// files, as at start. Cvar_Restart put them back to their defaults:
+		// a server started with +set net_port 27965 (or net_ip,
+		// net_enabled) opened 27960 on every address at NET_Restart_f
+		// below, where another server may be running, and lost its other
+		// command-line settings too
+		Com_StartupVariablesAgain();
 
 		if(disconnect)
 		{
