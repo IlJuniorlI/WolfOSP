@@ -308,6 +308,7 @@ typedef struct fileInPack_s {
 	char                    *name;      // name of the file
 	unsigned long pos;                  // file info position in zip
 	unsigned long			len;		// uncompress file size
+	unsigned long			crc;		// WolfOSP: the zip's CRC-32 of it (FS_FileSource)
 	struct  fileInPack_s*   next;       // next file in the hash
 } fileInPack_t;
 
@@ -1294,6 +1295,48 @@ char *FS_ShiftStr( const char *string, int shift ) {
 
 /*
 ===========
+FS_MarkPakReferenced
+
+Marks PAK as used for FILENAME, read from it: the pure checks and the
+downloads go by the pk3s used. WolfOSP: out of FS_FOpenFileReadDir, for
+FS_FileSource too.
+===========
+*/
+static void FS_MarkPakReferenced( pack_t *pak, const char *filename ) {
+	int len = strlen( filename );
+
+	// these are loaded from all pk3s 
+	if (!(pak->referenced & FS_GENERAL_REF))
+	{
+		if(!FS_IsExt(filename, ".shader", len) &&
+		   !FS_IsExt(filename, ".txt", len) &&
+		   !FS_IsExt(filename, ".cfg", len) &&
+		   !FS_IsExt(filename, ".config", len) &&
+		   !FS_IsExt(filename, ".bot", len) &&
+		   !FS_IsExt(filename, ".arena", len) &&
+		   !FS_IsExt(filename, ".menu", len) &&
+//		   Q_stricmp(filename, "vm/qagame.qvm") != 0 && // Commented out for now
+		   !strstr(filename, "levelshots"))
+		{
+			pak->referenced |= FS_GENERAL_REF;
+		}
+	}
+
+	if(strstr(filename, Sys_GetDLLName( "cgame" )))
+		pak->referenced |= FS_CGAME_REF;
+
+	if(strstr(filename, Sys_GetDLLName( "ui" )))
+		pak->referenced |= FS_UI_REF;
+
+	if(strstr(filename, "cgame.mp.qvm"))
+		pak->referenced |= FS_CGAME_REF;
+
+	if(strstr(filename, "ui.mp.qvm"))
+		pak->referenced |= FS_UI_REF;
+}
+
+/*
+===========
 FS_FOpenFileReadDir
 
 Tries opening file "filename" in searchpath "search"
@@ -1445,36 +1488,9 @@ long FS_FOpenFileReadDir(const char *filename, searchpath_t *search, fileHandle_
 
 					// Mark the pak as having been referenced and mark specifics on cgame and ui.
 					// Shaders, txt, and arena files by themselves do not count as a reference as 
-					// these are loaded from all pk3s 
 					len = strlen(filename);
 
-					if (!(pak->referenced & FS_GENERAL_REF))
-					{
-						if(!FS_IsExt(filename, ".shader", len) &&
-						   !FS_IsExt(filename, ".txt", len) &&
-						   !FS_IsExt(filename, ".cfg", len) &&
-						   !FS_IsExt(filename, ".config", len) &&
-						   !FS_IsExt(filename, ".bot", len) &&
-						   !FS_IsExt(filename, ".arena", len) &&
-						   !FS_IsExt(filename, ".menu", len) &&
-//						   Q_stricmp(filename, "vm/qagame.qvm") != 0 && // Commented out for now
-						   !strstr(filename, "levelshots"))
-						{
-							pak->referenced |= FS_GENERAL_REF;
-						}
-					}
-
-					if(strstr(filename, Sys_GetDLLName( "cgame" )))
-						pak->referenced |= FS_CGAME_REF;
-
-					if(strstr(filename, Sys_GetDLLName( "ui" )))
-						pak->referenced |= FS_UI_REF;
-
-					if(strstr(filename, "cgame.mp.qvm"))
-						pak->referenced |= FS_CGAME_REF;
-
-					if(strstr(filename, "ui.mp.qvm"))
-						pak->referenced |= FS_UI_REF;
+					FS_MarkPakReferenced( pak, filename );
 
 					// DHM -- Nerve :: Don't allow singleplayer maps to be loaded from pak0
 					if ( Q_stricmp( filename + len - 4, ".bsp" ) == 0 &&
@@ -2761,6 +2777,83 @@ int FS_FileIsInPAK( const char *filename, int *pChecksum ) {
 
 /*
 ============
+FS_FileSource
+
+WolfOSP: where FS_ReadFile would read FILENAME from, found as
+FS_FOpenFileRead finds it, without opening it: 1 = a pk3, with the file's
+size and the zip's CRC-32 of its contents set in LEN and CRC, and the pk3
+marked as used as reading the file would mark it; 0 = a folder; -1 =
+nowhere. The renderers' texture cache keys an image by it, so a cached
+image's file isn't read.
+============
+*/
+int FS_FileSource( const char *filename, int *len, unsigned *crc ) {
+	searchpath_t    *search;
+	fileInPack_t    *pakFile;
+	FILE            *filep;
+	long hash;
+	int length;
+
+	if ( !fs_searchpaths ) {
+		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
+	}
+
+	if ( !filename ) {
+		return -1;
+	}
+
+	if ( filename[0] == '/' || filename[0] == '\\' ) {
+		filename++;
+	}
+
+	if ( strstr( filename, ".." ) || strstr( filename, "::" ) ||
+		 ( com_fullyInitialized && strstr( filename, "rtcwkey" ) ) ) {
+		return -1;
+	}
+
+	length = strlen( filename );
+
+	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		if ( search->pack ) {
+			if ( search->pack->unused || ( fs_filter_flag & FS_EXCLUDE_PK3 ) ) {
+				continue;
+			}
+			hash = FS_HashFileName( filename, search->pack->hashSize );
+			for ( pakFile = search->pack->hashTable[hash] ; pakFile ; pakFile = pakFile->next ) {
+				if ( !FS_FilenameCompare( pakFile->name, filename ) ) {
+					break;
+				}
+			}
+			// a pk3 a pure server doesn't have is passed over, as there
+			if ( !pakFile || !FS_PakIsPure( search->pack ) ) {
+				continue;
+			}
+			FS_MarkPakReferenced( search->pack, filename );
+			*len = pakFile->len;
+			*crc = pakFile->crc;
+			return 1;
+		} else if ( search->dir && !( fs_filter_flag & FS_EXCLUDE_DIR ) ) {
+			// on a pure server, only these are read from folders
+			if ( fs_numServerPaks &&
+				 !FS_IsExt( filename, ".cfg", length ) &&
+				 !FS_IsExt( filename, ".menu", length ) &&
+				 !FS_IsExt( filename, ".game", length ) &&
+				 !FS_IsExt( filename, ".dat", length ) &&
+				 !FS_IsDemoExt( filename, length ) ) {
+				continue;
+			}
+			filep = Sys_FOpen( FS_BuildOSPath( search->dir->path, search->dir->gamedir, filename ), "rb" );
+			if ( filep ) {
+				fclose( filep );
+				return 0;
+			}
+		}
+	}
+	return -1;
+}
+
+/*
+============
 FS_ReadFileDir
 
 Filename are relative to the quake search path
@@ -3083,6 +3176,7 @@ static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename ) {
 		// store the file position in the zip
 		buildBuffer[i].pos = unzGetOffset(uf);
 		buildBuffer[i].len = file_info.uncompressed_size;
+		buildBuffer[i].crc = file_info.crc;
 		buildBuffer[i].next = pack->hashTable[hash];
 		pack->hashTable[hash] = &buildBuffer[i];
 		unzGoToNextFile( uf );

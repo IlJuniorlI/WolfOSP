@@ -769,6 +769,9 @@ but that's a C++ construct ..
 int FS_FOpenFileRead_Filtered( const char *qpath, fileHandle_t *file, qboolean uniqueFILE, int filter_flag );
 
 int     FS_FileIsInPAK( const char *filename, int *pChecksum );
+// WolfOSP: 1 if FS_ReadFile would read it from a pk3 (its size and CRC-32
+// set), 0 if from a folder, -1 if it finds none
+int     FS_FileSource( const char *filename, int *len, unsigned *crc );
 // returns 1 if a file is in the PAK file, otherwise -1
 
 int     FS_Delete( char *filename );    // only works inside the 'save' directory (for deleting savegames/images)
