@@ -473,11 +473,12 @@ void CL_TexCacheWrite( const void *key, int keyLen, const void *data, int dataLe
 		return;
 	}
 
-	TC_ListFiles();
-	TC_Evict( size );
+	// a file larger than the whole cap is not kept (and empties nothing)
 	if ( (long long)size > (long long)r_textureCacheMB->integer << 20 ) {
 		return;
 	}
+	TC_ListFiles();
+	TC_Evict( size );
 
 	// room in the queue first, so no more than it waits in memory
 	if ( TC_StartWriter() ) {
