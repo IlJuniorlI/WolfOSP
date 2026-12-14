@@ -175,6 +175,24 @@ void Cvar_VariableStringBuffer( const char *var_name, char *buffer, int bufsize 
 
 /*
 ============
+Cvar_MarkServerCreated
+
+WolfOSP: a server's systeminfo set VAR_NAME, a cvar the user created: its
+registration then treats it as one the server created (Cvar_Get), so it
+gets the code's value unless a server may set it at any gamestate
+============
+*/
+void Cvar_MarkServerCreated( const char *var_name )
+{
+	cvar_t *var = Cvar_FindVar( var_name );
+
+	if ( var && ( var->flags & CVAR_USER_CREATED ) ) {
+		var->flags |= CVAR_SERVER_CREATED;
+	}
+}
+
+/*
+============
 Cvar_Flags
 ============
 */

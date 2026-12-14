@@ -590,6 +590,14 @@ static void CL_SetSystemInfoCvars( const char *systemInfo, qboolean gamestate ) 
 			}
 
 			Cvar_SetSafe(key, value);
+
+			// WolfOSP: a cvar the player created (their config's, not
+			// registered yet: the cgame's settings before it first loads,
+			// the other renderer's) is the code's again at its registration,
+			// as one the server created: the server's value stayed, and was
+			// written to the config
+			if(cvar_flags & CVAR_USER_CREATED)
+				Cvar_MarkServerCreated(key);
 		}
 	}
 	// if game folder should not be set and it is set at the client side

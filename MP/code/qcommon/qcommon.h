@@ -640,6 +640,9 @@ void    Cvar_VariableStringBuffer( const char *var_name, char *buffer, int bufsi
 int	Cvar_Flags(const char *var_name);
 // returns CVAR_NONEXISTENT if cvar doesn't exist or the flags of that particular CVAR.
 
+void	Cvar_MarkServerCreated( const char *var_name );
+// WolfOSP: a server's systeminfo set this user-created cvar: the code's value at its registration
+
 void Cvar_CommandCompletion( void ( *callback )( const char *s ) );
 // callback with each valid string
 
