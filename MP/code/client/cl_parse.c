@@ -466,6 +466,8 @@ void CL_ParseSnapshot( msg_t *msg ) {
 int cl_connectedToPureServer;
 int cl_connectedToCheatServer;
 
+static void CL_SetSystemInfoCvars( const char *systemInfo );
+
 /*
 ==================
 CL_SystemInfoChanged
@@ -478,9 +480,6 @@ gamestate, and possibly during gameplay.
 void CL_SystemInfoChanged( void ) {
 	char	*systemInfo;
 	const char	*s, *t;
-	char	key[BIG_INFO_KEY];
-	char	value[BIG_INFO_VALUE];
-	qboolean	gameSet;
 
 	systemInfo = cl.gameState.stringData + cl.gameState.stringOffsets[ CS_SYSTEMINFO ];
 	cl.serverId = atoi( Info_ValueForKey( systemInfo, "sv_serverid" ) );
@@ -518,6 +517,25 @@ void CL_SystemInfoChanged( void ) {
 	s = Info_ValueForKey( systemInfo, "sv_referencedPaks" );
 	t = Info_ValueForKey( systemInfo, "sv_referencedPakNames" );
 	FS_PureServerSetReferencedPaks( s, t );
+
+	CL_SetSystemInfoCvars( systemInfo );
+	cl_connectedToPureServer = Cvar_VariableValue( "sv_pure" );
+}
+
+/*
+==================
+CL_SetSystemInfoCvars
+
+Sets the cvars the systeminfo configstring holds to the server's values.
+WolfOSP: on its own, so that the gamestate can set them again after the
+game restart of a client following a server into another game folder
+==================
+*/
+static void CL_SetSystemInfoCvars( const char *systemInfo ) {
+	const char	*s;
+	char	key[BIG_INFO_KEY];
+	char	value[BIG_INFO_VALUE];
+	qboolean	gameSet;
 
 	gameSet = qfalse;
 	// scan through all the variables in the systeminfo and locally set cvars to match
@@ -566,7 +584,6 @@ void CL_SystemInfoChanged( void ) {
 	if ( !gameSet && *Cvar_VariableString("fs_game") ) {
 		Cvar_Set( "fs_game", "" );
 	}
-	cl_connectedToPureServer = Cvar_VariableValue( "sv_pure" );
 }
 
 #define FPS_HINT_SIZE 128
@@ -762,6 +779,16 @@ void CL_ParseGamestate( msg_t *msg ) {
 	}
 
 	if ( FS_ConditionalRestart( clc.checksumFeed, qfalse ) ) {
+		// WolfOSP: the restart put the cvars the server sets back to their
+		// defaults, and threw out the ones the cgame created (pmove_fixed,
+		// pmove_msec once a demo or another server had the cgame register
+		// them): set them to the server's values again. The client played
+		// with its own until the next map: a server forcing pmove_fixed 1
+		// had prediction errors all along
+		if ( !clc.demoplaying ) {
+			CL_SetSystemInfoCvars( cl.gameState.stringData + cl.gameState.stringOffsets[ CS_SYSTEMINFO ] );
+		}
+
 		// restarting the game cleared cls, so cls.realtime counts from 0
 		// again: restart the connection times taken from it, or the next
 		// packet (and the next answers about changed cvars) waits until
