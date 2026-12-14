@@ -496,7 +496,9 @@ void Com_StartupVariable( const char *match ) {
 
 	for ( i = 0 ; i < com_numConsoleLines ; i++ ) {
 		Cmd_TokenizeString( com_consoleLines[i] );
-		if ( strcmp( Cmd_Argv( 0 ), "set" ) ) {
+		// WolfOSP: "set" in any case, as Com_AddStartupCommands skips it:
+		// +Set was neither set nor run
+		if ( Q_stricmp( Cmd_Argv( 0 ), "set" ) ) {
 			continue;
 		}
 
@@ -2477,7 +2479,7 @@ static void Com_StartupVariablesAgain( void ) {
 
 	for ( i = 0 ; i < com_numConsoleLines ; i++ ) {
 		Cmd_TokenizeString( com_consoleLines[i] );
-		if ( strcmp( Cmd_Argv( 0 ), "set" ) ) {
+		if ( Q_stricmp( Cmd_Argv( 0 ), "set" ) ) {
 			continue;
 		}
 
