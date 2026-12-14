@@ -1298,6 +1298,75 @@ void CL_UpdateLevelHunkUsage( void ) {
 
 /*
 ====================
+CL_PreloadPlayerAcc
+
+WolfOSP: an accessory a head skin names (md3_hat...), loaded as the cgame's
+CG_RegisterAcc loads it
+====================
+*/
+static void CL_PreloadPlayerAcc( const char *model, const char *name ) {
+	char part[MAX_QPATH];
+	qhandle_t skin;
+
+	if ( strstr( name, ".md3" ) ) {
+		re.RegisterModel( va( "models/players/%s/%s", model, name ) );
+		return;
+	}
+	skin = re.RegisterSkin( va( "models/players/%s/%s.skin", model, name ) );
+	if ( skin && re.GetSkinModel( skin, "md3_part", part ) ) {
+		re.RegisterModel( va( "models/players/%s/acc/%s", model, part ) );
+	} else {
+		re.RegisterModel( va( "models/players/%s/%s.md3", model, name ) );
+	}
+}
+
+/*
+====================
+CL_PreloadPlayerHeads
+
+WolfOSP: load the heads of the eight multiplayer class skins with the map,
+as the cgame (RtCW's, OSP's) loads their bodies there. The cgame loads a
+head only when a player's info first names it (CG_NewClientInfo), in the
+middle of a frame: with the HD packs on rend2 that held the game up for
+0.67 to 0.84 s the first time on every map (0.12 s without the packs).
+This loads what CG_RegisterClientHeadname loads (skin, model,
+accessories); the renderer keeps them by name, so the cgame's own calls
+find them loaded. A missing file is only looked for.
+====================
+*/
+static void CL_PreloadPlayerHeads( void ) {
+	static const char *const heads[][2] = {
+		{ "multi_axis", "redsoldier1" }, { "multi_axis", "redengineer1" },
+		{ "multi_axis", "redmedic1" }, { "multi_axis", "redlieutenant1" },
+		{ "multi", "bluesoldier1" }, { "multi", "blueengineer1" },
+		{ "multi", "bluemedic1" }, { "multi", "bluelieutenant1" }
+	};
+	static const char *const hats[] = { "md3_hat", "md3_hat2", "md3_hat3" };
+	char part[MAX_QPATH];
+	qhandle_t skin;
+	int i, j;
+
+	for ( i = 0; i < (int)ARRAY_LEN( heads ); i++ ) {
+		skin = re.RegisterSkin( va( "models/players/%s/head_%s.skin", heads[i][0], heads[i][1] ) );
+		if ( !skin ) {
+			continue;
+		}
+		if ( !re.GetSkinModel( skin, "md3_part", part ) ) {
+			Q_strncpyz( part, "head.md3", sizeof( part ) );
+		}
+		if ( !re.RegisterModel( va( "models/players/%s/%s", heads[i][0], part ) ) ) {
+			continue;
+		}
+		for ( j = 0; j < (int)ARRAY_LEN( hats ); j++ ) {
+			if ( re.GetSkinModel( skin, hats[j], part ) ) {
+				CL_PreloadPlayerAcc( heads[i][0], part );
+			}
+		}
+	}
+}
+
+/*
+====================
 CL_InitCGame
 
 Should only by called by CL_StartHunkUsers
@@ -1334,6 +1403,8 @@ void CL_InitCGame( void ) {
 	// use the lastExecutedServerCommand instead of the serverCommandSequence
 	// otherwise server commands sent just before a gamestate are dropped
 	VM_Call( cgvm, CG_INIT, clc.serverMessageSequence, clc.lastExecutedServerCommand, clc.clientNum );
+
+	CL_PreloadPlayerHeads();
 
 	// reset any CVAR_CHEAT cvars registered by cgame
 	if ( !clc.demoplaying && !cl_connectedToCheatServer )
