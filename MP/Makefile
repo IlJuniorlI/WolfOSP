@@ -1123,14 +1123,6 @@ ifeq ($(ARCH),x86)
   BASE_CFLAGS += -m32
 endif
 
-# WolfOSP: the texture encoders (client/cl_texenc_blocks.cpp, code/bc7enc_rdo)
-# with SSE2 maths on 32-bit x86, 2.3 times faster than with x87's; the game
-# runs them only on a CPU with SSE2 (client/cl_texenc.c). They use nothing
-# of the C++ library.
-TEXENC_CFLAGS = -fno-exceptions -fno-rtti -DNDEBUG
-ifeq ($(ARCH),x86)
-  TEXENC_CFLAGS += -march=i686 -msse2 -mfpmath=sse
-endif
 ifeq ($(ARCH),x86_64)
   BASE_CFLAGS += -m64
 endif
@@ -1145,6 +1137,15 @@ ifeq ($(ARCH),sparc)
 endif
 ifeq ($(ARCH),sparc64)
   BASE_CFLAGS += -m64
+endif
+
+# WolfOSP: the texture encoders (client/cl_texenc_blocks.cpp, code/bc7enc_rdo)
+# with SSE2 maths on 32-bit x86, 2.3 times faster than with x87's; the game
+# runs them only on a CPU with SSE2 (client/cl_texenc.c). They use nothing
+# of the C++ library.
+TEXENC_CFLAGS = -fno-exceptions -fno-rtti -DNDEBUG
+ifeq ($(ARCH),x86)
+  TEXENC_CFLAGS += -march=i686 -msse2 -mfpmath=sse
 endif
 
 ifndef HAVE_VM_COMPILED
@@ -1332,7 +1333,13 @@ ifeq ($(USE_INTERNAL_JPEG),1)
     endif
     ifneq ($(JPEG_NASMFLAGS),)
       ifeq ($(shell command -v $(NASM) 2>/dev/null),)
-        $(warning NASM ($(NASM)) not found: libjpeg-turbo built without SIMD, JPEG loading slower; install nasm, or set USE_JPEG_SIMD=0)
+        # (said only when building the client, the only one that loads
+        # JPEGs, not for a clean)
+        ifneq ($(BUILD_CLIENT),0)
+          ifneq ($(if $(MAKECMDGOALS),$(filter-out clean% distclean,$(MAKECMDGOALS)),all),)
+            $(warning NASM ($(NASM)) not found: libjpeg-turbo built without SIMD, JPEG loading slower; install nasm, or set USE_JPEG_SIMD=0)
+          endif
+        endif
         JPEG_NASMFLAGS =
       endif
     endif

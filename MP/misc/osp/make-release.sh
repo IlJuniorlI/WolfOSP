@@ -17,7 +17,7 @@
 #
 # It builds Linux i386 (make) and win32 (cross-make-mingw.sh, so MinGW's
 # i686-w64-mingw32 tools must be on the PATH, and makensis, NSIS 3, for the
-# installer) in OUT-DIR/wolfosp-release-work
+# installer; nasm for libjpeg-turbo's SIMD code) in OUT-DIR/wolfosp-release-work
 # (emptied each run; a failed run leaves its logs there), from scratch and
 # without the git suffix on the version, with the Makefile's own settings
 # (none from the environment, and no Makefile.local), ships WolfOSP's
@@ -45,7 +45,9 @@ OUT=$(mkdir -p "${2:-$MP/build/wolfosp-release}" && cd "${2:-$MP/build/wolfosp-r
 for p in "$MP" "$OUT"; do
 	case "$p" in *[!A-Za-z0-9._/+-]*) die "$p: the build needs a path of letters, digits and . _ / + - only" ;; esac
 done
-for t in make python3 zip unzip git strip; do
+# nasm: without it libjpeg-turbo is built without SIMD (the Makefile only
+# warns), and the release loads JPEGs some 2.4 times slower
+for t in make python3 zip unzip git strip nasm; do
 	command -v $t > /dev/null || die "$t is needed"
 done
 command -v i686-w64-mingw32-strip > /dev/null || die "MinGW's i686-w64-mingw32 tools are needed on the PATH"
