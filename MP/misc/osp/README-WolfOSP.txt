@@ -1,7 +1,7 @@
 WolfOSP @WOLFOSP_VERSION@ (@WOLFOSP_DATE@)
 ==========================
 
-WolfOSP is a Return to Castle Wolfenstein engine made to run OSP 0.9.5,
+WolfOSP is a Return to Castle Wolfenstein engine made to run OSP 0.9.6,
 built from iortcw, with servers above 20 ticks a second, cvar rules in
 place of PunkBuster's and movement the same at any frame rate, set up for
 OSP out of the box, with OSP's round stats uploader for rtcwPro's stats
@@ -24,7 +24,7 @@ Source: https://github.com/IlJuniorlI/WolfOSP
     renderer_mp_*                   the client's renderers
     SDL2.dll, OpenAL32.dll          (Windows) the libraries the game uses
     main/                           RtCW's pak files go here (2.), and key files (4.)
-    osp/                            OSP 0.9.5: its modules, pk3 files,
+    osp/                            OSP 0.9.6: its modules, pk3 files,
                                     sample configs and docs (osp/README.txt)
     osp/wolfosp-server.cfg          the server config the start scripts run
     wolfosp-server.sh / .bat        start a dedicated server
@@ -114,9 +114,9 @@ are copied to it, unless it has a wolfconfig_mp.cfg already. After that a
 change in one doesn't reach the other.
 
 It starts in OSP (fs_game osp). On a server that runs no mod it plays RtCW's
-own game, on one that runs an older OSP (0.9, 0.9.1, 0.9.3 or 0.9.4) it
-plays that OSP, and on one that runs another mod it plays that mod when its
-client modules are signed for WolfOSP (3.; otherwise it can't join). It
+own game, on one that runs an older OSP (0.9, 0.9.1, 0.9.3, 0.9.4 or 0.9.5)
+it plays that OSP, and on one that runs another mod it plays that mod when
+its client modules are signed for WolfOSP (3.; otherwise it can't join). It
 comes back to OSP after it disconnects. OSP's server list shows only OSP
 servers: join others with /connect and the address.
 
@@ -133,16 +133,17 @@ the 32-bit libraries. On Debian or Ubuntu, for example:
                                                      HTTP; on Ubuntu 24.04
                                                      libcurl4t64:i386)
 
-To upgrade from 1.0, 1.0.1 or 1.0.2, unzip this zip over the old folder.
-Players keep their settings, which are in the home folder. The zip brings
-its own osp/wolfosp-server.cfg, OSP sample configs and start scripts: if you
-changed them, save yours first, or keep your configs in the server's home
-folder (4.), where no zip replaces them.
+To upgrade from 1.0, 1.0.1, 1.0.2 or 1.0.3, unzip this zip over the old
+folder. Players keep their settings, which are in the home folder. The zip
+brings its own osp/wolfosp-server.cfg, OSP sample configs and start scripts:
+if you changed them, save yours first, or keep your configs in the server's
+home folder (4.), where no zip replaces them.
 
-OSP 0.9.5's osp-bin11.pk3 replaces 0.9.4's osp-bin10.pk3 (and 0.9.3's
-osp-bin09.pk3). WolfOSP uses only the newest OSP release's osp-bin, so an
-older one can stay: a server doesn't ask its players for it. The server's
-console names it when a map starts; it can be deleted.
+OSP 0.9.6's osp-bin12.pk3 replaces 0.9.5's osp-bin11.pk3 (and 0.9.4's
+osp-bin10.pk3, 0.9.3's osp-bin09.pk3). WolfOSP uses only the newest OSP
+release's osp-bin, so an older one can stay: a server doesn't ask its
+players for it. The server's console names it when a map starts; it can be
+deleted.
 
 With its default renderer 1.0 ignored r_ext_compressed_textures, and
 settings taken over from RtCW 1.41 have it on. If dark walls or the menus
@@ -199,7 +200,7 @@ cgame or ui file lying loose in a game folder is not loaded.
 
 Joining a server whose cgame isn't trusted fails, and the game says why, for
 example:
-    "cgame_mp_x86.dll in osp/osp-bin11.pk3 has a WolfOSP signature that
+    "cgame_mp_x86.dll in osp/osp-bin12.pk3 has a WolfOSP signature that
     doesn't match it (it was changed after it was signed, or signed with
     another key), so WolfOSP does not run it: this server can't be
     joined"
@@ -235,20 +236,20 @@ the files and says how to turn downloads on. With cl_allowDownload 1, the
 default, they are downloaded, if the server allows it (sv_allowDownload 1).
 The same goes for maps. Settings taken over from RtCW 1.41 can have it at 0.
 
-A server with OSP 0.9, 0.9.1, 0.9.3 or 0.9.4 sends you its osp-bin07, 08, 09
-or 10.pk3 that way, into the home folder's osp/. It is used only on the
-servers that need it; everywhere else, the main menu included, the newest is
-used. A pk3 named like a newer osp-bin whose modules WolfOSP doesn't run is
-not taken for a newer OSP.
+A server with OSP 0.9, 0.9.1, 0.9.3, 0.9.4 or 0.9.5 sends you its osp-bin07,
+08, 09, 10 or 11.pk3 that way, into the home folder's osp/. It is used only
+on the servers that need it; everywhere else, the main menu included, the
+newest is used. A pk3 named like a newer osp-bin whose modules WolfOSP
+doesn't run is not taken for a newer OSP.
 
 The packs of sharper textures and clearer sounds are separate downloads,
-from https://download.wolfosp.com/packs/ (the Windows installer can
-download them for you, 2.). Put a pack's pk3 in the main/ folder of your
-home folder (~/.WolfOSP/main/ or Documents\WolfOSP\main\), where maps from
-a server's downloads go too. On a server with sv_pure 1 it works only when
-the server allows it (4.). The pack of RtCW's own textures,
-mp_zhires_stock.pk3, was rebuilt for 1.0.3: a 1.0.3 server allows only the
-rebuilt one, so download it again if you have the older one.
+from https://download.wolfosp.com/packs/ (the Windows installer can download
+them for you, 2.). Put a pack's pk3 in the main/ folder of your home folder
+(~/.WolfOSP/main/ or Documents\WolfOSP\main\), where maps from a server's
+downloads go too. On a server with sv_pure 1 it works only when the server
+allows it (4.). The pack of RtCW's own textures, mp_zhires_stock.pk3, was
+rebuilt for 1.0.3: a server of 1.0.3 or later allows only the rebuilt one,
+so download it again if you have the older one.
 
 The texture packs need texture compression, or the game can need more memory
 than Windows gives it. Type one of these in the console, then /vid_restart:

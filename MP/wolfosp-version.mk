@@ -46,5 +46,5 @@
 #      OpenAL Soft's source tarball, which licences-README.txt says it
 #      carries (MP/code/libs/README.txt says where it is from).
 # Apart from such notes, nothing else holds the version or the date.
-WOLFOSP_VERSION = 1.0.3
-WOLFOSP_DATE = 2026-12-13
+WOLFOSP_VERSION = 1.0.4
+WOLFOSP_DATE = 2026-12-14
