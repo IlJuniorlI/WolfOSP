@@ -615,6 +615,13 @@ void    Cvar_SetValue( const char *var_name, float value );
 void	Cvar_SetValueSafe( const char *var_name, float value );
 // expands value to a string and calls Cvar_Set/Cvar_SetSafe
 
+void	Cvar_SetFromModule( const char *var_name, const char *value, qboolean menuOpen );
+void	Cvar_SetValueFromModule( const char *var_name, float value, qboolean menuOpen );
+// a game module's set: Cvar_SetSafe, but never sv_cheats, and a cheat cvar only to its default
+// while cheats are off, but for a menu's cg_draw2D (menuOpen) until Cvar_EndMenuCheats
+qboolean Cvar_MenuCheatsSet( void );
+void	Cvar_EndMenuCheats( void );
+
 float   Cvar_VariableValue( const char *var_name );
 int     Cvar_VariableIntegerValue( const char *var_name );
 // returns 0 if not defined or non numeric

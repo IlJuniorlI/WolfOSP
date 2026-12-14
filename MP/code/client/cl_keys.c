@@ -2485,6 +2485,20 @@ int Key_GetCatcher( void ) {
 
 /*
 ====================
+CL_MenuHasInput
+
+WolfOSP: whether a ui menu is up and has the keys, the mouse and the
+joystick (CL_CreateCmd); with cl_bypassMouseInput (the quick-message and
+limbo menus) the keys or the mouse still play. A key held as the menu
+opened is still held until it is let go, as in RtCW.
+====================
+*/
+qboolean CL_MenuHasInput( void ) {
+	return ( keyCatchers & KEYCATCH_UI ) && !cl_bypassMouseInput->integer;
+}
+
+/*
+====================
 Key_SetCatcher
 ====================
 */

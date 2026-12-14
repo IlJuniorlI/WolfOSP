@@ -790,6 +790,7 @@ void CL_UpdateLevelHunkUsage( void );
 void CL_InitUI( void );
 void CL_ShutdownUI( void );
 int Key_GetCatcher( void );
+qboolean CL_MenuHasInput( void );
 void Key_SetCatcher( int catcher );
 void LAN_LoadCachedServers( void );
 void LAN_SaveServersToCache( void );

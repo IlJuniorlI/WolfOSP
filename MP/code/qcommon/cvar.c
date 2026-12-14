@@ -33,6 +33,7 @@ If you have questions concerning this license or the applicable additional terms
 
 cvar_t      *cvar_vars = NULL;
 cvar_t      *cvar_cheats;
+static qboolean cvar_menuCheats;    // a module set a cheat cvar while a menu was up (Cvar_SetFromModule)
 int cvar_modifiedFlags;
 
 #define MAX_CVARS   2048
@@ -442,6 +443,28 @@ cvar_t *Cvar_Get( const char *var_name, const char *var_value, int flags ) {
 				flags &= ~CVAR_SERVER_CREATED;
 		}
 
+		// WolfOSP: a registration that makes it a cheat gives its safe value:
+		// the default, and without cheats its value too. A module's set
+		// (forced) of a cvar not yet registered makes the module's value the
+		// default: a menu could set cg_thirdPerson 1 before the cgame
+		// registered it, or the other renderer's or OpenAL's cheat cvars,
+		// and the cheat check (Cvar_SetCheatState) kept it.
+		// Nor is sv_cheats, read-only from the server, made a cheat itself: a
+		// module that registered it so made its default "1", set at once
+		// and by every cheat check after.
+		if ( var == cvar_cheats ) {
+			flags &= ~CVAR_CHEAT;
+		}
+		if ( ( flags & CVAR_CHEAT ) && !( var->flags & CVAR_CHEAT ) ) {
+			Z_Free( var->resetString );
+			var->resetString = CopyString( var_value );
+			if ( cvar_cheats && !cvar_cheats->integer ) {
+				if ( var->latchedString )
+					Z_Free( var->latchedString );
+				var->latchedString = CopyString( var_value );     // set below
+			}
+		}
+
 		var->flags |= flags;
 		// only allow one non-empty reset string without a warning
 		if ( !var->resetString[0] ) {
@@ -783,6 +806,94 @@ void Cvar_SetValueSafe( const char *var_name, float value )
 	else
 		Com_sprintf( val, sizeof(val), "%f", value );
 	Cvar_SetSafe( var_name, val );
+}
+
+/*
+============
+Cvar_SetFromModule
+
+WolfOSP: a game module's set (ui, cgame), past the console's checks as
+Cvar_SetSafe; but while cheats are off, a cheat cvar only to its default
+(the cgame resets some). A menu file loads from outside the pk3s even on
+a pure server, and its setcvar turned on r_showtris (the world's
+triangles through walls), r_drawworld 0, cg_thirdPerson 1 and the like.
+But for cg_draw2D with menuOpen (a ui menu has the player's input):
+RtCW's and OSP's in-game menus hide the cgame's hud with it (0), and it
+goes back to its default once no menu has the input (Cvar_EndMenuCheats).
+Nor does a module set sv_cheats, read-only from the server, as its set
+is forced: a menu turned cheats on for itself, and the console.
+============
+*/
+void Cvar_SetFromModule( const char *var_name, const char *value, qboolean menuOpen )
+{
+	cvar_t *var = Cvar_FindVar( var_name );
+	char safe[MAX_STRING_CHARS];
+
+	if ( var == cvar_cheats ) {
+		Com_Printf( S_COLOR_YELLOW "%s is read only: a mod or menu can't set it.\n", var_name );
+		return;
+	}
+	if ( var && ( var->flags & CVAR_CHEAT ) && !cvar_cheats->integer && value ) {
+		if ( !Q_stricmp( value, var->resetString )
+			 || ( Q_isanumber( value ) && Q_isanumber( var->resetString )
+				  && atof( value ) == atof( var->resetString ) ) ) {
+			// as the default itself: "1e-400" is the default 0 to atof,
+			// but 1 to the code that reads the cvar's integer
+			Q_strncpyz( safe, var->resetString, sizeof( safe ) );
+			value = safe;
+		} else if ( menuOpen && !Q_stricmp( var_name, "cg_draw2D" ) ) {
+			cvar_menuCheats = qtrue;
+		} else {
+			Com_Printf( S_COLOR_YELLOW "%s is cheat protected: a mod or menu can't set it.\n", var_name );
+			return;
+		}
+	}
+	Cvar_SetSafe( var_name, value );
+}
+
+/*
+============
+Cvar_EndMenuCheats
+
+WolfOSP: no menu has the player's input (any more): while cheats are
+off, the hud a menu hid (Cvar_SetFromModule) is back, also when the menu
+didn't show it again itself or was closed some other way (ui_restart, a
+map load). Cvar_MenuCheatsSet: whether a menu hid it, and the player
+isn't to play meanwhile (CL_CreateCmd).
+============
+*/
+qboolean Cvar_MenuCheatsSet( void )
+{
+	return cvar_menuCheats;
+}
+
+void Cvar_EndMenuCheats( void )
+{
+	if ( !cvar_menuCheats ) {
+		return;
+	}
+	cvar_menuCheats = qfalse;
+	if ( !cvar_cheats->integer ) {
+		Cvar_SetCheatState();
+	}
+}
+
+/*
+============
+Cvar_SetValueFromModule
+
+Cvar_SetFromModule with a number, written as Cvar_SetValueSafe does
+============
+*/
+void Cvar_SetValueFromModule( const char *var_name, float value, qboolean menuOpen )
+{
+	char val[32];
+
+	if( Q_isintegral( value ) )
+		Com_sprintf( val, sizeof(val), "%i", (int)value );
+	else
+		Com_sprintf( val, sizeof(val), "%f", value );
+	Cvar_SetFromModule( var_name, val, menuOpen );
 }
 
 /*

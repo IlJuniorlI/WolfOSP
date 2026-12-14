@@ -741,7 +741,27 @@ usercmd_t CL_CreateCmd( void ) {
 	CL_MouseMove( &cmd );
 
 	// get basic movement from joystick
-	CL_JoystickMove( &cmd );
+	// WolfOSP: not while a ui menu has the keys and the mouse: its sticks
+	// still moved and aimed, also with the hud a menu hides (cg_draw2D 0)
+	if ( !CL_MenuHasInput() ) {
+		CL_JoystickMove( &cmd );
+	}
+
+	// WolfOSP: and no movement, aiming or buttons while a ui menu hides the
+	// hud (cg_draw2D, Cvar_SetFromModule), the sniper's scope mask with it:
+	// a menu's key scripts can still fire and turn (exec "+attack"), and
+	// keys held as it opened stay held. Nor are its buttons carried into
+	// the commands after it (CL_CmdButtons).
+	if ( Cvar_MenuCheatsSet() ) {
+		VectorCopy( oldAngles, cl.viewangles );
+		cmd.buttons &= BUTTON_TALK;
+		cmd.wbuttons = 0;
+		cmd.forwardmove = cmd.rightmove = cmd.upmove = 0;
+		cmd.wolfkick = 0;
+		cl.runButtons &= BUTTON_TALK;
+		cl.runWbuttons = 0;
+		cl.carriedButtons = cl.carriedWbuttons = 0;
+	}
 
 	// check to make sure the angles haven't wrapped
 	if ( cl.viewangles[PITCH] - oldAngles[PITCH] > 90 ) {

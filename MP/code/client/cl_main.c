@@ -3322,6 +3322,11 @@ void CL_Frame( int msec ) {
 		return;
 	}
 
+	// WolfOSP: the hud the ui's menus hid is back once they close
+	if ( !CL_MenuHasInput() ) {
+		Cvar_EndMenuCheats();
+	}
+
 #ifdef USE_CURL
 	if(clc.downloadCURLM) {
 		CL_cURL_PerformDownload();
