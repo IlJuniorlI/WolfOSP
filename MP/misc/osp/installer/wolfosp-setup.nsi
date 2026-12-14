@@ -214,7 +214,7 @@ Function RetailNormalize
     ${GetParent} "$R9" $R9
   ${EndIf}
   ; a drive's root is X:\ (X: alone is the current folder on X; GetParent
-  ; of a file at a drive's root gives it)
+  ; of a Main folder at a drive's root gives it)
   StrCpy $1 $R9 1 -1
   ${If} $1 == ":"
     StrCpy $R9 "$R9\"
@@ -421,7 +421,7 @@ Function RetailCheck
   ${NSD_GetText} $RetailList $RetailDir
   ${If} $RetailDir == ""
     StrCpy $RetailState ""
-    SendMessage $RetailText ${WM_SETTEXT} 0 "STR:No RtCW was found on this PC. Choose its folder with Folder..., or a file of it with File... (Main\pak0.pk3, for example)."
+    SendMessage $RetailText ${WM_SETTEXT} 0 "STR:No RtCW was found on this PC. Choose its folder with Folder... (the one RtCW is installed in, or its Main folder)."
     Return
   ${EndIf}
   StrCpy $RetailArg $RetailDir
@@ -471,17 +471,6 @@ Function RetailBrowseFolder
   ${EndIf}
 FunctionEnd
 
-Function RetailBrowseFile
-  Pop $0
-  nsDialogs::SelectFileDialog open "" "RtCW's pak files (*.pk3)|*.pk3"
-  Pop $R9
-  ${If} $R9 != "error"
-  ${AndIf} $R9 != ""
-    ${GetParent} "$R9" $R9
-    Call RetailUse
-  ${EndIf}
-FunctionEnd
-
 Function RetailSkipClicked
   Pop $0
   ${NSD_GetState} $RetailSkipBox $RetailSkip
@@ -499,18 +488,15 @@ Function RetailPage
   ${If} $Dialog == error
     Abort
   ${EndIf}
-  ; (three lines: the label has room for four, the list and buttons below it)
+  ; (three lines: the label has room for four, the list and button below it)
   ${NSD_CreateLabel} 0 0 100% 32u "Your RtCW (the CD version patched to 1.41, or the Steam or GOG version). WolfOSP needs ${RTCW_FILES} from its Main folder."
   Pop $0
-  ${NSD_CreateDropList} 0 34u 62% 12u ""
+  ${NSD_CreateDropList} 0 34u 81% 12u ""
   Pop $RetailList
   ${NSD_OnChange} $RetailList RetailChanged
-  ${NSD_CreateButton} 63% 33u 18% 14u "Folder..."
+  ${NSD_CreateButton} 82% 33u 18% 14u "Folder..."
   Pop $0
   ${NSD_OnClick} $0 RetailBrowseFolder
-  ${NSD_CreateButton} 82% 33u 18% 14u "File..."
-  Pop $0
-  ${NSD_OnClick} $0 RetailBrowseFile
   !insertmacro ReportBox $RetailText 0 51u 100% 62u
   ${NSD_CreateCheckbox} 0 117u 100% 12u "Copy nothing now: I'll copy RtCW's pak files into WolfOSP's main folder myself"
   Pop $RetailSkipBox
