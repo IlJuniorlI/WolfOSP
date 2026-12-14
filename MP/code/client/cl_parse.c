@@ -554,6 +554,8 @@ static void CL_SetSystemInfoCvars( const char *systemInfo ) {
 			if(FS_InvalidGameDir(value))
 			{
 				Com_Printf(S_COLOR_YELLOW "WARNING: Server sent invalid fs_game value %s\n", value);
+				// WolfOSP: and stay in our folder, not in the base game's
+				gameSet = qtrue;
 				continue;
 			}
 				
