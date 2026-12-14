@@ -311,6 +311,7 @@ OPUSFILEDIR=$(MOUNT_DIR)/opusfile-0.12
 ZDIR=$(MOUNT_DIR)/zlib-1.4
 FTDIR=$(MOUNT_DIR)/freetype-2.15.0
 SPLDIR=$(MOUNT_DIR)/splines
+TEXENCDIR=$(MOUNT_DIR)/bc7enc_rdo
 TOOLSDIR=$(MOUNT_DIR)/tools
 Q3ASMDIR=$(MOUNT_DIR)/tools/asm
 LBURGDIR=$(MOUNT_DIR)/tools/lcc/lburg
@@ -1111,6 +1112,15 @@ endif
 ifeq ($(ARCH),x86)
   BASE_CFLAGS += -m32
 endif
+
+# WolfOSP: the texture encoders (client/cl_texenc_blocks.cpp, code/bc7enc_rdo)
+# with SSE2 maths on 32-bit x86, 2.3 times faster than with x87's; the game
+# runs them only on a CPU with SSE2 (client/cl_texenc.c). They use nothing
+# of the C++ library.
+TEXENC_CFLAGS = -fno-exceptions -fno-rtti -DNDEBUG
+ifeq ($(ARCH),x86)
+  TEXENC_CFLAGS += -march=i686 -msse2 -mfpmath=sse
+endif
 ifeq ($(ARCH),x86_64)
   BASE_CFLAGS += -m64
 endif
@@ -1485,6 +1495,11 @@ $(echo_cmd) "WINDRES $<"
 $(Q)$(WINDRES) -i $< -o $@
 endef
 
+define DO_TEXENC_CXX
+$(echo_cmd) "TEXENC_CXX $<"
+$(Q)$(CXX) $(NOTSHLIBCFLAGS) $(CFLAGS) $(CLIENT_CFLAGS) $(OPTIMIZE) $(TEXENC_CFLAGS) -o $@ -c $<
+endef
+
 define DO_SPLINE_CXX
 $(echo_cmd) "SPLINE_CXX $<"
 $(Q)$(CXX) $(NOTSHLIBCFLAGS) $(CFLAGS) $(CLIENT_CFLAGS) $(OPTIMIZE) -o $@ -c $<
@@ -1842,6 +1857,10 @@ Q3OBJ = \
   $(B)/client/cl_ui.o \
   $(B)/client/cl_avi.o \
   $(B)/client/cl_texcache.o \
+  $(B)/client/cl_texenc.o \
+  $(B)/client/cl_texenc_blocks.o \
+  $(B)/client/bc7enc.o \
+  $(B)/client/rgbcx.o \
   \
   $(B)/client/cm_load.o \
   $(B)/client/cm_patch.o \
@@ -2948,6 +2967,12 @@ $(B)/client/win_resource.o: $(SYSDIR)/win_resource.rc $(SYSDIR)/win_manifest.xml
 
 $(B)/splines/%.o: $(SPLDIR)/%.cpp
 	$(DO_SPLINE_CXX)
+
+$(B)/client/cl_texenc_blocks.o: $(CDIR)/cl_texenc_blocks.cpp
+	$(DO_TEXENC_CXX)
+
+$(B)/client/%.o: $(TEXENCDIR)/%.cpp
+	$(DO_TEXENC_CXX)
 
 $(B)/renderer/%.o: $(CMDIR)/%.c
 	$(DO_REF_CC)

@@ -588,6 +588,15 @@ void CL_TexCacheInit( void );
 void CL_TexCacheShutdown( void );
 void *CL_TexCacheRead( const void *key, int keyLen, int *dataLen );
 void CL_TexCacheWrite( const void *key, int keyLen, const void *data, int dataLen );
+
+//
+// cl_texenc.c (WolfOSP)
+//
+void CL_TexEncodeInit( void );
+void CL_TexEncodeShutdown( void );
+const char *CL_TexEncoder( void );
+qboolean CL_TexEncode( texEncFormat_t format, int numLevels, const byte * const *pixels,
+		const int *widths, const int *heights, byte * const *blocks );
 qboolean CL_CDKeyValidate( const char *key, const char *checksum );
 int CL_ServerStatus( char *serverAddress, char *serverStatusString, int maxLen );
 

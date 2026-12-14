@@ -127,6 +127,7 @@ USE_INTERNAL_* and USE_LOCAL_HEADERS build these from code/, each folder with it
   * libjpeg-turbo 3.2.1, with its SIMD code for 32-bit x86 only, code/libjpeg-turbo-3.2.1
   * libogg 1.3.6, libvorbis 1.3.7, opus 1.6.1, opusfile 0.12
   * FreeType 2.15.0, code/freetype-2.15.0
+  * the bc7enc and rgbcx texture encoders of bc7enc_rdo (commit b9438627), code/bc7enc_rdo (always built in)
   * headers of curl 8.24.0 (code/curl-8.24.0), SDL 2.32.10 (code/SDL2) and OpenAL Soft 1.24.3 (code/AL)
 
 code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (OpenAL32.dll, which the game loads at run time) and static libcurl 8.24.0 the Windows build uses, and code/libs/linux32 the SDL 2.32.10 the Linux i386 build links with; code/libs/README.txt says how each was built. The win64, linux64 and macosx folders still hold iortcw's older libraries.
@@ -247,8 +248,10 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * r_allowResize - make window resizable
 * r_ext_texture_filter_anisotropic - anisotropic texture filtering
 * r_ext_compressed_textures ( 0 ) - compress textures: 1 = S3TC, 2 = BC7, which looks better, if the graphics card has it. It applies after vid_restart
-* r_textureCache ( 1 ) - keep the textures the graphics driver compressed (r_ext_compressed_textures) in the home folder's texcache folder, so later loads take them from there instead of compressing them again; 0 = off
+* r_textureCache ( 1 ) - keep the compressed textures (r_ext_compressed_textures) in the home folder's texcache folder, so later loads take them from there instead of compressing them again; 0 = off
 * r_textureCacheMB ( 2048 ) - the most the texture cache holds, in MB; the files used longest ago go first
+* r_textureEncoder ( 1 ) - compress the textures (r_ext_compressed_textures) on the CPU, in threads, where the graphics driver compressed them on one: first loads take seconds less, and the pictures come closer to the images than NVIDIA's driver made them; 0 = the driver compresses, as before (so does a CPU without SSE2)
+* r_textureEncoderThreads ( 0 ) - the most threads r_textureEncoder uses, the game's own counted; 0 = one less than the CPU has, at most 16
 * r_zProj - distance of observer camera to projection plane in quake3 standard units
 * r_greyscale - desaturate textures, useful for anaglyph, supports values in the range of 0 to 1
 * r_stereoEnabled - enable stereo rendering for techniques like shutter glasses (untested)

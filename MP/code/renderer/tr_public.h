@@ -31,7 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "tr_types.h"
 
-#define REF_API_VERSION     10	// WolfOSP: 9 with Z_TryMalloc, 10 with the texture cache
+#define REF_API_VERSION     11	// WolfOSP: 9 with Z_TryMalloc, 10 with the texture cache, 11 with TexEncode
 
 //
 // these are the functions exported by the refresh module
@@ -120,6 +120,15 @@ typedef struct {
 //
 // these are the functions imported by the refresh module
 //
+// WolfOSP: the formats ri.TexEncode makes
+typedef enum {
+	TEXENC_BC7,			// BPTC
+	TEXENC_DXT1,		// opaque: no 3-colour blocks, so as RGB or RGBA DXT1
+	TEXENC_DXT5
+} texEncFormat_t;
+
+#define TEXENC_MAX_LEVELS	32	// more than a texture can have
+
 typedef struct {
 	// print message on the local console
 	void	(QDECL *Printf)( int printLevel, const char *fmt, ...) __attribute__ ((format (printf, 2, 3)));
@@ -191,6 +200,16 @@ typedef struct {
 	// stored under KEY, in memory to Free, or NULL; Write stores data under KEY
 	void *( *TexCache_Read )( const void *key, int keyLen, int *dataLen );
 	void ( *TexCache_Write )( const void *key, int keyLen, const void *data, int dataLen );
+
+	// WolfOSP: textures compressed on the CPU (client/cl_texenc.c). TexEncoder
+	// names the encoder (for the texture cache's keys), or is NULL when the
+	// driver compresses (r_textureEncoder 0, or the CPU can't run it).
+	// TexEncode compresses NUMLEVELS images of WIDTHS x HEIGHTS RGBA pixels
+	// into FORMAT's 4x4 blocks, row by row, into BLOCKS (16 bytes a block, 8
+	// for DXT1); qfalse when it didn't
+	const char *( *TexEncoder )( void );
+	qboolean ( *TexEncode )( texEncFormat_t format, int numLevels, const byte * const *pixels,
+			const int *widths, const int *heights, byte * const *blocks );
 
 	// cinematic stuff
 	void ( *CIN_UploadCinematic )( int handle );

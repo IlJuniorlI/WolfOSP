@@ -167,6 +167,7 @@ lic LIC_BOTH freetype-bdf.txt 'code/freetype-*/src/bdf/README'
 lic LIC_BOTH freetype-pcf.txt 'code/freetype-*/src/pcf/README'
 lic LIC_BOTH snd-adpcm.txt code/client/COPYING-adpcm.txt
 lic LIC_BOTH rsa-md5.txt code/qcommon/COPYING-pbmd5.txt
+lic LIC_BOTH bc7enc_rdo.txt code/bc7enc_rdo/LICENSE
 LIC_WIN32=()
 lic LIC_WIN32 sdl.txt code/SDL2/LICENSE.txt
 lic LIC_WIN32 sdl-yuv2rgb.txt code/SDL2/LICENSE-yuv2rgb.txt

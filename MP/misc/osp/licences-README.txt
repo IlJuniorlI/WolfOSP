@@ -40,6 +40,11 @@ Centrum, Amsterdam: snd-adpcm.txt
 An MD5 derived from the RSA Data Security, Inc. MD5 Message Digest
 Algorithm (in the game, which makes its cl_guid with it): rsa-md5.txt
 
+The bc7enc and rgbcx encoders of bc7enc_rdo, commit b9438627 (in the
+game, which compresses textures with them): bc7enc_rdo.txt, the MIT
+licence (they may be used as public domain instead). Its words on
+bc7e.ispc and LodePNG are about files WolfOSP doesn't have.
+
 
 In the Windows package only
 ---------------------------

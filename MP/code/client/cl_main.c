@@ -3836,6 +3836,8 @@ void CL_InitRef( void ) {
 	ri.FS_FileSource = FS_FileSource;
 	ri.TexCache_Read = CL_TexCacheRead;
 	ri.TexCache_Write = CL_TexCacheWrite;
+	ri.TexEncoder = CL_TexEncoder;
+	ri.TexEncode = CL_TexEncode;
 	ri.Cvar_Get = Cvar_Get;
 	ri.Cvar_Set = Cvar_Set;
 	ri.Cvar_SetValue = Cvar_SetValue;
@@ -4303,7 +4305,8 @@ void CL_Init( void ) {
 
 	Cmd_AddCommand( "setRecommended", CL_SetRecommended_f );
 
-	CL_TexCacheInit();	// WolfOSP: before the renderer, which uses it
+	CL_TexCacheInit();	// WolfOSP: before the renderer, which uses them
+	CL_TexEncodeInit();
 
 	CL_InitRef();
 
@@ -4352,6 +4355,7 @@ void CL_Shutdown( char *finalmsg, qboolean disconnect, qboolean quit ) {
 	CL_Snd_Shutdown();
 
 	CL_TexCacheShutdown();
+	CL_TexEncodeShutdown();
 
 	Cmd_RemoveCommand( "cmd" );
 	Cmd_RemoveCommand( "configstrings" );

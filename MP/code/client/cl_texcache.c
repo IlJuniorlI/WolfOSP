@@ -29,12 +29,12 @@ If you have questions concerning this license or the applicable additional terms
 /*
 cl_texcache.c -- WolfOSP: the texture cache
 
-The renderers keep here, in the "texcache" folder of fs_homepath, the
-compressed textures the GL driver made: the blocks of every mipmap level.
-A later load of the same image with the same settings, card and driver
-uploads them as they are, without reading and decoding the image or the
-driver compressing it again (the driver's compression took 8 to 19 s of a
-first load with the HD texture packs).
+The renderers keep here, in the "texcache" folder of fs_homepath, their
+compressed textures, as the GL driver or the engine's encoder (cl_texenc.c)
+made them: the blocks of every mipmap level. A later load of the same image
+with the same settings, card and driver uploads them as they are, without
+reading and decoding the image or compressing it again (the driver's
+compression took 8 to 19 s of a first load with the HD texture packs).
 
 A file holds one image: a header, the key the renderer made it under (the
 image file's name, size and CRC-32, the settings that change its pixels,
