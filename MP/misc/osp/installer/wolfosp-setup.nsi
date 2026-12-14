@@ -67,6 +67,7 @@ Var Dialog
 Var RetailList
 Var RetailText
 Var RetailSkipBox
+Var RetailFolderButton
 Var RetailDir		; the RtCW folder chosen
 Var RetailArg		; it on the helper's command line ("X:\" as "X:\\": a \ before " escapes it)
 Var RetailState		; the helper's answer for it: 0-3, "" none checked, "fail" it didn't run
@@ -476,8 +477,10 @@ Function RetailSkipClicked
   ${NSD_GetState} $RetailSkipBox $RetailSkip
   ${If} $RetailSkip = ${BST_CHECKED}
     EnableWindow $RetailList 0
+    EnableWindow $RetailFolderButton 0
   ${Else}
     EnableWindow $RetailList 1
+    EnableWindow $RetailFolderButton 1
   ${EndIf}
 FunctionEnd
 
@@ -495,8 +498,8 @@ Function RetailPage
   Pop $RetailList
   ${NSD_OnChange} $RetailList RetailChanged
   ${NSD_CreateButton} 82% 33u 18% 14u "Folder..."
-  Pop $0
-  ${NSD_OnClick} $0 RetailBrowseFolder
+  Pop $RetailFolderButton
+  ${NSD_OnClick} $RetailFolderButton RetailBrowseFolder
   !insertmacro ReportBox $RetailText 0 51u 100% 62u
   ${NSD_CreateCheckbox} 0 117u 100% 12u "Copy nothing now: I'll copy RtCW's pak files into WolfOSP's main folder myself"
   Pop $RetailSkipBox
@@ -548,6 +551,7 @@ Function RetailPage
   ${If} $RetailSkip = ${BST_CHECKED}
     ${NSD_Check} $RetailSkipBox
     EnableWindow $RetailList 0
+    EnableWindow $RetailFolderButton 0
   ${EndIf}
   Call RetailCheck
   nsDialogs::Show
