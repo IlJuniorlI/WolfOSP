@@ -4366,6 +4366,10 @@ static void FS_Startup( const char *gameName ) {
 
 	if (!gameName[0]) {
 		Cvar_ForceReset( "com_basegame" );
+		// WolfOSP: and use it; gameName stayed "", so the search paths
+		// came from the base and home folders themselves while the cvar
+		// said main
+		gameName = com_basegame->string;
 	}
 
 	if (!FS_FilenameCompare(fs_gamedirvar->string, gameName)) {
@@ -5308,6 +5312,13 @@ void FS_InitFilesystem( void ) {
 	Com_StartupVariable("fs_basepath");
 	Com_StartupVariable("fs_homepath");
 	Com_StartupVariable("fs_game");
+
+	// WolfOSP: an empty com_basegame (a command line's) is main, as
+	// FS_Startup makes it; compared as "", it cleared fs_game when the
+	// command line had none, and the game started in main, not in osp
+	if ( !com_basegame->string[0] ) {
+		Cvar_ForceReset( "com_basegame" );
+	}
 
 	if(!FS_FilenameCompare(Cvar_VariableString("fs_game"), com_basegame->string))
 		Cvar_Set("fs_game", "");
