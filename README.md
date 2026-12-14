@@ -93,6 +93,8 @@ Makefile.local:
   * SERVERBIN           - rename the 'WolfOSPded' server binary
   * CLIENTBIN           - rename the 'WolfOSP' client binary
   * USE_RENDERER_DLOPEN - build and use the renderer in a library
+  * BUILD_RENDERER_REND2  - build the rend2 renderer library (with USE_RENDERER_DLOPEN)
+  * BUILD_RENDERER_VULKAN - build the Vulkan renderer library (with USE_RENDERER_DLOPEN)
   * USE_YACC            - use yacc to update code/tools/lcc/lburg/gram.c
   * BASEGAME            - rename 'main'
   * BASEGAME_CFLAGS     - custom CFLAGS for basegame
@@ -129,6 +131,7 @@ USE_INTERNAL_* and USE_LOCAL_HEADERS build these from code/, each folder with it
   * FreeType 2.15.0, code/freetype-2.15.0
   * the bc7enc and rgbcx texture encoders of bc7enc_rdo (commit b9438627), code/bc7enc_rdo (always built in)
   * headers of curl 8.24.0 (code/curl-8.24.0), SDL 2.32.10 (code/SDL2) and OpenAL Soft 1.24.3 (code/AL)
+  * the Vulkan headers 1.3.236, code/renderer_vk/vulkan (for the Vulkan renderer, which loads Vulkan through SDL at run time)
 
 code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (OpenAL32.dll, which the game loads at run time) and static libcurl 8.24.0 the Windows build uses, and code/libs/linux32 the SDL 2.32.10 the Linux i386 build links with; code/libs/README.txt says how each was built. The win64, linux64 and macosx folders still hold iortcw's older libraries.
 
@@ -143,7 +146,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * cl_autoRecordDemo ( 0 ) - record a new demo on each map change
 * cl_aviFrameRate ( 25 )- the framerate to use when capturing video
 * cl_aviMotionJpeg ( 1 ) - use the mjpeg codec when capturing video
-* cl_guidServerUniq ( 1 ) - makes cl_guid unique for each server
+* cl_guidServerUniq ( 1 ) - makes cl_guid unique for each server (builds with USE_PBMD5=0 only; WolfOSP's own builds make PunkBuster's cl_guid)
 * cl_cURLLib - filename of cURL library to load
 * cl_consoleKeys - space delimited list of key names or characters that toggle the console
 * cl_mouseAccelStyle ( 0 )- Set to 1 for QuakeLive mouse acceleration behaviour, 0 for standard
@@ -600,9 +603,9 @@ Mods that use a standalone engine obviously do not require dual protocol support
 
 
 ###### cl_guid Support
-cl_guid is a cvar which is part of the client's USERINFO string.  Its value is a 32 character string made up of [a-f] and [0-9] characters. This value is pseudo-unique for every player. Id's RTCW client also sets cl_guid, but only if Punkbuster is enabled on the client. WolfOSP uses the same method of calculating cl_guid as Punkbuster does by default ( based on cd-key ) So your cl_guid should match what it is in Id's client.
+cl_guid is a cvar which is part of the client's USERINFO string.  Its value is a 32 character string made up of [A-F] and [0-9] characters. This value is pseudo-unique for every player. Id's RTCW client also sets cl_guid, but only if Punkbuster is enabled on the client. WolfOSP's builds (USE_PBMD5=1, the default) calculate cl_guid as Punkbuster does, from the CD key, so your cl_guid should match what it is in Id's client. A player without a valid CD key gets the same hash of the random bytes of their wkey file in the home folder (of new random bytes for one run when that file can't be read), so players without a key don't all send one cl_guid. It is the same on every server.
 
-If cl_guidServerUniq is non-zero (the default), then this value is also pseudo-unique for each server a client connects to (based on IP:PORT of the server).
+Built with USE_PBMD5=0, cl_guid is iortcw's MD5 of the wkey file instead, made of [a-f] and [0-9]; if cl_guidServerUniq is non-zero (the default), then this value is also pseudo-unique for each server a client connects to (based on IP:PORT of the server).
 
 The purpose of cl_guid is to add an identifier for each player on
 a server. This value can be reset by the client at any time so it's not useful for blocking access.  However, it can have at least two uses in your mod's game code:

@@ -174,7 +174,8 @@ Change them with bind in the console. OSP's controls menu has them too,
 except ready, not ready and stop recording.
 
 WolfOSP has no centerview (RtCW binds it to END), which set the view level
-in one keypress: the command does nothing, whatever a server allows.
+in one keypress: the command only says it isn't available, whatever a
+server allows.
 
 r_fullbright (the world without its shadows) works only with sv_cheats 1:
 devmap and demos.
@@ -255,7 +256,8 @@ rebuilt for 1.0.3: a server of 1.0.3 or later allows only the rebuilt one,
 so download it again if you have the older one.
 
 The texture packs need texture compression, or the game can need more memory
-than Windows gives it. Type one of these in the console, then /vid_restart:
+than Windows gives it (4 GB to a 32-bit program on 64-bit Windows, 2 GB on
+32-bit Windows). Type one of these in the console, then /vid_restart:
 
     /r_ext_compressed_textures 2    BC7: looks like no compression
     /r_ext_compressed_textures 1    S3TC: dark smooth walls and menus get
@@ -324,10 +326,10 @@ game crashes while it starts, answer Yes to "safe video settings" at the
 next start: that sets the default renderer too. With more than one graphics
 card, /r_vkDevice chooses one, then /vid_restart: 0, the default, takes the
 best; 1, 2, ... the first, the second, ... (the console lists them as Vulkan
-starts). Texture compression has no effect
-with it, and the texture packs don't need it there: the Vulkan renderer
-keeps textures on the graphics card, not in the game's memory. They take
-more of the card's memory that way (all packs: about 0.8 GB on mp_beach).
+starts). Texture compression has no effect with it, and the texture packs
+don't need it there: the Vulkan renderer keeps textures on the graphics
+card, not in the game's memory. They take more of the card's memory that
+way (all packs: about 0.8 GB on mp_beach).
 With less card memory than that, the console says so and the rest goes to
 slower memory. /r_vkStats 1 prints a line a second on what the frames cost
 (frame rate, the card's time, card memory; with cheats also what the scene
@@ -525,10 +527,10 @@ client (from 0.9.3 on) makes a random key the first time it loads a map and
 keeps it in osp/ospkey.dat; the server logs only a hash of it (the public
 id, 32 hex digits starting with 05900590), and that is what is sent.
 
-The cl_guid is not used: WolfOSP and iortcw make it from the CD key, so
-players who share a key send the same one, and their rounds would add up
-under one id. So OSP rounds don't join the rounds a player has on the site
-under their cl_guid (from rtcwPro servers).
+The cl_guid is not used: WolfOSP makes it from the CD key (as PunkBuster
+does), so players who share a key send the same one, and their rounds would
+add up under one id. So OSP rounds don't join the rounds a player has on
+the site under their cl_guid (from rtcwPro servers).
 
 Limits: ids can be faked by someone who edits their files or their client
 (they are good for stats, not for bans); a player who deletes

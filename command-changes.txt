@@ -25,6 +25,8 @@ stopmusic
 stopvideo
 sv_cvar
 sv_cvarClear
+texcache_clear
+texcache_info
 togglemenu
 unset
 video

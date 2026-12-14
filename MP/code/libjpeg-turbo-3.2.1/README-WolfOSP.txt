@@ -29,11 +29,11 @@ they include) and from nasm/ the four .inc files they include
 (jsimdcfg.inc as the release ships it, made from jsimdcfg.inc.h).
 
 Left out is all the rest, among it: the rest of simd/ (the other
-architectures, jsimdcfg.inc.h, simdcoverage.c, the CMake file); TurboJPEG (turbojpeg*.c and
-.h, tj*.c, jdatadst-tj.c and jdatasrc-tj.c); the programs (cjpeg, djpeg,
-jpegtran, rdjpgcom, wrjpgcom) and their files (the rd*/wr* image readers
-and writers, also those in src/wrapper/, with its template.c; cdjpeg,
-transupp, spng/ and md5/); example.c and the test programs; the *.in
-templates, jconfig.txt and libjpeg.map.in; the CMake files; and the
-docs, fuzz/, jna/, release/, sharedlib/, test/, testimages/ and win/
-folders.
+architectures, jsimdcfg.inc.h, simdcoverage.c, the CMake file);
+TurboJPEG (turbojpeg*.c and .h, tj*.c, jdatadst-tj.c and jdatasrc-tj.c);
+the programs (cjpeg, djpeg, jpegtran, rdjpgcom, wrjpgcom) and their
+files (the rd*/wr* image readers and writers, also those in
+src/wrapper/, with its template.c; cdjpeg, transupp, spng/ and md5/);
+example.c and the test programs; the *.in templates, jconfig.txt and
+libjpeg.map.in; the CMake files; and the docs, fuzz/, jna/, release/,
+sharedlib/, test/, testimages/ and win/ folders.
