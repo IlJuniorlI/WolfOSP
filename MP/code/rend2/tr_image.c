@@ -2424,6 +2424,10 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 	ext = COM_GetExtension( localName );
 
 	// If compressed textures are enabled, try loading a DDS first, it'll load fastest
+	// WolfOSP: for another image, only one a pk3 holds: a look in the pk3s'
+	// indexes, where trying to open it searched the folders too, some 12,700
+	// times a load with the HD packs, for none. A name that asks for a .dds
+	// (the cube maps exportCubemaps writes) is still looked for everywhere.
 	if (r_ext_compressed_textures->integer)
 	{
 		char ddsName[MAX_QPATH];
@@ -2431,7 +2435,8 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 		COM_StripExtension(name, ddsName, MAX_QPATH);
 		Q_strcat(ddsName, MAX_QPATH, ".dds");
 
-		R_LoadDDS(ddsName, pic, width, height, picFormat, numMips, faces);
+		if (!Q_stricmp(ext, "dds") || ri.FS_FileIsInPAK(ddsName, NULL) == 1)
+			R_LoadDDS(ddsName, pic, width, height, picFormat, numMips, faces);
 
 		// If loaded, we're done.
 		if (*pic)
