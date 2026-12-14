@@ -31,7 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "tr_types.h"
 
-#define REF_API_VERSION     9	// WolfOSP: 9 with Z_TryMalloc
+#define REF_API_VERSION     10	// WolfOSP: 9 with Z_TryMalloc, 10 with the texture cache
 
 //
 // these are the functions exported by the refresh module
@@ -183,6 +183,14 @@ typedef struct {
 	void ( *FS_FreeFileList )( char **filelist );
 	void ( *FS_WriteFile )( const char *qpath, const void *buffer, int size );
 	qboolean ( *FS_FileExists )( const char *file );
+	// WolfOSP: where FS_ReadFile would read the file from: 1 = a pk3 (its
+	// size and CRC-32 set), 0 = a folder, -1 = nowhere
+	int ( *FS_FileSource )( const char *name, int *len, unsigned *crc );
+
+	// WolfOSP: the texture cache (client/cl_texcache.c): Read gives the data
+	// stored under KEY, in memory to Free, or NULL; Write stores data under KEY
+	void *( *TexCache_Read )( const void *key, int keyLen, int *dataLen );
+	void ( *TexCache_Write )( const void *key, int keyLen, const void *data, int dataLen );
 
 	// cinematic stuff
 	void ( *CIN_UploadCinematic )( int handle );

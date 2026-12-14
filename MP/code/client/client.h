@@ -580,6 +580,14 @@ int CL_GetPingQueueCount( void );
 
 void CL_ShutdownRef( void );
 void CL_InitRef( void );
+
+//
+// cl_texcache.c (WolfOSP)
+//
+void CL_TexCacheInit( void );
+void CL_TexCacheShutdown( void );
+void *CL_TexCacheRead( const void *key, int keyLen, int *dataLen );
+void CL_TexCacheWrite( const void *key, int keyLen, const void *data, int dataLen );
 qboolean CL_CDKeyValidate( const char *key, const char *checksum );
 int CL_ServerStatus( char *serverAddress, char *serverStatusString, int maxLen );
 

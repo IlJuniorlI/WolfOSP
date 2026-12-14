@@ -247,6 +247,8 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * r_allowResize - make window resizable
 * r_ext_texture_filter_anisotropic - anisotropic texture filtering
 * r_ext_compressed_textures ( 0 ) - compress textures: 1 = S3TC, 2 = BC7, which looks better, if the graphics card has it. It applies after vid_restart
+* r_textureCache ( 1 ) - keep the textures the graphics driver compressed (r_ext_compressed_textures) in the home folder's texcache folder, so later loads take them from there instead of compressing them again; 0 = off
+* r_textureCacheMB ( 2048 ) - the most the texture cache holds, in MB; the files used longest ago go first
 * r_zProj - distance of observer camera to projection plane in quake3 standard units
 * r_greyscale - desaturate textures, useful for anaglyph, supports values in the range of 0 to 1
 * r_stereoEnabled - enable stereo rendering for techniques like shutter glasses (untested)
@@ -286,6 +288,8 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * net_restart - restart network subsystem to change latched settings
 * game_restart ( fs_game ) - Switch to another mod
 * which ( filename/path ) - print out the path on disk to a loaded item
+* texcache_clear - delete the texture cache's files (see r_textureCache)
+* texcache_info - where the texture cache is, and how full
 * execq ( filename ) - quiet exec command, doesn't print "execing file.cfg"
 * kicknum ( client number ) - kick a client by number, same as clientkick command
 * netstats - (server) for each client over the last 5 seconds: snapshots/s, snapshots held back by the rate and sent whole, packets and KB/s each way, rate, snaps and ping

@@ -3833,6 +3833,9 @@ void CL_InitRef( void ) {
 	ri.FS_ListFiles = FS_ListFiles;
 	ri.FS_FileIsInPAK = FS_FileIsInPAK;
 	ri.FS_FileExists = FS_FileExists;
+	ri.FS_FileSource = FS_FileSource;
+	ri.TexCache_Read = CL_TexCacheRead;
+	ri.TexCache_Write = CL_TexCacheWrite;
 	ri.Cvar_Get = Cvar_Get;
 	ri.Cvar_Set = Cvar_Set;
 	ri.Cvar_SetValue = Cvar_SetValue;
@@ -4300,6 +4303,8 @@ void CL_Init( void ) {
 
 	Cmd_AddCommand( "setRecommended", CL_SetRecommended_f );
 
+	CL_TexCacheInit();	// WolfOSP: before the renderer, which uses it
+
 	CL_InitRef();
 
 	SCR_Init();
@@ -4345,6 +4350,8 @@ void CL_Shutdown( char *finalmsg, qboolean disconnect, qboolean quit ) {
 
 	CL_ClearMemory(qtrue);
 	CL_Snd_Shutdown();
+
+	CL_TexCacheShutdown();
 
 	Cmd_RemoveCommand( "cmd" );
 	Cmd_RemoveCommand( "configstrings" );
