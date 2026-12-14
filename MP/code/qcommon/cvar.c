@@ -373,7 +373,7 @@ cvar_t *Cvar_Get( const char *var_name, const char *var_value, int flags ) {
 			if(!(flags & CVAR_VM_CREATED))
 				var->flags &= ~CVAR_VM_CREATED;
 		}
-		else if (!(var->flags & CVAR_USER_CREATED))
+		else if (!(var->flags & (CVAR_USER_CREATED | CVAR_SERVER_CREATED)))
 		{
 			if(flags & CVAR_VM_CREATED)
 				flags &= ~CVAR_VM_CREATED;
@@ -403,7 +403,38 @@ cvar_t *Cvar_Get( const char *var_name, const char *var_value, int flags ) {
 		if(var->flags & CVAR_SERVER_CREATED)
 		{
 			if(!(flags & CVAR_SERVER_CREATED))
-				var->flags &= ~CVAR_SERVER_CREATED;
+			{
+				// WolfOSP: the engine or a module takes over a cvar that a
+				// server's systeminfo created (read-only, the server's value
+				// as its default), as it takes over a user-created one: its
+				// own default, not read-only unless it says so, and a
+				// module's (VM-created, above) goes again at game_restart.
+				// pmove_fixed from a server with pmove_fixed 1 stayed
+				// read-only at 1 until the program closed, on the player's
+				// own listen server too.
+				var->flags &= ~( CVAR_SERVER_CREATED | CVAR_ROM );
+				Z_Free( var->resetString );
+				var->resetString = CopyString( var_value );
+
+				// WolfOSP: and it keeps the server's value only if a server
+				// may set it at any later gamestate too (CL_SetSystemInfoCvars:
+				// CVAR_SYSTEMINFO, or the three movement cvars); otherwise it
+				// takes the code's value. A server could plant a value for a
+				// cvar the client registers later: s_alDriver, the OpenAL
+				// library to load, for when the player turns OpenAL on, or
+				// the other renderer's settings (written to the config when
+				// archived).
+				if ( !( flags & CVAR_SYSTEMINFO )
+#ifndef STANDALONE
+					&& Q_stricmp( var_name, "g_synchronousClients" ) && Q_stricmp( var_name, "pmove_fixed" )
+					&& Q_stricmp( var_name, "pmove_msec" )
+#endif
+					) {
+					if ( var->latchedString )
+						Z_Free( var->latchedString );
+					var->latchedString = CopyString( var_value );
+				}
+			}
 		}
 		else
 		{
