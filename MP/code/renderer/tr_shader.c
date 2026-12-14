@@ -3001,6 +3001,10 @@ static void ScanAndLoadShaderFiles( void ) {
 	int shaderLine;
 
 	long sum = 0, summand;
+	// WolfOSP: nothing of the last load's (freed with the hunk), also if
+	// no shader files are found or this load ends in an error
+	s_shaderText = NULL;
+
 	// scan for shader files
 	shaderFiles = ri.FS_ListFiles( "scripts", ".shader", &numShaderFiles );
 
