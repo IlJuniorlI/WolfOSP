@@ -1480,6 +1480,63 @@ static void R_MipMapsRGB( byte *in, int inWidth, int inHeight)
 }
 
 
+// WolfOSP: one thread's rows of R_MipMapBox
+typedef struct {
+	const byte *in;
+	byte *out;
+	int inWidth, inHeight;
+	int y0, y1;				// the rows of OUT
+} mipMapBoxJob_t;
+
+static int SDLCALL R_MipMapBoxRows( void *data )
+{
+	mipMapBoxJob_t *job = data;
+	int outWidth = MAX( 1, job->inWidth >> 1 );
+	int x, y, c, x0, x1;
+	const byte *row0, *row1;
+	byte *out = job->out + (size_t)job->y0 * outWidth * 4;
+
+	for ( y = job->y0; y < job->y1; y++ ) {
+		row0 = job->in + (size_t)MIN( y * 2, job->inHeight - 1 ) * job->inWidth * 4;
+		row1 = job->in + (size_t)MIN( y * 2 + 1, job->inHeight - 1 ) * job->inWidth * 4;
+		for ( x = 0; x < outWidth; x++ ) {
+			x0 = MIN( x * 2, job->inWidth - 1 ) * 4;
+			x1 = MIN( x * 2 + 1, job->inWidth - 1 ) * 4;
+			for ( c = 0; c < 4; c++ ) {
+				*out++ = ( row0[x0 + c] + row0[x1 + c] + row1[x0 + c] + row1[x1 + c] + 2 ) >> 2;
+			}
+		}
+	}
+	return 0;
+}
+
+/*
+================
+R_MipMapBox
+
+WolfOSP: the next level of IN (INWIDTH x INHEIGHT RGBA) into OUT, half the
+size: each pixel the mean of the 2x2 it comes from (2x1 where IN is a pixel
+wide or high), as glGenerateMipmap makes it. Split by rows over threads when
+it's big enough.
+================
+*/
+static void R_MipMapBox( const byte *in, int inWidth, int inHeight, byte *out )
+{
+	mipMapBoxJob_t jobs[IMAGE_MAX_JOBS];
+	int outWidth = MAX( 1, inWidth >> 1 ), outHeight = MAX( 1, inHeight >> 1 );
+	int numJobs = R_ImageJobs( outWidth * outHeight, outHeight ), i;
+
+	for ( i = 0; i < numJobs; i++ ) {
+		jobs[i].in = in;
+		jobs[i].out = out;
+		jobs[i].inWidth = inWidth;
+		jobs[i].inHeight = inHeight;
+		jobs[i].y0 = outHeight * i / numJobs;
+		jobs[i].y1 = outHeight * ( i + 1 ) / numJobs;
+	}
+	R_RunImageJobs( R_MipMapBoxRows, jobs, sizeof( jobs[0] ), numJobs );
+}
+
 static void R_MipMapNormalHeight (const byte *in, byte *out, int width, int height, qboolean swizzle)
 {
 	int		i, j;
@@ -2165,6 +2222,97 @@ static GLenum PixelDataFormatFromInternalFormat(GLenum internalFormat)
 	}
 }
 
+/*
+================
+RawImage_EncodeUpload
+
+WolfOSP: uploads DATA (WIDTH x HEIGHT RGBA8) to level 0 of TEXTURE, and with
+MIPMAP the levels made from it, compressed into INTERNALFORMAT (BC7, DXT1 for
+an opaque image, or DXT5) by the engine's encoder (client/cl_texenc.c), all
+levels in one job. Before, the driver compressed level 0 inside
+glTexSubImage2D and the others inside glGenerateMipmap, on one thread. The
+mipmaps are made as glGenerateMipmap made them (R_MipMapBox). DATA is kept.
+qfalse when nothing was done (no encoder, another format, no memory).
+================
+*/
+static qboolean RawImage_EncodeUpload( GLuint texture, const byte *data, int width, int height, GLenum target, GLenum internalFormat, qboolean mipmap )
+{
+	const byte *pixels[TEXENC_MAX_LEVELS];
+	byte *blocks[TEXENC_MAX_LEVELS];
+	int widths[TEXENC_MAX_LEVELS], heights[TEXENC_MAX_LEVELS], sizes[TEXENC_MAX_LEVELS];
+	int numLevels, blockSize, mipBytes = 0, blockBytes = 0, i;
+	texEncFormat_t format;
+	byte *buf, *p;
+
+	switch ( internalFormat ) {
+	case GL_COMPRESSED_RGBA_BPTC_UNORM_ARB:
+		format = TEXENC_BC7;
+		blockSize = 16;
+		break;
+	case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
+	case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:		// an opaque image's
+		format = TEXENC_DXT1;
+		blockSize = 8;
+		break;
+	case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
+		format = TEXENC_DXT5;
+		blockSize = 16;
+		break;
+	default:
+		return qfalse;
+	}
+	if ( !ri.TexEncoder() ) {
+		return qfalse;
+	}
+
+	// the levels, as R_CreateImage2 made their storage
+	for ( numLevels = 0; numLevels < TEXENC_MAX_LEVELS; ) {
+		widths[numLevels] = width;
+		heights[numLevels] = height;
+		sizes[numLevels] = ( ( width + 3 ) / 4 ) * ( ( height + 3 ) / 4 ) * blockSize;
+		blockBytes += sizes[numLevels];
+		if ( numLevels ) {
+			mipBytes += width * height * 4;
+		}
+		numLevels++;
+		if ( !mipmap || ( width == 1 && height == 1 ) ) {
+			break;
+		}
+		width = MAX( 1, width >> 1 );
+		height = MAX( 1, height >> 1 );
+	}
+
+	// the mipmaps and every level's blocks; from the system, not the engine:
+	// the zone is too small for an HD image's, and a full temp hunk would
+	// end the game
+	buf = malloc( mipBytes + blockBytes );
+	if ( !buf ) {
+		return qfalse;
+	}
+	pixels[0] = data;
+	for ( i = 1, p = buf; i < numLevels; p += widths[i] * heights[i] * 4, i++ ) {
+		R_MipMapBox( pixels[i - 1], widths[i - 1], heights[i - 1], p );
+		if ( r_colorMipLevels->integer && i < ARRAY_LEN( mipBlendColors ) ) {
+			R_BlendOverTexture( p, widths[i] * heights[i], mipBlendColors[i] );
+		}
+		pixels[i] = p;
+	}
+	for ( i = 0, p = buf + mipBytes; i < numLevels; p += sizes[i], i++ ) {
+		blocks[i] = p;
+	}
+
+	if ( !ri.TexEncode( format, numLevels, pixels, widths, heights, blocks ) ) {
+		free( buf );
+		return qfalse;
+	}
+	for ( i = 0; i < numLevels; i++ ) {
+		qglCompressedTextureSubImage2DEXT( texture, target, i, 0, 0, widths[i], heights[i], internalFormat, sizes[i], blocks[i] );
+	}
+	free( buf );
+	return qtrue;
+}
+
+// WolfOSP: SUBTEXTURE when DATA is a part of the image, not all of it
 static void RawImage_UploadTexture(GLuint texture, byte *data, int x, int y, int width, int height, GLenum target, GLenum picFormat, int numMips, GLenum internalFormat, imgType_t type, imgFlags_t flags, qboolean subtexture )
 {
 	GLenum dataFormat, dataType;
@@ -2177,6 +2325,13 @@ static void RawImage_UploadTexture(GLuint texture, byte *data, int x, int y, int
 
 	dataFormat = PixelDataFormatFromInternalFormat(internalFormat);
 	dataType = picFormat == GL_RGBA16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_BYTE;
+
+	// WolfOSP: compressed by the engine's encoder, every level, where the
+	// driver would compress level 0 and glGenerateMipmap make the others (no
+	// FBOs: CPU mipmaps, as before)
+	if (rgba8 && !subtexture && numMips < 2 && target == GL_TEXTURE_2D && (!mipmap || glRefConfig.framebufferObject) &&
+		RawImage_EncodeUpload(texture, data, width, height, target, internalFormat, mipmap))
+		return;
 
 	miplevel = 0;
 	do
@@ -2303,7 +2458,9 @@ static void Upload32(byte *data, int x, int y, int width, int height, GLenum pic
 	}
 	else
 	{
-		RawImage_UploadTexture(image->texnum, data, x, y, width, height, GL_TEXTURE_2D, picFormat, numMips, internalFormat, type, flags, qfalse);
+		qboolean part = x || y || width != image->uploadWidth || height != image->uploadHeight;
+
+		RawImage_UploadTexture(image->texnum, data, x, y, width, height, GL_TEXTURE_2D, picFormat, numMips, internalFormat, type, flags, part);
 	}
 
 	GL_CheckErrors();
@@ -3206,6 +3363,8 @@ that file's image (R_FindImageFile). qfalse when the key doesn't fit.
 */
 static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, const char *file, int len, unsigned crc,
 		imgType_t type, imgFlags_t flags, qboolean generated ) {
+	const char *encoder = ri.TexEncoder();
+
 	key->len = 0;
 	key->full = qfalse;
 	TCK_String( key, "WolfOSP rend2 image" );
@@ -3214,6 +3373,8 @@ static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, const char 
 	TCK_String( key, glConfig.vendor_string );
 	TCK_String( key, glConfig.renderer_string );
 	TCK_String( key, glConfig.version_string );
+	// who compresses it: the engine's encoder, or the driver
+	TCK_String( key, encoder ? encoder : "driver" );
 	// the image and its file
 	TCK_String( key, name );
 	TCK_String( key, file );
