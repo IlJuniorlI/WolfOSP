@@ -2575,15 +2575,83 @@ void *R_ImageMalloc( const char *name, int size ) {
 
 /*
 =================
+R_ImageChangedOnUpload
+
+WolfOSP: whether Upload32 changes the pixels of an RGBA image of TYPE and
+FLAGS: r_greyscale, and R_LightScaleTexture's r_intensity and the gamma it
+applies when the card's gamma can't be set. A DDS's blocks get none of that,
+so for such an image R_LoadImage takes the DDS only when the image has no
+other file: a DDS beside an image's TGA or JPEG (a map made for RtCW has
+those, which 1.41 needs) looked darker or brighter than the rest of the map.
+=================
+*/
+static qboolean R_ImageChangedOnUpload( imgType_t type, imgFlags_t flags ) {
+	int i;
+
+	if ( type != IMGTYPE_COLORALPHA || ( flags & IMGFLAG_CUBEMAP ) ) {
+		return qfalse;
+	}
+	if ( r_greyscale->value ) {
+		return qtrue;
+	}
+	if ( flags & IMGFLAG_NOLIGHTSCALE ) {
+		return qfalse;
+	}
+	// r_intensity only on mipmapped images; the gamma on the others too,
+	// when Upload32 resamples them, which isn't known before loading
+	for ( i = 0; i < 256; i++ ) {
+		if ( ( ( flags & IMGFLAG_MIPMAP ) && s_intensitytable[i] != i ) ||
+			 ( !glConfig.deviceSupportsGamma && s_gammatable[i] != i ) ) {
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
+/*
+=================
+R_LoadImageDDS
+
+The DDS of the image NAME, as R_LoadImage takes it.
+=================
+*/
+static void R_LoadImageDDS( const char *name, byte **pic, int *width, int *height, GLenum *picFormat, int *numMips, int faces )
+{
+	char ddsName[MAX_QPATH];
+
+	COM_StripExtension(name, ddsName, MAX_QPATH);
+	Q_strcat(ddsName, MAX_QPATH, ".dds");
+
+	if (!Q_stricmp(COM_GetExtension(name), "dds") || ri.FS_FileIsInPAK(ddsName, NULL) == 1)
+		R_LoadDDS(ddsName, pic, width, height, picFormat, numMips, faces);
+
+	// If loaded, we're done.
+	if (*pic)
+		return;
+
+	// WolfOSP: else none of what it left: the size, format and mipmaps of
+	// a DDS it refused (one the zone has no room for, see R_ImageMalloc,
+	// or of a format it doesn't take) went with the next loader's image,
+	// as those set only the image and its size
+	*width = 0;
+	*height = 0;
+	*picFormat = GL_RGBA8;
+	*numMips = 0;
+}
+
+/*
+=================
 R_LoadImage
 
 Loads any of the supported image types into a canonical
 32 bit format.
 
-WolfOSP: FACES 6 for a cube map, which only a DDS made as one holds
+WolfOSP: FACES 6 for a cube map, which only a DDS made as one holds;
+DDSLAST to take a DDS only when the image has no other file (see
+R_ImageChangedOnUpload)
 =================
 */
-void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum *picFormat, int *numMips, int faces )
+void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum *picFormat, int *numMips, int faces, qboolean ddsLast )
 {
 	qboolean orgNameFailed = qfalse;
 	int orgLoader = -1;
@@ -2602,33 +2670,21 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 
 	ext = COM_GetExtension( localName );
 
+	// a name that asks for a .dds has no other file
+	if ( !Q_stricmp( ext, "dds" ) || faces != 1 ) {
+		ddsLast = qfalse;
+	}
+
 	// If compressed textures are enabled, try loading a DDS first, it'll load fastest
 	// WolfOSP: for another image, only one a pk3 holds: a look in the pk3s'
 	// indexes, where trying to open it searched the folders too, some 12,700
 	// times a load with the HD packs, for none. A name that asks for a .dds
 	// (the cube maps exportCubemaps writes) is still looked for everywhere.
-	if (r_ext_compressed_textures->integer)
+	if (r_ext_compressed_textures->integer && !ddsLast)
 	{
-		char ddsName[MAX_QPATH];
-
-		COM_StripExtension(name, ddsName, MAX_QPATH);
-		Q_strcat(ddsName, MAX_QPATH, ".dds");
-
-		if (!Q_stricmp(ext, "dds") || ri.FS_FileIsInPAK(ddsName, NULL) == 1)
-			R_LoadDDS(ddsName, pic, width, height, picFormat, numMips, faces);
-
-		// If loaded, we're done.
+		R_LoadImageDDS(name, pic, width, height, picFormat, numMips, faces);
 		if (*pic)
 			return;
-
-		// WolfOSP: else none of what it left: the size, format and mipmaps of
-		// a DDS it refused (one the zone has no room for, see R_ImageMalloc,
-		// or of a format it doesn't take) went with the next loader's image,
-		// as those set only the image and its size
-		*width = 0;
-		*height = 0;
-		*picFormat = GL_RGBA8;
-		*numMips = 0;
 	}
 
 	// WolfOSP: the other files hold one face, and a cube map's upload
@@ -2690,6 +2746,12 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 
 			break;
 		}
+	}
+
+	// WolfOSP: the DDS, for an image with no other file
+	if ( !*pic && ddsLast && r_ext_compressed_textures->integer )
+	{
+		R_LoadImageDDS( name, pic, width, height, picFormat, numMips, faces );
 	}
 }
 
@@ -3046,25 +3108,31 @@ static void TCK_Int( texCacheKey_t *key, int i ) {
 ================
 R_TexCacheSource
 
-The file R_LoadImage loads for NAME, found the same way: its name in FILE,
-and the size and CRC-32 the pk3 gives for it. 1 for a file in a pk3; 0 for a
-DDS (they are compressed already) or a file in a folder, whose contents are
-only known by reading it; -1 when there is none, and R_LoadImage would find
-none either.
+The file R_LoadImage loads for NAME (with DDSLAST as it gets it), found the
+same way: its name in FILE, and the size and CRC-32 the pk3 gives for it. 1
+for a file in a pk3; 0 for a DDS (they are compressed already) or a file in a
+folder, whose contents are only known by reading it; -1 when there is none,
+and R_LoadImage would find none either.
 ================
 */
-static int R_TexCacheSource( const char *name, char *file, int *len, unsigned *crc ) {
+static int R_TexCacheSource( const char *name, char *file, int *len, unsigned *crc, qboolean ddsLast ) {
 	char localName[MAX_QPATH], ddsName[MAX_QPATH];
 	const char *ext;
 	int i, orgLoader = -1, source;
+	qboolean dds;
 
 	Q_strncpyz( localName, name, MAX_QPATH );
 	ext = COM_GetExtension( localName );
 
-	// as R_LoadImage: a DDS first (compression is on, or nothing is kept)
+	// as R_LoadImage: a DDS first (compression is on, or nothing is kept),
+	// or with DDSLAST after the other files
+	if ( !Q_stricmp( ext, "dds" ) ) {
+		return 0;
+	}
 	COM_StripExtension( name, ddsName, MAX_QPATH );
 	Q_strcat( ddsName, MAX_QPATH, ".dds" );
-	if ( !Q_stricmp( ext, "dds" ) || ri.FS_FileIsInPAK( ddsName, NULL ) == 1 ) {
+	dds = ri.FS_FileIsInPAK( ddsName, NULL ) == 1;
+	if ( dds && !ddsLast ) {
 		return 0;
 	}
 
@@ -3098,7 +3166,7 @@ static int R_TexCacheSource( const char *name, char *file, int *len, unsigned *c
 			return source;
 		}
 	}
-	return -1;
+	return dds ? 0 : -1;
 }
 
 /*
@@ -3313,6 +3381,7 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	texCacheKey_t key, normalKey;
 	int fileLen;
 	unsigned fileCrc;
+	qboolean ddsLast;
 
 	if (!name) {
 		return NULL;
@@ -3335,6 +3404,10 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 		}
 	}
 
+	// WolfOSP: a DDS only when it has no other file, when the upload would
+	// change the pixels of that file's image (r_intensity, for one)
+	ddsLast = R_ImageChangedOnUpload(type, flags);
+
 	// a normal map made from it, when it has none (and loads as GL_RGBA8)
 	checkFlagsTrue = IMGFLAG_PICMIP | IMGFLAG_MIPMAP | IMGFLAG_GENNORMALMAP;
 	checkFlagsFalse = IMGFLAG_CUBEMAP;
@@ -3351,7 +3424,7 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	if (r_ext_compressed_textures->integer && ri.Cvar_VariableIntegerValue( "r_textureCache" ) &&
 		!(flags & IMGFLAG_CUBEMAP) && qglGetCompressedTexImage)
 	{
-		int source = R_TexCacheSource(name, file, &fileLen, &fileCrc);
+		int source = R_TexCacheSource(name, file, &fileLen, &fileCrc, ddsLast);
 
 		// none R_LoadImage would find either (the normal maps looked for,
 		// mostly): not looked for twice
@@ -3382,7 +3455,7 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	//
 	// load the pic from disk
 	//
-	R_LoadImage( name, &pic, &width, &height, &picFormat, &picNumMips, ( flags & IMGFLAG_CUBEMAP ) ? 6 : 1 );
+	R_LoadImage( name, &pic, &width, &height, &picFormat, &picNumMips, ( flags & IMGFLAG_CUBEMAP ) ? 6 : 1, ddsLast );
 	if ( pic == NULL ) {
 		return NULL;
 	}
@@ -4714,7 +4787,7 @@ void    R_CropAndNumberImagesInDirectory( char *dir, char *ext, int maxWidth, in
 		Com_sprintf( filename, sizeof( filename ), "%s/%s", dir, fileList[j] );
 		ri.Printf( PRINT_ALL, "...cropping '%s'.. ", filename );
 
-		R_LoadImage( filename, &pic, &width, &height, &picFormat, &picNumMips, 1 );
+		R_LoadImage( filename, &pic, &width, &height, &picFormat, &picNumMips, 1, qfalse );
 		if ( !pic ) {
 			ri.Printf( PRINT_ALL, "error reading file, ignoring.\n" );
 			continue;
