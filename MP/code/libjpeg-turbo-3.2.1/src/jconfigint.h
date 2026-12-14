@@ -1,7 +1,8 @@
 /* jconfigint.h for WolfOSP's Makefile build of libjpeg-turbo 3.2.1: CMake
  * makes this file from jconfigint.h.in for one compiler and target; this copy
  * holds what that gives for GCC and Clang on Linux, MinGW and macOS, 32-bit
- * or 64-bit, without SIMD (WITH_SIMD off). */
+ * or 64-bit; with SIMD (WITH_SIMD) when the Makefile defines WOLFOSP_JPEG_SIMD,
+ * which it does for 32-bit x86 Linux and Windows. */
 
 /* libjpeg-turbo build number (the release date, so builds are reproducible) */
 #define BUILD  "20261027"
@@ -100,10 +101,14 @@
 /* Support arithmetic decoding */
 #define D_ARITH_CODING_SUPPORTED 1
 
-/* Use accelerated SIMD routines. */
-/* #undef WITH_SIMD */
-
+/* Use accelerated SIMD routines. WolfOSP: when the Makefile builds simd/
+ * (USE_JPEG_SIMD, NASM), 32-bit x86 only */
+#ifdef WOLFOSP_JPEG_SIMD
+#define WITH_SIMD 1
+#define SIMD_ARCHITECTURE  I386
+#else
 #define SIMD_ARCHITECTURE  NONE
+#endif
 
 /* Use SIMD Everywhere (SIMDe) */
 /* #undef WITH_SIMDE */

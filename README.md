@@ -49,6 +49,8 @@ The original id software readme that accompanied the RTCW source release is name
   1. Change to the directory containing this readme.
   2. Run 'make'.
 
+The 32-bit x86 builds (Linux, and Windows with MinGW) also need NASM, for libjpeg-turbo's SIMD code; without it the build warns and loads JPEG textures slower (USE_JPEG_SIMD=0 leaves the SIMD code out on purpose).
+
 A build folder left from a WolfOSP older than 1.0.3, whose libraries were in other folders, needs 'make clean' once ('./cross-make-mingw.sh clean' for the Windows build): otherwise make stops with "No rule to make target" for a file of an old library folder. So does any later update that moves a library to a new folder.
 
 ##### For Windows,
@@ -68,7 +70,7 @@ A build folder left from a WolfOSP older than 1.0.3, whose libraries were in oth
      This is the path as used by the original Linux RTCW installer and subsequent point releases.
   2. Run 'make copyfiles'.
 
-It is also possible to cross compile for Windows under *nix and Cygwin using MinGW. Your distribution may have mingw32 packages available. You will need to install 'mingw-w64'.
+It is also possible to cross compile for Windows under *nix and Cygwin using MinGW. Your distribution may have mingw32 packages available. You will need to install 'mingw-w64', and 'nasm' for the 32-bit build.
 
 Thereafter, cross compiling is simply a case running:
 
@@ -106,6 +108,7 @@ Makefile.local:
   * USE_FREETYPE        - enable FreeType support for rendering fonts
   * USE_INTERNAL_ZLIB   - build and link against internal zlib
   * USE_INTERNAL_JPEG   - build and link against internal JPEG library
+  * USE_JPEG_SIMD       - build the internal JPEG library with its SIMD code, on 32-bit x86 Linux and Windows (needs NASM)
   * USE_INTERNAL_OGG    - build and link against internal ogg library
   * USE_INTERNAL_OPUS   - build and link against internal opus/opusfile libraries
   * USE_INTERNAL_VORBIS  - build and link against internal Vorbis library
@@ -121,7 +124,7 @@ The defaults for these variables differ depending on the target platform.
 USE_INTERNAL_* and USE_LOCAL_HEADERS build these from code/, each folder with its licence:
 
   * zlib 1.4 (with its minizip), code/zlib-1.4
-  * libjpeg-turbo 3.2.1, without its SIMD code, code/libjpeg-turbo-3.2.1
+  * libjpeg-turbo 3.2.1, with its SIMD code for 32-bit x86 only, code/libjpeg-turbo-3.2.1
   * libogg 1.3.6, libvorbis 1.3.7, opus 1.6.1, opusfile 0.12
   * FreeType 2.15.0, code/freetype-2.15.0
   * headers of curl 8.24.0 (code/curl-8.24.0), SDL 2.32.10 (code/SDL2) and OpenAL Soft 1.24.3 (code/AL)
