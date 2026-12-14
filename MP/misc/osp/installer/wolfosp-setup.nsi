@@ -116,7 +116,7 @@ Page custom ReportPage ReportLeave
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW FinishShow
 !insertmacro MUI_PAGE_FINISH
 
-!define MUI_UNCONFIRMPAGE_TEXT_TOP "WolfOSP's files are removed from the folder below, with RtCW's pak files this setup copied there. Your settings, downloads and HD packs in Documents\WolfOSP stay."
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "WolfOSP's files and the RtCW pak files this setup copied are removed from the folder below. At the end the uninstaller asks whether to remove Documents\WolfOSP too, with your settings, downloads and HD packs (not when another WolfOSP is in it)."
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 
@@ -276,6 +276,7 @@ FunctionEnd
 !macroend
 !insertmacro WAIT_NOT_RUNNING "" "WolfOSP is running. Quit it first: when it quits it writes its settings over the config this setup puts in place, and its files are in use. Then click Retry."
 !insertmacro WAIT_NOT_RUNNING "un." "WolfOSP is running. Quit it first: its files are in use, and the uninstaller would leave them behind. Then click Retry."
+!insertmacro WAIT_NOT_RUNNING "un.Home" "WolfOSP is running. Quit it first: it uses Documents\WolfOSP and writes its settings there when it quits. Then click Retry, or Cancel to keep Documents\WolfOSP."
 
 Function un.onInit
   Call un.WaitNotRunning
@@ -1272,6 +1273,137 @@ Function un.EachCopied
   FileClose $R6
 FunctionEnd
 
+; Documents\WolfOSP, WolfOSP's home folder (sys_win32.c
+; Sys_DefaultHomePath: CSIDL_PERSONAL\WolfOSP): the player's settings and
+; configs, OSP player id (osp\ospkey.dat, README 5.5) and CD key (rtcwkey),
+; downloaded maps, HD packs, demos, screenshots, a server's logs and
+; stats, which every WolfOSP of this Windows user uses. The player
+; chooses whether it goes too (No by default, and a silent uninstall keeps
+; it); it goes to the Recycle Bin, so that it can be brought back. $0: the
+; folder Windows' entry for WolfOSP named before this uninstall, another
+; install's when it isn't this one's, or ""
+
+; $R0, a folder: $3 becomes it when a WolfOSP is installed there (the
+; game, or a server's folder with its server only)
+Function un.HomeGameAt
+  ${If} ${FileExists} "$R0\WolfOSP.x86.exe"
+  ${OrIf} ${FileExists} "$R0\WolfOSPded.x86.exe"
+    StrCpy $3 $R0
+  ${EndIf}
+FunctionEnd
+
+Function un.RemoveHome
+  ${If} $DOCUMENTS == ""
+  ${OrIfNot} ${FileExists} "$DOCUMENTS\WolfOSP\*.*"
+    Return
+  ${EndIf}
+  ; not with another WolfOSP installed in it (the setup takes a new or
+  ; empty folder there, a zip may be unzipped there), which would go too:
+  ; the one Windows' entry names (when its game is there: not a folder
+  ; removed by hand), or one in the folder itself, in a folder of it or in
+  ; a folder of that (the setup's Browse... adds \WolfOSP to the folder
+  ; chosen). This install's is removed by now
+  StrCpy $1 "$DOCUMENTS\WolfOSP\"
+  StrLen $2 $1
+  StrCpy $3 ""
+  ${If} $0 != $INSTDIR
+  ${AndIf} ${FileExists} "$0\WolfOSP.x86.exe"
+    StrCpy $4 $0 $2
+    ${If} $4 == $1
+    ${OrIf} $0 == "$DOCUMENTS\WolfOSP"
+      StrCpy $3 $0
+    ${EndIf}
+  ${EndIf}
+  ${If} $3 == ""
+    StrCpy $R0 "$DOCUMENTS\WolfOSP"
+    Call un.HomeGameAt
+  ${EndIf}
+  ${If} $3 == ""
+    FindFirst $4 $5 "$DOCUMENTS\WolfOSP\*"
+    ${DoWhile} $5 != ""
+      ${If} $5 != "."
+      ${AndIf} $5 != ".."
+        StrCpy $R0 "$DOCUMENTS\WolfOSP\$5"
+        Call un.HomeGameAt
+        ${If} $3 == ""
+          ; (a file's name gives no folder: FindFirst finds nothing)
+          FindFirst $6 $7 "$DOCUMENTS\WolfOSP\$5\*"
+          ${DoWhile} $7 != ""
+            ${If} $7 != "."
+            ${AndIf} $7 != ".."
+              StrCpy $R0 "$DOCUMENTS\WolfOSP\$5\$7"
+              Call un.HomeGameAt
+              ${If} $3 != ""
+                ${ExitDo}
+              ${EndIf}
+            ${EndIf}
+            FindNext $6 $7
+          ${Loop}
+          ${If} $6 != ""
+            FindClose $6
+          ${EndIf}
+        ${EndIf}
+        ${If} $3 != ""
+          ${ExitDo}
+        ${EndIf}
+      ${EndIf}
+      FindNext $4 $5
+    ${Loop}
+    ${If} $4 != ""
+      FindClose $4
+    ${EndIf}
+  ${EndIf}
+  ${If} $3 != ""
+    DetailPrint "$DOCUMENTS\WolfOSP is kept: another WolfOSP is installed in $3."
+    Return
+  ${EndIf}
+  StrCpy $1 ""
+  ${If} $0 != ""
+  ${AndIf} $0 != $INSTDIR
+  ${AndIf} ${FileExists} "$0\WolfOSP.x86.exe"
+    StrCpy $1 "$\r$\n$\r$\nThe WolfOSP in $0 uses it too."
+  ${EndIf}
+  MessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "Remove $DOCUMENTS\WolfOSP as well? It holds what every WolfOSP of yours keeps: settings and configs, your OSP player id (without it your stats on the site start over) and CD key, downloaded maps, HD packs, demos, screenshots, a server's logs and stats.$1$\r$\n$\r$\nYes moves it to the Recycle Bin. No keeps it, for a later WolfOSP." /SD IDNO IDYES home_remove
+  DetailPrint "$DOCUMENTS\WolfOSP is kept."
+  Return
+home_remove:
+  ; (a WolfOSP started since would hold files there, or write its config
+  ; there again when it quits)
+  Call un.HomeWaitNotRunning
+  ${If} $0 = 1
+    DetailPrint "$DOCUMENTS\WolfOSP is kept."
+    Return
+  ${EndIf}
+  ; SHFileOperationW, FO_DELETE (3) with FOF_ALLOWUNDO (0x40, to the
+  ; Recycle Bin), FOF_NOCONFIRMATION (0x10) and FOF_WANTNUKEWARNING
+  ; (0x4000: Windows asks first when the Recycle Bin can't take it). Its
+  ; pFrom ends in two NULs: GPTR memory is zeroed. SHFILEOPSTRUCTW is
+  ; packed on 32-bit Windows (shellapi.h, pshpack1), 30 bytes: hwnd 0,
+  ; wFunc 4, pFrom 8, pTo 12, fFlags 16 (2 bytes), fAnyOperationsAborted
+  ; 18, hNameMappings 22, lpszProgressTitle 26
+  StrLen $2 "$DOCUMENTS\WolfOSP"
+  IntOp $2 $2 + 2
+  IntOp $2 $2 * 2
+  System::Call 'kernel32::GlobalAlloc(i 0x40, p r2) p.r3'
+  System::Call 'kernel32::GlobalAlloc(i 0x40, p 30) p.r4'
+  ${If} $3 P<> 0
+  ${AndIf} $4 P<> 0
+    System::Call 'kernel32::lstrcpyW(p r3, w "$DOCUMENTS\WolfOSP")'
+    System::Call '*$4(p $HWNDPARENT, i 3, p r3, p 0, &i2 0x4050)'
+    DetailPrint "Moving $DOCUMENTS\WolfOSP to the Recycle Bin"
+    System::Call 'shell32::SHFileOperationW(p r4) i.r5'
+    StrCpy $5 "Windows answered $5"
+  ${Else}
+    StrCpy $5 "out of memory"
+  ${EndIf}
+  System::Call 'kernel32::GlobalFree(p r4)'
+  System::Call 'kernel32::GlobalFree(p r3)'
+  ${If} ${FileExists} "$DOCUMENTS\WolfOSP\*.*"
+    DetailPrint "  It was not removed, or not all of it ($5): what is left stays."
+    MessageBox MB_ICONEXCLAMATION|MB_OK "$DOCUMENTS\WolfOSP was not removed, or not all of it: a file in it is in use, for example, or the removal was cancelled. What is left stays there." /SD IDOK
+  ${EndIf}
+FunctionEnd
+
 Section "Uninstall"
   ; first whether a file is in use: by a WolfOSP server started from this
   ; folder, for example, whose window isn't the game's (un.WaitNotRunning),
@@ -1327,4 +1459,6 @@ Section "Uninstall"
   ${OrIf} $0 == $INSTDIR
     DeleteRegKey HKCU "${UNINST_KEY}"
   ${EndIf}
+  ; last, once WolfOSP's files are gone
+  Call un.RemoveHome
 SectionEnd

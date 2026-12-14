@@ -79,8 +79,11 @@ unzipping over it does, osp/wolfosp-server.cfg and OSP's sample configs
 too: if you changed them, save yours first, or keep your configs in the
 home folder (4.). Quit WolfOSP before it installs (it asks you to).
 The uninstaller removes WolfOSP's files and the RtCW files the installer
-copied; Documents\WolfOSP stays. The installer isn't signed, so Windows
-may warn before it starts it ("More info", then "Run anyway").
+copied. Then it asks whether to move Documents\WolfOSP to the Recycle Bin
+too, with your settings, OSP player id (5.5), downloads and HD packs: No,
+the default, keeps it (it doesn't ask when another WolfOSP is installed
+in that folder). The installer isn't signed, so Windows may warn before
+it starts it ("More info", then "Run anyway").
 
 Without the installer, or on Linux, it goes like this.
 
