@@ -198,6 +198,7 @@ void R_ImageList_f( void ) {
 				format = "LATC ";
 				// 128 bits per 16 pixels, so 1 byte per pixel
 				break;
+			case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
 			case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
 				format = "DXT1 ";
 				// 64 bits per 16 pixels, so 4 bits per pixel
@@ -908,8 +909,9 @@ static void Upload32(   unsigned *data,
 #ifndef USE_OPENGLES
 				if ( !noCompress && glConfig.textureCompression == TC_S3TC_ARB )
 				{
-					// TODO: which format is best for which textures?
-					internalFormat = textureCompressionBptc ? GL_COMPRESSED_RGBA_BPTC_UNORM_ARB : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+					// WolfOSP: an opaque image in DXT1, half the size of DXT5
+					// with the same colour blocks (DXT5 only adds alpha)
+					internalFormat = textureCompressionBptc ? GL_COMPRESSED_RGBA_BPTC_UNORM_ARB : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
 				}
 				else if ( !noCompress && glConfig.textureCompression == TC_S3TC )
 				{
@@ -950,7 +952,7 @@ static void Upload32(   unsigned *data,
 #ifndef USE_OPENGLES
 				if ( !noCompress && glConfig.textureCompression == TC_S3TC_ARB )
 				{
-					// TODO: which format is best for which textures?
+					// an image with alpha in DXT5
 					internalFormat = textureCompressionBptc ? GL_COMPRESSED_RGBA_BPTC_UNORM_ARB : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
 				}
 				else
@@ -1396,7 +1398,7 @@ the pk3's index, so the file needn't be read to make it.
 
 // what this renderer stores; raise it when a change here, in Upload32 or in
 // what it calls changes the blocks an image gets with the same key
-#define TEXCACHE_KEY_VERSION	1
+#define TEXCACHE_KEY_VERSION	2		// 2: opaque images in DXT1
 #define TEXCACHE_DATA_VERSION	1
 #define TEXCACHE_MAX_LEVELS		16
 
@@ -1502,7 +1504,7 @@ static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, imgType_t t
 	int len;
 	unsigned crc;
 
-	// Upload32 compresses it: GL_ARB_texture_compression (DXT5, or BPTC),
+	// Upload32 compresses it: GL_ARB_texture_compression (DXT1 or DXT5, or BPTC),
 	// not greyscale (luminance formats), not a lightmap
 	if ( !ri.Cvar_VariableIntegerValue( "r_textureCache" ) ||
 		 glConfig.textureCompression != TC_S3TC_ARB || r_greyscale->integer ||
