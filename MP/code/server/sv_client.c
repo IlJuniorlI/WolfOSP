@@ -1471,6 +1471,19 @@ static void SV_ResetPureClient_f( client_t *cl ) {
 
 /*
 =================
+SV_NameEndsIn
+
+WolfOSP: whether NAME ends in a space and SUFFIX (an ending of sv_forceNameUniq)
+=================
+*/
+static qboolean SV_NameEndsIn( const char *name, const char *suffix ) {
+	int n = strlen( name ), len = strlen( suffix );
+
+	return n > len && name[n - len - 1] == ' ' && !Q_stricmp( name + n - len, suffix );
+}
+
+/*
+=================
 SV_UserinfoChanged
 
 Pull specific info from a newly changed userinfo string
@@ -1490,14 +1503,47 @@ void SV_UserinfoChanged( client_t *cl ) {
 	name = Info_ValueForKey( cl->userinfo, "name" );
 	guid = Info_ValueForKey( cl->userinfo, "cl_guid" );
 
-	if ( sv_forceNameUniq->integer == 1 ) {
-		if ( !Q_stricmp( name, "" ) || !Q_stricmp( name, "WolfPlayer" ) || !Q_stricmp( name, "UnnamedPlayer" ) ) {
-			Com_sprintf( gname, sizeof( gname ), "%s %s", name, guid + 24 );
-			Info_SetValueForKey( cl->userinfo, "name", gname );
+	if ( sv_forceNameUniq->integer == 2 || ( sv_forceNameUniq->integer == 1 &&
+			( !Q_stricmp( name, "" ) || !Q_stricmp( name, "WolfPlayer" ) || !Q_stricmp( name, "UnnamedPlayer" ) ) ) ) {
+		// WolfOSP: the end of a whole cl_guid (32 digits) or else the client
+		// number: guid + 24 of a cl_guid under 24 characters read past its
+		// end, what an earlier value left in Info_ValueForKey's buffer
+		// (another player's cl_guid), or past "" (no cl_guid) the program's
+		// own text. The client number also when another player's cl_guid
+		// ends the same (players without a CD key on WolfOSP 1.0.3 and older
+		// all send one cl_guid), unless this player has that ending already
+		// and the other not: the newcomer takes the number, and the first
+		// keeps theirs at their next userinfo change. The name is cut to leave room for the ending
+		// in the server's own copy (cl->name, 31 characters: status, kick by
+		// name); the game keeps 35 (MAX_NETNAME 36), so a long name lost it
+		char suffix[16];
+		char base[MAX_NAME_LENGTH];
+		int room, j;
+
+		Q_strncpyz( base, name, sizeof( base ) );	// Info_ValueForKey below reuses its buffers
+		suffix[0] = '\0';
+		if ( strlen( guid ) >= 32 ) {
+			Q_strncpyz( suffix, guid + 24, 9 );
+			for ( j = 0; j < sv_maxclients->integer; j++ ) {
+				client_t *other = &svs.clients[j];
+
+				if ( other != cl && other->state >= CS_CONNECTED ) {
+					val = Info_ValueForKey( other->userinfo, "cl_guid" );
+					if ( strlen( val ) >= 32 && !Q_stricmpn( val + 24, suffix, 8 ) &&
+							!( SV_NameEndsIn( cl->name, suffix ) && !SV_NameEndsIn( other->name, suffix ) ) ) {
+						suffix[0] = '\0';
+						break;
+					}
+				}
+			}
 		}
-	} else if ( sv_forceNameUniq->integer == 2 ) {
-		Com_sprintf( gname, sizeof( gname ), "%s %s", name, guid + 24 );
+		if ( !suffix[0] ) {
+			Com_sprintf( suffix, sizeof( suffix ), "%d", (int)( cl - svs.clients ) );
+		}
+		room = (int)sizeof( cl->name ) - 2 - (int)strlen( suffix );
+		Com_sprintf( gname, sizeof( gname ), "%.*s %s", room, base, suffix );
 		Info_SetValueForKey( cl->userinfo, "name", gname );
+		name = Info_ValueForKey( cl->userinfo, "name" );	// for cl->name
 	}
 
 	Q_strncpyz( cl->name, name, sizeof( cl->name ) );
