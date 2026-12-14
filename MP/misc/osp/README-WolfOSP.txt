@@ -264,7 +264,11 @@ quality)" and "Yes".
 2 needs a graphics card from about 2010 or later; an older card uses 1
 instead. So do most AMD and Intel cards on Linux (Mesa's drivers), where 2
 would blur small text. With the rend2 renderer on those, set 1 yourself.
-Maps take some seconds longer to load with the texture packs.
+Maps take some seconds longer to load with the texture packs, the first
+time: WolfOSP keeps the compressed textures in the home folder's texcache
+folder (up to 2 GB, r_textureCacheMB), and later loads take them from
+there. /texcache_info tells how full it is, /texcache_clear empties it
+(deleting the folder does too), /r_textureCache 0 turns it off.
 
 The sound pack needs OpenAL, the default (s_useOpenAL 1). With s_useOpenAL 0
 type /s_khz 44 and /snd_restart, or its extra treble comes out wrong.

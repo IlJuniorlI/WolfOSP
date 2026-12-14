@@ -82,6 +82,8 @@ qboolean textureCompressionBptc;
 void (APIENTRYP qglActiveTextureARB) (GLenum texture);
 void (APIENTRYP qglClientActiveTextureARB) (GLenum texture);
 void (APIENTRYP qglMultiTexCoord2fARB) (GLenum target, GLfloat s, GLfloat t);
+void (APIENTRYP qglCompressedTexImage2DARB) (GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const void *data);
+void (APIENTRYP qglGetCompressedTexImageARB) (GLenum target, GLint level, void *img);
 
 void (APIENTRYP qglLockArraysEXT) (GLint first, GLsizei count);
 void (APIENTRYP qglUnlockArraysEXT) (void);
@@ -472,6 +474,8 @@ static void GLimp_ClearProcAddresses( void ) {
 	qglActiveTextureARB = NULL;
 	qglClientActiveTextureARB = NULL;
 	qglMultiTexCoord2fARB = NULL;
+	qglCompressedTexImage2DARB = NULL;
+	qglGetCompressedTexImageARB = NULL;
 
 	qglLockArraysEXT = NULL;
 	qglUnlockArraysEXT = NULL;
@@ -981,6 +985,8 @@ static void GLimp_InitExtensions( qboolean fixedFunction )
 	ri.Printf( PRINT_ALL, "Initializing OpenGL extensions\n" );
 
 	glConfig.textureCompression = TC_NONE;
+	qglCompressedTexImage2DARB = NULL;
+	qglGetCompressedTexImageARB = NULL;
 
 	// GL_EXT_texture_compression_s3tc
 	if ( SDL_GL_ExtensionSupported( "GL_ARB_texture_compression" ) &&
@@ -990,6 +996,10 @@ static void GLimp_InitExtensions( qboolean fixedFunction )
 		{
 			glConfig.textureCompression = TC_S3TC_ARB;
 			ri.Printf( PRINT_ALL, "...using GL_EXT_texture_compression_s3tc\n" );
+			// WolfOSP: opengl1's texture cache reads the blocks back and uploads
+			// them (NULL stops it)
+			qglCompressedTexImage2DARB = SDL_GL_GetProcAddress( "glCompressedTexImage2DARB" );
+			qglGetCompressedTexImageARB = SDL_GL_GetProcAddress( "glGetCompressedTexImageARB" );
 		}
 		else
 		{
