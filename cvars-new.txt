@@ -133,6 +133,7 @@ s_useOpenAL ""1"""
 snaps ""40"""
 
 sv_banFile ""serverbans.dat"""
+sv_cvarAnnounce ""1"""
 sv_cvarEnforce ""1"""
 sv_cvarGrace ""30"""
 sv_cvarUnchecked ""1"""

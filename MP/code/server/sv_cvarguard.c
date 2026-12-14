@@ -48,10 +48,18 @@ If you have questions concerning this license or the applicable additional terms
 // breaking rules it only watches (sv_cvarEnforce 0), so that flipping a
 // cvar back and forth can't flood it
 #define CVAR_WATCH_LOG_MSEC     60000
+// how often everyone may be told that a player was warned again
+// (sv_cvarAnnounce), as often as the player is: the times in between,
+// such as a cvar flipped back and forth, are told of together when it is up
+#define CVAR_ANNOUNCE_MSEC      CVAR_WARNING_MSEC
+// the most characters of a chat line a client shows (MAX_SAY_TEXT, with
+// its end)
+#define CVAR_CHAT_LEN           ( MAX_SAY_TEXT - 1 )
 
 static cvar_t *sv_cvarGrace;            // seconds to fix a broken rule before the kick
 static cvar_t *sv_cvarUnchecked;        // clients that can't answer may play
 static cvar_t *sv_cvarEnforce;          // 0: watch the rules, warning and kicking no one
+static cvar_t *sv_cvarAnnounce;         // say in the chat when a player is warned or kicked
 
 typedef enum {
 	CVAR_RULE_IN,           // a number from low to high
@@ -584,6 +592,7 @@ static void SV_SyncCvarCheck( client_t *cl ) {
 		check->violationTime = 0;
 		check->loggedViolation = qfalse;
 		check->nextWatchLogTime = 0;
+		check->saidBroken = qfalse;     // breaking the new ones is said
 	}
 }
 
@@ -830,6 +839,67 @@ static qboolean SV_CvarAnswerOverdue( const client_t *cl ) {
 
 /*
 ==================
+SV_CvarAnswersPending
+
+Whether a client has yet to answer about some cvar, and still has time
+to (a pending of SV_CvarViolation's that isn't its packet rate's)
+==================
+*/
+static qboolean SV_CvarAnswersPending( const client_t *cl ) {
+	const cvarRule_t *rule;
+	int i;
+
+	if ( !( cl->netcaps & NETCAP_CVAR_CHECK ) || SV_CvarAnswerOverdue( cl ) ) {
+		return qfalse;
+	}
+	for ( i = 0, rule = svCvarRules; i < svNumCvarRules; i++, rule++ ) {
+		if ( SV_IsClientCvarRule( rule ) && !cl->cvarCheck.answers[i].text[0] ) {
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
+/*
+==================
+SV_AddAnnouncedRule
+
+Add a rule a client broke, in a word or two, to a list of them for
+everyone (sv_cvarAnnounce), unless it is in it already; one that doesn't
+fit ends it with "..."
+==================
+*/
+static void SV_AddAnnouncedRule( char *list, int size, const char *rule ) {
+	const int len = strlen( rule );
+	const int used = strlen( list );
+	const char *p = list;
+
+	while ( *p ) {
+		if ( !strncmp( p, rule, len ) && ( p[len] == ',' || !p[len] ) ) {
+			return;     // in it
+		}
+		p = strstr( p, ", " );
+		if ( !p ) {
+			break;
+		}
+		p += 2;
+	}
+	if ( used >= 3 && !strcmp( list + used - 3, "..." ) ) {
+		return;         // full
+	}
+	// room for it and a ", ..." after it
+	if ( used + 2 + len + 5 >= size ) {
+		Q_strcat( list, size, used ? ", ..." : "..." );
+		return;
+	}
+	if ( used ) {
+		Q_strcat( list, size, ", " );
+	}
+	Q_strcat( list, size, rule );
+}
+
+/*
+==================
 SV_CvarViolation
 
 How a client breaks the rules, for the messages to it and the kick
@@ -837,10 +907,11 @@ reason, or NULL if it keeps them: the first way, and how many more.
 pending tells whether a rule can't be judged yet: it has yet to answer
 about some cvar, but still has time to, or its packet rate wasn't
 measured in the last netstats window or since it entered the game
-(SV_CvarGuardNetStats).
+(SV_CvarGuardNetStats). With rules, every way it breaks them is added to
+that list too, in a word or two (SV_AddAnnouncedRule).
 ==================
 */
-static const char *SV_CvarViolation( const client_t *cl, qboolean *pending ) {
+static const char *SV_CvarViolation( const client_t *cl, qboolean *pending, char *rules, int rulesSize ) {
 	static char why[MAX_STRING_CHARS];
 	const cvarCheck_t *check = &cl->cvarCheck;
 	const cvarRule_t *rule;
@@ -859,11 +930,19 @@ static const char *SV_CvarViolation( const client_t *cl, qboolean *pending ) {
 		count++;
 		Q_strncpyz( why, va( "sending %i packets/s (needs cl_maxpackets %g or more)",
 							 check->packetRate, svMaxPacketsRule->low ), sizeof( why ) );
+		if ( rules ) {
+			SV_AddAnnouncedRule( rules, rulesSize, svMaxPacketsRule->name );
+		}
 	}
 
 	if ( SV_NumClientCvarRules() && !( cl->netcaps & NETCAP_CVAR_CHECK ) ) {
-		if ( !sv_cvarUnchecked->integer && !count++ ) {
-			Q_strncpyz( why, "client can't report its cvars (needs WolfOSP)", sizeof( why ) );
+		if ( !sv_cvarUnchecked->integer ) {
+			if ( !count++ ) {
+				Q_strncpyz( why, "client can't report its cvars (needs WolfOSP)", sizeof( why ) );
+			}
+			if ( rules ) {
+				SV_AddAnnouncedRule( rules, rulesSize, "client can't report its cvars" );
+			}
 		}
 	} else {
 		for ( i = 0, rule = svCvarRules; i < svNumCvarRules; i++, rule++ ) {
@@ -876,6 +955,9 @@ static const char *SV_CvarViolation( const client_t *cl, qboolean *pending ) {
 					Q_strncpyz( why, va( "%s %s (allowed: %s)", rule->name, SV_CvarAnswerText( answer ),
 										 SV_CvarRuleText( rule ) ), sizeof( why ) );
 				}
+				if ( rules ) {
+					SV_AddAnnouncedRule( rules, rulesSize, rule->name );
+				}
 			} else if ( !answer->text[0] ) {
 				if ( SV_CvarAnswerOverdue( cl ) ) {
 					unanswered = qtrue;
@@ -884,8 +966,13 @@ static const char *SV_CvarViolation( const client_t *cl, qboolean *pending ) {
 				}
 			}
 		}
-		if ( unanswered && !count++ ) {
-			Q_strncpyz( why, "client didn't answer the cvar check", sizeof( why ) );
+		if ( unanswered ) {
+			if ( !count++ ) {
+				Q_strncpyz( why, "client didn't answer the cvar check", sizeof( why ) );
+			}
+			if ( rules ) {
+				SV_AddAnnouncedRule( rules, rulesSize, "didn't answer the cvar check" );
+			}
 		}
 	}
 
@@ -959,6 +1046,153 @@ static void SV_EndCvarViolation( client_t *cl ) {
 
 /*
 ==================
+SV_SayCvarRules
+
+Say in everyone's chat, as the server's say command does, what happened
+to a client for breaking the rules (rules, as SV_AddAnnouncedRule lists
+them), also to the client itself if toPlayer; the rules that don't fit
+in a chat line end it with "..."
+==================
+*/
+static void SV_SayCvarRules( const client_t *cl, const char *what, const char *rules, qboolean toPlayer ) {
+	char text[MAX_STRING_CHARS];
+	client_t *other;
+	const char *p;
+	int i, len, room, fit;
+
+	len = Com_sprintf( text, sizeof( text ), "console: %s" S_COLOR_WHITE " %s for breaking the server's cvar rules: "
+					   S_COLOR_YELLOW, cl->name, what );
+	room = CVAR_CHAT_LEN - len;
+	if ( (int)strlen( rules ) <= room ) {
+		Q_strcat( text, sizeof( text ), rules );
+	} else {
+		// the rules before a ", " that leave room for a ", ..."
+		fit = 0;
+		for ( p = strstr( rules, ", " ); p && p - rules + 5 <= room; p = strstr( p + 2, ", " ) ) {
+			fit = p - rules;
+		}
+		if ( fit ) {
+			Q_strncpyz( text + len, rules, fit + 1 );
+			Q_strcat( text, sizeof( text ), ", ..." );
+		} else {
+			Q_strcat( text, sizeof( text ), "..." );
+		}
+	}
+	Com_Printf( "%s\n", text );
+	for ( i = 0, other = svs.clients; i < sv_maxclients->integer; i++, other++ ) {
+		if ( other != cl || toPlayer ) {
+			SV_SendServerCommand( other, "chat \"%s\"", text );
+		}
+	}
+}
+
+/*
+==================
+SV_AnnounceCvarWarnings
+
+Say in the chat (SV_SayCvarRules) the times a client was warned of a new
+violation that everyone wasn't told of yet, and which rules it broke,
+once CVAR_ANNOUNCE_MSEC is up since they were last told, the client too
+if toPlayer; forget them for a client already gone, and once
+sv_cvarAnnounce or sv_cvarEnforce is turned off
+==================
+*/
+static void SV_AnnounceCvarWarnings( client_t *cl, qboolean toPlayer ) {
+	cvarCheck_t *check = &cl->cvarCheck;
+	const int count = check->unannouncedWarnings;
+	char rules[CVAR_ANNOUNCE_LEN];
+	const char *warned;
+
+	if ( !count || svs.time < check->nextAnnounceTime ) {
+		return;
+	}
+	// forgotten first: saying them may overflow the client's commands and
+	// drop it, which would say them again (SV_CvarGuardDropped)
+	Q_strncpyz( rules, check->unannouncedRules, sizeof( rules ) );
+	check->unannouncedWarnings = 0;
+	check->unannouncedRules[0] = '\0';
+	if ( cl->state < CS_CONNECTED || !sv_cvarAnnounce->integer || !sv_cvarEnforce->integer ) {
+		// not said: breaking them is said again (SV_NoteCvarWarning)
+		check->saidBroken = qfalse;
+		return;
+	}
+	// more than one only within CVAR_ANNOUNCE_MSEC of the last time said
+	if ( count == 1 ) {
+		warned = check->announcedWarnings ? "was warned again" : "was warned";
+	} else {
+		warned = va( "was warned %i more times", count );
+	}
+	check->announcedWarnings += count;
+	check->nextAnnounceTime = svs.time + CVAR_ANNOUNCE_MSEC;
+	SV_SayCvarRules( cl, warned, rules, toPlayer );
+}
+
+/*
+==================
+SV_NoteCvarWarning
+
+A client was warned of a new violation: everyone is to be told
+(SV_AnnounceCvarWarnings), with the rules it breaks, unless they were
+told it breaks them and it hasn't kept them since (SV_WarnOrKick): a
+violation that a map load, a map_restart or a stall ended and began
+again is the same to them
+==================
+*/
+static void SV_NoteCvarWarning( client_t *cl ) {
+	cvarCheck_t *check = &cl->cvarCheck;
+	qboolean pending;
+
+	if ( !sv_cvarAnnounce->integer || check->saidBroken ) {
+		return;
+	}
+	check->saidBroken = qtrue;
+	check->unannouncedWarnings++;
+	SV_CvarViolation( cl, &pending, check->unannouncedRules, sizeof( check->unannouncedRules ) );
+	SV_AnnounceCvarWarnings( cl, qtrue );
+}
+
+/*
+==================
+SV_CvarGuardDropped
+
+A client leaves the server: tell the others at once of the times it was
+warned that they weren't told of yet
+==================
+*/
+void SV_CvarGuardDropped( client_t *cl ) {
+	cl->cvarCheck.nextAnnounceTime = 0;
+	SV_AnnounceCvarWarnings( cl, qfalse );
+}
+
+/*
+==================
+SV_KickForCvarRules
+
+Kick a client that used up its grace, telling everyone how it broke
+the rules (why); with sv_cvarAnnounce, first say in the others' chat
+which rules, with those of warnings they weren't told of yet (the client
+is told by the kick)
+==================
+*/
+static void SV_KickForCvarRules( client_t *cl, const char *why ) {
+	cvarCheck_t *check = &cl->cvarCheck;
+	char reason[MAX_STRING_CHARS], rules[CVAR_ANNOUNCE_LEN];
+	qboolean pending;
+
+	// first: why is SV_CvarViolation's, which the list below calls again
+	Com_sprintf( reason, sizeof( reason ), "broke the server's cvar rules: %s", why );
+	Q_strncpyz( rules, check->unannouncedRules, sizeof( rules ) );
+	check->unannouncedWarnings = 0;
+	check->unannouncedRules[0] = '\0';
+	if ( sv_cvarAnnounce->integer ) {
+		SV_CvarViolation( cl, &pending, rules, sizeof( rules ) );
+		SV_SayCvarRules( cl, "was kicked", rules, qfalse );
+	}
+	SV_DropClient( cl, reason );
+}
+
+/*
+==================
 SV_WatchCvarRules
 
 With sv_cvarEnforce 0: tell the server console when a client starts and
@@ -1028,7 +1262,15 @@ static void SV_WarnOrKick( client_t *cl ) {
 		return;     // also when asking it overflowed its commands and dropped it
 	}
 
-	why = SV_CvarViolation( cl, &pending );
+	why = SV_CvarViolation( cl, &pending, NULL, 0 );
+	if ( !why && !SV_CvarAnswersPending( cl )
+		 && ( !svMaxPacketsRule || check->lowPacketWindows < 2 ) ) {
+		// it keeps every rule: breaking them again is said again
+		// (SV_NoteCvarWarning). Its packet rate as last measured: it is
+		// unmeasured for 5 to 10 s after it enters the game or stalls,
+		// as for a vid_restart, and a quick flip would go unsaid.
+		check->saidBroken = qfalse;
+	}
 	if ( !sv_cvarEnforce->integer ) {
 		SV_WatchCvarRules( cl, why, pending );
 		return;
@@ -1076,10 +1318,13 @@ static void SV_WarnOrKick( client_t *cl ) {
 	left = SV_CvarTimeLeft( cl );
 	if ( left <= 0 ) {
 		Com_Printf( "%s" S_COLOR_WHITE " kicked for breaking the cvar rules: %s\n", cl->name, why );
-		SV_DropClient( cl, va( "broke the server's cvar rules: %s", why ) );
+		SV_KickForCvarRules( cl, why );
 		return;
 	}
 	if ( svs.time >= check->nextWarningTime ) {
+		// the first warning of a violation, which everyone is told of
+		const qboolean began = check->nextWarningTime == check->violationTime;
+
 		check->nextWarningTime = svs.time + CVAR_WARNING_MSEC;
 		left = ( left + 999 ) / 1000;
 		if ( SV_NeedsNewerClient( cl ) ) {
@@ -1092,6 +1337,10 @@ static void SV_WarnOrKick( client_t *cl ) {
 								  why, left );
 		}
 		check->warnedViolation = qtrue;
+		// unless telling it overflowed its commands and dropped it
+		if ( began && cl->state == CS_ACTIVE ) {
+			SV_NoteCvarWarning( cl );
+		}
 	}
 }
 
@@ -1186,6 +1435,9 @@ void SV_CvarGuardFrame( void ) {
 	int i, clientRules = SV_NumClientCvarRules();
 
 	for ( i = 0, cl = svs.clients; i < sv_maxclients->integer; i++, cl++ ) {
+		// warnings everyone is yet to be told of, once it is time,
+		// also while it is out of the game
+		SV_AnnounceCvarWarnings( cl, qtrue );
 		if ( !SV_IsGuardedClient( cl ) ) {
 			// ask again once it is in the game, and use no grace while
 			// it is out of it (nor for the time a map_restart skips:
@@ -1414,7 +1666,7 @@ void SV_PlayerViolations_f( client_t *cl ) {
 						   sv_cvarUnchecked->integer ? "" : ", and needs a WolfOSP client that can" );
 	}
 
-	why = SV_CvarViolation( cl, &pending );
+	why = SV_CvarViolation( cl, &pending, NULL, 0 );
 	if ( own ) {
 		SV_ViolationsLine( cl, "^2You are the server's own player: ^7your cvars aren't checked." );
 	} else if ( !SV_IsGuardedClient( cl ) ) {
@@ -1486,7 +1738,7 @@ static void SV_Violations_f( void ) {
 		if ( !( cl->netcaps & NETCAP_CVAR_CHECK ) ) {
 			unchecked++;
 		}
-		if ( !SV_CvarViolation( cl, &pending ) ) {
+		if ( !SV_CvarViolation( cl, &pending, NULL, 0 ) ) {
 			continue;
 		}
 		if ( !count++ ) {
@@ -1528,6 +1780,7 @@ void SV_InitCvarGuard( void ) {
 	sv_cvarGrace = Cvar_Get( "sv_cvarGrace", "30", CVAR_ARCHIVE );
 	sv_cvarUnchecked = Cvar_Get( "sv_cvarUnchecked", "1", CVAR_ARCHIVE );
 	sv_cvarEnforce = Cvar_Get( "sv_cvarEnforce", "1", CVAR_ARCHIVE );
+	sv_cvarAnnounce = Cvar_Get( "sv_cvarAnnounce", "1", CVAR_ARCHIVE );
 	Cmd_AddCommand( "sv_cvar", SV_Cvar_f );
 	Cmd_AddCommand( "sv_cvarClear", SV_CvarClear_f );
 	Cmd_AddCommand( "violations", SV_Violations_f );

@@ -180,6 +180,10 @@ typedef struct {
 	int integer;
 } cvarAnswer_t;
 
+// the most characters of the rules a player broke that everyone is told of
+// at once (sv_cvarAnnounce)
+#define CVAR_ANNOUNCE_LEN       256
+
 // what a client's engine said about the cvars the sv_cvar rules check
 typedef struct {
 	int rulesVersion;                   // the rules the answers are for
@@ -211,6 +215,14 @@ typedef struct {
 										// one wasn't: the rule waits
 
 	int nextViolationsTime;             // svs.time it may ask for its violations again
+
+	// what everyone is told of the times it was warned (sv_cvarAnnounce)
+	qboolean saidBroken;                // they were told it breaks the rules: only breaking
+										// them again after keeping them is said again
+	int announcedWarnings;              // times they were told of since it connected
+	int unannouncedWarnings;            // times since, to tell them of at nextAnnounceTime
+	char unannouncedRules[CVAR_ANNOUNCE_LEN];   // the rules it broke those times
+	int nextAnnounceTime;               // svs.time they may be told again
 } cvarCheck_t;
 
 typedef struct client_s {
@@ -530,6 +542,7 @@ int SV_ClampRate( int rate );
 int SV_ClampSnaps( int snaps );
 void SV_CvarValues_f( client_t *cl );
 void SV_CvarGuardFrame( void );
+void SV_CvarGuardDropped( client_t *cl );
 void SV_CvarGuardNetStats( int msec );
 void SV_PlayerViolations_f( client_t *cl );
 

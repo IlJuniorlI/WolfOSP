@@ -499,6 +499,9 @@ void SV_DirectConnect( netadr_t from ) {
 
 			// WolfOSP: the slot is cleared below. Its download's file stayed
 			// open, and after some 60 the server had no file handle left.
+			// Nor were the cvar rules' warnings everyone is yet to be told of
+			// said.
+			SV_CvarGuardDropped( cl );
 			SV_FreeClient( cl );
 
 			goto gotnewcl;
@@ -683,6 +686,10 @@ void SV_DropClient( client_t *drop, const char *reason ) {
 
 	// Free all allocated data on the client structure
 	SV_FreeClient(drop);
+
+	// WolfOSP: the times it was warned for breaking the cvar rules that
+	// everyone is yet to be told of, at once
+	SV_CvarGuardDropped( drop );
 
 	// tell everyone why they got dropped
 	SV_SendServerCommand( NULL, "print \"[lof]%s" S_COLOR_WHITE " [lon]%s\n\"", drop->name, reason );
