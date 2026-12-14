@@ -289,6 +289,40 @@ like mp_beach and mp_dam as rend2 lights the rest: with its sunlight
 (r_forceSun 1) and shadows. Off by default; on night maps it makes the
 ground brighter than the walls.
 
+There is also a Vulkan renderer. It draws the game as the default one does,
+through Vulkan 1.2 instead of OpenGL, and needs a graphics card and driver
+with Vulkan 1.2 (most cards from about 2016 on, with an up-to-date driver).
+To use it, type in the console:
+
+    /cl_renderer vulkan
+    /vid_restart
+
+/cl_renderer opengl1 and /vid_restart go back to the default one. On Linux
+the game, which is 32-bit, needs the 32-bit Vulkan libraries too; on Debian
+or Ubuntu, for example:
+
+    sudo apt install libvulkan1:i386 mesa-vulkan-drivers:i386
+                                         (AMD and Intel cards; with an
+                                         NVIDIA card, its driver's 32-bit
+                                         libraries)
+
+It has no multisampling (/r_ext_multisample does nothing there), and
+/r_swapInterval 2 or more waits for the screen as 1 does.
+
+Where Vulkan 1.2 can't run, the console says why in yellow and the game uses
+the default renderer and saves it. A Vulkan driver that draws on the
+processor, not the graphics card (lavapipe), is used only with
+/r_allowSoftwareGL 1, which the game doesn't save (set it in autoexec.cfg or
+on the command line), or when /r_vkDevice names it. If the Vulkan renderer
+fails while it starts, after its window is open, the game stops with the
+reason and sets the default renderer for its next start in wolfconfig_mp.cfg
+(the one of the mod in use: another mod's config keeps its renderer), though
+a +set cl_renderer on the command line or one in autoexec.cfg wins. With more
+than one graphics card, /r_vkDevice chooses one: 0, the default, takes the
+best; 1, 2, ... the first, the second, ...
+(the console lists them as Vulkan starts). Texture compression has no effect
+with it.
+
 
 4. Running a server
 -------------------

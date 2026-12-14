@@ -168,6 +168,7 @@ lic LIC_BOTH freetype-pcf.txt 'code/freetype-*/src/pcf/README'
 lic LIC_BOTH snd-adpcm.txt code/client/COPYING-adpcm.txt
 lic LIC_BOTH rsa-md5.txt code/qcommon/COPYING-pbmd5.txt
 lic LIC_BOTH bc7enc_rdo.txt code/bc7enc_rdo/LICENSE
+lic LIC_BOTH vulkan-headers.txt code/renderer_vk/vulkan/LICENSE.txt
 LIC_WIN32=()
 lic LIC_WIN32 sdl.txt code/SDL2/LICENSE.txt
 lic LIC_WIN32 sdl-yuv2rgb.txt code/SDL2/LICENSE-yuv2rgb.txt
@@ -180,6 +181,7 @@ lic LIC_WIN32 curl-inet.txt 'code/curl-*/COPYING-inet.txt'
 lic LIC_WIN32 mingw-w64-runtime.txt code/libs/win32/COPYING.MinGW-w64-runtime.txt
 named SDL "$(sed -n 's/^#define SDL_\(MAJOR_VERSION\|MINOR_VERSION\|PATCHLEVEL\) *\([0-9]*\).*/\2/p' code/SDL2/include/SDL_version.h | paste -sd.)"
 named "OpenAL Soft" "$(grep -aoE 'ALSOFT [0-9]+\.[0-9]+\.[0-9]+' code/libs/win32/OpenAL32.dll | head -1 | cut -d' ' -f2)"
+named Vulkan-Headers "$(sed -n 's/^#define VK_HEADER_VERSION_COMPLETE VK_MAKE_API_VERSION(0, *\([0-9]*\), *\([0-9]*\), *VK_HEADER_VERSION).*/\1.\2/p' code/renderer_vk/vulkan/vulkan_core.h).$(sed -n 's/^#define VK_HEADER_VERSION \([0-9]*\).*/\1/p' code/renderer_vk/vulkan/vulkan_core.h)"
 
 # --- the builds: from scratch, without the git suffix
 # The Makefile takes any variable from the environment (CFLAGS, CC, ARCH,
@@ -269,14 +271,17 @@ pack() {	# pack <dir> <zip>
 L=$WORK/linux
 stage "$L" lf qagame_mp_x86.dll both \
 	"$LIN/WolfOSP.x86" "$LIN/WolfOSPded.x86" "$LIN/renderer_mp_opengl1_i386.so" "$LIN/renderer_mp_rend2_i386.so" \
+	"$LIN/renderer_mp_vulkan_i386.so" \
 	misc/osp/wolfosp-server.sh
 chmod 755 "$L/WolfOSP.x86" "$L/WolfOSPded.x86" "$L/wolfosp-server.sh"
 # stripped, keeping the release date (-p)
-strip -p "$L/WolfOSP.x86" "$L/WolfOSPded.x86" "$L/renderer_mp_opengl1_i386.so" "$L/renderer_mp_rend2_i386.so"
+strip -p "$L/WolfOSP.x86" "$L/WolfOSPded.x86" "$L/renderer_mp_opengl1_i386.so" "$L/renderer_mp_rend2_i386.so" \
+	"$L/renderer_mp_vulkan_i386.so"
 
 W=$WORK/win32
 stage "$W" crlf qagame.mp.i386.so win32 \
 	"$WIN/WolfOSP.x86.exe" "$WIN/WolfOSPded.x86.exe" "$WIN/renderer_mp_opengl1_x86.dll" "$WIN/renderer_mp_rend2_x86.dll" \
+	"$WIN/renderer_mp_vulkan_x86.dll" \
 	"$WIN/SDL2.dll" "$WIN/OpenAL32.dll" misc/osp/wolfosp-server.bat
 # Stripped, keeping the release date. Not only for size: SDL 2.0.18's
 # libSDL2main.a carried DWARF 5 debug sections, which an older MinGW ld
@@ -284,7 +289,8 @@ stage "$W" crlf qagame.mp.i386.so win32 \
 # run that exe ("This app can't run on your PC"); code/libs/win32's own build
 # (SDL 2.32.10) has none, but a library with such sections may come back.
 # SDL2.dll and OpenAL32.dll ship as the repository has them.
-i686-w64-mingw32-strip -p "$W/WolfOSP.x86.exe" "$W/WolfOSPded.x86.exe" "$W/renderer_mp_opengl1_x86.dll" "$W/renderer_mp_rend2_x86.dll"
+i686-w64-mingw32-strip -p "$W/WolfOSP.x86.exe" "$W/WolfOSPded.x86.exe" "$W/renderer_mp_opengl1_x86.dll" "$W/renderer_mp_rend2_x86.dll" \
+	"$W/renderer_mp_vulkan_x86.dll"
 
 echo "packages:"
 pack "$L" "$OUT/WolfOSP-$VERSION-linux-i386.zip"

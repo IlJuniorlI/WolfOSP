@@ -45,6 +45,10 @@ game, which compresses textures with them): bc7enc_rdo.txt, the MIT
 licence (they may be used as public domain instead). Its words on
 bc7e.ispc and LodePNG are about files WolfOSP doesn't have.
 
+The Vulkan headers of Vulkan-Headers 1.3.236, copyright 2014-2022 The
+Khronos Group Inc. (in the Vulkan renderer, renderer_mp_vulkan):
+vulkan-headers.txt, the Apache License version 2.0
+
 
 In the Windows package only
 ---------------------------

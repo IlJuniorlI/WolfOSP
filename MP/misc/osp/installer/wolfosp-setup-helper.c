@@ -2356,8 +2356,8 @@ static const char *Cfg_Fix( const ccmd_t *cmd, int compress, int hdsound, char *
 			return "-2";
 		}
 	} else if ( StrCaseEq( n, "cl_renderer" ) ) {
-		if ( !StrCaseEq( v, "opengl1" ) && !StrCaseEq( v, "rend2" ) ) {
-			snprintf( why, whySize, "WolfOSP has the renderers opengl1 and rend2 (renderer_mp_*): for another, it says it failed and takes opengl1 (cl_main.c CL_InitRef)." );
+		if ( !StrCaseEq( v, "opengl1" ) && !StrCaseEq( v, "rend2" ) && !StrCaseEq( v, "vulkan" ) ) {
+			snprintf( why, whySize, "WolfOSP has the renderers opengl1, rend2 and vulkan (renderer_mp_*): for another, it says it failed and takes opengl1 (cl_main.c CL_InitRef)." );
 			return "opengl1";
 		}
 	} else if ( StrCaseEq( n, "r_ext_compressed_textures" ) ) {
