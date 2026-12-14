@@ -5333,11 +5333,31 @@ void FS_InitFilesystem( void ) {
 
 /*
 ================
+FS_KeepValidGameDir
+
+WolfOSP: a module may set fs_game to anything (trap_Cvar_Set); a name
+FS_Startup refuses ends in Com_Error with the file system shut down
+("Filesystem call made without initialization" on a server). Stay in
+the folder we are in instead.
+================
+*/
+static void FS_KeepValidGameDir( void ) {
+	if ( FS_InvalidGameDir( fs_gamedirvar->string ) ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: fs_game %s is not a game folder name, staying in %s\n",
+					fs_gamedirvar->string, lastValidGame[0] ? lastValidGame : com_basegame->string );
+		Cvar_Set( "fs_game", lastValidGame );
+	}
+}
+
+/*
+================
 FS_Restart
 ================
 */
 void FS_Restart( int checksumFeed ) {
 	const char *lastGameDir;
+
+	FS_KeepValidGameDir();
 
 	// free anything we currently have loaded
 	FS_Shutdown( qfalse );
@@ -5409,6 +5429,8 @@ qboolean FS_ConditionalRestart(int checksumFeed, qboolean disconnect)
 {
 	if(fs_gamedirvar->modified)
 	{
+		FS_KeepValidGameDir();
+
 		if(FS_FilenameCompare(lastValidGame, fs_gamedirvar->string) &&
 		   (*lastValidGame || FS_FilenameCompare(fs_gamedirvar->string, com_basegame->string)) &&
 		   (*fs_gamedirvar->string || FS_FilenameCompare(lastValidGame, com_basegame->string)))
