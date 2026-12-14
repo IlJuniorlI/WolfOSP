@@ -423,23 +423,21 @@ void R_LightScaleTexture( unsigned *in, int inwidth, int inheight, qboolean only
 
 /*
 ================
-R_MipMap2
+R_MipMap2To
 
-Operates in place, quartering the size of the texture
-Proper linear filter
+WolfOSP: R_MipMap2's filter, the quartered texture written to TEMP
+(( inWidth >> 1 ) * ( inHeight >> 1 ) pixels)
 ================
 */
-static void R_MipMap2( unsigned *in, int inWidth, int inHeight ) {
+static void R_MipMap2To( const unsigned *in, int inWidth, int inHeight, unsigned *temp ) {
 	int i, j, k;
 	byte        *outpix;
 	int inWidthMask, inHeightMask;
 	int total;
 	int outWidth, outHeight;
-	unsigned    *temp;
 
 	outWidth = inWidth >> 1;
 	outHeight = inHeight >> 1;
-	temp = ri.Hunk_AllocateTempMemory( outWidth * outHeight * 4 );
 
 	inWidthMask = inWidth - 1;
 	inHeightMask = inHeight - 1;
@@ -472,7 +470,24 @@ static void R_MipMap2( unsigned *in, int inWidth, int inHeight ) {
 			}
 		}
 	}
+}
 
+/*
+================
+R_MipMap2
+
+Operates in place, quartering the size of the texture
+Proper linear filter
+================
+*/
+static void R_MipMap2( unsigned *in, int inWidth, int inHeight ) {
+	int outWidth, outHeight;
+	unsigned    *temp;
+
+	outWidth = inWidth >> 1;
+	outHeight = inHeight >> 1;
+	temp = ri.Hunk_AllocateTempMemory( outWidth * outHeight * 4 );
+	R_MipMap2To( in, inWidth, inHeight, temp );
 	memcpy( in, temp, outWidth * outHeight * 4 );
 	ri.Hunk_FreeTempMemory( temp );
 }
@@ -752,6 +767,111 @@ static void R_SetTextureFilter( qboolean mipmap ) {
 		qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
 	}
 }
+
+#ifndef USE_OPENGLES
+/*
+================
+R_EncodeUpload
+
+WolfOSP: uploads DATA, an image of WIDTH x HEIGHT pixels, and with MIPMAP
+its mipmaps, compressed into INTERNALFORMAT (BC7, DXT1 for an opaque image,
+or DXT5) by the engine's encoder (client/cl_texenc.c), where the driver
+compressed them inside glTexImage2D, on one thread. Level 0 goes first, then
+the mipmaps in one job. They are made in DATA, by R_MipMap as Upload32 makes
+them, so with MIPMAP it is used up. qfalse when nothing was done (no
+encoder, another format, no memory): Upload32 then has the driver compress
+as before.
+================
+*/
+static qboolean R_EncodeUpload( byte *data, int width, int height, qboolean mipmap, GLenum internalFormat ) {
+	const byte *pixels[TEXENC_MAX_LEVELS];
+	byte *blocks[TEXENC_MAX_LEVELS];
+	int widths[TEXENC_MAX_LEVELS], heights[TEXENC_MAX_LEVELS], sizes[TEXENC_MAX_LEVELS];
+	int numLevels, blockSize, mipBytes = 0, blockBytes = 0, i;
+	texEncFormat_t format;
+	byte *buf, *p;
+
+	switch ( internalFormat ) {
+	case GL_COMPRESSED_RGBA_BPTC_UNORM_ARB:
+		format = TEXENC_BC7;
+		blockSize = 16;
+		break;
+	case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
+		format = TEXENC_DXT1;
+		blockSize = 8;
+		break;
+	case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
+		format = TEXENC_DXT5;
+		blockSize = 16;
+		break;
+	default:
+		return qfalse;
+	}
+	if ( !qglCompressedTexImage2DARB || !ri.TexEncoder() ) {
+		return qfalse;
+	}
+
+	// the levels, halved as Upload32 halves them
+	for ( numLevels = 0; numLevels < TEXENC_MAX_LEVELS; ) {
+		widths[numLevels] = width;
+		heights[numLevels] = height;
+		sizes[numLevels] = ( ( width + 3 ) / 4 ) * ( ( height + 3 ) / 4 ) * blockSize;
+		blockBytes += sizes[numLevels];
+		if ( numLevels ) {
+			mipBytes += width * height * 4;
+		}
+		numLevels++;
+		if ( !mipmap || ( width == 1 && height == 1 ) ) {
+			break;
+		}
+		width = MAX( 1, width >> 1 );
+		height = MAX( 1, height >> 1 );
+	}
+
+	// the mipmaps and every level's blocks; from the system, not the engine:
+	// the zone is too small for an HD image's, and a full temp hunk would
+	// end the game
+	buf = malloc( mipBytes + blockBytes );
+	if ( !buf ) {
+		return qfalse;
+	}
+	for ( i = 0, p = buf + mipBytes; i < numLevels; p += sizes[i], i++ ) {
+		blocks[i] = p;
+	}
+
+	// (TexEncode fails only without an encoder, or with bad sizes: once the
+	// first is done, so is the second, and DATA isn't needed again)
+	pixels[0] = data;
+	if ( !ri.TexEncode( format, 1, pixels, widths, heights, blocks ) ) {
+		free( buf );
+		return qfalse;
+	}
+	for ( i = 1, p = buf; i < numLevels; p += widths[i] * heights[i] * 4, i++ ) {
+		if ( !r_simpleMipMaps->integer ) {
+			// R_MipMap's, by way of the level's room in BUF, not the temp
+			// hunk: a full one would end the load with BUF lost
+			R_MipMap2To( (unsigned *)data, widths[i - 1], heights[i - 1], (unsigned *)p );
+			Com_Memcpy( data, p, ( widths[i - 1] >> 1 ) * ( heights[i - 1] >> 1 ) * 4 );
+		} else {
+			R_MipMap( data, widths[i - 1], heights[i - 1] );
+		}
+		if ( r_colorMipLevels->integer && i < ARRAY_LEN( mipBlendColors ) ) {
+			R_BlendOverTexture( data, widths[i] * heights[i], mipBlendColors[i] );
+		}
+		Com_Memcpy( p, data, widths[i] * heights[i] * 4 );
+		pixels[i] = p;
+	}
+	if ( numLevels > 1 ) {
+		ri.TexEncode( format, numLevels - 1, pixels + 1, widths + 1, heights + 1, blocks + 1 );
+	}
+
+	for ( i = 0; i < numLevels; i++ ) {
+		qglCompressedTexImage2DARB( GL_TEXTURE_2D, i, internalFormat, widths[i], heights[i], 0, sizes[i], blocks[i] );
+	}
+	free( buf );
+	return qtrue;
+}
+#endif
 
 static void Upload32(   unsigned *data,
 						int width, int height,
@@ -1045,7 +1165,10 @@ static void Upload32(   unsigned *data,
 	if ( ( scaled_width == width ) &&
 		 ( scaled_height == height ) ) {
 		if ( !mipmap ) {
-			qglTexImage2D( GL_TEXTURE_2D, 0, internalFormat, scaled_width, scaled_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data );
+			// WolfOSP: compressed by the engine's encoder, or as before
+			if ( !R_EncodeUpload( (byte *)data, scaled_width, scaled_height, qfalse, internalFormat ) ) {
+				qglTexImage2D( GL_TEXTURE_2D, 0, internalFormat, scaled_width, scaled_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data );
+			}
 			*pUploadWidth = scaled_width;
 			*pUploadHeight = scaled_height;
 			*format = internalFormat;
@@ -1076,6 +1199,11 @@ static void Upload32(   unsigned *data,
 	*pUploadWidth = scaled_width;
 	*pUploadHeight = scaled_height;
 	*format = internalFormat;
+
+	// WolfOSP: every level compressed by the engine's encoder, or as before
+	if ( R_EncodeUpload( (byte *)scaledBuffer, scaled_width, scaled_height, mipmap, internalFormat ) ) {
+		goto done;
+	}
 
 	qglTexImage2D( GL_TEXTURE_2D, 0, internalFormat, scaled_width, scaled_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, scaledBuffer );
 
@@ -1501,6 +1629,7 @@ pk3).
 */
 static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, imgType_t type, imgFlags_t flags ) {
 	char file[MAX_QPATH];
+	const char *encoder;
 	int len;
 	unsigned crc;
 
@@ -1523,6 +1652,9 @@ static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, imgType_t t
 	TCK_String( key, glConfig.vendor_string );
 	TCK_String( key, glConfig.renderer_string );
 	TCK_String( key, glConfig.version_string );
+	// who compresses it: the engine's encoder, or the driver
+	encoder = ri.TexEncoder();
+	TCK_String( key, encoder ? encoder : "driver" );
 	// the image and its file
 	TCK_String( key, name );
 	TCK_String( key, file );
