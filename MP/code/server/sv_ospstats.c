@@ -3445,7 +3445,7 @@ static const ojValue_t *OJ_Get( const ojValue_t *obj, const char *key ) {
 THE DATA FOLDER
 
 outbox/ (stats files waiting to be sent; one that can't be is set aside
-there as .rejected, .bad or .unknown), sent/ (sent files, kept for
+there as .rejected, .toolarge, .bad or .unknown), sent/ (sent files, kept for
 sv_ospStatsKeepSentDays days), state.json and ospstats.lock: ospstats.py's
 data_dir, files and formats, so a server can take over an ospstats.py's data
 folder, outbox and all (its links.json is not read: players' stats go under
@@ -4157,13 +4157,15 @@ ospstats' Outbox: the server that holds the data folder's lock sends what
 is in outbox/ to the stats site (sv_ospStatsUrl), a file a second at most,
 with the API key from its file. What the site answers says what becomes of
 the file (moved to sent/, tried again later, or set aside) and when to send
-again; those waits are kept in state.json, as ospstats keeps them.
+again; those waits are kept in state.json, as ospstats keeps them (with
+this server's count of the times a file was too large for the site).
 
 =============================================================================
 */
 
 #define OS_STATE_VERSION	1
 #define OS_UNKNOWN_TRIES	3		// answers that aren't the site's before a file is set aside
+#define OS_TOOLARGE_TRIES	3		// "too large" answers (HTTP 413) before a file is set aside
 #define OS_MAX_KEY			1024	// a longer API key is not one
 
 typedef struct {
@@ -4179,6 +4181,7 @@ typedef struct {
 static int64_t os_waitUntil;		// nothing is sent before (the site asked to wait, or was down)
 static osNames_t os_nextTry;		// when to try a file again
 static osNames_t os_unknown;		// how often a file got an answer that wasn't the site's
+static osNames_t os_tooLarge;		// how often the site answered that a file is too large
 static osNames_t os_stuck;			// sent but not moved to sent/, or not moved aside: not tried again by this run
 static qboolean os_stateChanged;
 static char *os_posting;			// the file being sent
@@ -4394,10 +4397,11 @@ static qboolean OS_MatchId( const char *body, int len, char *out, char *why, int
 OS_LoadState / OS_SaveState
 
 state.json's waits (wait_until, next_try, unknown), checked as ospstats'
-state_problem checks them, for the files still in the outbox and none
-longer than would be set now (the clock may have been set back). A
-state.json ospstats.py wrote is read the same way (what else it holds is
-its own); a damaged one is moved aside, and the waits start anew.
+state_problem checks them, and this server's own counts of "too large"
+answers (too_large), for the files still in the outbox and none longer
+than would be set now (the clock may have been set back). A state.json
+ospstats.py wrote is read the same way (what else it holds is its own); a
+damaged one is moved aside, and the waits start anew.
 ==================
 */
 static qboolean OS_IsTimeValue( const ojValue_t *v ) {
@@ -4410,7 +4414,7 @@ static int64_t OS_TimeOf( const ojValue_t *v ) {
 
 static void OS_LoadState( void ) {
 	char path[MAX_OSPATH], outbox[MAX_OSPATH];
-	const ojValue_t *ver, *wait, *next, *unknown;
+	const ojValue_t *ver, *wait, *next, *unknown, *tooLarge;
 	const char *problem = NULL;
 	char **names;
 	ojValue_t st;
@@ -4421,6 +4425,7 @@ static void OS_LoadState( void ) {
 	os_waitUntil = 0;
 	OS_NamedClear( &os_nextTry );
 	OS_NamedClear( &os_unknown );
+	OS_NamedClear( &os_tooLarge );
 	os_stateChanged = qfalse;
 	Q_strncpyz( path, OS_Path( os_live.dir, "state.json", NULL ), sizeof( path ) );
 	text = OS_ReadFile( path, &len );
@@ -4450,6 +4455,7 @@ static void OS_LoadState( void ) {
 		next = OJ_Get( &st, "next_try" );
 		wait = OJ_Get( &st, "wait_until" );
 		unknown = OJ_Get( &st, "unknown" );
+		tooLarge = OJ_Get( &st, "too_large" );
 		if ( next && next->type != OJ_OBJ ) {
 			problem = "next_try";
 		}
@@ -4467,6 +4473,14 @@ static void OS_LoadState( void ) {
 		for ( i = 0; !problem && unknown && i < unknown->num; i++ ) {
 			if ( unknown->items[i].type != OJ_NUM || !unknown->items[i].isInt ) {
 				problem = "unknown";
+			}
+		}
+		if ( !problem && tooLarge && tooLarge->type != OJ_OBJ ) {
+			problem = "too_large";
+		}
+		for ( i = 0; !problem && tooLarge && i < tooLarge->num; i++ ) {
+			if ( tooLarge->items[i].type != OJ_NUM || !tooLarge->items[i].isInt ) {
+				problem = "too_large";
 			}
 		}
 	}
@@ -4496,6 +4510,13 @@ static void OS_LoadState( void ) {
 			// (one past the limit, from a move aside that failed again or made by hand, is
 			// counted on from the limit)
 			OS_NamedSet( &os_unknown, unknown->keys[i], c < 0 ? 0 : c > OS_UNKNOWN_TRIES ? OS_UNKNOWN_TRIES : c );
+		}
+	}
+	for ( i = 0; tooLarge && i < tooLarge->num; i++ ) {
+		if ( OS_IsJsonName( tooLarge->keys[i] ) && OS_Pending( names, num, tooLarge->keys[i] ) ) {
+			int64_t c = tooLarge->items[i].i;
+
+			OS_NamedSet( &os_tooLarge, tooLarge->keys[i], c < 0 ? 0 : c > OS_TOOLARGE_TRIES ? OS_TOOLARGE_TRIES : c );
 		}
 	}
 	OS_FreeNames( names, num );
@@ -4547,6 +4568,8 @@ static void OS_SaveState( void ) {
 	OS_SaveNames( &b, &os_nextTry, names, num );
 	OB_Str( &b, ", \"unknown\": " );
 	OS_SaveNames( &b, &os_unknown, names, num );
+	OB_Str( &b, ", \"too_large\": " );
+	OS_SaveNames( &b, &os_tooLarge, names, num );
 	OB_Str( &b, "}" );
 	OS_FreeNames( names, num );
 	path = OS_Path( os_live.dir, "state.json", NULL );
@@ -4575,6 +4598,7 @@ static void OS_SetAside( const char *outbox, const char *name, const char *suffi
 		// what was kept about it goes, so it starts anew if it is renamed back
 		OS_NamedDrop( &os_nextTry, name );
 		OS_NamedDrop( &os_unknown, name );
+		OS_NamedDrop( &os_tooLarge, name );
 		OS_Say( NULL, "%s: %s; moved aside as %s%s", name, why, name, suffix );
 	} else {
 		// not tried again by this run; a count it has stays (at the limit, or past
@@ -4595,7 +4619,7 @@ post() and Outbox.answered), and when to send again.
 ==================
 */
 static void OS_Answered( const ospAnswer_t *a ) {
-	enum { OSR_OK, OSR_BUSY, OSR_DOWN, OSR_FAILED, OSR_UNKNOWN, OSR_REJECTED } result;
+	enum { OSR_OK, OSR_BUSY, OSR_DOWN, OSR_FAILED, OSR_TOOLARGE, OSR_UNKNOWN, OSR_REJECTED } result;
 	char outbox[MAX_OSPATH], sent[MAX_OSPATH], text[sizeof( a->text ) + 8], msg[512];
 	char *name = os_posting;
 	int64_t now = time( NULL ), retry = os_live.s.retryMinutes, wait = 0;
@@ -4632,7 +4656,9 @@ static void OS_Answered( const ospAnswer_t *a ) {
 		} else if ( a->status == 400 || a->status == 413 || a->status == 422 ) {
 			// about this request: the other files may go
 			Com_sprintf( msg, sizeof( msg ), "the stats site answered HTTP %d: %s", a->status, text );
-			result = OSR_FAILED;
+			// too large for the site (or for a proxy in front of it) is about the
+			// file alone; a 400 or 422 may come of a fault there, for every file
+			result = a->status == 413 ? OSR_TOOLARGE : OSR_FAILED;
 		} else if ( a->status < 200 || a->status >= 300 ) {
 			// a redirect, a wrong address, a proxy, a server error
 			Com_sprintf( msg, sizeof( msg ), "the stats site answered HTTP %d: %s", a->status, text );
@@ -4661,6 +4687,7 @@ static void OS_Answered( const ospAnswer_t *a ) {
 	case OSR_OK:
 		OS_NamedDrop( &os_nextTry, name );
 		OS_NamedDrop( &os_unknown, name );
+		OS_NamedDrop( &os_tooLarge, name );
 		OS_MakeDirs( sent );
 		if ( OS_Rename( OS_Path( outbox, name, NULL ), OS_Path( sent, name, NULL ) ) ) {
 			OS_Touch( OS_Path( sent, name, NULL ) );	// sv_ospStatsKeepSentDays counts from now
@@ -4680,6 +4707,19 @@ static void OS_Answered( const ospAnswer_t *a ) {
 	case OSR_REJECTED:
 		OS_SetAside( outbox, name, ".rejected", msg );
 		break;
+	case OSR_TOOLARGE:
+		{
+			osNamed_t *n = OS_NamedFind( &os_tooLarge, name );
+			int64_t count = n ? n->v + 1 : 1;
+
+			OS_NamedSet( &os_tooLarge, name, count );
+			if ( count >= OS_TOOLARGE_TRIES ) {
+				// it is the same size next time
+				OS_SetAside( outbox, name, ".toolarge", va( "%s (%d times)", msg, (int)count ) );
+				break;
+			}
+		}
+		// fall through
 	case OSR_FAILED:
 		OS_NamedSet( &os_nextTry, name, os_postedAt + 60 * retry );
 		OS_Say( NULL, "%s not sent: %s; trying it again in %d min", name, msg, (int)retry );
@@ -4885,6 +4925,7 @@ static void OS_StopSending( void ) {
 	}
 	OS_NamedClear( &os_nextTry );
 	OS_NamedClear( &os_unknown );
+	OS_NamedClear( &os_tooLarge );
 	OS_NamedClear( &os_stuck );
 	os_waitUntil = 0;
 	os_stateChanged = qfalse;
@@ -5196,8 +5237,8 @@ static void SV_OspStatsCheck_f( void ) {
 
 		if ( OS_IsJsonName( names[i] ) ) {
 			waiting++;
-		} else if ( ( len > 9 && !strcmp( names[i] + len - 9, ".rejected" ) ) || ( len > 4 && !strcmp( names[i] + len - 4, ".bad" ) )
-			|| ( len > 8 && !strcmp( names[i] + len - 8, ".unknown" ) ) ) {
+		} else if ( ( len > 9 && !strcmp( names[i] + len - 9, ".rejected" ) ) || ( len > 9 && !strcmp( names[i] + len - 9, ".toolarge" ) )
+			|| ( len > 4 && !strcmp( names[i] + len - 4, ".bad" ) ) || ( len > 8 && !strcmp( names[i] + len - 8, ".unknown" ) ) ) {
 			aside++;
 		}
 	}
@@ -5208,7 +5249,7 @@ static void SV_OspStatsCheck_f( void ) {
 		Com_Printf( "sending %s\n", os_posting );
 	}
 	if ( aside ) {
-		Com_Printf( "%d file(s) set aside in %s (.rejected, .bad, .unknown: see the README)\n", aside, outbox );
+		Com_Printf( "%d file(s) set aside in %s (.rejected, .toolarge, .bad, .unknown: see the README)\n", aside, outbox );
 	}
 }
 
