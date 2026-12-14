@@ -1318,6 +1318,52 @@ void R_LightScaleTexture (byte *in, int inwidth, int inheight, qboolean only_gam
 
 /*
 ================
+R_RunImageJobs
+
+WolfOSP: runs FN on each of NUMJOBS jobs of SIZE bytes, the first here and
+the others in threads, and waits for them; a job whose thread didn't start
+is done here too. For the normal maps and the RGTC2 packing, each split by
+rows; R_ImageJobs says how many jobs to make.
+================
+*/
+// at most this many threads: a 1024x1024 normal map took 17 ms in one and
+// 6 ms in 8 (SSE2, a 16-core CPU); more weren't measured, and this leaves
+// CPUs to the driver and the sound
+#define IMAGE_MAX_JOBS 8
+// at least this many pixels a thread: about 1 ms of work, where starting a
+// thread and waiting for it took some 0.035 ms
+#define IMAGE_JOB_PIXELS ( 256 * 256 )
+
+static int R_ImageJobs( int pixels, int rows )
+{
+	int numJobs = pixels / IMAGE_JOB_PIXELS;
+
+	numJobs = MIN( numJobs, SDL_GetCPUCount() );
+	numJobs = MIN( numJobs, rows );
+	return CLAMP( numJobs, 1, IMAGE_MAX_JOBS );
+}
+
+static void R_RunImageJobs( SDL_ThreadFunction fn, void *jobs, int size, int numJobs )
+{
+	SDL_Thread *threads[IMAGE_MAX_JOBS];
+	byte *job = jobs;
+	int i;
+
+	for ( i = 1; i < numJobs; i++ ) {
+		threads[i] = SDL_CreateThread( fn, "image", job + i * size );
+	}
+	fn( job );
+	for ( i = 1; i < numJobs; i++ ) {
+		if ( threads[i] ) {
+			SDL_WaitThread( threads[i], NULL );
+		} else {
+			fn( job + i * size );
+		}
+	}
+}
+
+/*
+================
 R_MipMapsRGB
 
 Operates in place, quartering the size of the texture
@@ -1920,17 +1966,24 @@ static void CompressMonoBlock(byte outdata[8], const byte indata[16])
 	}
 }
 
-static void RawImage_UploadToRgtc2Texture(GLuint texture, int miplevel, int x, int y, int width, int height, byte *data)
+// WolfOSP: one thread's block rows of RawImage_UploadToRgtc2Texture
+typedef struct {
+	const byte *data;
+	byte *out;
+	int width, height;
+	int by0, by1;			// block rows
+} rgtc2Job_t;
+
+static int SDLCALL R_Rgtc2Rows( void *arg )
 {
-	int wBlocks, hBlocks, iy, ix, size;
-	byte *compressedData, *p;
+	rgtc2Job_t *job = arg;
+	int width = job->width, height = job->height;
+	int wBlocks = (width + 3) / 4;
+	int iy, ix;
+	const byte *data = job->data;
+	byte *p = job->out + job->by0 * wBlocks * 16;
 
-	wBlocks = (width + 3) / 4;
-	hBlocks = (height + 3) / 4;
-	size = wBlocks * hBlocks * 16;
-
-	p = compressedData = ri.Hunk_AllocateTempMemory(size);
-	for (iy = 0; iy < height; iy += 4)
+	for (iy = job->by0 * 4; iy < job->by1 * 4; iy += 4)
 	{
 		int oh = MIN(4, height - iy);
 
@@ -1959,6 +2012,34 @@ static void RawImage_UploadToRgtc2Texture(GLuint texture, int miplevel, int x, i
 			}
 		}
 	}
+	return 0;
+}
+
+static void RawImage_UploadToRgtc2Texture(GLuint texture, int miplevel, int x, int y, int width, int height, byte *data)
+{
+	int wBlocks, hBlocks, size, numJobs, i;
+	byte *compressedData;
+	rgtc2Job_t jobs[IMAGE_MAX_JOBS];
+
+	wBlocks = (width + 3) / 4;
+	hBlocks = (height + 3) / 4;
+	size = wBlocks * hBlocks * 16;
+
+	compressedData = ri.Hunk_AllocateTempMemory(size);
+
+	// WolfOSP: split by block rows over threads, 1.2 s of a rend2 load with
+	// the HD packs in one; the same blocks
+	numJobs = R_ImageJobs(width * height, hBlocks);
+	for (i = 0; i < numJobs; i++)
+	{
+		jobs[i].data = data;
+		jobs[i].out = compressedData;
+		jobs[i].width = width;
+		jobs[i].height = height;
+		jobs[i].by0 = hBlocks * i / numJobs;
+		jobs[i].by1 = hBlocks * (i + 1) / numJobs;
+	}
+	R_RunImageJobs(R_Rgtc2Rows, jobs, sizeof(jobs[0]), numJobs);
 
 	// FIXME: Won't work for x/y that aren't multiples of 4.
 	qglCompressedTextureSubImage2DEXT(texture, GL_TEXTURE_2D, miplevel, x, y, width, height, GL_COMPRESSED_RG_RGTC2, size, compressedData);
@@ -2605,13 +2686,9 @@ static void R_MakeNormalMapStock( byte *pic, byte *normalPic, int width, int hei
 
 // WolfOSP: R_MakeNormalMapFast's threads (see there)
 
-// at most this many threads: a 1024x1024 texture took 17 ms in one and 6 ms
-// in 8 (SSE2, a 16-core CPU); more weren't measured, and this leaves CPUs to
-// the driver and the sound
-#define NORMALMAP_MAX_JOBS 8
-// at least this many pixels a thread: about 1 ms of work, where starting a
-// thread and waiting for it took some 0.035 ms
-#define NORMALMAP_JOB_PIXELS ( 256 * 256 )
+// see R_RunImageJobs
+#define NORMALMAP_MAX_JOBS IMAGE_MAX_JOBS
+#define NORMALMAP_JOB_PIXELS IMAGE_JOB_PIXELS
 
 #if defined( __GNUC__ ) && defined( __i386__ )
 // SSE2 for R_NormalMapPixels only, where the 32-bit build has x87 maths; the
@@ -2741,26 +2818,6 @@ NORMALMAP_SSE2 static int SDLCALL R_NormalMapPixels( void *data )
 	return 0;
 }
 
-// runs FN on each job, the first here and the others in threads; a job
-// whose thread didn't start is done here too
-static void R_RunNormalMapJobs( SDL_ThreadFunction fn, normalMapJob_t *jobs, int numJobs )
-{
-	SDL_Thread *threads[NORMALMAP_MAX_JOBS];
-	int i;
-
-	for ( i = 1; i < numJobs; i++ ) {
-		threads[i] = SDL_CreateThread( fn, "normalmap", &jobs[i] );
-	}
-	fn( &jobs[0] );
-	for ( i = 1; i < numJobs; i++ ) {
-		if ( threads[i] ) {
-			SDL_WaitThread( threads[i], NULL );
-		} else {
-			fn( &jobs[i] );
-		}
-	}
-}
-
 /*
 ===============
 R_MakeNormalMapFast
@@ -2812,7 +2869,7 @@ static qboolean R_MakeNormalMapFast( byte *pic, byte *normalPic, int width, int 
 		jobs[i].y1 = height * ( i + 1 ) / numJobs;
 	}
 
-	R_RunNormalMapJobs( R_NormalMapHeights, jobs, numJobs );
+	R_RunImageJobs( R_NormalMapHeights, jobs, sizeof( jobs[0] ), numJobs );
 	max = 1;
 	for ( i = 0; i < numJobs; i++ ) {
 		max = MAX( max, jobs[i].max );
@@ -2820,7 +2877,7 @@ static qboolean R_MakeNormalMapFast( byte *pic, byte *normalPic, int width, int 
 	for ( i = 0; i < numJobs; i++ ) {
 		jobs[i].add = 255 - max;
 	}
-	R_RunNormalMapJobs( R_NormalMapPixels, jobs, numJobs );
+	R_RunImageJobs( R_NormalMapPixels, jobs, sizeof( jobs[0] ), numJobs );
 
 	ri.Free( heights );
 	return qtrue;
