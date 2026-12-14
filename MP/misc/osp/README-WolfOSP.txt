@@ -265,8 +265,10 @@ In the menu (Options, System) they are Compress Textures' "Yes (high
 quality)" and "Yes".
 
 2 needs a graphics card from about 2010 or later; an older card uses 1
-instead. So do most AMD and Intel cards on Linux (Mesa's drivers), where 2
-would blur small text. With the rend2 renderer on those, set 1 yourself.
+instead. On most AMD and Intel cards on Linux (Mesa's drivers), 2 needs
+WolfOSP's own compressor (r_textureEncoder 1, the default): Mesa's would
+blur small text, so with r_textureEncoder 0 the game uses 1 there (with the
+rend2 renderer, set 1 yourself then).
 Maps take some seconds longer to load with the texture packs, the first
 time: WolfOSP keeps the compressed textures in the home folder's texcache
 folder (up to 2 GB, r_textureCacheMB), and later loads take them from

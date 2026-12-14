@@ -94,6 +94,7 @@ int qglMajorVersion, qglMinorVersion;
 int qglesMajorVersion, qglesMinorVersion;
 
 qboolean textureCompressionBptc;
+qboolean textureCompressionBptcPoor;
 
 void (APIENTRYP qglActiveTextureARB) (GLenum texture);
 void (APIENTRYP qglClientActiveTextureARB) (GLenum texture);
@@ -1130,22 +1131,24 @@ static void GLimp_InitExtensions( qboolean fixedFunction )
 	{
 		// GL_ARB_texture_compression_bptc, in place of S3TC; rend2 looks for it itself
 		textureCompressionBptc = qfalse;
+		textureCompressionBptcPoor = qfalse;
 		if ( GLimp_ExtensionSupported( "GL_ARB_texture_compression_bptc" ) )
 		{
 			if ( r_ext_compressed_textures->integer < 2 || glConfig.textureCompression != TC_S3TC_ARB )
 			{
 				ri.Printf( PRINT_ALL, "...ignoring GL_ARB_texture_compression_bptc\n" );
 			}
-			else if ( strstr( glConfig.version_string, "Mesa" ) )
-			{
-				// Mesa's compressor knows one of BC7's eight modes, the colours in
-				// 5 bits: walls come out no better than with S3TC, small text blurry
-				ri.Printf( PRINT_ALL, "...ignoring GL_ARB_texture_compression_bptc: S3TC looks better with Mesa\n" );
-			}
 			else
 			{
+				// Mesa's compressor knows one of BC7's eight modes, the colours in
+				// 5 bits: walls come out no better than with S3TC, small text
+				// blurry. So with Mesa BC7 is used only while the engine's own
+				// encoder compresses (R_UseBptc), S3TC else
 				textureCompressionBptc = qtrue;
-				ri.Printf( PRINT_ALL, "...using GL_ARB_texture_compression_bptc\n" );
+				textureCompressionBptcPoor = strstr( glConfig.version_string, "Mesa" ) != NULL;
+				ri.Printf( PRINT_ALL, textureCompressionBptcPoor ?
+					"...using GL_ARB_texture_compression_bptc with r_textureEncoder 1 (S3TC looks better with Mesa's own)\n" :
+					"...using GL_ARB_texture_compression_bptc\n" );
 			}
 		}
 		else

@@ -1127,6 +1127,7 @@ extern glstate_t glState;           // outside of TR since it shouldn't be clear
 // If you release a stand-alone game and your mod uses tr_types.h from this build you can safely move them to
 // the glconfig_t struct.
 extern qboolean  textureCompressionBptc;     // BC7 instead of S3TC
+extern qboolean  textureCompressionBptcPoor; // only with the engine's encoder (R_UseBptc)
 extern qboolean  textureFilterAnisotropic;
 extern int       maxAnisotropy;
 extern float     displayAspect;

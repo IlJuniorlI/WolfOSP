@@ -881,6 +881,19 @@ static qboolean R_EncodeUpload( byte *data, int width, int height, qboolean mipm
 }
 #endif
 
+/*
+================
+R_UseBptc
+
+WolfOSP: whether images are compressed in BC7: where the driver has it, and
+with Mesa's drivers only while the engine's encoder compresses
+(GLimp_InitExtensions), as r_textureEncoder may change in a game
+================
+*/
+static qboolean R_UseBptc( void ) {
+	return textureCompressionBptc && ( !textureCompressionBptcPoor || ri.TexEncoder() );
+}
+
 static void Upload32(   unsigned *data,
 						int width, int height,
 						qboolean mipmap,
@@ -1039,7 +1052,7 @@ static void Upload32(   unsigned *data,
 				{
 					// WolfOSP: an opaque image in DXT1, half the size of DXT5
 					// with the same colour blocks (DXT5 only adds alpha)
-					internalFormat = textureCompressionBptc ? GL_COMPRESSED_RGBA_BPTC_UNORM_ARB : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
+					internalFormat = R_UseBptc() ? GL_COMPRESSED_RGBA_BPTC_UNORM_ARB : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
 				}
 				else if ( !noCompress && glConfig.textureCompression == TC_S3TC )
 				{
@@ -1081,7 +1094,7 @@ static void Upload32(   unsigned *data,
 				if ( !noCompress && glConfig.textureCompression == TC_S3TC_ARB )
 				{
 					// an image with alpha in DXT5
-					internalFormat = textureCompressionBptc ? GL_COMPRESSED_RGBA_BPTC_UNORM_ARB : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+					internalFormat = R_UseBptc() ? GL_COMPRESSED_RGBA_BPTC_UNORM_ARB : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
 				}
 				else
 #endif
@@ -1674,7 +1687,7 @@ static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, imgType_t t
 	TCK_Int( key, type );
 	TCK_Int( key, flags );
 	// what Upload32 does with it
-	TCK_Int( key, textureCompressionBptc );
+	TCK_Int( key, R_UseBptc() );
 	TCK_Int( key, glConfig.maxTextureSize );
 	TCK_String( key, r_picmip->string );
 	TCK_String( key, r_texturebits->string );
