@@ -918,12 +918,15 @@ cl_netcaps (with 0 the server took the player for one whose cvars it can't
 ask for, and its cvar rules were off) and ui_blackout below 0: OSP's cgame
 paints a spectator of a locked team's view black while it is over 0, and
 sets it only where it is 0 itself (see CL_HoldsBlackout, too).
+A set by the mod itself (the cgame brings pmove_msec into its range) leaves
+what Cvar_SetFromServer kept: a menu's is the player's own.
 ============
 */
 void Cvar_SetFromModule( const char *var_name, const char *value, modSet_t from )
 {
 	cvar_t *var = Cvar_FindVar( var_name );
 	char safe[MAX_STRING_CHARS];
+	char *own = NULL;
 
 	if ( var == cvar_cheats || !Q_stricmp( var_name, "cl_guid" ) || !Q_stricmp( var_name, "cl_netcaps" )
 		 || ( !Q_stricmp( var_name, "ui_blackout" ) && value && atoi( value ) < 0 ) ) {
@@ -949,7 +952,14 @@ void Cvar_SetFromModule( const char *var_name, const char *value, modSet_t from 
 			return;
 		}
 	}
+	if ( var && from == MODSET_GAME ) {
+		own = var->ownString;
+		var->ownString = NULL;
+	}
 	Cvar_SetSafe( var_name, value );
+	if ( own ) {
+		var->ownString = own;
+	}
 }
 
 /*
