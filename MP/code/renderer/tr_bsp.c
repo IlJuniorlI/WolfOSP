@@ -165,6 +165,8 @@ static void R_LoadLightmaps( lump_t *l ) {
 
 	// if we are in r_vertexLight mode, we don't need the lightmaps at all
 	if ( r_vertexLight->integer || glConfig.hardwareType == GLHW_PERMEDIA2 ) {
+		// WolfOSP: so there are none, also for R_FindShader
+		tr.numLightmaps = 0;
 		return;
 	}
 
