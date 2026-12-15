@@ -3657,9 +3657,9 @@ static __attribute__ ((format (printf, 2, 3))) void QDECL CL_RefPrintf( int prin
 	} else if ( print_level == PRINT_WARNING ) {
 		Com_Printf( S_COLOR_YELLOW "%s", msg );		// yellow
 	} else if ( print_level == PRINT_ERROR ) {
-		Com_Printf (S_COLOR_RED "%s", msg);		// red
+		Com_Printf( S_COLOR_YELLOW "%s", msg );		// yellow
 	} else if ( print_level == PRINT_DEVELOPER ) {
-		Com_DPrintf( S_COLOR_RED "%s", msg );		// red - developer only
+		Com_DPrintf( S_COLOR_YELLOW "%s", msg );		// yellow - developer only
 	}
 }
 
@@ -3814,24 +3814,38 @@ void CL_RefTagFree( void ) {
 ============
 CL_LoadRenderer
 
-cl_renderer's library and its GetRefAPI; where that library doesn't load,
-the default renderer's. The game ends without one.
+cl_renderer's library and its GetRefAPI; where that library doesn't load or
+is no renderer, the default renderer's. The game ends without one.
 ============
 */
 static GetRefAPI_t CL_LoadRenderer( void ) {
-	GetRefAPI_t		GetRefAPI;
+	GetRefAPI_t		GetRefAPI = NULL;
 	char			dllName[MAX_OSPATH];
+
+	// a file beside the game only: a mod can set cl_renderer (RtCW's menu does)
+	if(strpbrk(cl_renderer->string, "/\\:"))
+	{
+		Com_Printf( S_COLOR_YELLOW "\"%s\" isn't a renderer's name, using %s\n",
+			cl_renderer->string, cl_renderer->resetString );
+		Cvar_ForceReset("cl_renderer");
+	}
 
 	Com_sprintf(dllName, sizeof(dllName), "renderer_mp_%s_" ARCH_STRING DLL_EXT, cl_renderer->string);
 
-	if(!(rendererLib = Sys_LoadDll(dllName, qfalse)) && strcmp(cl_renderer->string, cl_renderer->resetString))
+	if((rendererLib = Sys_LoadDll(dllName, qfalse)) != NULL)
+		GetRefAPI = Sys_LoadFunction(rendererLib, "GetRefAPI");
+
+	if(!GetRefAPI && strcmp(cl_renderer->string, cl_renderer->resetString))
 	{
 		Com_Printf( S_COLOR_YELLOW "The %s renderer couldn't be loaded, using %s: \"%s\"\n",
 			cl_renderer->string, cl_renderer->resetString, Sys_LibraryError() );
+		if(rendererLib)
+			Sys_UnloadLibrary(rendererLib);
 		Cvar_ForceReset("cl_renderer");
 
 		Com_sprintf(dllName, sizeof(dllName), "renderer_mp_opengl1_" ARCH_STRING DLL_EXT);
-		rendererLib = Sys_LoadDll(dllName, qfalse);
+		if((rendererLib = Sys_LoadDll(dllName, qfalse)) != NULL)
+			GetRefAPI = Sys_LoadFunction(rendererLib, "GetRefAPI");
 	}
 
 	if(!rendererLib)
@@ -3840,7 +3854,6 @@ static GetRefAPI_t CL_LoadRenderer( void ) {
 		Com_Error(ERR_FATAL, "Failed to load renderer");
 	}
 
-	GetRefAPI = Sys_LoadFunction(rendererLib, "GetRefAPI");
 	if(!GetRefAPI)
 	{
 		Com_Error(ERR_FATAL, "Can't load symbol GetRefAPI: '%s'",  Sys_LibraryError());
