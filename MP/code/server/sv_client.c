@@ -1564,7 +1564,8 @@ void SV_UserinfoChanged( client_t *cl ) {
 		// keeps theirs at their next userinfo change
 		char suffix[16];
 		char base[MAX_NAME_LENGTH];
-		int room, j;
+		const char *white;
+		int room, nameRoom, j;
 
 		Q_strncpyz( base, name, sizeof( base ) );	// Info_ValueForKey below reuses its buffers
 		// what an info string can't hold (a client sent it quoted), so the
@@ -1608,17 +1609,20 @@ void SV_UserinfoChanged( client_t *cl ) {
 		// starting with one, so the ending gets no one dropped. The client
 		// number, shorter, when the userinfo has no room for the name with the
 		// cl_guid's ending; when not even that fits, no name (the game names
-		// the player itself), never the name as sent
+		// the player itself), never the name as sent. The ending in white
+		// after a name with colours: a "^0" at its end hid it on screen
 		SV_RemoveKeyAnyCase( cl->userinfo, "name" );
+		white = strchr( base, Q_COLOR_ESCAPE ) ? S_COLOR_WHITE : "";
 		sep = cl->userinfo[0] && cl->userinfo[0] != '\\';
 		len = MAX_INFO_STRING - 1 - (int)strlen( cl->userinfo ) - ( (int)strlen( ip ) + 4 ) - sep -
-			(int)strlen( "\\name\\ " );		// what the name and its ending can take
-		if ( len < MIN( (int)strlen( base ), (int)sizeof( cl->name ) - 2 - (int)strlen( suffix ) ) + (int)strlen( suffix ) ) {
+			(int)strlen( "\\name\\ " ) - (int)strlen( white );	// what the name and its ending can take
+		nameRoom = (int)sizeof( cl->name ) - 2 - (int)strlen( white );
+		if ( len < MIN( (int)strlen( base ), nameRoom - (int)strlen( suffix ) ) + (int)strlen( suffix ) ) {
 			Com_sprintf( suffix, sizeof( suffix ), "%d", (int)( cl - svs.clients ) );
 		}
-		room = MIN( len, (int)sizeof( cl->name ) - 2 ) - (int)strlen( suffix );
+		room = MIN( len, nameRoom ) - (int)strlen( suffix );
 		if ( room >= 0 ) {
-			Com_sprintf( gname, sizeof( gname ), "%.*s %s", room, base, suffix );
+			Com_sprintf( gname, sizeof( gname ), "%.*s%s %s", room, base, white, suffix );
 			Info_SetValueForKey( cl->userinfo, "name", gname );
 		}
 		name = Info_ValueForKey( cl->userinfo, "name" );	// for cl->name
