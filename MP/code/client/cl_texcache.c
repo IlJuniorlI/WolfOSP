@@ -382,6 +382,9 @@ static qboolean TC_WriteJob( const texCacheJob_t *job ) {
 	texCacheHeader_t h;
 	FILE *f;
 	qboolean ok;
+#ifdef _WIN32
+	int i;
+#endif
 
 	f = Sys_FOpen( job->temp, "wb" );
 	if ( !f ) {
@@ -411,12 +414,17 @@ static qboolean TC_WriteJob( const texCacheJob_t *job ) {
 #endif
 		ok = !rename( job->temp, job->path );
 #ifdef _WIN32
-		// another game on this cache wrote the same file just now, or reads it:
-		// what it holds is the same
-		if ( !ok && ( f = Sys_FOpen( job->path, "rb" ) ) != NULL ) {
-			fclose( f );
-			remove( job->temp );
-			return qtrue;
+		for ( i = 0; !ok && i < 10; i++ ) {
+			// another game on this cache wrote the same file just now, or reads
+			// it: what it holds is the same
+			if ( ( f = Sys_FOpen( job->path, "rb" ) ) != NULL ) {
+				fclose( f );
+				remove( job->temp );
+				return qtrue;
+			}
+			// a virus scanner may hold the new file for a moment
+			SDL_Delay( 20 );
+			ok = !rename( job->temp, job->path );
 		}
 #endif
 	}
@@ -522,7 +530,7 @@ void CL_TexCacheWrite( const void *key, int keyLen, const void *data, int dataLe
 	char name[24], temp[48];
 	texCacheJob_t *job;
 	int size = sizeof( texCacheHeader_t ) + keyLen + dataLen;
-	qboolean failed = tcFailed;
+	qboolean room, failed;
 
 	if ( !r_textureCache->integer || keyLen <= 0 || keyLen > TEXCACHE_MAX_KEY || dataLen <= 0 || dataLen > TEXCACHE_MAX_DATA ) {
 		return;
@@ -530,23 +538,30 @@ void CL_TexCacheWrite( const void *key, int keyLen, const void *data, int dataLe
 
 	// a file larger than the folder is brought down to is not kept (and
 	// empties nothing)
-	if ( (long long)size > TC_EVICT_TO( TC_CAP() ) || !TC_MakeRoom( size ) ) {
+	if ( (long long)size > TC_EVICT_TO( TC_CAP() ) ) {
 		return;
 	}
+	// (no room: its files can't be deleted)
+	room = TC_MakeRoom( size );
 
 	// room in the queue first, so no more than it waits in memory
-	if ( TC_StartWriter() ) {
+	if ( room && TC_StartWriter() ) {
 		SDL_LockMutex( tcLock );
 		while ( tcQueued && tcQueued + keyLen + dataLen > TEXCACHE_MAX_QUEUED ) {
 			SDL_CondWait( tcDone, tcLock );
 		}
 		failed = tcFailed;
 		SDL_UnlockMutex( tcLock );
+	} else {
+		failed = !room || tcFailed;
 	}
 	if ( failed && !tcSaidFailed ) {
 		tcSaidFailed = qtrue;
 		Com_Printf( S_COLOR_YELLOW "WARNING: the texture cache can't write to %s (no right to, or the disk is full): "
 			"textures are made again at each load\n", TC_Dir() );
+	}
+	if ( !room ) {
+		return;
 	}
 
 	job = malloc( sizeof( *job ) + keyLen + dataLen );
@@ -623,7 +638,7 @@ static void CL_TexCacheInfo_f( void ) {
 	Com_Printf( "%d files, %d MB of %d MB (r_textureCacheMB), %s\n", list.count,
 		(int)( ( tcTotal + ( 1 << 19 ) ) >> 20 ), r_textureCacheMB->integer,
 		r_textureCache->integer ? "on" : "off (r_textureCache 0)" );
-	if ( tcFailed ) {
+	if ( tcFailed || tcFullAt ) {
 		Com_Printf( S_COLOR_YELLOW "Files couldn't be written to it this run: no right to, or the disk is full.\n" );
 	}
 }
