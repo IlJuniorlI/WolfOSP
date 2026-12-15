@@ -1531,7 +1531,7 @@ static void R_MipMapBox( const byte *in, int inWidth, int inHeight, byte *out )
 static void R_MipMapNormalHeight (const byte *in, byte *out, int width, int height, qboolean swizzle)
 {
 	int		i, j;
-	int		row;
+	int		row, skip;
 	int sx = swizzle ? 3 : 0;
 	int sa = swizzle ? 0 : 3;
 
@@ -1540,10 +1540,13 @@ static void R_MipMapNormalHeight (const byte *in, byte *out, int width, int heig
 	}
 
 	row = width * 4;
+	// WolfOSP: an odd width's last pixel isn't read: each row began one pixel
+	// before its own
+	skip = row + (width & 1) * 4;
 	width >>= 1;
 	height >>= 1;
 	
-	for (i=0 ; i<height ; i++, in+=row) {
+	for (i=0 ; i<height ; i++, in+=skip) {
 		for (j=0 ; j<width ; j++, out+=4, in+=8) {
 			vec3_t v;
 
