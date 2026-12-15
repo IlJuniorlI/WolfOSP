@@ -180,8 +180,8 @@ typedef struct {
 	int integer;
 } cvarAnswer_t;
 
-// the most characters of the rules a player broke that everyone is told of
-// at once (sv_cvarAnnounce)
+// the room for the rules a player broke that everyone is yet to be told of
+// (sv_cvarAnnounce): more than a chat line has
 #define CVAR_ANNOUNCE_LEN       256
 
 // what a client's engine said about the cvars the sv_cvar rules check
@@ -219,7 +219,7 @@ typedef struct {
 	// what everyone is told of the times it was warned (sv_cvarAnnounce)
 	qboolean saidBroken;                // they were told it breaks the rules: only breaking
 										// them again after keeping them is said again
-	int announcedWarnings;              // times they were told of since it connected
+	qboolean announcedWarning;          // they were told of one since it connected
 	int unannouncedWarnings;            // times since, to tell them of at nextAnnounceTime
 	char unannouncedRules[CVAR_ANNOUNCE_LEN];   // the rules it broke those times
 	int nextAnnounceTime;               // svs.time they may be told again

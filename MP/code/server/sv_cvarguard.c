@@ -845,8 +845,8 @@ static qboolean SV_CvarAnswerOverdue( const client_t *cl ) {
 SV_AddAnnouncedRule
 
 Add a rule a client broke, in a word or two, to a list of them for
-everyone (sv_cvarAnnounce), unless it is in it already; one that doesn't
-fit ends it with "..."
+everyone (sv_cvarAnnounce), unless it is in it already. One that doesn't
+fit is left out: the chat line (SV_SayCvarRules) ends long before
 ==================
 */
 static void SV_AddAnnouncedRule( char *list, int size, const char *rule ) {
@@ -864,12 +864,7 @@ static void SV_AddAnnouncedRule( char *list, int size, const char *rule ) {
 		}
 		p += 2;
 	}
-	if ( used >= 3 && !strcmp( list + used - 3, "..." ) ) {
-		return;         // full
-	}
-	// room for it and a ", ..." after it
-	if ( used + 2 + len + 5 >= size ) {
-		Q_strcat( list, size, used ? ", ..." : "..." );
+	if ( used + 2 + len >= size ) {
 		return;
 	}
 	if ( used ) {
@@ -1047,17 +1042,14 @@ static void SV_SayCvarRules( const client_t *cl, const char *what, const char *r
 	if ( (int)strlen( rules ) <= room ) {
 		Q_strcat( text, sizeof( text ), rules );
 	} else {
-		// the rules before a ", " that leave room for a ", ..."
+		// the rules before a ", " that leave room for a ", ...": the first
+		// always does, after the longest name too
 		fit = 0;
 		for ( p = strstr( rules, ", " ); p && p - rules + 5 <= room; p = strstr( p + 2, ", " ) ) {
 			fit = p - rules;
 		}
-		if ( fit ) {
-			Q_strncpyz( text + len, rules, fit + 1 );
-			Q_strcat( text, sizeof( text ), ", ..." );
-		} else {
-			Q_strcat( text, sizeof( text ), "..." );
-		}
+		Q_strncpyz( text + len, rules, fit + 1 );
+		Q_strcat( text, sizeof( text ), ", ..." );
 	}
 	Com_Printf( "%s\n", text );
 	for ( i = 0, other = svs.clients; i < sv_maxclients->integer; i++, other++ ) {
@@ -1074,8 +1066,8 @@ SV_AnnounceCvarWarnings
 Say in the chat (SV_SayCvarRules) the times a client was warned of a new
 violation that everyone wasn't told of yet, and which rules it broke,
 once CVAR_ANNOUNCE_MSEC is up since they were last told, the client too
-if toPlayer; forget them for a client already gone, and once
-sv_cvarAnnounce or sv_cvarEnforce is turned off
+if toPlayer; forget them once sv_cvarAnnounce or sv_cvarEnforce is turned
+off
 ==================
 */
 static void SV_AnnounceCvarWarnings( client_t *cl, qboolean toPlayer ) {
@@ -1092,18 +1084,18 @@ static void SV_AnnounceCvarWarnings( client_t *cl, qboolean toPlayer ) {
 	Q_strncpyz( rules, check->unannouncedRules, sizeof( rules ) );
 	check->unannouncedWarnings = 0;
 	check->unannouncedRules[0] = '\0';
-	if ( cl->state < CS_CONNECTED || !sv_cvarAnnounce->integer || !sv_cvarEnforce->integer ) {
+	if ( !sv_cvarAnnounce->integer || !sv_cvarEnforce->integer ) {
 		// not said: breaking them is said again (SV_NoteCvarWarning)
 		check->saidBroken = qfalse;
 		return;
 	}
 	// more than one only within CVAR_ANNOUNCE_MSEC of the last time said
 	if ( count == 1 ) {
-		warned = check->announcedWarnings ? "was warned again" : "was warned";
+		warned = check->announcedWarning ? "was warned again" : "was warned";
 	} else {
 		warned = va( "was warned %i more times", count );
 	}
-	check->announcedWarnings += count;
+	check->announcedWarning = qtrue;
 	check->nextAnnounceTime = svs.time + CVAR_ANNOUNCE_MSEC;
 	SV_SayCvarRules( cl, warned, rules, toPlayer );
 }
@@ -1237,6 +1229,7 @@ static void SV_WarnOrKick( client_t *cl ) {
 	cvarCheck_t *check = &cl->cvarCheck;
 	int pending;
 	const char *why;
+	qboolean began;
 	int left;
 
 	if ( !SV_IsGuardedClient( cl ) ) {
@@ -1284,7 +1277,8 @@ static void SV_WarnOrKick( client_t *cl ) {
 	}
 
 	check->lastBrokenTime = svs.time;
-	if ( !check->violationTime ) {
+	began = !check->violationTime;
+	if ( began ) {
 		check->violationTime = svs.time;
 		check->nextWarningTime = svs.time;
 		Com_Printf( "%s" S_COLOR_WHITE " breaks the cvar rules: %s\n", cl->name, why );
@@ -1302,9 +1296,6 @@ static void SV_WarnOrKick( client_t *cl ) {
 		return;
 	}
 	if ( svs.time >= check->nextWarningTime ) {
-		// the first warning of a violation, which everyone is told of
-		const qboolean began = check->nextWarningTime == check->violationTime;
-
 		check->nextWarningTime = svs.time + CVAR_WARNING_MSEC;
 		left = ( left + 999 ) / 1000;
 		if ( SV_NeedsNewerClient( cl ) ) {
@@ -1317,7 +1308,8 @@ static void SV_WarnOrKick( client_t *cl ) {
 								  why, left );
 		}
 		check->warnedViolation = qtrue;
-		// unless telling it overflowed its commands and dropped it
+		// everyone is told of the first warning of a violation, unless telling
+		// the client overflowed its commands and dropped it
 		if ( began && cl->state == CS_ACTIVE ) {
 			SV_NoteCvarWarning( cl );
 		}
