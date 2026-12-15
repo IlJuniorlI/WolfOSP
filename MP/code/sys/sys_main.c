@@ -839,12 +839,17 @@ int main( int argc, char **argv )
 #endif
 
 	Sys_ParseArgs( argc, argv );
+#ifdef _WIN32
+	// (not argv[ 0 ], which the client has from SDL in UTF-8)
+	arg = Sys_NextArgument( );
+	Sys_SetBinaryPath( Sys_Dirname( arg ? (char *)arg : argv[ 0 ] ) );
+#else
 	Sys_SetBinaryPath( Sys_Dirname( argv[ 0 ] ) );
+#endif
 	Sys_SetDefaultInstallPath( DEFAULT_BASEDIR );
 
 	// Concatenate the command line for passing to Com_Init
 #ifdef _WIN32
-	Sys_NextArgument( );	// the program
 	while( ( arg = Sys_NextArgument( ) ) != NULL )
 		Sys_AddArgument( commandLine, sizeof( commandLine ), arg );
 #else

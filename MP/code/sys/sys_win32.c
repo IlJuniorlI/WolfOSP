@@ -134,6 +134,26 @@ const char *Sys_NextArgument( void )
 
 /*
 ================
+Sys_Utf8Path
+
+WolfOSP: PATH, in Windows' code page, in UTF-8. The result lasts until the
+next call
+================
+*/
+const char *Sys_Utf8Path( const char *path )
+{
+	static char utf8[ MAX_OSPATH * 3 ];
+	WCHAR wide[ MAX_OSPATH ];
+
+	if( !MultiByteToWideChar( CP_ACP, 0, path, -1, wide, ARRAY_LEN( wide ) ) ||
+		!WideCharToMultiByte( CP_UTF8, 0, wide, -1, utf8, sizeof( utf8 ), NULL, NULL ) )
+		return path;
+
+	return utf8;
+}
+
+/*
+================
 Sys_DefaultHomePath
 ================
 */

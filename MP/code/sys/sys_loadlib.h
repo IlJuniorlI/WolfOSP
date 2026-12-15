@@ -42,7 +42,13 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #		include <SDL.h>
 #		include <SDL_loadso.h>
 #	endif
-#	define Sys_LoadLibrary(f) SDL_LoadObject(f)
+#	ifdef _WIN32
+		// WolfOSP: SDL takes UTF-8, the game's paths are in Windows' code page
+		const char *Sys_Utf8Path( const char *path );
+#		define Sys_LoadLibrary(f) SDL_LoadObject(Sys_Utf8Path(f))
+#	else
+#		define Sys_LoadLibrary(f) SDL_LoadObject(f)
+#	endif
 #	define Sys_UnloadLibrary(h) SDL_UnloadObject(h)
 #	define Sys_LoadFunction(h,fn) SDL_LoadFunction(h,fn)
 #	define Sys_LibraryError() SDL_GetError()
