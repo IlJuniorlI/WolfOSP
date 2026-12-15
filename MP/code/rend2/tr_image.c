@@ -1322,12 +1322,12 @@ void R_LightScaleTexture (byte *in, int inwidth, int inheight, qboolean only_gam
 
 /*
 ================
-R_RunImageJobs
+R_RunRows
 
-WolfOSP: runs FN on each of NUMJOBS jobs of SIZE bytes, the first here and
-the others in threads, and waits for them; a job whose thread didn't start
-is done here too. For the normal maps, the RGTC2 packing and the gamma-correct
-mipmaps, each split by rows; R_ImageJobs says how many jobs to make.
+WolfOSP: runs FN over the ROWS rows of WHAT in NUMJOBS parts (R_ImageJobs),
+the first here and the others in threads, and waits for them; a part whose
+thread didn't start is done here too. Returns the highest of FN's results.
+For the normal maps, the RGTC2 packing and the gamma-correct mipmaps.
 ================
 */
 // at most this many threads: a 1024x1024 normal map took 17 ms in one and
@@ -1347,52 +1347,72 @@ static int R_ImageJobs( int pixels, int rows )
 	return CLAMP( numJobs, 1, IMAGE_MAX_JOBS );
 }
 
-static void R_RunImageJobs( SDL_ThreadFunction fn, void *jobs, int size, int numJobs )
-{
-	SDL_Thread *threads[IMAGE_MAX_JOBS];
-	byte *job = jobs;
-	int i;
+typedef int ( *rowsFunc_t )( const void *what, int y0, int y1 );
 
-	for ( i = 1; i < numJobs; i++ ) {
-		threads[i] = SDL_CreateThread( fn, "image", job + i * size );
-	}
-	fn( job );
-	for ( i = 1; i < numJobs; i++ ) {
-		if ( threads[i] ) {
-			SDL_WaitThread( threads[i], NULL );
-		} else {
-			fn( job + i * size );
-		}
-	}
+typedef struct {
+	rowsFunc_t fn;
+	const void *what;
+	int y0, y1;
+} rowsJob_t;
+
+static int SDLCALL R_RowsThread( void *data )
+{
+	const rowsJob_t *job = data;
+
+	return job->fn( job->what, job->y0, job->y1 );
 }
 
-// WolfOSP: one thread's rows of R_MipMapsRGB, from IN into OUT: a new buffer
-// for more than one (a thread's rows would overwrite what another still
-// reads), else IN itself
+static int R_RunRows( rowsFunc_t fn, const void *what, int rows, int numJobs )
+{
+	rowsJob_t jobs[IMAGE_MAX_JOBS];
+	SDL_Thread *threads[IMAGE_MAX_JOBS];
+	int i, result, highest;
+
+	for ( i = 1; i < numJobs; i++ ) {
+		jobs[i].fn = fn;
+		jobs[i].what = what;
+		jobs[i].y0 = rows * i / numJobs;
+		jobs[i].y1 = rows * ( i + 1 ) / numJobs;
+		threads[i] = SDL_CreateThread( R_RowsThread, "image", &jobs[i] );
+	}
+	highest = fn( what, 0, rows / numJobs );
+	for ( i = 1; i < numJobs; i++ ) {
+		if ( threads[i] ) {
+			SDL_WaitThread( threads[i], &result );
+		} else {
+			result = R_RowsThread( &jobs[i] );
+		}
+		highest = MAX( highest, result );
+	}
+	return highest;
+}
+
+// WolfOSP: R_MipMapsRGB's work, from IN into OUT: a new buffer for more than
+// one thread (a thread's rows would overwrite what another still reads), else
+// IN itself
 typedef struct {
 	const byte *in;
 	byte *out;
 	int inWidth;			// over 1
-	int y0, y1;				// the rows of OUT
 	const float *lookup;
-} mipMapsRGBJob_t;
+} mipMapsRGB_t;
 
-static int SDLCALL R_MipMapsRGBRows( void *data )
+static int R_MipMapsRGBRows( const void *what, int y0, int y1 )
 {
-	mipMapsRGBJob_t *job = data;
-	int stride = job->inWidth * 4;
+	const mipMapsRGB_t *mip = what;
+	int stride = mip->inWidth * 4;
 	int x, y, c;
 	const byte *in, *in2;
-	byte *out = job->out + job->y0 * ( job->inWidth >> 1 ) * 4;
+	byte *out = mip->out + y0 * ( mip->inWidth >> 1 ) * 4;
 	float total;
 
-	for ( y = job->y0; y < job->y1; y++ ) {
-		in = job->in + y * 2 * stride;
+	for ( y = y0; y < y1; y++ ) {
+		in = mip->in + y * 2 * stride;
 		in2 = in + stride;
-		for ( x = job->inWidth >> 1; x; x-- ) {
+		for ( x = mip->inWidth >> 1; x; x-- ) {
 			for ( c = 3; c; c--, in++, in2++ ) {
-				total = job->lookup[*(in)]  + job->lookup[*(in + 4)]
-				      + job->lookup[*(in2)] + job->lookup[*(in2 + 4)];
+				total = mip->lookup[*(in)]  + mip->lookup[*(in + 4)]
+				      + mip->lookup[*(in2)] + mip->lookup[*(in2 + 4)];
 
 				*out++ = (byte)(powf(total, 1.0f / 2.2f) * 255.0f);
 			}
@@ -1413,7 +1433,7 @@ Colors are gamma correct
 */
 static void R_MipMapsRGB( byte *in, int inWidth, int inHeight)
 {
-	int x, y, c;
+	int x, c;
 	float total;
 	static float downmipSrgbLookup[256];
 	static int downmipSrgbLookupSet = 0;
@@ -1447,22 +1467,15 @@ static void R_MipMapsRGB( byte *in, int inWidth, int inHeight)
 	// the same bytes. (An odd width, which only images without mipmaps and
 	// over the largest size have here, slanted the picture.)
 	{
-		mipMapsRGBJob_t jobs[IMAGE_MAX_JOBS];
+		mipMapsRGB_t mip;
 		int numJobs = R_ImageJobs( inWidth * inHeight / 4, inHeight / 2 );
 		byte *half = numJobs > 1 ? ri.Z_TryMalloc( inWidth * inHeight ) : NULL;
 
-		if ( !half ) {
-			numJobs = 1;
-		}
-		for ( y = 0; y < numJobs; y++ ) {
-			jobs[y].in = in;
-			jobs[y].out = half ? half : in;
-			jobs[y].inWidth = inWidth;
-			jobs[y].y0 = inHeight / 2 * y / numJobs;
-			jobs[y].y1 = inHeight / 2 * ( y + 1 ) / numJobs;
-			jobs[y].lookup = downmipSrgbLookup;
-		}
-		R_RunImageJobs( R_MipMapsRGBRows, jobs, sizeof( jobs[0] ), numJobs );
+		mip.in = in;
+		mip.out = half ? half : in;
+		mip.inWidth = inWidth;
+		mip.lookup = downmipSrgbLookup;
+		R_RunRows( R_MipMapsRGBRows, &mip, inHeight / 2, half ? numJobs : 1 );
 		if ( half ) {
 			Com_Memcpy( in, half, ( inWidth >> 1 ) * ( inHeight >> 1 ) * 4 );
 			ri.Free( half );
@@ -1471,28 +1484,27 @@ static void R_MipMapsRGB( byte *in, int inWidth, int inHeight)
 }
 
 
-// WolfOSP: one thread's rows of R_MipMapBox
+// WolfOSP: R_MipMapBox's work
 typedef struct {
 	const byte *in;
 	byte *out;
 	int inWidth, inHeight;
-	int y0, y1;				// the rows of OUT
-} mipMapBoxJob_t;
+} mipMapBox_t;
 
-static int SDLCALL R_MipMapBoxRows( void *data )
+static int R_MipMapBoxRows( const void *what, int y0, int y1 )
 {
-	mipMapBoxJob_t *job = data;
-	int outWidth = MAX( 1, job->inWidth >> 1 );
+	const mipMapBox_t *mip = what;
+	int outWidth = MAX( 1, mip->inWidth >> 1 );
 	int x, y, c, x0, x1;
 	const byte *row0, *row1;
-	byte *out = job->out + (size_t)job->y0 * outWidth * 4;
+	byte *out = mip->out + (size_t)y0 * outWidth * 4;
 
-	for ( y = job->y0; y < job->y1; y++ ) {
-		row0 = job->in + (size_t)MIN( y * 2, job->inHeight - 1 ) * job->inWidth * 4;
-		row1 = job->in + (size_t)MIN( y * 2 + 1, job->inHeight - 1 ) * job->inWidth * 4;
+	for ( y = y0; y < y1; y++ ) {
+		row0 = mip->in + (size_t)MIN( y * 2, mip->inHeight - 1 ) * mip->inWidth * 4;
+		row1 = mip->in + (size_t)MIN( y * 2 + 1, mip->inHeight - 1 ) * mip->inWidth * 4;
 		for ( x = 0; x < outWidth; x++ ) {
-			x0 = MIN( x * 2, job->inWidth - 1 ) * 4;
-			x1 = MIN( x * 2 + 1, job->inWidth - 1 ) * 4;
+			x0 = MIN( x * 2, mip->inWidth - 1 ) * 4;
+			x1 = MIN( x * 2 + 1, mip->inWidth - 1 ) * 4;
 			for ( c = 0; c < 4; c++ ) {
 				*out++ = ( row0[x0 + c] + row0[x1 + c] + row1[x0 + c] + row1[x1 + c] + 2 ) >> 2;
 			}
@@ -1513,19 +1525,14 @@ it's big enough.
 */
 static void R_MipMapBox( const byte *in, int inWidth, int inHeight, byte *out )
 {
-	mipMapBoxJob_t jobs[IMAGE_MAX_JOBS];
+	mipMapBox_t mip;
 	int outWidth = MAX( 1, inWidth >> 1 ), outHeight = MAX( 1, inHeight >> 1 );
-	int numJobs = R_ImageJobs( outWidth * outHeight, outHeight ), i;
 
-	for ( i = 0; i < numJobs; i++ ) {
-		jobs[i].in = in;
-		jobs[i].out = out;
-		jobs[i].inWidth = inWidth;
-		jobs[i].inHeight = inHeight;
-		jobs[i].y0 = outHeight * i / numJobs;
-		jobs[i].y1 = outHeight * ( i + 1 ) / numJobs;
-	}
-	R_RunImageJobs( R_MipMapBoxRows, jobs, sizeof( jobs[0] ), numJobs );
+	mip.in = in;
+	mip.out = out;
+	mip.inWidth = inWidth;
+	mip.inHeight = inHeight;
+	R_RunRows( R_MipMapBoxRows, &mip, outHeight, R_ImageJobs( outWidth * outHeight, outHeight ) );
 }
 
 static void R_MipMapNormalHeight (const byte *in, byte *out, int width, int height, qboolean swizzle)
@@ -2077,24 +2084,24 @@ static void CompressMonoBlock(byte outdata[8], const byte indata[16])
 	}
 }
 
-// WolfOSP: one thread's block rows of RawImage_UploadToRgtc2Texture
+// WolfOSP: RawImage_PackRgtc2's work
 typedef struct {
 	const byte *data;
 	byte *out;
 	int width, height;
-	int by0, by1;			// block rows
-} rgtc2Job_t;
+} rgtc2_t;
 
-static int SDLCALL R_Rgtc2Rows( void *arg )
+// (rows of blocks)
+static int R_Rgtc2Rows( const void *what, int by0, int by1 )
 {
-	rgtc2Job_t *job = arg;
-	int width = job->width, height = job->height;
+	const rgtc2_t *rgtc = what;
+	int width = rgtc->width, height = rgtc->height;
 	int wBlocks = (width + 3) / 4;
 	int iy, ix;
-	const byte *data = job->data;
-	byte *p = job->out + job->by0 * wBlocks * 16;
+	const byte *data = rgtc->data;
+	byte *p = rgtc->out + by0 * wBlocks * 16;
 
-	for (iy = job->by0 * 4; iy < job->by1 * 4; iy += 4)
+	for (iy = by0 * 4; iy < by1 * 4; iy += 4)
 	{
 		int oh = MIN(4, height - iy);
 
@@ -2129,24 +2136,15 @@ static int SDLCALL R_Rgtc2Rows( void *arg )
 // WolfOSP: packs DATA into OUT, 16 bytes a block
 static void RawImage_PackRgtc2(const byte *data, int width, int height, byte *out)
 {
-	int hBlocks, numJobs, i;
-	rgtc2Job_t jobs[IMAGE_MAX_JOBS];
+	int hBlocks = (height + 3) / 4;
+	rgtc2_t rgtc;
 
-	hBlocks = (height + 3) / 4;
-
-	// WolfOSP: split by block rows over threads, 1.2 s of a rend2 load with
-	// the HD packs in one; the same blocks
-	numJobs = R_ImageJobs(width * height, hBlocks);
-	for (i = 0; i < numJobs; i++)
-	{
-		jobs[i].data = data;
-		jobs[i].out = out;
-		jobs[i].width = width;
-		jobs[i].height = height;
-		jobs[i].by0 = hBlocks * i / numJobs;
-		jobs[i].by1 = hBlocks * (i + 1) / numJobs;
-	}
-	R_RunImageJobs(R_Rgtc2Rows, jobs, sizeof(jobs[0]), numJobs);
+	rgtc.data = data;
+	rgtc.out = out;
+	rgtc.width = width;
+	rgtc.height = height;
+	// split over threads: 1.2 s of a rend2 load with the HD packs in one
+	R_RunRows(R_Rgtc2Rows, &rgtc, hBlocks, R_ImageJobs(width * height, hBlocks));
 }
 
 static void RawImage_UploadToRgtc2Texture(GLuint texture, int miplevel, int x, int y, int width, int height, byte *data)
@@ -3070,19 +3068,17 @@ typedef struct {
 	byte *normalPic;
 	int width, height;
 	qboolean clampToEdge;
-	int y0, y1;				// this part's rows
-	int max;				// the highest height in these rows
 	int add;				// levels the heights out, as RGBAtoNormal does
-} normalMapJob_t;
+} normalMap_t;
 
-// the first pass: a job's rows of heights, as RGBAtoNormal makes them, and
-// their maximum
-static int SDLCALL R_NormalMapHeights( void *data )
+// the first pass: rows of heights, as RGBAtoNormal makes them; returns their
+// maximum
+static int R_NormalMapHeights( const void *what, int y0, int y1 )
 {
-	normalMapJob_t *job = data;
-	const byte *in = job->pic + job->y0 * job->width * 4;
-	byte *heights = job->heights + job->y0 * job->width;
-	int i, n = ( job->y1 - job->y0 ) * job->width;
+	const normalMap_t *map = what;
+	const byte *in = map->pic + y0 * map->width * 4;
+	byte *heights = map->heights + y0 * map->width;
+	int i, n = ( y1 - y0 ) * map->width;
 	int max = 1;
 
 	// as RGBAtoNormal: Y of YCoCg, made linear
@@ -3093,25 +3089,24 @@ static int SDLCALL R_NormalMapHeights( void *data )
 		heights[i] = result;
 		max = MAX( max, result );
 	}
-	job->max = max;
-	return 0;
+	return max;
 }
 
-// the second pass: a job's rows of the normal map, from the heights of these
-// rows and the next ones, and of the texture, brightened to suit
-NORMALMAP_SSE2 static int SDLCALL R_NormalMapPixels( void *data )
+// the second pass: rows of the normal map, from the heights of these rows
+// and the next ones, and of the texture, brightened to suit
+NORMALMAP_SSE2 static int R_NormalMapPixels( const void *what, int y0, int y1 )
 {
-	normalMapJob_t *job = data;
-	int width = job->width, height = job->height;
+	const normalMap_t *map = what;
+	int width = map->width, height = map->height;
 	int x, y;
 
-	for ( y = job->y0; y < job->y1; y++ ) {
+	for ( y = y0; y < y1; y++ ) {
 		int up = y - 1, down = y + 1;
 		const byte *hu, *hc, *hd;
-		byte *out = job->normalPic + y * width * 4;
-		byte *pic = job->pic + y * width * 4;
+		byte *out = map->normalPic + y * width * 4;
+		byte *pic = map->pic + y * width * 4;
 
-		if ( job->clampToEdge ) {
+		if ( map->clampToEdge ) {
 			up = MAX( up, 0 );
 			down = MIN( down, height - 1 );
 		} else {
@@ -3122,9 +3117,9 @@ NORMALMAP_SSE2 static int SDLCALL R_NormalMapPixels( void *data )
 				down -= height;
 			}
 		}
-		hu = job->heights + up * width;
-		hc = job->heights + y * width;
-		hd = job->heights + down * width;
+		hu = map->heights + up * width;
+		hc = map->heights + y * width;
+		hd = map->heights + down * width;
 
 		for ( x = 0; x < width; x++, out += 4, pic += 4 ) {
 			int left = x - 1, right = x + 1;
@@ -3132,15 +3127,15 @@ NORMALMAP_SSE2 static int SDLCALL R_NormalMapPixels( void *data )
 			float nx, ny, nz, length;
 
 			if ( left < 0 ) {
-				left = job->clampToEdge ? 0 : width - 1;
+				left = map->clampToEdge ? 0 : width - 1;
 			}
 			if ( right >= width ) {
-				right = job->clampToEdge ? width - 1 : 0;
+				right = map->clampToEdge ? width - 1 : 0;
 			}
 
 			// RGBAtoNormal's Sobel filter: levelling out adds the same to
 			// every height, which only the middle one's (nz) keeps
-			level = hc[x] + job->add;
+			level = hc[x] + map->add;
 			nx = hu[left] - hu[right] + 2 * hc[left] - 2 * hc[right] + hd[left] - hd[right];
 			ny = hu[left] + 2 * hu[x] + hu[right] - hd[left] - 2 * hd[x] - hd[right];
 			nz = level * 4;
@@ -3203,42 +3198,28 @@ for the heights: R_MakeNormalMapStock then does it.
 */
 static qboolean R_MakeNormalMapFast( byte *pic, byte *normalPic, int width, int height, qboolean clampToEdge )
 {
-	normalMapJob_t jobs[IMAGE_MAX_JOBS];
-	byte *heights;
-	int numJobs, max, i;
+	normalMap_t map;
+	int numJobs;
 
 	if ( NORMALMAP_NEEDS_SSE2 && !SDL_HasSSE2() ) {
 		return qfalse;
 	}
 	// the image is in the zone already, 4 bytes a pixel, so this can't wrap
-	heights = ri.Z_TryMalloc( width * height );
-	if ( !heights ) {
+	map.heights = ri.Z_TryMalloc( width * height );
+	if ( !map.heights ) {
 		return qfalse;
 	}
+	map.pic = pic;
+	map.normalPic = normalPic;
+	map.width = width;
+	map.height = height;
+	map.clampToEdge = clampToEdge;
 
 	numJobs = R_ImageJobs( width * height, height );
-	for ( i = 0; i < numJobs; i++ ) {
-		jobs[i].pic = pic;
-		jobs[i].heights = heights;
-		jobs[i].normalPic = normalPic;
-		jobs[i].width = width;
-		jobs[i].height = height;
-		jobs[i].clampToEdge = clampToEdge;
-		jobs[i].y0 = height * i / numJobs;
-		jobs[i].y1 = height * ( i + 1 ) / numJobs;
-	}
+	map.add = 255 - R_RunRows( R_NormalMapHeights, &map, height, numJobs );
+	R_RunRows( R_NormalMapPixels, &map, height, numJobs );
 
-	R_RunImageJobs( R_NormalMapHeights, jobs, sizeof( jobs[0] ), numJobs );
-	max = 1;
-	for ( i = 0; i < numJobs; i++ ) {
-		max = MAX( max, jobs[i].max );
-	}
-	for ( i = 0; i < numJobs; i++ ) {
-		jobs[i].add = 255 - max;
-	}
-	R_RunImageJobs( R_NormalMapPixels, jobs, sizeof( jobs[0] ), numJobs );
-
-	ri.Free( heights );
+	ri.Free( map.heights );
 	return qtrue;
 }
 
