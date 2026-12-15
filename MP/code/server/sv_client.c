@@ -1069,7 +1069,6 @@ int SV_WriteDownloadToClient( client_t *cl, msg_t *msg ) {
 	int unreferenced = 1;
 	char errorMessage[1024];
 	char pakbuf[MAX_ZPATH], *pakptr;
-	int numRefPaks;
 
 #ifdef UPDATE_SERVER
 	int i;
@@ -1105,16 +1104,14 @@ int SV_WriteDownloadToClient( client_t *cl, msg_t *msg ) {
 			// Check for pk3 filename extension
 			if(!Q_stricmp(pakptr + 1, "pk3"))
 			{
-				const char *referencedPaks = FS_ReferencedPakNames();
+				char *referencedPaks = (char *)FS_ReferencedPakNames();
+				const char *referenced;
 
 				// Check whether the file appears in the list of referenced
 				// paks to prevent downloading of arbitrary files.
-				Cmd_TokenizeStringIgnoreQuotes(referencedPaks);
-				numRefPaks = Cmd_Argc();
-
-				for(curindex = 0; curindex < numRefPaks; curindex++)
+				while(*(referenced = COM_Parse(&referencedPaks)))
 				{
-					if(!FS_FilenameCompare(Cmd_Argv(curindex), pakbuf))
+					if(!FS_FilenameCompare(referenced, pakbuf))
 					{
 						unreferenced = 0;
 
@@ -1407,7 +1404,7 @@ static void SV_VerifyPaks_f( client_t *cl ) {
 	int nChkSum1, nClientPaks, nServerPaks, i, j, nCurArg;
 	int nClientChkSum[1024];
 	int nServerChkSum[1024];
-	const char *pPaks, *pArg;
+	const char *pArg;
 	qboolean bGood = qtrue;
 
 	// if we are pure, we "expect" the client to load certain things from
@@ -1512,16 +1509,7 @@ static void SV_VerifyPaks_f( client_t *cl ) {
 			}
 
 			// get the pure checksums of the pk3 files loaded by the server
-			pPaks = FS_LoadedPakPureChecksums();
-			Cmd_TokenizeString( pPaks );
-			nServerPaks = Cmd_Argc();
-			if ( nServerPaks > 1024 ) {
-				nServerPaks = 1024;
-			}
-
-			for ( i = 0; i < nServerPaks; i++ ) {
-				nServerChkSum[i] = atoi( Cmd_Argv( i ) );
-			}
+			nServerPaks = FS_ParsePakSums( FS_LoadedPakPureChecksums(), nServerChkSum, ARRAY_LEN( nServerChkSum ) );
 
 			// check if the client has provided any pure checksums of pk3 files not loaded by the server
 			for ( i = 0; i < nClientPaks; i++ ) {

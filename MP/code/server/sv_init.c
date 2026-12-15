@@ -469,6 +469,7 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 	qboolean isBot;
 	static char bansGame[MAX_QPATH];	// the game folder the bans are from
 	char systemInfo[16384];
+	int pakSums[MAX_STRING_TOKENS + 1];
 	const char  *p;
 
 	// shut down the existing game if it is running
@@ -669,6 +670,8 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 		Cvar_Set( "sv_paks", p );
 		if ( strlen( p ) == 0 ) {
 			Com_Printf( S_COLOR_YELLOW "WARNING: sv_pure set but no PK3 files loaded\n" );
+		} else if ( FS_ParsePakSums( p, pakSums, ARRAY_LEN( pakSums ) ) > MAX_STRING_TOKENS ) {
+			Com_Printf( S_COLOR_YELLOW "WARNING: more than %d pk3s: players with WolfOSP 1.0.3 or older can't join\n", MAX_STRING_TOKENS );
 		}
 
 		// we want the server to reference the mp_bin pk3 that the client is expected to load from

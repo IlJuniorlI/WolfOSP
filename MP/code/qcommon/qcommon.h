@@ -842,6 +842,7 @@ qboolean FS_FilenameCompare( const char *s1, const char *s2 );
 const char *FS_LoadedPakNames( void );
 const char *FS_LoadedPakChecksums( void );
 const char *FS_LoadedPakPureChecksums( void );
+int FS_ParsePakSums( const char *list, int *sums, int max );
 // Returns a space separated string containing the checksums of all loaded pk3 files.
 // Servers with sv_pure set will get this string and pass it to clients.
 

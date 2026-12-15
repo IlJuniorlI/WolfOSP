@@ -5454,6 +5454,26 @@ void FS_ClearPakReferences( int flags ) {
 
 /*
 =====================
+FS_ParsePakSums
+
+The checksums in LIST go to SUMS, at most MAX; returns how many.
+WolfOSP: not with Cmd_TokenizeString, which stops at MAX_STRING_TOKENS: the
+last of a server's pk3s, pak0 with them, were lost
+=====================
+*/
+int FS_ParsePakSums( const char *list, int *sums, int max ) {
+	char *p = (char *)list;
+	const char *token;
+	int num;
+
+	for ( num = 0; num < max && *( token = COM_Parse( &p ) ); num++ ) {
+		sums[num] = atoi( token );
+	}
+	return num;
+}
+
+/*
+=====================
 FS_PureServerSetLoadedPaks
 
 If the string is empty, all data sources will be allowed.
@@ -5463,20 +5483,7 @@ exception of .cfg and .dat files.
 =====================
 */
 void FS_PureServerSetLoadedPaks( const char *pakSums ) {
-	int i, c;
-
-	Cmd_TokenizeString( pakSums );
-
-	c = Cmd_Argc();
-	if ( c > MAX_SEARCH_PATHS ) {
-		c = MAX_SEARCH_PATHS;
-	}
-
-	fs_numServerPaks = c;
-
-	for ( i = 0 ; i < c ; i++ ) {
-		fs_serverPaks[i] = atoi( Cmd_Argv( i ) );
-	}
+	fs_numServerPaks = FS_ParsePakSums( pakSums, fs_serverPaks, MAX_SEARCH_PATHS );
 
 	if ( fs_numServerPaks ) {
 		Com_DPrintf( "Connected to a pure server.\n" );
@@ -5504,18 +5511,11 @@ checksums to see if any pk3 files need to be auto-downloaded.
 =====================
 */
 void FS_PureServerSetReferencedPaks( const char *pakSums, const char *pakNames ) {
-	int i, c, d = 0;
+	char *names = (char *)pakNames;
+	const char *name;
+	int i, c;
 
-	Cmd_TokenizeString( pakSums );
-
-	c = Cmd_Argc();
-	if ( c > MAX_SEARCH_PATHS ) {
-		c = MAX_SEARCH_PATHS;
-	}
-
-	for ( i = 0 ; i < c ; i++ ) {
-		fs_serverReferencedPaks[i] = atoi( Cmd_Argv( i ) );
-	}
+	c = FS_ParsePakSums( pakSums, fs_serverReferencedPaks, MAX_SEARCH_PATHS );
 
 	for (i = 0 ; i < ARRAY_LEN(fs_serverReferencedPakNames); i++)
 	{
@@ -5524,24 +5524,12 @@ void FS_PureServerSetReferencedPaks( const char *pakSums, const char *pakNames )
 
 		fs_serverReferencedPakNames[i] = NULL;
 	}
-	if ( pakNames && *pakNames ) {
-		Cmd_TokenizeString( pakNames );
-
-		d = Cmd_Argc();
-
-		if(d > c)
-			d = c;
-
-		for ( i = 0 ; i < d ; i++ ) {
-			fs_serverReferencedPakNames[i] = CopyString( Cmd_Argv( i ) );
-		}
-	}
 
 	// ensure that there are as many checksums as there are pak names.
-	if(d < c)
-		c = d;
-	
-	fs_numServerReferencedPaks = c;
+	for ( i = 0 ; i < c && *( name = COM_Parse( &names ) ) ; i++ ) {
+		fs_serverReferencedPakNames[i] = CopyString( name );
+	}
+	fs_numServerReferencedPaks = i;
 
 	FS_PickOspBins();
 }
