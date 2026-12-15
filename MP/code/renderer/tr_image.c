@@ -1434,6 +1434,24 @@ static imageExtToLoaderMap_t imageLoaders[ ] =
 
 static int numImageLoaders = ARRAY_LEN( imageLoaders );
 
+/*
+=================
+R_ImageLoader
+
+WolfOSP: the place in imageLoaders of the loader for NAME's extension, or -1
+=================
+*/
+static int R_ImageLoader( const char *name ) {
+	const char *ext = COM_GetExtension( name );
+	int i;
+
+	for ( i = 0; i < numImageLoaders; i++ ) {
+		if ( !Q_stricmp( ext, imageLoaders[i].ext ) ) {
+			return i;
+		}
+	}
+	return -1;
+}
 
 /*
 =================
@@ -1460,11 +1478,8 @@ R_LoadImage
 
 Loads any of the supported image types into a cannonical
 32 bit format.
-WolfOSP: the file it read in r_imageLoadedFrom.
 =================
 */
-static char r_imageLoadedFrom[MAX_QPATH];
-
 void R_LoadImage( const char *name, byte **pic, int *width, int *height )
 {
 	qboolean orgNameFailed = qfalse;
@@ -1477,7 +1492,6 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height )
 	*pic = NULL;
 	*width = 0;
 	*height = 0;
-	r_imageLoadedFrom[0] = '\0';
 
 	Q_strncpyz( localName, name, MAX_QPATH );
 
@@ -1510,7 +1524,6 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height )
 			else
 			{
 				// Something loaded
-				Q_strncpyz( r_imageLoadedFrom, localName, sizeof( r_imageLoadedFrom ) );
 				return;
 			}
 		}
@@ -1536,7 +1549,6 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height )
 						name, altName );
 			}
 
-			Q_strncpyz( r_imageLoadedFrom, altName, sizeof( r_imageLoadedFrom ) );
 			break;
 		}
 	}
@@ -1615,8 +1627,7 @@ and the size and CRC-32 the pk3 gives for it; qfalse when it is in a folder
 */
 static qboolean R_TexCacheSource( const char *name, char *file, int *len, unsigned *crc, int *pak ) {
 	char localName[MAX_QPATH];
-	const char *ext;
-	int i, orgLoader = -1, source;
+	int i, orgLoader, source;
 
 	// names cut to MAX_QPATH could name another file than R_LoadImage reads
 	// (the file system takes longer ones): such an image isn't kept
@@ -1624,23 +1635,15 @@ static qboolean R_TexCacheSource( const char *name, char *file, int *len, unsign
 		return qfalse;
 	}
 	Q_strncpyz( localName, name, MAX_QPATH );
-	ext = COM_GetExtension( localName );
 
-	if ( *ext ) {
-		for ( i = 0; i < numImageLoaders; i++ ) {
-			if ( !Q_stricmp( ext, imageLoaders[i].ext ) ) {
-				break;
-			}
+	orgLoader = R_ImageLoader( localName );
+	if ( orgLoader >= 0 ) {
+		source = ri.FS_FileSource( localName, len, crc, pak );
+		if ( source >= 0 ) {
+			Q_strncpyz( file, localName, MAX_QPATH );
+			return source == 1;
 		}
-		if ( i < numImageLoaders ) {
-			source = ri.FS_FileSource( localName, len, crc, pak );
-			if ( source >= 0 ) {
-				Q_strncpyz( file, localName, MAX_QPATH );
-				return source == 1;
-			}
-			orgLoader = i;
-			COM_StripExtension( name, localName, MAX_QPATH );
-		}
+		COM_StripExtension( name, localName, MAX_QPATH );
 	}
 
 	for ( i = 0; i < numImageLoaders; i++ ) {
@@ -1943,15 +1946,19 @@ image_t  *R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	//
 	// load the pic from disk
 	//
-	R_LoadImage( name, &pic, &width, &height );
+	pic = NULL;
+	if ( cacheable ) {
+		// WolfOSP: the file the key names, and no other: where that one
+		// doesn't load (a damaged file, or one too large for the zone)
+		// R_LoadImage may take another, and the image isn't kept
+		imageLoaders[R_ImageLoader( key.file )].ImageLoader( key.file, &pic, &width, &height );
+		cacheable = pic != NULL;
+	}
+	if ( pic == NULL ) {
+		R_LoadImage( name, &pic, &width, &height );
+	}
 	if ( pic == NULL ) {
 		return NULL;
-	}
-	// WolfOSP: kept only when read from the file its key names: R_LoadImage
-	// takes another one when that one's loader fails (a damaged file, or
-	// one too large for the zone), whose image was kept as that file's
-	if ( cacheable && strcmp( r_imageLoadedFrom, key.file ) ) {
-		cacheable = qfalse;
 	}
 
 	image = R_CreateImageCached( name, pic, width, height, type, flags, 0, NULL, cacheable ? &key : NULL );

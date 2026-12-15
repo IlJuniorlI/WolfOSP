@@ -2726,6 +2726,25 @@ static int numImageLoaders = ARRAY_LEN( imageLoaders );
 
 /*
 =================
+R_ImageLoader
+
+WolfOSP: the place in imageLoaders of the loader for NAME's extension, or -1
+=================
+*/
+static int R_ImageLoader( const char *name ) {
+	const char *ext = COM_GetExtension( name );
+	int i;
+
+	for ( i = 0; i < numImageLoaders; i++ ) {
+		if ( !Q_stricmp( ext, imageLoaders[i].ext ) ) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+/*
+=================
 R_ImageMalloc
 
 WolfOSP: memory for an image of the size its file gives, or NULL, with a
@@ -2791,14 +2810,7 @@ took it as a normal map.
 */
 static void R_DDSName( const char *name, char *ddsName, int size )
 {
-	const char *ext = COM_GetExtension( name );
-	qboolean image = !Q_stricmp( ext, "dds" );
-	int i;
-
-	for ( i = 0; i < numImageLoaders && !image; i++ ) {
-		image = !Q_stricmp( ext, imageLoaders[i].ext );
-	}
-	if ( image ) {
+	if ( R_ImageLoader( name ) >= 0 || !Q_stricmp( COM_GetExtension( name ), "dds" ) ) {
 		COM_StripExtension( name, ddsName, size );
 	} else {
 		Q_strncpyz( ddsName, name, size );
@@ -2845,11 +2857,9 @@ Loads any of the supported image types into a canonical
 
 WolfOSP: FACES 6 for a cube map, which only a DDS made as one holds;
 DDSLAST to take a DDS only when the image has no other file (see
-R_ImageChangedOnUpload). The file it read, unless a DDS, in r_imageLoadedFrom.
+R_ImageChangedOnUpload).
 =================
 */
-static char r_imageLoadedFrom[MAX_QPATH];
-
 void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum *picFormat, int *numMips, int faces, qboolean ddsLast )
 {
 	qboolean orgNameFailed = qfalse;
@@ -2864,7 +2874,6 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 	*height = 0;
 	*picFormat = GL_RGBA8;
 	*numMips = 0;
-	r_imageLoadedFrom[0] = '\0';
 
 	Q_strncpyz( localName, name, MAX_QPATH );
 
@@ -2919,7 +2928,6 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 			else
 			{
 				// Something loaded
-				Q_strncpyz( r_imageLoadedFrom, localName, sizeof( r_imageLoadedFrom ) );
 				return;
 			}
 		}
@@ -2945,7 +2953,6 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 						name, altName );
 			}
 
-			Q_strncpyz( r_imageLoadedFrom, altName, sizeof( r_imageLoadedFrom ) );
 			break;
 		}
 	}
@@ -3310,8 +3317,7 @@ and R_LoadImage would find none either.
 */
 static int R_TexCacheSource( const char *name, char *file, int *len, unsigned *crc, int *pak, qboolean ddsLast ) {
 	char localName[MAX_QPATH], ddsName[MAX_QPATH];
-	const char *ext;
-	int i, orgLoader = -1, source;
+	int i, orgLoader, source;
 	qboolean dds;
 
 	// names cut to MAX_QPATH could name another file than R_LoadImage reads
@@ -3320,11 +3326,10 @@ static int R_TexCacheSource( const char *name, char *file, int *len, unsigned *c
 		return 0;
 	}
 	Q_strncpyz( localName, name, MAX_QPATH );
-	ext = COM_GetExtension( localName );
 
 	// as R_LoadImage: a DDS first (compression is on, or nothing is kept),
 	// or with DDSLAST after the other files
-	if ( !Q_stricmp( ext, "dds" ) ) {
+	if ( !Q_stricmp( COM_GetExtension( localName ), "dds" ) ) {
 		return 0;
 	}
 	R_DDSName( name, ddsName, MAX_QPATH );
@@ -3333,21 +3338,14 @@ static int R_TexCacheSource( const char *name, char *file, int *len, unsigned *c
 		return 0;
 	}
 
-	if ( *ext ) {
-		for ( i = 0; i < numImageLoaders; i++ ) {
-			if ( !Q_stricmp( ext, imageLoaders[i].ext ) ) {
-				break;
-			}
+	orgLoader = R_ImageLoader( localName );
+	if ( orgLoader >= 0 ) {
+		source = ri.FS_FileSource( localName, len, crc, pak );
+		if ( source >= 0 ) {
+			Q_strncpyz( file, localName, MAX_QPATH );
+			return source;
 		}
-		if ( i < numImageLoaders ) {
-			source = ri.FS_FileSource( localName, len, crc, pak );
-			if ( source >= 0 ) {
-				Q_strncpyz( file, localName, MAX_QPATH );
-				return source;
-			}
-			orgLoader = i;
-			COM_StripExtension( name, localName, MAX_QPATH );
-		}
+		COM_StripExtension( name, localName, MAX_QPATH );
 	}
 
 	for ( i = 0; i < numImageLoaders; i++ ) {
@@ -3736,15 +3734,21 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	//
 	// load the pic from disk
 	//
-	R_LoadImage( name, &pic, &width, &height, &picFormat, &picNumMips, ( flags & IMGFLAG_CUBEMAP ) ? 6 : 1, ddsLast );
+	pic = NULL;
+	picFormat = GL_RGBA8;
+	picNumMips = 0;
+	if ( cacheable ) {
+		// WolfOSP: the file the key names, and no other: where that one
+		// doesn't load (a damaged file, or one too large for the zone)
+		// R_LoadImage may take another, and the image isn't kept
+		imageLoaders[R_ImageLoader( file )].ImageLoader( file, &pic, &width, &height );
+		cacheable = pic != NULL;
+	}
+	if ( pic == NULL ) {
+		R_LoadImage( name, &pic, &width, &height, &picFormat, &picNumMips, ( flags & IMGFLAG_CUBEMAP ) ? 6 : 1, ddsLast );
+	}
 	if ( pic == NULL ) {
 		return cached ? R_TexCacheMake( cached, name, type, flags ) : NULL;
-	}
-	// WolfOSP: kept only when read from the file its key names: R_LoadImage
-	// takes another one when that one's loader fails (a damaged file, or
-	// one too large for the zone), whose image was kept as that file's
-	if ( cacheable && strcmp( r_imageLoadedFrom, file ) ) {
-		cacheable = qfalse;
 	}
 
 	if (genNormal && (picFormat == GL_RGBA8))
