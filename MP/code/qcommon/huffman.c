@@ -425,9 +425,11 @@ void Huff_Compress( msg_t *mbuf, int offset ) {
 
 	bloc = 16;
 
+	// WolfOSP: up to the end of seq, with room for a last symbol. Up to size, one
+	// that hardly gets shorter lost its end: the 2 bytes above come on top
 	for ( i = 0; i < size; i++ ) {
 		ch = buffer[i];
-		Huff_transmit( &huff, ch, seq, size << 3 );			/* Transmit symbol */
+		Huff_transmit( &huff, ch, seq, ( sizeof( seq ) - 16 ) << 3 );	/* Transmit symbol */
 		Huff_addRef( &huff, (byte)ch );					/* Do update */
 	}
 
