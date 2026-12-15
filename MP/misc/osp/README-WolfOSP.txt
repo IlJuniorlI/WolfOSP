@@ -280,30 +280,22 @@ there. /texcache_info tells how full it is, /texcache_clear empties it
 The sound pack needs OpenAL, the default (s_useOpenAL 1). With s_useOpenAL 0
 type /s_khz 44 and /snd_restart, or its extra treble comes out wrong.
 
-WolfOSP has a second renderer, rend2, made for newer graphics cards; it
-needs more from them. To use it, type in the console:
+The game has three renderers: opengl1 (the default), rend2 and vulkan. To
+change to one, type its name in the console, for example:
 
     /cl_renderer rend2
     /vid_restart
 
-/cl_renderer opengl1 and /vid_restart go back to the default one.
+rend2 is made for newer graphics cards and needs more from them. With it,
+/r_terrainLit 1 and /vid_restart light the ground of maps like mp_beach and
+mp_dam as rend2 lights the rest: with its sunlight (r_forceSun 1) and
+shadows. Off by default; on night maps it makes the ground brighter than
+the walls.
 
-With rend2, /r_terrainLit 1 and /vid_restart light the ground of maps
-like mp_beach and mp_dam as rend2 lights the rest: with its sunlight
-(r_forceSun 1) and shadows. Off by default; on night maps it makes the
-ground brighter than the walls.
-
-There is also a Vulkan renderer. It draws the game as the default one does,
-through Vulkan 1.2 instead of OpenGL, and needs a graphics card and driver
-with Vulkan 1.2 (most cards from about 2016 on, with an up-to-date driver).
-To use it, type in the console:
-
-    /cl_renderer vulkan
-    /vid_restart
-
-/cl_renderer opengl1 and /vid_restart go back to the default one. On Linux
-the game, which is 32-bit, needs the 32-bit Vulkan libraries too; on Debian
-or Ubuntu, for example:
+vulkan draws the game as opengl1 does, through Vulkan 1.2 instead of OpenGL,
+and needs a graphics card and driver with Vulkan 1.2 (most cards from about
+2016 on, with an up-to-date driver). On Linux the game, which is 32-bit,
+needs the 32-bit Vulkan libraries too; on Debian or Ubuntu, for example:
 
     sudo apt install libvulkan1:i386 mesa-vulkan-drivers:i386
                                          (AMD and Intel cards; with an
@@ -313,27 +305,24 @@ or Ubuntu, for example:
 It has no multisampling (/r_ext_multisample does nothing there), and
 /r_swapInterval 2 or more waits for the screen as 1 does.
 
-Where Vulkan 1.2 can't run, the console says why in yellow and the game uses
-the default renderer and saves it. A Vulkan driver that draws on the
-processor, not the graphics card (lavapipe), is used only with
-/r_allowSoftwareGL 1, which the game doesn't save (set it in autoexec.cfg or
-on the command line), or when /r_vkDevice names it. If the Vulkan renderer
-fails while it starts, after its window is open, the game stops with the
-reason and sets the default renderer for its next start in wolfconfig_mp.cfg
-(the one of the mod in use: another mod's config keeps its renderer), though
-a +set cl_renderer on the command line or one in autoexec.cfg wins. If the
-game crashes while it starts, answer Yes to "safe video settings" at the
-next start: that sets the default renderer too. With more than one graphics
-card, /r_vkDevice chooses one, then /vid_restart: 0, the default, takes the
-best; 1, 2, ... the first, the second, ... (the console lists them as Vulkan
-starts). Texture compression has no effect with it, and the texture packs
-don't need it there: the Vulkan renderer keeps textures on the graphics
-card, not in the game's memory. They take more of the card's memory that way
-(all packs: about 0.8 GB on mp_beach). With less card memory than that, the
-console says so and the rest goes to slower memory. /r_vkStats 1 prints a
-line a second on what the frames cost (frame rate, the card's time, card
-memory; with cheats also what the scene holds): useful in a report about its
-speed.
+If Vulkan 1.2 can't run, the console says why in yellow, and the game uses
+opengl1 and saves that. If the game stops with an error while Vulkan starts,
+its next start uses opengl1 (but a cl_renderer set on the command line or in
+autoexec.cfg wins). If it crashes there, answer Yes to "safe video settings"
+at the next start: that sets opengl1 too.
+
+With more than one graphics card, /r_vkDevice chooses one, then /vid_restart:
+0, the default, takes the best; 1, 2, ... the first, the second, ... (the
+console lists them as Vulkan starts).
+
+The texture packs need no compression with Vulkan, and it has no effect
+there: the textures are kept on the graphics card, not in the game's memory.
+All packs take about 0.8 GB of the card's memory on mp_beach; on a card with
+less the console says so, and the rest goes to slower memory.
+
+/r_vkStats 1 prints a line a second on what the frames cost (frame rate, the
+card's time, card memory; with cheats also what the scene holds): useful in a
+report about its speed.
 
 
 4. Running a server
