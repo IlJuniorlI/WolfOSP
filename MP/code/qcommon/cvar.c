@@ -198,10 +198,10 @@ int Cvar_CountServerCreated( void )
 ============
 Cvar_TakeFromServer
 
-WolfOSP: a player's set (set, seta, the cvar's name and a value) of a cvar
-a server's systeminfo created makes it the player's, as if they had created
-it: it was read-only, and a seta from the player's config (of the game folder
-the client follows the server into) marked it archived with the server's
+WolfOSP: a player's set (set, seta) of a cvar a server's systeminfo
+created makes it the player's, as if they had created it: it was
+read-only, and a seta from the player's config (of the game folder the
+client follows the server into) marked it archived with the server's
 value, which went into their config for good
 ============
 */
@@ -1010,6 +1010,15 @@ qboolean Cvar_Command( void ) {
 		return qfalse;
 	}
 
+	// WolfOSP: nor a cvar only a server's systeminfo created: the line goes
+	// on to the modules and the server, as for a name no cvar has. A server
+	// sending "say" or "weaponbank" hid that command ("say is read only.",
+	// or the value printed for a bind's "weapnext"); set and seta still make
+	// such a cvar the player's (Cvar_Set_f)
+	if ( v->flags & CVAR_SERVER_CREATED ) {
+		return qfalse;
+	}
+
 	// perform a variable print or set
 	if ( Cmd_Argc() == 1 ) {
 		Cvar_Print( v );
@@ -1017,7 +1026,6 @@ qboolean Cvar_Command( void ) {
 	}
 
 	// set the value if forcing isn't required
-	Cvar_TakeFromServer( v->name );
 	Cvar_Set2 (v->name, Cmd_Args(), qfalse);
 	return qtrue;
 }
