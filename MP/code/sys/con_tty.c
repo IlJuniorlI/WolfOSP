@@ -402,9 +402,8 @@ void CON_Init( void )
 ==================
 CON_ReadKey
 
-WolfOSP: one key, or -1 when there is none. It looks first: O_NONBLOCK may be
-off, as the terminal is the shell's, too, which turns it off as it starts a
-program, and the game stood still until a key came
+WolfOSP: one key, or -1 when there is none. It looks first: the shell may have
+turned O_NONBLOCK off, and the read would wait for a key
 ==================
 */
 static int CON_ReadKey( char *key )
@@ -442,9 +441,7 @@ char *CON_Input( void )
 		avail = CON_ReadKey(&key);
 		if (avail == 0 && tcgetattr(STDIN_FILENO, &tc) == -1)
 		{
-			// WolfOSP: the terminal was closed. key kept the last one typed,
-			// and after an Enter that was an Enter without end: the main
-			// loop never came round again
+			// WolfOSP: the terminal was closed
 			ttycon_on = qfalse;
 			stdinIsATTY = qfalse;
 			return NULL;

@@ -449,7 +449,7 @@ Sys_Error
 void Sys_Error( const char *error, ... )
 {
 	va_list argptr;
-	char    string[MAXPRINTMSG];	// WolfOSP: a whole error message (it was 1024)
+	char    string[MAXPRINTMSG];	// WolfOSP: a whole error message
 
 	va_start (argptr,error);
 	Q_vsnprintf (string, sizeof(string), error, argptr);
@@ -675,7 +675,7 @@ Sys_SigHandler
 void Sys_SigHandler( int signal )
 {
 #ifndef _WIN32
-	// WolfOSP: a crashed game's shutdown hung for good now and then
+	// WolfOSP: a crashed game's shutdown may hang
 	alarm( SYS_HANG_SECONDS );
 #endif
 
@@ -710,13 +710,11 @@ void Sys_SigHandler( int signal )
 =================
 Sys_QuitSignal
 
-WolfOSP: SIGTERM, SIGINT, SIGHUP and SIGQUIT. They may come while the game is
-in the GL driver or in malloc, whose lock Sys_SigHandler's shutdown then
-waited for, for good (half the time at the menu with Mesa's software
-renderer). So nothing is done here: the main loop does it, between two frames
-or when the start is through, and Sys_Exec looks while a dialog is open. More
-of them are the same wish (Ctrl-C twice, a closed terminal and a script's
-SIGTERM). Should the game hang, Sys_HangSignal ends it.
+WolfOSP: SIGTERM, SIGINT, SIGHUP and SIGQUIT. Only noted: the game may be in
+malloc or in the GL driver, whose lock a shutdown in here would wait for. The
+main loop ends the game between two frames, or once the start is through, and
+Sys_Exec closes an open dialog. More of them are the same wish. Should the
+game hang, Sys_HangSignal ends it.
 =================
 */
 void Sys_QuitSignal( int sig )
@@ -732,8 +730,9 @@ void Sys_QuitSignal( int sig )
 =================
 Sys_HangSignal
 
-WolfOSP: SIGALRM: SYS_HANG_SECONDS after a signal the game still runs. Out,
-and by the system's own hand should this hang too.
+WolfOSP: SIGALRM: the game still runs SYS_HANG_SECONDS after a signal, or after
+Sys_SigHandler began its shutdown. Out, and by the system's own hand should
+this hang too.
 =================
 */
 void Sys_HangSignal( int sig )

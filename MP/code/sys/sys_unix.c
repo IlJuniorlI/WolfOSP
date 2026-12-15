@@ -630,7 +630,7 @@ void Sys_ErrorDialog( const char *error )
 }
 
 #ifndef __APPLE__
-static char execBuffer[ MAXPRINTMSG + MAX_OSPATH + 1024 ];	// WolfOSP: for a whole error message (it was 1024)
+static char execBuffer[ MAXPRINTMSG + MAX_OSPATH + 1024 ];	// WolfOSP: for a whole error message
 static char *execBufferPointer;
 static char *execArgv[ 16 ];
 static int execArgc;
@@ -920,16 +920,16 @@ void Sys_PlatformInit( void )
 	if( signal( SIGHUP, SIG_IGN ) != SIG_IGN )
 		signal( SIGHUP, Sys_QuitSignal );
 	signal( SIGQUIT, Sys_QuitSignal );
-	// WolfOSP: these two now, not after the start: the system's own end for
-	// them left the terminal without echo, and SDL, which takes over only what
-	// has no handler, noted them for a main loop that didn't run yet
+	// WolfOSP: these two before the start, not after it: the system's own end
+	// for them leaves the terminal without echo, and SDL takes over what has no
+	// handler
 	signal( SIGTERM, Sys_QuitSignal );
 	signal( SIGINT, Sys_QuitSignal );
 	// Sys_Exec waits for its program and its answer: a launcher that ignores
 	// SIGCHLD hands that down, and there is no answer then
 	signal( SIGCHLD, SIG_DFL );
 	// WolfOSP: with "| tee" Ctrl-C ends tee first, and the next line printed
-	// ended the server in the middle of its shutdown
+	// would end the server in the middle of its shutdown
 	signal( SIGPIPE, SIG_IGN );
 	signal( SIGTRAP, Sys_SigHandler );
 	signal( SIGABRT, Sys_SigHandler );

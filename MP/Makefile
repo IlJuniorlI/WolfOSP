@@ -3049,9 +3049,7 @@ $(JPGSIMDOBJ): $(wildcard $(JPSIMDDIR)/i386/*ext-*.asm)
 
 # WolfOSP: libjpeg-turbo's objects are built with SIMD or without
 # (-DWOLFOSP_JPEG_SIMD, through jconfigint.h): a file holding that choice,
-# written again only when it changes, builds them all again then. A build
-# folder kept its objects of the other choice: the renderers missed the SIMD
-# functions (not loaded, or not linked on Windows), or never called them
+# written again only when it changes, builds them all again then
 ifneq ($(JPGOBJ),)
 $(JPGOBJ): $(B)/renderer/jpeg-simd.cfg
 endif
