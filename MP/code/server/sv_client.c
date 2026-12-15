@@ -610,6 +610,15 @@ gotnewcl:
 
 	SV_UserinfoChanged( newcl );
 
+	// WolfOSP: dropped there (its userinfo too long with the server's
+	// changes): it is gone. The connect went on, answered connectResponse
+	// and set CS_CONNECTED on the emptied slot
+	if ( newcl->state == CS_ZOMBIE ) {
+		NET_OutOfBandPrint( NS_SERVER, from, "print\nUserinfo string length exceeded.  "
+			"Try removing setu cvars from your config.\n" );
+		return;
+	}
+
 	// send the connect packet to the client
 	NET_OutOfBandPrint(NS_SERVER, from, "connectResponse %d", challenge);
 
@@ -1724,6 +1733,12 @@ static void SV_UpdateUserinfo_f( client_t *cl ) {
 	Q_strncpyz( cl->userinfo, Cmd_Argv( 1 ), sizeof( cl->userinfo ) );
 
 	SV_UserinfoChanged( cl );
+
+	// WolfOSP: not for a client it dropped (userinfo too long): the game
+	// had its ClientDisconnect
+	if ( cl->state == CS_ZOMBIE ) {
+		return;
+	}
 
 	// call prog code to allow overrides
 	VM_Call( gvm, GAME_CLIENT_USERINFO_CHANGED, cl - svs.clients );
