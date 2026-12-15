@@ -3646,7 +3646,7 @@ static void R_TexCacheUpload( const texCacheData_t *cached, image_t *image ) {
 R_TexCacheLoad
 
 What the cache keeps under KEY, checked, or NULL when it has none: for
-R_TexCacheMake, then ri.Free.
+R_TexCacheMake, which frees it.
 ================
 */
 static texCacheData_t *R_TexCacheLoad( const texCacheKey_t *key ) {
