@@ -2882,7 +2882,7 @@ void Com_Init( char *commandLine ) {
 	CL_InitKeyCommands();
 
 	com_standalone = Cvar_Get("com_standalone", "0", CVAR_ROM);
-	com_basegame = Cvar_Get("com_basegame", BASEGAME, CVAR_INIT);
+	com_basegame = Cvar_Get("com_basegame", BASEGAME, CVAR_INIT | CVAR_PROTECTED);
 	com_homepath = Cvar_Get("com_homepath", "", CVAR_INIT|CVAR_PROTECTED);
 
 	FS_InitFilesystem();
@@ -2947,8 +2947,8 @@ void Com_Init( char *commandLine ) {
 	sv_paused = Cvar_Get( "sv_paused", "0", CVAR_ROM );
 	cl_packetdelay = Cvar_Get ("cl_packetdelay", "0", CVAR_CHEAT);
 	sv_packetdelay = Cvar_Get ("sv_packetdelay", "0", CVAR_CHEAT);
-	com_sv_running = Cvar_Get( "sv_running", "0", CVAR_ROM );
-	com_cl_running = Cvar_Get( "cl_running", "0", CVAR_ROM );
+	com_sv_running = Cvar_Get( "sv_running", "0", CVAR_ROM | CVAR_PROTECTED );
+	com_cl_running = Cvar_Get( "cl_running", "0", CVAR_ROM | CVAR_PROTECTED );
 	com_buildScript = Cvar_Get( "com_buildScript", "0", 0 );
 	com_ansiColor = Cvar_Get( "com_ansiColor", "0", CVAR_ARCHIVE );
 

@@ -691,14 +691,9 @@ cvar_t *Cvar_Set2( const char *var_name, const char *value, qboolean force ) {
 		value = var->resetString;
 	}
 
-	// WolfOSP: a game folder cvar never takes a name that isn't one. A game
-	// module could set them (CVAR_INIT only, and a module's set is forced)
-	// or give fs_basegame a reset value by registering it; a name
-	// FS_Startup refuses ended the next file system restart in Com_Error
-	// with the file system shut down, and until then a server sent it to
-	// its clients and kept its ban files there
-	if ( ( !Q_stricmp( var->name, "fs_game" ) || !Q_stricmp( var->name, "fs_basegame" )
-		|| !Q_stricmp( var->name, "com_basegame" ) ) && FS_InvalidGameDir( value ) ) {
+	// WolfOSP: a module may set fs_game (the menus do), but not to a name
+	// FS_Startup refuses: that ends in Com_Error with no file system left
+	if ( !Q_stricmp( var->name, "fs_game" ) && FS_InvalidGameDir( value ) ) {
 		Com_Printf( S_COLOR_YELLOW "WARNING: %s %s is not a game folder name\n", var->name, value );
 		return var;
 	}
@@ -920,20 +915,18 @@ void Cvar_SetValue( const char *var_name, float value ) {
 Cvar_SetFromModule
 
 WolfOSP: a game module's set (ui, cgame), past the console's checks as
-Cvar_SetSafe, but while cheats are off a cheat cvar only to its default, and
-none that a module's forced set would break: the player's identity, what the
-server may ask of them, and whether a game runs. PLAYERS: it is the player's
-own doing (a menu's); the mod's (the cgame brings pmove_msec into its range)
-leaves what Cvar_SetFromServer kept
+Cvar_SetSafe, but no CVAR_PROTECTED one (without Cvar_SetSafe's error: a menu
+file may try it), nor sv_cheats, and while cheats are off a cheat cvar only to
+its default. PLAYERS: it is the player's own doing (a menu's); the mod's (the
+cgame brings pmove_msec into its range) leaves what Cvar_SetFromServer kept
 ============
 */
 void Cvar_SetFromModule( const char *var_name, const char *value, qboolean players )
 {
 	cvar_t *var = Cvar_FindVar( var_name );
 
-	if ( var == cvar_cheats || !Q_stricmp( var_name, "cl_guid" ) || !Q_stricmp( var_name, "cl_netcaps" )
-		 || !Q_stricmp( var_name, "sv_running" ) || !Q_stricmp( var_name, "cl_running" ) ) {
-		Com_Printf( S_COLOR_YELLOW "%s is read only: a mod or menu can't set it.\n", var_name );
+	if ( var && ( var == cvar_cheats || ( var->flags & CVAR_PROTECTED ) ) ) {
+		Com_Printf( S_COLOR_YELLOW "%s is protected: a mod or menu can't set it.\n", var_name );
 		return;
 	}
 	if ( var && ( var->flags & CVAR_CHEAT ) && !cvar_cheats->integer && value ) {
@@ -1540,11 +1533,12 @@ void Cvar_Restart_f(void)
 =====================
 Cvar_UserinfoRank
 
-WolfOSP: in what order the player's info is filled
+WolfOSP: in what order the player's info is filled: the engine's own
+(cl_guid, cl_netcaps), the settings, the player's setu cvars
 =====================
 */
 static int Cvar_UserinfoRank( const cvar_t *var ) {
-	if ( !Q_stricmp( var->name, "cl_netcaps" ) || !Q_stricmp( var->name, "cl_guid" ) ) {
+	if ( var->flags & CVAR_PROTECTED ) {
 		return 0;
 	}
 	return ( var->flags & CVAR_USER_CREATED ) ? 2 : 1;
