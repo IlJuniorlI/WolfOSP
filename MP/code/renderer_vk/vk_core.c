@@ -87,6 +87,21 @@ void VK_Check( VkResult result, const char *what ) {
 	ri.Error( ERR_FATAL, "Vulkan: %s failed (%d)", what, (int)result );
 }
 
+// LIST of elements of SIZE, with room for one more than COUNT: twice as long when it's full
+void *VK_Grow( void *list, int count, int *max, size_t size ) {
+	int n = *max ? *max * 2 : 64;
+
+	if ( count < *max ) {
+		return list;
+	}
+	list = realloc( list, n * size );
+	if ( !list ) {
+		ri.Error( ERR_FATAL, "Vulkan: out of memory for a list of %d", n );
+	}
+	*max = n;
+	return list;
+}
+
 static uint32_t VK_FindMemoryType( uint32_t typeBits, VkMemoryPropertyFlags want, VkMemoryPropertyFlags avoid ) {
 	uint32_t i;
 
@@ -129,15 +144,7 @@ static void VK_BlockAddFree( vkBlock_t *b, VkDeviceSize offset, VkDeviceSize siz
 		b->free[i].size += size;
 		return;
 	}
-	if ( b->numFree == b->maxFree ) {
-		vkRange_t *n;
-		b->maxFree = b->maxFree ? b->maxFree * 2 : 64;
-		n = realloc( b->free, b->maxFree * sizeof( vkRange_t ) );
-		if ( !n ) {
-			ri.Error( ERR_FATAL, "Vulkan: out of memory for the free list" );
-		}
-		b->free = n;
-	}
+	b->free = VK_Grow( b->free, b->numFree, &b->maxFree, sizeof( *b->free ) );
 	memmove( &b->free[i + 1], &b->free[i], ( b->numFree - i ) * sizeof( vkRange_t ) );
 	b->free[i].offset = offset;
 	b->free[i].size = size;
@@ -859,15 +866,7 @@ void VK_EndRenderPass( void ) {
 }
 
 void VK_Retire( const vkRetire_t *r ) {
-	if ( vk.numRetired == vk.maxRetired ) {
-		vkRetire_t *n;
-		vk.maxRetired = vk.maxRetired ? vk.maxRetired * 2 : 256;
-		n = realloc( vk.retired, vk.maxRetired * sizeof( *n ) );
-		if ( !n ) {
-			ri.Error( ERR_FATAL, "Vulkan: out of memory for the retire list" );
-		}
-		vk.retired = n;
-	}
+	vk.retired = VK_Grow( vk.retired, vk.numRetired, &vk.maxRetired, sizeof( *vk.retired ) );
 	// with commands recording, the next frame submit stamps it (they may
 	// still use it); with none, what was sent is all that can
 	vk.retired[vk.numRetired] = *r;

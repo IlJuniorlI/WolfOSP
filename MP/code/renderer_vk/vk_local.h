@@ -363,6 +363,7 @@ void		VK_Check( VkResult result, const char *what );
 		} \
 		VK_Check( vkCheckResult_, ( what ) ); \
 	} while ( 0 )
+void		*VK_Grow( void *list, int count, int *max, size_t size );
 qboolean	VK_AllocImageMemory( VkImage image, vkMem_t *mem );
 
 VkCommandBuffer VK_Cmd( void );			// the frame's command buffer, begun

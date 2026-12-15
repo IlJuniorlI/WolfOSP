@@ -955,15 +955,7 @@ static void VKGL_ListPending( vkglTexture_t *t, GLuint name ) {
 	if ( t->listed ) {
 		return;
 	}
-	if ( vkgl.numPending == vkgl.maxPending ) {
-		int *n;
-		vkgl.maxPending = vkgl.maxPending ? vkgl.maxPending * 2 : 256;
-		n = realloc( vkgl.pendingList, vkgl.maxPending * sizeof( *n ) );
-		if ( !n ) {
-			ri.Error( ERR_FATAL, "Vulkan: out of memory for texture uploads" );
-		}
-		vkgl.pendingList = n;
-	}
+	vkgl.pendingList = VK_Grow( vkgl.pendingList, vkgl.numPending, &vkgl.maxPending, sizeof( *vkgl.pendingList ) );
 	vkgl.pendingList[vkgl.numPending++] = name;
 	t->listed = qtrue;
 }
@@ -974,15 +966,7 @@ static vkglUpload_t *VKGL_NewUpload( vkglTexture_t *t ) {
 	if ( t->numPending == VKGL_MAX_PENDING ) {
 		VKGL_FinalizeTexture( t );
 	}
-	if ( t->numPending == t->maxPending ) {
-		int max = t->maxPending ? t->maxPending * 2 : 16;
-		vkglUpload_t *n = realloc( t->pending, max * sizeof( *n ) );
-		if ( !n ) {
-			ri.Error( ERR_FATAL, "Vulkan: out of memory for texture uploads" );
-		}
-		t->pending = n;
-		t->maxPending = max;
-	}
+	t->pending = VK_Grow( t->pending, t->numPending, &t->maxPending, sizeof( *t->pending ) );
 	// no chunk yet: an error on the way to one (a lost device) frees the texture with it
 	Com_Memset( &t->pending[t->numPending], 0, sizeof( vkglUpload_t ) );
 	return &t->pending[t->numPending++];
