@@ -891,28 +891,6 @@ void Cvar_SetValue( const char *var_name, float value ) {
 	Cvar_Set( var_name, val );
 }
 
-// WolfOSP: VALUE as Cvar_SetValueSafe and Cvar_SetValueFromModule write it
-static void Cvar_ValueString( char *val, int size, float value )
-{
-	if( Q_isintegral( value ) )
-		Com_sprintf( val, size, "%i", (int)value );
-	else
-		Com_sprintf( val, size, "%f", value );
-}
-
-/*
-============
-Cvar_SetValueSafe
-============
-*/
-void Cvar_SetValueSafe( const char *var_name, float value )
-{
-	char val[32];
-
-	Cvar_ValueString( val, sizeof( val ), value );
-	Cvar_SetSafe( var_name, val );
-}
-
 /*
 ============
 Cvar_SetFromModule
@@ -1012,14 +990,17 @@ void Cvar_EndMenuCheats( void )
 ============
 Cvar_SetValueFromModule
 
-Cvar_SetFromModule with a number, written as Cvar_SetValueSafe does
+Cvar_SetFromModule with a number
 ============
 */
 void Cvar_SetValueFromModule( const char *var_name, float value, modSet_t from )
 {
 	char val[32];
 
-	Cvar_ValueString( val, sizeof( val ), value );
+	if( Q_isintegral( value ) )
+		Com_sprintf( val, sizeof( val ), "%i", (int)value );
+	else
+		Com_sprintf( val, sizeof( val ), "%f", value );
 	Cvar_SetFromModule( var_name, val, from );
 }
 

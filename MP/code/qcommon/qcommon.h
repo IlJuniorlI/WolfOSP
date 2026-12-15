@@ -612,8 +612,7 @@ void Cvar_SetLatched( const char *var_name, const char *value );
 // don't set the cvar immediately
 
 void    Cvar_SetValue( const char *var_name, float value );
-void	Cvar_SetValueSafe( const char *var_name, float value );
-// expands value to a string and calls Cvar_Set/Cvar_SetSafe
+// expands value to a string and calls Cvar_Set
 
 // what a game module's set comes from (Cvar_SetFromModule)
 typedef enum {
