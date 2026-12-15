@@ -69,9 +69,18 @@ void CL_GetGlconfig( glconfig_t *glconfig ) {
 }
 
 
+// the server runs no command more than this behind its time (the games'
+// ClientThink)
+#define MAX_CMD_AGE		1000
+
 /*
 ====================
 CL_GetUserCmd
+
+WolfOSP: false also for a command more than MAX_CMD_AGE before the newest.
+The cgame predicts from the last snapshot through every command it gets, in
+every frame: with a dead line (a full upload, a router that drops the packets)
+that was up to CMD_BACKUP of them, in 8 ms steps, and after some seconds 10 fps
 ====================
 */
 qboolean CL_GetUserCmd( int cmdNumber, usercmd_t *ucmd ) {
@@ -90,7 +99,7 @@ qboolean CL_GetUserCmd( int cmdNumber, usercmd_t *ucmd ) {
 
 	*ucmd = cl.cmds[ cmdNumber & CMD_MASK ];
 
-	return qtrue;
+	return cl.cmds[ cl.cmdNumber & CMD_MASK ].serverTime - ucmd->serverTime <= MAX_CMD_AGE;
 }
 
 int CL_GetCurrentCmdNumber( void ) {
