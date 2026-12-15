@@ -196,6 +196,27 @@ int Cvar_CountServerCreated( void )
 
 /*
 ============
+Cvar_TakeFromServer
+
+WolfOSP: a player's set (set, seta, the cvar's name and a value) of a cvar
+a server's systeminfo created makes it the player's, as if they had created
+it: it was read-only, and a seta from the player's config (of the game folder
+the client follows the server into) marked it archived with the server's
+value, which went into their config for good
+============
+*/
+static void Cvar_TakeFromServer( const char *var_name )
+{
+	cvar_t *var = Cvar_FindVar( var_name );
+
+	if ( var && ( var->flags & CVAR_SERVER_CREATED ) ) {
+		var->flags &= ~( CVAR_SERVER_CREATED | CVAR_ROM );
+		var->flags |= CVAR_USER_CREATED;
+	}
+}
+
+/*
+============
 Cvar_Flags
 ============
 */
@@ -996,6 +1017,7 @@ qboolean Cvar_Command( void ) {
 	}
 
 	// set the value if forcing isn't required
+	Cvar_TakeFromServer( v->name );
 	Cvar_Set2 (v->name, Cmd_Args(), qfalse);
 	return qtrue;
 }
@@ -1098,6 +1120,7 @@ void Cvar_Set_f( void ) {
 		return;
 	}
 
+	Cvar_TakeFromServer( Cmd_Argv( 1 ) );
 	v = Cvar_Set2 (Cmd_Argv(1), Cmd_ArgsFrom(2), qfalse);
 	if( !v ) {
 		return;
