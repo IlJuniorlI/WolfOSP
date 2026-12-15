@@ -313,8 +313,9 @@ static void SV_Startup( void ) {
 
 	Cvar_Set( "sv_running", "1" );
 #ifdef USE_VOIP
-	// WolfOSP: the player's own choice: that of the last server they were on
-	// stayed
+	// WolfOSP: as set by now (latched, and SV_Init's is before the config of a
+	// server's command line), and not that of the last server the player was on
+	sv_voip = Cvar_Get( "sv_voip", "1", CVAR_LATCH );
 	Cvar_Set( "sv_voipProtocol", sv_voip->integer ? "opus" : "" );
 #endif
 
