@@ -893,6 +893,7 @@ static qboolean Upload32(   unsigned *data,
 	int scaled_width, scaled_height;
 	unsigned    *scaledBuffer = NULL;
 	unsigned    *resampledBuffer = NULL;
+	unsigned    *rmseBuffer = NULL;
 	int i, c;
 	byte        *scan;
 	GLenum internalFormat = GL_RGB;
@@ -904,9 +905,13 @@ static qboolean Upload32(   unsigned *data,
 	if ( r_rmse->value ) {
 		while ( R_RMSE( (byte *)data, width, height ) < r_rmse->value ) {
 			rmse_saved += ( height * width * 4 ) - ( ( width >> 1 ) * ( height >> 1 ) * 4 );
-			resampledBuffer = ri.Hunk_AllocateTempMemory( ( width >> 1 ) * ( height >> 1 ) * 4 );
-			ResampleTexture( data, width, height, resampledBuffer, width >> 1, height >> 1 );
-			data = resampledBuffer;
+			// WolfOSP: one buffer, in which the next halvings are made too.
+			// One each was never freed, up to the next map
+			if ( !rmseBuffer ) {
+				rmseBuffer = ri.Hunk_AllocateTempMemory( ( width >> 1 ) * ( height >> 1 ) * 4 );
+			}
+			ResampleTexture( data, width, height, rmseBuffer, width >> 1, height >> 1 );
+			data = rmseBuffer;
 			width = width >> 1;
 			height = height >> 1;
 			ri.Printf( PRINT_ALL, "r_rmse of %f has saved %dkb\n", r_rmse->value, ( rmse_saved / 1024 ) );
@@ -1254,6 +1259,8 @@ done:
 		ri.Hunk_FreeTempMemory( scaledBuffer );
 	if ( resampledBuffer != 0 )
 		ri.Hunk_FreeTempMemory( resampledBuffer );
+	if ( rmseBuffer )
+		ri.Hunk_FreeTempMemory( rmseBuffer );
 
 	return encoded != -1;
 }
