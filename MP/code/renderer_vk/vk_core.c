@@ -815,6 +815,41 @@ void VK_ImageBarrier( VkCommandBuffer cb, VkImage image, VkImageAspectFlags aspe
 	qvkCmdPipelineBarrier( cb, srcStage, dstStage, 0, 0, NULL, 0, NULL, 1, &b );
 }
 
+// the colour or the depth target, from what the render pass leaves it in to the source of a copy
+// (TOCOPY), or back
+void VK_TargetBarrier( VkCommandBuffer cb, VkImage image, qboolean toCopy ) {
+	qboolean depth = image == vk.depthImage;
+	VkImageAspectFlags aspect = depth ? VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+	VkImageLayout layout = depth ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	VkPipelineStageFlags stage = depth ? VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT :
+		VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+	VkAccessFlags read = depth ? VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT : VK_ACCESS_COLOR_ATTACHMENT_READ_BIT;
+	VkAccessFlags write = depth ? VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+
+	if ( toCopy ) {
+		VK_ImageBarrier( cb, image, aspect, 0, 1, layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, stage, write,
+			VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT );
+	} else {
+		VK_ImageBarrier( cb, image, aspect, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, layout,
+			VK_PIPELINE_STAGE_TRANSFER_BIT, 0, stage, read | write );
+	}
+}
+
+// what copies wrote to BUFFER, for the CPU to read once the GPU is done
+void VK_HostReadBarrier( VkCommandBuffer cb, VkBuffer buffer ) {
+	VkBufferMemoryBarrier b;
+
+	Com_Memset( &b, 0, sizeof( b ) );
+	b.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+	b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	b.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+	b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	b.buffer = buffer;
+	b.size = VK_WHOLE_SIZE;
+	qvkCmdPipelineBarrier( cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, NULL, 1, &b, 0, NULL );
+}
+
 void VK_BeginRenderPass( void ) {
 	VkRenderPassBeginInfo info;
 	VkCommandBuffer cb;
@@ -2230,9 +2265,7 @@ void VK_EndFrame( void ) {
 
 		cb = vk.cmdBufs[presentCmd].cb;
 
-		VK_ImageBarrier( cb, vk.colorImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-			VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-			VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT );
+		VK_TargetBarrier( cb, vk.colorImage, qtrue );
 		VK_ImageBarrier( cb, image, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_UNDEFINED,
 			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
 			VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT );
@@ -2254,9 +2287,7 @@ void VK_EndFrame( void ) {
 		VK_ImageBarrier( cb, image, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 			VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
 			VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0 );
-		VK_ImageBarrier( cb, vk.colorImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-			VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
-			VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT );
+		VK_TargetBarrier( cb, vk.colorImage, qfalse );
 
 		VK_Check( qvkEndCommandBuffer( cb ), "vkEndCommandBuffer (present)" );
 		VK_SubmitInternal( qfalse, acquire, vk.presentSemaphores[imageIndex], presentCmd );

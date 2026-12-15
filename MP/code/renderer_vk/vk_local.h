@@ -375,6 +375,8 @@ void		VK_Retire( const vkRetire_t *r );
 void		VK_ImageBarrier( VkCommandBuffer cb, VkImage image, VkImageAspectFlags aspect, int baseLevel, int levels,
 				VkImageLayout from, VkImageLayout to, VkPipelineStageFlags srcStage, VkAccessFlags srcAccess,
 				VkPipelineStageFlags dstStage, VkAccessFlags dstAccess );
+void		VK_TargetBarrier( VkCommandBuffer cb, VkImage image, qboolean toCopy );
+void		VK_HostReadBarrier( VkCommandBuffer cb, VkBuffer buffer );
 qboolean	VK_EnsureReadBuffer( VkDeviceSize size );
 qboolean	VK_CreateMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage, qboolean readback, vkMapped_t *m );
 void		VK_DestroyMappedBuffer( vkMapped_t *m );

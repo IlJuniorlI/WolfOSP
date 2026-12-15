@@ -1137,11 +1137,23 @@ static VkComponentMapping VKGL_Components( vkglSwizzle_t s ) {
 	return m;
 }
 
+// levels of a texture's image, in layout FROM, to the destination of copies
+static void VKGL_TextureToCopy( VkCommandBuffer cb, VkImage image, int level, int levels, VkImageLayout from ) {
+	VK_ImageBarrier( cb, image, VK_IMAGE_ASPECT_COLOR_BIT, level, levels, from, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+		VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT );
+}
+
+// and back to what the shaders read
+static void VKGL_TextureToShader( VkCommandBuffer cb, VkImage image, int level, int levels ) {
+	VK_ImageBarrier( cb, image, VK_IMAGE_ASPECT_COLOR_BIT, level, levels, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+		VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+		VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT );
+}
+
 // record the texture's copies in the upload commands
 static void VKGL_FinalizeTexture( vkglTexture_t *t ) {
 	VkCommandBuffer cb;
-	VkImageLayout from;
-	qboolean created = qfalse;
+	VkImageLayout from = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;	// (an image made before)
 	int i, j;
 
 	if ( !t->numPending ) {
@@ -1177,7 +1189,7 @@ static void VKGL_FinalizeTexture( vkglTexture_t *t ) {
 		t->imageWidth = t->width;
 		t->imageHeight = t->height;
 		t->imageLevels = t->levels;
-		created = qtrue;
+		from = VK_IMAGE_LAYOUT_UNDEFINED;
 	}
 
 	if ( !t->view || t->viewSwizzle != t->swizzle ) {
@@ -1198,11 +1210,7 @@ static void VKGL_FinalizeTexture( vkglTexture_t *t ) {
 	}
 
 	cb = VK_UploadCmd();
-	// an image made before holds what was uploaded, and is read by shaders
-	from = created ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-	VK_ImageBarrier( cb, t->image, VK_IMAGE_ASPECT_COLOR_BIT, 0, t->imageLevels, from,
-		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
-		VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT );
+	VKGL_TextureToCopy( cb, t->image, 0, t->imageLevels, from );
 
 	for ( i = 0; i < t->numPending; i++ ) {
 		vkglUpload_t *u = &t->pending[i];
@@ -1241,9 +1249,7 @@ static void VKGL_FinalizeTexture( vkglTexture_t *t ) {
 	t->pending = NULL;
 	t->maxPending = 0;
 
-	VK_ImageBarrier( cb, t->image, VK_IMAGE_ASPECT_COLOR_BIT, 0, t->imageLevels, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-		VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-		VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT );
+	VKGL_TextureToShader( cb, t->image, 0, t->imageLevels );
 }
 
 // the staging is past its cap, or has no room for another chunk: every texture
@@ -1438,12 +1444,8 @@ void APIENTRY vkgl_CopyTexSubImage2D( GLenum target, GLint level, GLint xoff, GL
 
 	cb = VK_Cmd();
 	VK_EndRenderPass();
-	VK_ImageBarrier( cb, vk.colorImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-		VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-		VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT );
-	VK_ImageBarrier( cb, t->image, VK_IMAGE_ASPECT_COLOR_BIT, level, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
-		VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT );
+	VK_TargetBarrier( cb, vk.colorImage, qtrue );
+	VKGL_TextureToCopy( cb, t->image, level, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL );
 
 	// OpenGL's rows go up from the bottom, the render target's down from the top
 	Com_Memset( &blit, 0, sizeof( blit ) );
@@ -1465,12 +1467,8 @@ void APIENTRY vkgl_CopyTexSubImage2D( GLenum target, GLint level, GLint xoff, GL
 	qvkCmdBlitImage( cb, vk.colorImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, t->image,
 		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST );
 
-	VK_ImageBarrier( cb, t->image, VK_IMAGE_ASPECT_COLOR_BIT, level, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-		VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-		VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT );
-	VK_ImageBarrier( cb, vk.colorImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-		VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
-		VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT );
+	VKGL_TextureToShader( cb, t->image, level, 1 );
+	VK_TargetBarrier( cb, vk.colorImage, qfalse );
 }
 
 /*
@@ -2415,42 +2413,23 @@ void APIENTRY vkgl_Clear( GLbitfield mask ) {
 	qvkCmdClearAttachments( vk.cmd, n, att, 1, &rect );
 }
 
-// copies a box of the render target to the read-back buffer, rows top down, and waits;
-// qfalse when there's no room for the buffer
-static qboolean VKGL_ReadImage( VkImage image, VkImageAspectFlags aspect, int x, int y, int w, int h, int texel ) {
+// copies a box of the colour (RGBA) or the stencil (a byte) to the read-back buffer, rows top
+// down, and waits; qfalse when there's no room for the buffer
+static qboolean VKGL_ReadImage( qboolean stencil, int x, int y, int w, int h ) {
+	VkImage image = stencil ? vk.depthImage : vk.colorImage;
 	VkCommandBuffer cb;
 	VkBufferImageCopy copy;
-	VkBufferMemoryBarrier b;
-	VkImageAspectFlags barrierAspect;
-	VkImageLayout layout;
-	VkPipelineStageFlags stage;
-	VkAccessFlags written, access;
 
-	if ( image == vk.depthImage ) {
-		barrierAspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
-		layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-		stage = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-		written = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-		access = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | written;
-	} else {
-		barrierAspect = VK_IMAGE_ASPECT_COLOR_BIT;
-		layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-		stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-		written = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-		access = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | written;
-	}
-
-	if ( !VK_EnsureReadBuffer( (VkDeviceSize)w * h * texel ) ) {
+	if ( !VK_EnsureReadBuffer( (VkDeviceSize)w * h * ( stencil ? 1 : 4 ) ) ) {
 		return qfalse;
 	}
 	vk.stats.reads++;
 	cb = VK_Cmd();
 	VK_EndRenderPass();
-	VK_ImageBarrier( cb, image, barrierAspect, 0, 1, layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, stage, written,
-		VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT );
+	VK_TargetBarrier( cb, image, qtrue );
 
 	Com_Memset( &copy, 0, sizeof( copy ) );
-	copy.imageSubresource.aspectMask = aspect;
+	copy.imageSubresource.aspectMask = stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
 	copy.imageSubresource.layerCount = 1;
 	copy.imageOffset.x = x;
 	copy.imageOffset.y = y;
@@ -2459,25 +2438,16 @@ static qboolean VKGL_ReadImage( VkImage image, VkImageAspectFlags aspect, int x,
 	copy.imageExtent.depth = 1;
 	qvkCmdCopyImageToBuffer( cb, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, vk.read.buffer, 1, &copy );
 
-	VK_ImageBarrier( cb, image, barrierAspect, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, layout,
-		VK_PIPELINE_STAGE_TRANSFER_BIT, 0, stage, access );
-	Com_Memset( &b, 0, sizeof( b ) );
-	b.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-	b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-	b.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-	b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	b.buffer = vk.read.buffer;
-	b.size = VK_WHOLE_SIZE;
-	qvkCmdPipelineBarrier( cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, NULL, 1, &b, 0, NULL );
-
+	VK_TargetBarrier( cb, image, qfalse );
+	VK_HostReadBarrier( cb, vk.read.buffer );
 	VK_SubmitAndWait();
 	VK_InvalidateMapped( &vk.read );
 	return qtrue;
 }
 
 void APIENTRY vkgl_ReadPixels( GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, GLvoid *pixels ) {
-	int bpp, rowBytes, stride, r, i;
+	qboolean stencil = format == GL_STENCIL_INDEX;
+	int rowBytes, stride, r, i;
 	byte *out = pixels;
 
 	if ( !vk.initialized || w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > vk.width || y + h > vk.height ) {
@@ -2487,15 +2457,13 @@ void APIENTRY vkgl_ReadPixels( GLint x, GLint y, GLsizei w, GLsizei h, GLenum fo
 	// what the renderer reads: RGB (screenshots, cl_avi) and
 	// r_measureOverdraw's stencil (its RGBA reads are OpenGL ES's, a build
 	// without this renderer); depth goes through VKGL_DepthTest
-	bpp = format == GL_STENCIL_INDEX ? 1 : format == GL_RGB ? 3 : 0;
-	if ( !bpp || type != GL_UNSIGNED_BYTE ) {
+	if ( ( !stencil && format != GL_RGB ) || type != GL_UNSIGNED_BYTE ) {
 		VKGL_WarnOnce( 6, "glReadPixels: a format or type that isn't there" );
 		return;
 	}
-	rowBytes = w * bpp;
+	rowBytes = w * ( stencil ? 1 : 3 );
 	stride = ( rowBytes + 3 ) & ~3;		// (GL_PACK_ALIGNMENT is 4)
-	if ( format == GL_STENCIL_INDEX ? !VKGL_ReadImage( vk.depthImage, VK_IMAGE_ASPECT_STENCIL_BIT, x, vk.height - y - h, w, h, 1 ) :
-		!VKGL_ReadImage( vk.colorImage, VK_IMAGE_ASPECT_COLOR_BIT, x, vk.height - y - h, w, h, 4 ) ) {
+	if ( !VKGL_ReadImage( stencil, x, vk.height - y - h, w, h ) ) {
 		// black, not what the memory held
 		Com_Memset( out, 0, (size_t)( h - 1 ) * stride + rowBytes );
 		return;
@@ -2503,10 +2471,10 @@ void APIENTRY vkgl_ReadPixels( GLint x, GLint y, GLsizei w, GLsizei h, GLenum fo
 
 	for ( r = 0; r < h; r++ ) {
 		// OpenGL's first row is the bottom one
-		const byte *src = vk.read.mapped + (size_t)( h - 1 - r ) * w * ( format == GL_STENCIL_INDEX ? 1 : 4 );
+		const byte *src = vk.read.mapped + (size_t)( h - 1 - r ) * w * ( stencil ? 1 : 4 );
 		byte *dst = out + (size_t)r * stride;
 
-		if ( format == GL_STENCIL_INDEX ) {
+		if ( stencil ) {
 			Com_Memcpy( dst, src, rowBytes );
 			continue;
 		}
@@ -2535,11 +2503,7 @@ once the card has finished that frame, VK_FRAMES_IN_FLIGHT frames later at most.
 // anything else is drawn and before the frame's commands are sent
 void VKGL_CopyDepthTests( void ) {
 	VkBufferImageCopy copies[64];
-	VkBufferMemoryBarrier b;
 	VkCommandBuffer cb;
-	const VkImageAspectFlags aspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
-	const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-	const VkAccessFlags access = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 	int n;
 
 	if ( vkgl.depthCopied == vkgl.depthHead ) {
@@ -2548,9 +2512,7 @@ void VKGL_CopyDepthTests( void ) {
 
 	cb = VK_Cmd();
 	VK_EndRenderPass();
-	VK_ImageBarrier( cb, vk.depthImage, aspect, 0, 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-		VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, stage, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-		VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT );
+	VK_TargetBarrier( cb, vk.depthImage, qtrue );
 
 	while ( vkgl.depthCopied != vkgl.depthHead ) {
 		for ( n = 0; n < ARRAY_LEN( copies ) && vkgl.depthCopied != vkgl.depthHead; n++, vkgl.depthCopied++ ) {
@@ -2570,17 +2532,8 @@ void VKGL_CopyDepthTests( void ) {
 		qvkCmdCopyImageToBuffer( cb, vk.depthImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, vkgl.depthTexels.buffer, n, copies );
 	}
 
-	VK_ImageBarrier( cb, vk.depthImage, aspect, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-		VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, stage, access );
-	Com_Memset( &b, 0, sizeof( b ) );
-	b.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-	b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-	b.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-	b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	b.buffer = vkgl.depthTexels.buffer;
-	b.size = VK_WHOLE_SIZE;
-	qvkCmdPipelineBarrier( cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, NULL, 1, &b, 0, NULL );
+	VK_TargetBarrier( cb, vk.depthImage, qfalse );
+	VK_HostReadBarrier( cb, vkgl.depthTexels.buffer );
 }
 
 // the frame's commands went with submit VALUE: the copies recorded so far are in it
