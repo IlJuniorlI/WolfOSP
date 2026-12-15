@@ -3202,7 +3202,8 @@ static void CreateExternalShaders( void ) {
 	{
 		int index;
 		
-		for(index = 0; index < tr.flareShader->numUnfoggedPasses; index++)
+		// WolfOSP: up to one without an image, which is NULL
+		for(index = 0; index < tr.flareShader->numUnfoggedPasses && tr.flareShader->stages[index]; index++)
 		{
 			tr.flareShader->stages[index]->adjustColorsForFog = ACFF_NONE;
 			tr.flareShader->stages[index]->stateBits |= GLS_DEPTHTEST_DISABLE;
