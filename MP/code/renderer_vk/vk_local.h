@@ -364,8 +364,11 @@ void		VK_Check( VkResult result, const char *what );
 		} \
 		VK_Check( vkCheckResult_, ( what ) ); \
 	} while ( 0 )
+void		VK_CreateImage( int width, int height, int levels, VkFormat format, VkImageUsageFlags usage, VkImage *image, vkMem_t *mem );
+void		VK_CreateView( VkImage image, int levels, VkFormat format, VkImageAspectFlags aspect, const VkComponentMapping *swizzle,
+				VkImageView *view );
+VkDescriptorPool	VK_CreateSetPool( VkDescriptorType type, int sets );
 void		*VK_Grow( void *list, int count, int *max, size_t size );
-qboolean	VK_AllocImageMemory( VkImage image, vkMem_t *mem );
 
 VkCommandBuffer VK_Cmd( void );			// the frame's command buffer, begun
 VkCommandBuffer VK_UploadCmd( void );

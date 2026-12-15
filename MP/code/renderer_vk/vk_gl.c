@@ -955,6 +955,11 @@ static void VKGL_AddUpload( vkglTexture_t *t, GLuint name, int level, int x, int
 	}
 }
 
+// a texture's width or height at mip LEVEL
+static int VKGL_LevelSize( int size, int level ) {
+	return MAX( size >> level, 1 );
+}
+
 void APIENTRY vkgl_TexImage2D( GLenum target, GLint level, GLint internalFormat, GLsizei width, GLsizei height,
 	GLint border, GLenum format, GLenum type, const GLvoid *pixels ) {
 	GLuint name = S.boundTexture[S.activeTexture];
@@ -976,14 +981,8 @@ void APIENTRY vkgl_TexImage2D( GLenum target, GLint level, GLint internalFormat,
 		t->levels = 1;
 		t->swizzle = VKGL_SwizzleFor( internalFormat );
 	} else {
-		int w = t->width >> level, h = t->height >> level;
-		if ( w < 1 ) {
-			w = 1;
-		}
-		if ( h < 1 ) {
-			h = 1;
-		}
-		if ( !t->width || width != w || height != h || ( !( t->width >> level ) && !( t->height >> level ) ) ) {
+		if ( !t->width || !( ( t->width | t->height ) >> level ) ||
+			width != VKGL_LevelSize( t->width, level ) || height != VKGL_LevelSize( t->height, level ) ) {
 			VKGL_WarnOnce( 4, "glTexImage2D: a mip level that doesn't fit level 0" );
 			return;
 		}
@@ -998,14 +997,11 @@ void APIENTRY vkgl_TexSubImage2D( GLenum target, GLint level, GLint x, GLint y, 
 	GLenum format, GLenum type, const GLvoid *pixels ) {
 	GLuint name = S.boundTexture[S.activeTexture];
 	vkglTexture_t *t = VKGL_BoundTexture();
-	int lw, lh;
 
 	if ( !t || level < 0 || level >= t->levels || w <= 0 || h <= 0 || !VKGL_PixelsOk( format, type, pixels ) ) {
 		return;
 	}
-	lw = t->width >> level;
-	lh = t->height >> level;
-	if ( x < 0 || y < 0 || x + w > ( lw ? lw : 1 ) || y + h > ( lh ? lh : 1 ) ) {
+	if ( x < 0 || y < 0 || x + w > VKGL_LevelSize( t->width, level ) || y + h > VKGL_LevelSize( t->height, level ) ) {
 		return;
 	}
 	VKGL_AddUpload( t, name, level, x, y, w, h, pixels );
@@ -1092,31 +1088,13 @@ static void VKGL_FinalizeTexture( vkglTexture_t *t ) {
 	}
 
 	if ( !t->image || t->imageWidth != t->width || t->imageHeight != t->height || t->imageLevels != t->levels ) {
-		VkImageCreateInfo info;
-
 		if ( t->image && t->imageLevels < t->levels && t->imageWidth == t->width && t->imageHeight == t->height ) {
 			VKGL_WarnOnce( 5, "mip levels added to a texture already drawn with: the earlier levels are lost" );
 		}
 		VKGL_RetireTexture( t, qtrue, qtrue );
 
-		Com_Memset( &info, 0, sizeof( info ) );
-		info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-		info.imageType = VK_IMAGE_TYPE_2D;
-		info.format = VK_FORMAT_R8G8B8A8_UNORM;
-		info.extent.width = t->width;
-		info.extent.height = t->height;
-		info.extent.depth = 1;
-		info.mipLevels = t->levels;
-		info.arrayLayers = 1;
-		info.samples = VK_SAMPLE_COUNT_1_BIT;
-		info.tiling = VK_IMAGE_TILING_OPTIMAL;
-		info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-		info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-		info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-		VK_CheckMade( qvkCreateImage( vk.device, &info, NULL, &t->image ), &t->image, "vkCreateImage" );
-		if ( !VK_AllocImageMemory( t->image, &t->mem ) ) {
-			ri.Error( ERR_FATAL, "Vulkan: out of video memory for a %dx%d texture", t->width, t->height );
-		}
+		VK_CreateImage( t->width, t->height, t->levels, VK_FORMAT_R8G8B8A8_UNORM,
+			VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, &t->image, &t->mem );
 		t->imageWidth = t->width;
 		t->imageHeight = t->height;
 		t->imageLevels = t->levels;
@@ -1124,19 +1102,10 @@ static void VKGL_FinalizeTexture( vkglTexture_t *t ) {
 	}
 
 	if ( !t->view || t->viewSwizzle != t->swizzle ) {
-		VkImageViewCreateInfo vinfo;
+		VkComponentMapping swizzle = VKGL_Components( t->swizzle );
 
 		VKGL_RetireTexture( t, qfalse, qtrue );
-		Com_Memset( &vinfo, 0, sizeof( vinfo ) );
-		vinfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-		vinfo.image = t->image;
-		vinfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
-		vinfo.format = VK_FORMAT_R8G8B8A8_UNORM;
-		vinfo.components = VKGL_Components( t->swizzle );
-		vinfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-		vinfo.subresourceRange.levelCount = t->imageLevels;
-		vinfo.subresourceRange.layerCount = 1;
-		VK_CheckMade( qvkCreateImageView( vk.device, &vinfo, NULL, &t->view ), &t->view, "vkCreateImageView" );
+		VK_CreateView( t->image, t->imageLevels, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT, &swizzle, &t->view );
 		t->viewSwizzle = t->swizzle;
 	}
 
@@ -1251,8 +1220,6 @@ static VkSampler VKGL_GetSampler( uint32_t key ) {
 }
 
 static VkDescriptorPool VKGL_NewSetPool( void ) {
-	VkDescriptorPoolSize size;
-	VkDescriptorPoolCreateInfo info;
 	VkDescriptorPool *n;
 
 	n = realloc( vkgl.setPools, ( vkgl.numSetPools + 1 ) * sizeof( *n ) );
@@ -1260,17 +1227,7 @@ static VkDescriptorPool VKGL_NewSetPool( void ) {
 		ri.Error( ERR_FATAL, "Vulkan: out of memory for descriptor pools" );
 	}
 	vkgl.setPools = n;
-
-	size.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-	size.descriptorCount = VKGL_SET_POOL_SIZE;
-	Com_Memset( &info, 0, sizeof( info ) );
-	info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-	info.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-	info.maxSets = VKGL_SET_POOL_SIZE;
-	info.poolSizeCount = 1;
-	info.pPoolSizes = &size;
-	VK_CheckMade( qvkCreateDescriptorPool( vk.device, &info, NULL, &vkgl.setPools[vkgl.numSetPools] ),
-		&vkgl.setPools[vkgl.numSetPools], "vkCreateDescriptorPool" );
+	vkgl.setPools[vkgl.numSetPools] = VK_CreateSetPool( VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VKGL_SET_POOL_SIZE );
 	return vkgl.setPools[vkgl.numSetPools++];
 }
 
@@ -1329,7 +1286,6 @@ void APIENTRY vkgl_CopyTexSubImage2D( GLenum target, GLint level, GLint xoff, GL
 	vkglTexture_t *t = VKGL_BoundTexture();
 	VkCommandBuffer cb;
 	VkImageBlit blit;
-	int lw, lh;
 
 	if ( !t || w <= 0 || h <= 0 ) {
 		return;
@@ -1341,10 +1297,9 @@ void APIENTRY vkgl_CopyTexSubImage2D( GLenum target, GLint level, GLint xoff, GL
 	}
 	// a box outside the level is an OpenGL error, one outside the window
 	// undefined; neither is copied (bloom's boxes are inside both)
-	lw = t->imageWidth >> level;
-	lh = t->imageHeight >> level;
 	if ( x < 0 || y < 0 || x + w > vk.width || y + h > vk.height ||
-		xoff < 0 || yoff < 0 || xoff + w > ( lw ? lw : 1 ) || yoff + h > ( lh ? lh : 1 ) ) {
+		xoff < 0 || yoff < 0 || xoff + w > VKGL_LevelSize( t->imageWidth, level ) ||
+		yoff + h > VKGL_LevelSize( t->imageHeight, level ) ) {
 		VKGL_WarnOnce( 8, "glCopyTexSubImage2D: a box outside the screen or the texture" );
 		return;
 	}

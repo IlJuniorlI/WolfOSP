@@ -295,7 +295,7 @@ static qboolean VK_AllocDeviceMemory( const VkMemoryRequirements *req, vkMem_t *
 	return qtrue;
 }
 
-qboolean VK_AllocImageMemory( VkImage image, vkMem_t *mem ) {
+static qboolean VK_AllocImageMemory( VkImage image, vkMem_t *mem ) {
 	VkMemoryRequirements req;
 
 	qvkGetImageMemoryRequirements( vk.device, image, &req );
@@ -1503,43 +1503,65 @@ static VkFormat VK_PickDepthFormat( void ) {
 	return VK_FORMAT_UNDEFINED;
 }
 
-static VkImageView VK_CreateView( VkImage image, VkFormat format, VkImageAspectFlags aspect ) {
-	VkImageViewCreateInfo info;
-	VkImageView view;
-
-	Com_Memset( &info, 0, sizeof( info ) );
-	info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-	info.image = image;
-	info.viewType = VK_IMAGE_VIEW_TYPE_2D;
-	info.format = format;
-	info.subresourceRange.aspectMask = aspect;
-	info.subresourceRange.levelCount = 1;
-	info.subresourceRange.layerCount = 1;
-	VK_Check( qvkCreateImageView( vk.device, &info, NULL, &view ), "vkCreateImageView" );
-	return view;
-}
-
-static void VK_CreateTargetImage( VkFormat format, VkImageUsageFlags usage, VkImage *image, vkMem_t *mem ) {
+// *IMAGE stays null when it can't be made: a shutdown then has nothing to free
+void VK_CreateImage( int width, int height, int levels, VkFormat format, VkImageUsageFlags usage, VkImage *image, vkMem_t *mem ) {
 	VkImageCreateInfo info;
 
 	Com_Memset( &info, 0, sizeof( info ) );
 	info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
 	info.imageType = VK_IMAGE_TYPE_2D;
 	info.format = format;
-	info.extent.width = vk.width;
-	info.extent.height = vk.height;
+	info.extent.width = width;
+	info.extent.height = height;
 	info.extent.depth = 1;
-	info.mipLevels = 1;
+	info.mipLevels = levels;
 	info.arrayLayers = 1;
 	info.samples = VK_SAMPLE_COUNT_1_BIT;
 	info.tiling = VK_IMAGE_TILING_OPTIMAL;
 	info.usage = usage;
 	info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-	VK_CheckMade( qvkCreateImage( vk.device, &info, NULL, image ), image, "vkCreateImage (render target)" );
+	VK_CheckMade( qvkCreateImage( vk.device, &info, NULL, image ), image, "vkCreateImage" );
 	if ( !VK_AllocImageMemory( *image, mem ) ) {
-		ri.Error( ERR_FATAL, "Vulkan: no memory for the %dx%d render target", vk.width, vk.height );
+		ri.Error( ERR_FATAL, "Vulkan: out of video memory for a %dx%d image", width, height );
 	}
+}
+
+// SWIZZLE: where the components come from, NULL for each its own
+void VK_CreateView( VkImage image, int levels, VkFormat format, VkImageAspectFlags aspect, const VkComponentMapping *swizzle,
+	VkImageView *view ) {
+	VkImageViewCreateInfo info;
+
+	Com_Memset( &info, 0, sizeof( info ) );
+	info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+	info.image = image;
+	info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+	info.format = format;
+	if ( swizzle ) {
+		info.components = *swizzle;
+	}
+	info.subresourceRange.aspectMask = aspect;
+	info.subresourceRange.levelCount = levels;
+	info.subresourceRange.layerCount = 1;
+	VK_CheckMade( qvkCreateImageView( vk.device, &info, NULL, view ), view, "vkCreateImageView" );
+}
+
+// a pool for SETS descriptor sets with one descriptor of TYPE each
+VkDescriptorPool VK_CreateSetPool( VkDescriptorType type, int sets ) {
+	VkDescriptorPoolSize size;
+	VkDescriptorPoolCreateInfo info;
+	VkDescriptorPool pool;
+
+	size.type = type;
+	size.descriptorCount = sets;
+	Com_Memset( &info, 0, sizeof( info ) );
+	info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+	info.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+	info.maxSets = sets;
+	info.poolSizeCount = 1;
+	info.pPoolSizes = &size;
+	VK_Check( qvkCreateDescriptorPool( vk.device, &info, NULL, &pool ), "vkCreateDescriptorPool" );
+	return pool;
 }
 
 static void VK_CreateRenderTarget( void ) {
@@ -1558,12 +1580,12 @@ static void VK_CreateRenderTarget( void ) {
 		ri.Error( ERR_FATAL, "Vulkan: the device has no depth and stencil format" );
 	}
 
-	VK_CreateTargetImage( vk.colorFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+	VK_CreateImage( vk.width, vk.height, 1, vk.colorFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
 		VK_IMAGE_USAGE_TRANSFER_DST_BIT, &vk.colorImage, &vk.colorMem );
-	VK_CreateTargetImage( vk.depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+	VK_CreateImage( vk.width, vk.height, 1, vk.depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
 		&vk.depthImage, &vk.depthMem );
-	vk.colorView = VK_CreateView( vk.colorImage, vk.colorFormat, VK_IMAGE_ASPECT_COLOR_BIT );
-	vk.depthView = VK_CreateView( vk.depthImage, vk.depthFormat, VK_IMAGE_ASPECT_DEPTH_BIT );
+	VK_CreateView( vk.colorImage, 1, vk.colorFormat, VK_IMAGE_ASPECT_COLOR_BIT, NULL, &vk.colorView );
+	VK_CreateView( vk.depthImage, 1, vk.depthFormat, VK_IMAGE_ASPECT_DEPTH_BIT, NULL, &vk.depthView );
 
 	// in the layouts the render pass keeps: the colour target cleared to
 	// black, the depth target as it comes (each view clears it)
@@ -1672,8 +1694,6 @@ static void VK_CreatePipelineObjects( void ) {
 	VkPipelineLayoutCreateInfo pinfo;
 	VkShaderModuleCreateInfo sinfo;
 	VkPipelineCacheCreateInfo cinfo;
-	VkDescriptorPoolSize psize;
-	VkDescriptorPoolCreateInfo dinfo;
 
 	// set 0: the uniforms, at an offset in a stream chunk
 	Com_Memset( &binding, 0, sizeof( binding ) );
@@ -1720,15 +1740,7 @@ static void VK_CreatePipelineObjects( void ) {
 	VK_CheckMade( qvkCreatePipelineCache( vk.device, &cinfo, NULL, &vk.pipelineCache ), &vk.pipelineCache, "vkCreatePipelineCache" );
 
 	// a uniform set per stream chunk
-	psize.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
-	psize.descriptorCount = 256;
-	Com_Memset( &dinfo, 0, sizeof( dinfo ) );
-	dinfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-	dinfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-	dinfo.maxSets = 256;
-	dinfo.poolSizeCount = 1;
-	dinfo.pPoolSizes = &psize;
-	VK_CheckMade( qvkCreateDescriptorPool( vk.device, &dinfo, NULL, &vk.uboPool ), &vk.uboPool, "vkCreateDescriptorPool" );
+	vk.uboPool = VK_CreateSetPool( VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 256 );
 }
 
 /*
