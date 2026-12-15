@@ -114,11 +114,11 @@ are copied to it, unless it has a wolfconfig_mp.cfg already. After that a
 change in one doesn't reach the other.
 
 It starts in OSP (fs_game osp). On a server that runs no mod it plays RtCW's
-own game, on one that runs an older OSP (0.9, 0.9.1, 0.9.3, 0.9.4 or 0.9.5)
-it plays that OSP, and on one that runs another mod it plays that mod when
-its client modules are signed for WolfOSP (3.; otherwise it can't join). It
-comes back to OSP after it disconnects. OSP's server list shows only OSP
-servers: join others with /connect and the address.
+own game, on one that runs an older OSP (0.9 or later) it plays that OSP,
+and on one that runs another mod it plays that mod when its client modules
+are signed for WolfOSP (3.; otherwise it can't join). It comes back to OSP
+after it disconnects. OSP's server list shows only OSP servers: join others
+with /connect and the address.
 
 Linux: WolfOSP is 32-bit (OSP's modules are), so a 64-bit system needs
 the 32-bit libraries. On Debian or Ubuntu, for example:
@@ -133,18 +133,16 @@ the 32-bit libraries. On Debian or Ubuntu, for example:
                                                      HTTP; on Ubuntu 24.04
                                                      libcurl4t64:i386)
 
-To upgrade from 1.0, 1.0.1, 1.0.2, 1.0.3 or an earlier 1.0.4, unzip this
-zip over the old folder. Players keep their settings, which are in the home
-folder. The zip brings its own osp/wolfosp-server.cfg, OSP sample configs and
-start scripts: if you changed them, save yours first, or keep your configs in
-the server's home folder (4.), where no zip replaces them.
+To upgrade from 1.0, 1.0.1, 1.0.2 or 1.0.3, unzip this zip over the old
+folder. Players keep their settings, which are in the home folder. The zip
+brings its own osp/wolfosp-server.cfg, OSP sample configs and start scripts:
+if you changed them, save yours first, or keep your configs in the server's
+home folder (4.), where no zip replaces them.
 
-OSP 0.9.6's osp-bin12.pk3 replaces 0.9.5's osp-bin11.pk3 (and 0.9.4's
-osp-bin10.pk3, 0.9.3's osp-bin09.pk3). WolfOSP uses only the newest OSP
-release's osp-bin, so an older one can stay: a server doesn't ask its
-players for it. The server's console names it when a map starts; it can be
-deleted. The earlier 1.0.4 had another osp-bin12.pk3 of the same name: copy
-the new one to your download site too, if you have one (sv_dlURL).
+OSP 0.9.6's modules are in osp-bin12.pk3: copy it to your download site, too,
+if you have one (sv_dlURL). WolfOSP uses only the newest OSP release's
+osp-bin, so an older one can stay: a server doesn't ask its players for it.
+The server's console names it when a map starts; it can be deleted.
 
 With its default renderer 1.0 ignored r_ext_compressed_textures, and
 settings taken over from RtCW 1.41 have it on. If dark walls or the menus
@@ -241,11 +239,11 @@ the files and says how to turn downloads on. With cl_allowDownload 1, the
 default, they are downloaded, if the server allows it (sv_allowDownload 1).
 The same goes for maps. Settings taken over from RtCW 1.41 can have it at 0.
 
-A server with OSP 0.9, 0.9.1, 0.9.3, 0.9.4 or 0.9.5 sends you its osp-bin07,
-08, 09, 10 or 11.pk3 that way, into the home folder's osp/. It is used only
-on the servers that need it; everywhere else, the main menu included, the
-newest is used. A pk3 named like a newer osp-bin whose modules WolfOSP
-doesn't run is not taken for a newer OSP.
+A server with an older OSP (0.9 or later) sends you its osp-bin pk3 that way,
+into the home folder's osp/. It is used only on the servers that need it;
+everywhere else, the main menu included, the newest is used. A pk3 named like
+a newer osp-bin whose modules WolfOSP doesn't run is not taken for a newer
+OSP.
 
 The packs of sharper textures and clearer sounds are separate downloads,
 from https://download.wolfosp.com/packs/ (the Windows installer can download
