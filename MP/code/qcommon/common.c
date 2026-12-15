@@ -158,9 +158,25 @@ void Com_BeginRedirect( char *buffer, int buffersize, void ( *flush )( char *) )
 	*rd_buffer = 0;
 }
 
+/*
+Com_FlushRedirect
+
+WolfOSP: what the flush itself prints (a packet that can't be sent, or any
+with showpackets 1) goes to the console: in the buffer, still full, it
+flushed again, and so on without end
+*/
+static void Com_FlushRedirect( void ) {
+	char *buffer = rd_buffer;
+
+	rd_buffer = NULL;
+	rd_flush( buffer );
+	*buffer = 0;
+	rd_buffer = buffer;
+}
+
 void Com_EndRedirect( void ) {
-	if ( rd_flush ) {
-		rd_flush( rd_buffer );
+	if ( rd_buffer ) {
+		Com_FlushRedirect();
 	}
 
 	rd_buffer = NULL;
@@ -189,8 +205,7 @@ void QDECL Com_Printf( const char *fmt, ... ) {
 
 	if ( rd_buffer ) {
 		if ( ( strlen( msg ) + strlen( rd_buffer ) ) > ( rd_buffersize - 1 ) ) {
-			rd_flush( rd_buffer );
-			*rd_buffer = 0;
+			Com_FlushRedirect();
 		}
 		Q_strcat( rd_buffer, rd_buffersize, msg );
 		// show_bug.cgi?id=51
