@@ -536,6 +536,14 @@ void SV_DirectConnect( netadr_t from ) {
 		startIndex = sv_privateClients->integer;
 	}
 
+	// WolfOSP: the server's own player (a listen server's) always gets a
+	// slot. With sv_privateClients at sv_maxclients or more it had none to
+	// look at: the last slot was dropped as "only bots on server", a person
+	// in it too, and the lines below wrote past the clients' array
+	if ( startIndex >= sv_maxclients->integer && NET_IsLocalAddress( from ) ) {
+		startIndex = 0;
+	}
+
 	newcl = NULL;
 	for ( i = startIndex; i < sv_maxclients->integer ; i++ ) {
 		cl = &svs.clients[i];
@@ -568,10 +576,6 @@ void SV_DirectConnect( netadr_t from ) {
 			return;
 		}
 	}
-
-	// we got a newcl, so reset the reliableSequence and reliableAcknowledge
-	cl->reliableAcknowledge = 0;
-	cl->reliableSequence = 0;
 
 gotnewcl:
 	// build a new connection
