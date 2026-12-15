@@ -4220,7 +4220,13 @@ character Windows has in no name: a folder that can't be made ends the game.
 static qboolean FS_InvalidPakName( const char *name ) {
 	// the most a name gets added (FS_ComparePaks, CL_BeginDownload)
 	int len = strlen( name ) + strlen( ".12345678.pk3.tmp" );
-	const char *file = strchr( name, '/' );
+	const char *file = strchr( name, '/' ), *c;
+
+	for ( c = name ; *c ; c++ ) {
+		if ( (unsigned char)*c < ' ' ) {
+			return qtrue;
+		}
+	}
 
 	// (Windows leaves out the dots and spaces at the end of a folder's name)
 	if ( !file || file == name || file[-1] == '.' || file[-1] == ' ' || !file[1] || strchr( file + 1, '/' ) ) {
