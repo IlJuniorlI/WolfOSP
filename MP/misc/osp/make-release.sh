@@ -271,28 +271,23 @@ pack() {	# pack <dir> <zip>
 }
 
 L=$WORK/linux
-stage "$L" lf qagame_mp_x86.dll both \
-	"$LIN/WolfOSP.x86" "$LIN/WolfOSPded.x86" "$LIN/renderer_mp_opengl1_i386.so" "$LIN/renderer_mp_rend2_i386.so" \
-	"$LIN/renderer_mp_vulkan_i386.so" \
-	misc/osp/wolfosp-server.sh
+built=(WolfOSP.x86 WolfOSPded.x86 renderer_mp_{opengl1,rend2,vulkan}_i386.so)
+stage "$L" lf qagame_mp_x86.dll both "${built[@]/#/$LIN/}" misc/osp/wolfosp-server.sh
 chmod 755 "$L/WolfOSP.x86" "$L/WolfOSPded.x86" "$L/wolfosp-server.sh"
 # stripped, keeping the release date (-p)
-strip -p "$L/WolfOSP.x86" "$L/WolfOSPded.x86" "$L/renderer_mp_opengl1_i386.so" "$L/renderer_mp_rend2_i386.so" \
-	"$L/renderer_mp_vulkan_i386.so"
+strip -p "${built[@]/#/$L/}"
 
 W=$WORK/win32
+built=(WolfOSP.x86.exe WolfOSPded.x86.exe renderer_mp_{opengl1,rend2,vulkan}_x86.dll)
 stage "$W" crlf qagame.mp.i386.so win32 \
-	"$WIN/WolfOSP.x86.exe" "$WIN/WolfOSPded.x86.exe" "$WIN/renderer_mp_opengl1_x86.dll" "$WIN/renderer_mp_rend2_x86.dll" \
-	"$WIN/renderer_mp_vulkan_x86.dll" \
-	"$WIN/SDL2.dll" "$WIN/OpenAL32.dll" misc/osp/wolfosp-server.bat
+	"${built[@]/#/$WIN/}" "$WIN/SDL2.dll" "$WIN/OpenAL32.dll" misc/osp/wolfosp-server.bat
 # Stripped, keeping the release date. Not only for size: SDL 2.0.18's
 # libSDL2main.a carried DWARF 5 debug sections, which an older MinGW ld
 # (2.35, Debian 11's) put first in the exe, at address 0, and Windows wouldn't
 # run that exe ("This app can't run on your PC"); code/libs/win32's own build
 # (SDL 2.32.10) has none, but a library with such sections may come back.
 # SDL2.dll and OpenAL32.dll ship as the repository has them.
-i686-w64-mingw32-strip -p "$W/WolfOSP.x86.exe" "$W/WolfOSPded.x86.exe" "$W/renderer_mp_opengl1_x86.dll" "$W/renderer_mp_rend2_x86.dll" \
-	"$W/renderer_mp_vulkan_x86.dll"
+i686-w64-mingw32-strip -p "${built[@]/#/$W/}"
 
 echo "packages:"
 pack "$L" "$OUT/WolfOSP-$VERSION-linux-i386.zip"
