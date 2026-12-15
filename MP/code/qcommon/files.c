@@ -644,6 +644,9 @@ char *FS_BuildOSPath( const char *base, const char *game, const char *qpath ) {
 FS_CreatePath
 
 Creates any directories needed to store the given filename
+
+WolfOSP: one that can't be made (a full disk) ends the game at its start only,
+where the home path is wrong; later it's the file that can't be written
 ============
 */
 qboolean FS_CreatePath( char *OSPath ) {
@@ -671,6 +674,10 @@ qboolean FS_CreatePath( char *OSPath ) {
 			// create the directory
 			*ofs = 0;
 			if (!Sys_Mkdir (path)) {
+				if ( com_fullyInitialized ) {
+					Com_Printf( S_COLOR_YELLOW "WARNING: the folder %s can't be made. Is the disk full?\n", path );
+					return qtrue;
+				}
 				Com_Error( ERR_FATAL, "FS_CreatePath: failed to create path \"%s\"",
 					path );
 			}
@@ -1303,7 +1310,6 @@ char *FS_ShiftStr( const char *string, int shift ) {
 	return buf;
 }
 
-extern qboolean		com_fullyInitialized;
 
 /*
 ===========
@@ -3033,7 +3039,7 @@ void FS_WriteFile( const char *qpath, const void *buffer, int size ) {
 
 	f = FS_FOpenFileWrite( qpath );
 	if ( !f ) {
-		Com_Printf( "Failed to open %s\n", qpath );
+		Com_Printf( S_COLOR_YELLOW "Failed to open %s\n", qpath );
 		return;
 	}
 
