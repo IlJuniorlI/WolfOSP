@@ -796,7 +796,7 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 #ifdef USE_VULKAN
 			// fewer bits change nothing for a Vulkan window: say why, and
 			// GLimp_Init tries the other modes
-			ri.Printf( PRINT_ALL, "SDL_CreateWindow failed: %s\n", SDL_GetError( ) );
+			ri.Printf( PRINT_WARNING, "SDL_CreateWindow failed: %s\n", SDL_GetError( ) );
 			Com_sprintf( glimp_vulkanReason, sizeof( glimp_vulkanReason ), "SDL_CreateWindow failed: %s", SDL_GetError( ) );
 			break;
 #else

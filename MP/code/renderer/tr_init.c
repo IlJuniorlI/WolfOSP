@@ -1566,7 +1566,9 @@ refexport_t *GetRefAPI( int apiVersion, refimport_t *rimp ) {
 	memset( &re, 0, sizeof( re ) );
 
 	if ( apiVersion != REF_API_VERSION ) {
-		ri.Printf( PRINT_ALL, "Mismatched REF_API_VERSION: expected %i, got %i\n",
+		// WolfOSP: yellow, and the reason in words: the client goes back to
+		// its default renderer, and this is the one line that says why
+		ri.Printf( PRINT_WARNING, "This renderer's file is from another WolfOSP version (renderer API %i, the game's %i)\n",
 				   REF_API_VERSION, apiVersion );
 		return NULL;
 	}

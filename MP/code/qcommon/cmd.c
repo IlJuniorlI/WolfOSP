@@ -116,7 +116,7 @@ void Cbuf_Hold( void ) {
 
 void Cbuf_Release( void ) {
 	if ( cmd_held_size && cmd_text.cursize + cmd_held_size >= cmd_text.maxsize ) {
-		Com_Printf( "Cbuf_Release: overflow\n" );
+		Com_Printf( S_COLOR_YELLOW "WARNING: the commands after game_restart are dropped: the command buffer is full\n" );
 	} else {
 		memcpy( &cmd_text.data[cmd_text.cursize], cmd_held_buf, cmd_held_size );
 		cmd_text.cursize += cmd_held_size;
