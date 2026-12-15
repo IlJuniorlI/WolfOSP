@@ -797,6 +797,11 @@ void SV_DropClient( client_t *drop, const char *reason ) {
 	// tell everyone why they got dropped
 	SV_SendServerCommand( NULL, "print \"[lof]%s" S_COLOR_WHITE " [lon]%s\n\"", drop->name, reason );
 
+	// WolfOSP: that was one command too many for it, which dropped it
+	if ( drop->state == CS_ZOMBIE || drop->state == CS_FREE ) {
+		return;
+	}
+
 	// call the prog function for removing a client
 	// this will remove the body, among other things
 	VM_Call( gvm, GAME_CLIENT_DISCONNECT, drop - svs.clients );

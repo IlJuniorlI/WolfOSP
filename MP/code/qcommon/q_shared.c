@@ -1450,7 +1450,7 @@ void Info_SetValueForKey( char *s, const char *key, const char *value ) {
 	Com_sprintf( newi, sizeof( newi ), "\\%s\\%s", key, value );
 
 	if ( strlen( newi ) + strlen( s ) >= MAX_INFO_STRING ) {
-		Com_Printf( "Info string length exceeded\n" );
+		Com_Printf( S_COLOR_YELLOW "Info string length exceeded: %s is left out\n", key );
 		return;
 	}
 
