@@ -978,6 +978,12 @@ static void SV_WriteBans(void)
 	if(!sv_banFile->string || !*sv_banFile->string)
 		return;
 	
+	if(FS_DiskFull())
+	{
+		Com_Printf(S_COLOR_YELLOW "WARNING: the disk is full, the change isn't saved in %s\n", sv_banFile->string);
+		return;
+	}
+
 	Com_sprintf(filepath, sizeof(filepath), "%s/%s", FS_GetCurrentGameDir(), sv_banFile->string);
 
 	if((writeto = FS_SV_FOpenFileWrite(filepath)))

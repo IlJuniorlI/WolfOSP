@@ -85,6 +85,12 @@ LAN_SaveServersToCache
 void LAN_SaveServersToCache( void ) {
 	int size;
 	fileHandle_t fileOut;
+
+	if ( FS_DiskFull() ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: the disk is full, your favorite servers aren't saved\n" );
+		return;
+	}
+
 	fileOut = FS_SV_FOpenFileWrite( "servercache.dat" );
 	FS_Write( &cls.numglobalservers, sizeof( int ), fileOut );
 	FS_Write( &cls.numfavoriteservers, sizeof( int ), fileOut );

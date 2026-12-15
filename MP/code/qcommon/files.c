@@ -549,6 +549,23 @@ qboolean FS_WriteFailed( fileHandle_t f ) {
 }
 
 /*
+============
+FS_DiskFull
+
+WolfOSP: whether the disk the home folder is on has no room left: a file of
+settings, emptied to be written again, would stay empty or be cut short there
+============
+*/
+// more than any of them takes (servercache.dat, 1 MB)
+#define DISK_MIN_ROOM	( 2 << 20 )
+
+qboolean FS_DiskFull( void ) {
+	long long avail = Sys_DiskFree( fs_homepath->string );
+
+	return avail >= 0 && avail < DISK_MIN_ROOM;
+}
+
+/*
 ================
 FS_fplength
 ================

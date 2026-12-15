@@ -303,7 +303,8 @@ long long Sys_DiskFree( const char *dir ) {
 #endif
 		return -1;
 	}
-	return (long long)st.f_bavail * st.f_frsize;
+	// the last blocks are root's
+	return (long long)( geteuid() ? st.f_bavail : st.f_bfree ) * st.f_frsize;
 }
 
 /*
