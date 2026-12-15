@@ -251,8 +251,16 @@ but not on every player enter or exit.
 #define MASTERDNS_MSEC	24 * 60 * 60 * 1000
 void SV_MasterHeartbeat(const char *message)
 {
+	static const struct {
+		int		enable;
+		netadrtype_t	type;
+		const char	*name;
+	} family[2] = { { NET_ENABLEV4, NA_IP, "IPv4" }, { NET_ENABLEV6, NA_IP6, "IPv6" } };
 	static netadr_t	adr[MAX_MASTER_SERVERS][2]; // [2] for v4 and v6 address for the same address string.
-	int			i;
+	static char		name[MAX_MASTER_SERVERS][MAX_CVAR_VALUE_STRING];	// whose addresses these are
+	netadr_t		found;
+	qboolean		lookup;
+	int			i, j;
 	int			res;
 	int			netenabled;
 	static qboolean		firstRes = qtrue;
@@ -283,9 +291,19 @@ void SV_MasterHeartbeat(const char *message)
 		if(!sv_master[i]->string[0])
 			continue;
 
+		// WolfOSP: the old name's addresses are none of the new one's, and
+		// neither is its wait
+		if(strcmp(name[i], sv_master[i]->string))
+		{
+			Q_strncpyz(name[i], sv_master[i]->string, sizeof(name[i]));
+			adr[i][0].type = adr[i][1].type = NA_BAD;
+			svs.masterResolveTime[i] = svs.time - 1;
+		}
+
 		// if server resolves on first attempt, attempt resolution on subsequent heartbeats
 		// if server does not resolve on first attempt, do not attempt another dns lookup for 24 hours
-		if(sv_master[i]->modified || svs.time > svs.masterResolveTime[i])
+		lookup = sv_master[i]->modified || svs.time > svs.masterResolveTime[i];
+		if(lookup)
 		{
 			sv_master[i]->modified = qfalse;
 
@@ -294,64 +312,48 @@ void SV_MasterHeartbeat(const char *message)
 				svs.masterResolveTime[i] = svs.time + MASTERDNS_MSEC;
 				firstRes = qtrue;
 			}
-			
-			if(netenabled & NET_ENABLEV4)
-			{
-				if(firstRes || adr[i][0].type != NA_BAD) {
-					Com_Printf("Resolving %s (IPv4)\n", sv_master[i]->string);
-					res = NET_StringToAdr(sv_master[i]->string, &adr[i][0], NA_IP);
+		}
 
-					if(res == 2)
-					{
-						// if no port was specified, use the default master port
-						adr[i][0].port = BigShort(PORT_MASTER);
-					}
-				
-					if(res) {
-						Com_Printf( "%s resolved to %s\n", sv_master[i]->string, NET_AdrToStringwPort(adr[i][0]));
-
-						if(adr[i][0].type != NA_BAD) {
-							Com_Printf ("Sending heartbeat to %s (IPv4)\n", sv_master[i]->string );
-							NET_OutOfBandPrint( NS_SERVER, adr[i][0], "heartbeat %s\n", message);
-						}
-						sv_master[i]->modified = qtrue;
-					} else {
-						Com_Printf( "%s has no IPv4 address.\n", sv_master[i]->string);
-					}
-				}
-			}
-			
-			if(netenabled & NET_ENABLEV6)
-			{
-				if(firstRes || adr[i][1].type != NA_BAD) {
-					Com_Printf("Resolving %s (IPv6)\n", sv_master[i]->string);
-					res = NET_StringToAdr(sv_master[i]->string, &adr[i][1], NA_IP6);
-
-					if(res == 2)
-					{
-						// if no port was specified, use the default master port
-						adr[i][1].port = BigShort(PORT_MASTER);
-					}
-				
-					if(res) {
-						Com_Printf( "%s resolved to %s\n", sv_master[i]->string, NET_AdrToStringwPort(adr[i][1]));
-						if(adr[i][1].type != NA_BAD) {
-							Com_Printf ("Sending heartbeat to %s (IPv6)\n", sv_master[i]->string );
-							NET_OutOfBandPrint( NS_SERVER, adr[i][1], "heartbeat %s\n", message);
-						}
-						sv_master[i]->modified = qtrue;
-					} else {
-						Com_Printf( "%s has no IPv6 address.\n", sv_master[i]->string);
-					}
-				}
-			}
-
-			if(adr[i][0].type == NA_BAD && adr[i][1].type == NA_BAD)
-			{
-				Com_Printf("Couldn't resolve address: %s\n", sv_master[i]->string);
+		for (j = 0; j < 2; j++)
+		{
+			if(!(netenabled & family[j].enable))
 				continue;
+
+			if(lookup && (firstRes || adr[i][j].type != NA_BAD))
+			{
+				Com_Printf("Resolving %s (%s)\n", sv_master[i]->string, family[j].name);
+				res = NET_StringToAdr(sv_master[i]->string, &found, family[j].type);
+
+				if(res == 2)
+				{
+					// if no port was specified, use the default master port
+					found.port = BigShort(PORT_MASTER);
+				}
+
+				if(res)
+				{
+					adr[i][j] = found;
+					Com_Printf( "%s resolved to %s\n", sv_master[i]->string, NET_AdrToStringwPort(adr[i][j]));
+					sv_master[i]->modified = qtrue;
+				}
+				// WolfOSP: the address it had stays in use, until the next
+				// lookup: one that failed (the name server busy) took the
+				// server off the master's list for up to 24 hours
+				else if(adr[i][j].type != NA_BAD)
+					Com_Printf( S_COLOR_YELLOW "Couldn't look up %s now, using %s as before\n", sv_master[i]->string, NET_AdrToStringwPort(adr[i][j]));
+				else
+					Com_Printf( "%s has no %s address.\n", sv_master[i]->string, family[j].name);
+			}
+
+			if(adr[i][j].type != NA_BAD)
+			{
+				Com_Printf ("Sending heartbeat to %s (%s)\n", sv_master[i]->string, family[j].name );
+				NET_OutOfBandPrint( NS_SERVER, adr[i][j], "heartbeat %s\n", message);
 			}
 		}
+
+		if(lookup && adr[i][0].type == NA_BAD && adr[i][1].type == NA_BAD)
+			Com_Printf("Couldn't resolve address: %s\n", sv_master[i]->string);
 	}
 
 	firstRes = qfalse;
