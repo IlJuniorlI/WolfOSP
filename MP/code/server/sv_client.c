@@ -604,22 +604,13 @@ void SV_DirectConnect( netadr_t from ) {
 	// servers so we can play without having to kick people.
 
 	// check for privateClient password
+	// WolfOSP: the server's own player (a listen server's) needs none
 	password = Info_ValueForKey( userinfo, "password" );
-	if ( *password && !strcmp( password, sv_privatePassword->string ) ) {
+	if ( NET_IsLocalAddress( from ) || ( *password && !strcmp( password, sv_privatePassword->string ) ) ) {
 		startIndex = 0;
 	} else {
 		// skip past the reserved slots
 		startIndex = sv_privateClients->integer;
-	}
-
-	// WolfOSP: the server's own player (a listen server's) always gets a
-	// slot. With sv_privateClients at sv_maxclients or more it had none to
-	// look at: the last slot was dropped as "only bots on server", a person
-	// in it too, and a reset of reliableAcknowledge and reliableSequence
-	// after the search (gone: the slot is cleared below) wrote past the
-	// clients' array
-	if ( startIndex >= sv_maxclients->integer && NET_IsLocalAddress( from ) ) {
-		startIndex = 0;
 	}
 
 	newcl = NULL;
@@ -633,21 +624,18 @@ void SV_DirectConnect( netadr_t from ) {
 
 	if ( !newcl ) {
 		if ( NET_IsLocalAddress( from ) ) {
-			count = 0;
-			for ( i = startIndex; i < sv_maxclients->integer ; i++ ) {
-				cl = &svs.clients[i];
-				if ( cl->netchan.remoteAddress.type == NA_BOT ) {
-					count++;
+			// WolfOSP: the last bot makes room, with people in the game too
+			for ( i = sv_maxclients->integer - 1; i >= 0; i-- ) {
+				if ( svs.clients[i].netchan.remoteAddress.type == NA_BOT ) {
+					break;
 				}
 			}
-			// if they're all bots
-			if ( count >= sv_maxclients->integer - startIndex ) {
-				SV_DropClient( &svs.clients[sv_maxclients->integer - 1], "only bots on server" );
-				newcl = &svs.clients[sv_maxclients->integer - 1];
-			} else {
+			if ( i < 0 ) {
 				Com_Error( ERR_FATAL, "server is full on local connect" );
 				return;
 			}
+			newcl = &svs.clients[i];
+			SV_DropClient( newcl, "made room for the server's own player" );
 		} else {
 			NET_OutOfBandPrint( NS_SERVER, from, "print\nServer is full.\n" );
 			Com_DPrintf( "Rejected a connection.\n" );
