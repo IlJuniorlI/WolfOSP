@@ -54,8 +54,9 @@ void TexEnc_InitBlocks( void ) {
 	bc7enc_compress_block_init();
 	bc7enc_compress_block_params_init( &bc7Params );
 	// the error in each channel as it is, as the driver and the texture packs
-	// mean it (the default weighs it by how the eye sees it); no partitioned
-	// modes (mode 1): 2 to 14 times slower for a small gain
+	// mean it (the default weighs it by how the eye sees it); no partitions
+	// tried (mode 1): 2 to 14 times slower for a small gain. (Alpha 0 can
+	// become up to 4, which no stage of RtCW's or the custom maps' shows)
 	bc7enc_compress_block_params_init_linear_weights( &bc7Params );
 	bc7Params.m_max_partitions = 0;
 	rgbcx::init();

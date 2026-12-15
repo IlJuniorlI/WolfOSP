@@ -36,9 +36,9 @@ levels here and upload the blocks that come back. The encoders are
 bc7enc_rdo's (code/bc7enc_rdo, MIT licence or public domain), called from
 cl_texenc_blocks.cpp:
 
-BC7: bc7enc with linear weights and no partitioned modes. A 4x4 block
+BC7: bc7enc with linear weights and no partitions tried. A 4x4 block
 	without alpha gets mode 6 (the same blocks as bc7enc16's mode 6), one
-	with alpha modes 5 or 6. Closer to the image than NVIDIA's driver, whose
+	with alpha mode 5, 6 or 7 (with its first partition). Closer to the image than NVIDIA's driver, whose
 	BC7 tinted dark walls green and purple.
 DXT1 (opaque images) and DXT5: rgbcx at level 10, 4-colour blocks only.
 	A quarter of the tinted dark blocks of NVIDIA's DXT.

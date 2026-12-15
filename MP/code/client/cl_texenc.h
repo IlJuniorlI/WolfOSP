@@ -43,7 +43,7 @@ cl_texenc.h -- WolfOSP: what cl_texenc.c and cl_texenc_blocks.cpp share
 // changes the blocks
 #define TEXENC_STR( x )		#x
 #define TEXENC_XSTR( x )	TEXENC_STR( x )
-#define TEXENC_NAME			"WolfOSP texenc 1: bc7enc_rdo b9438627, bc7enc linear modes 5 6, rgbcx " TEXENC_XSTR( DXT_LEVEL )
+#define TEXENC_NAME			"WolfOSP texenc 1: bc7enc_rdo b9438627, bc7enc linear modes 5 6 7, rgbcx " TEXENC_XSTR( DXT_LEVEL )
 
 #ifdef __cplusplus
 extern "C" {
