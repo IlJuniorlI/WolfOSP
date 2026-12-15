@@ -1185,6 +1185,8 @@ with the archive flag set to qtrue.
 void Cvar_WriteVariables( fileHandle_t f ) {
 	cvar_t  *var;
 	char buffer[1024];
+	const char *value;
+	int len;
 
 	for (var = cvar_vars; var; var = var->next)
 	{
@@ -1193,22 +1195,25 @@ void Cvar_WriteVariables( fileHandle_t f ) {
 
 		if ( var->flags & CVAR_ARCHIVE ) {
 			// write the latched value, even if it hasn't taken effect yet
-			if ( var->latchedString ) {
-				if( strlen( var->name ) + strlen( var->latchedString ) + 10 > sizeof( buffer ) ) {
-					Com_Printf( S_COLOR_YELLOW "WARNING: value of variable "
-							"\"%s\" too long to write to file\n", var->name );
-					continue;
-				}
-				Com_sprintf (buffer, sizeof(buffer), "seta %s \"%s\"\n", var->name, var->latchedString);
-			} else {
-				if( strlen( var->name ) + strlen( var->string ) + 10 > sizeof( buffer ) ) {
-					Com_Printf( S_COLOR_YELLOW "WARNING: value of variable "
-							"\"%s\" too long to write to file\n", var->name );
-					continue;
-				}
-				Com_sprintf (buffer, sizeof(buffer), "seta %s \"%s\"\n", var->name, var->string);
+			value = var->latchedString ? var->latchedString : var->string;
+			if( strlen( var->name ) + strlen( value ) + 10 > sizeof( buffer ) ) {
+				Com_Printf( S_COLOR_YELLOW "WARNING: value of variable "
+						"\"%s\" too long to write to file\n", var->name );
+				continue;
 			}
-			FS_Write( buffer, strlen( buffer ), f );
+			// WolfOSP: a '"' or a line's end in the value would end it when
+			// the config is read, and what follows would run as commands: a
+			// server's player name with a '"' in it, which a menu put in an
+			// archived cvar
+			len = Com_sprintf( buffer, sizeof( buffer ), "seta %s \"", var->name );
+			for ( ; *value; value++ ) {
+				if ( *value != '"' && *value != '\n' && *value != '\r' ) {
+					buffer[len++] = *value;
+				}
+			}
+			buffer[len++] = '"';
+			buffer[len++] = '\n';
+			FS_Write( buffer, len, f );
 		}
 	}
 }
