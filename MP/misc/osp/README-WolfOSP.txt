@@ -442,7 +442,7 @@ OSP's stats, per weapon too; and the round's events (kills, revives,
 dynamite, objectives, players leaving). In stopwatch, the second round's
 file holds both rounds, as on rtcwPro servers; a second round is sent
 only when the server saw its first round (so don't turn sv_ospStats or
-g_log off during a stopwatch match).
+g_log off, or load OSP's pub settings, during a stopwatch match).
 
 OSP doesn't record some things rtcwPro servers send, so they are left out:
 where players stood and looked when killed, class changes, flags and
@@ -453,7 +453,8 @@ documents, poison kills.
   - An API key for rtcwPro's stats site. Ask rtcwPro's maintainers: the
     rounds go into their database, so it's their call. Tell them the exact
     server name you'll use (sv_ospStatsServerName) and ask them to add the
-    server: the site keeps servers by name.
+    server: the site keeps servers by name. Without a key the rounds are
+    saved and wait in the server's data folder (5.6).
   - Linux: the 32-bit libcurl (2.). Without it the server says so, and keeps
     its rounds until it can send them. Windows: nothing (it is built in).
   - g_log set (OSP's sample configs set it), and sv_pure 1, so players run
@@ -461,10 +462,24 @@ documents, poison kills.
 
 5.3 Settings
 
-In osp/wolfosp-server.cfg (they are there, commented out), before the
-first map loads:
+OSP turns sv_ospStats on and off itself. Its sample comp config sets it to
+1, and its pub config, which osp/wolfosp-server.cfg runs, to 0. In
+stopwatch, so do its comp and pub settings, when server_autoconfig (1 comp,
+2 pub), a vote or a referee loads them. So:
 
-    sv_ospStats              1 to save and send rounds (default 0)
+  - a match server: in wolfosp-server.cfg's last line, run
+    stopwatch-comp-server.cfg;
+  - a public server that should save rounds: run a config of your own with
+    server_autoconfig 0 and set sv_ospStats 1 in it (comp or pub settings
+    loaded by a vote or a referee still change it).
+
+Comp settings loaded during a match save rounds from the next match on; pub
+settings loaded during a round throw its stats away.
+
+The other settings are in osp/wolfosp-server.cfg, commented out. Set them
+there, before the first map loads:
+
+    sv_ospStats              1 to save and send rounds (default 0; above)
     sv_ospStatsServerName    the server's name on the site; keep it the same
                              ("" uses sv_hostname)
     sv_ospStatsServerIp      ip:port players connect to (optional)
