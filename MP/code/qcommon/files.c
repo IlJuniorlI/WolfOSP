@@ -2111,12 +2111,12 @@ static int FS_CL_WriteIfChanged( const char *fullpath, const byte *data, int len
 	}
 	f = Sys_FOpen( fullpath, "wb" );
 	if ( !f ) {
-		Com_Printf( "Failed to open %s\n", fullpath );
+		Com_Printf( S_COLOR_YELLOW "Failed to open %s\n", fullpath );
 		return -1;
 	}
 	n = fwrite( data, 1, length, f );
 	if ( fclose( f ) != 0 || n != (size_t)length ) {
-		Com_Printf( "Failed to write %s\n", fullpath );
+		Com_Printf( S_COLOR_YELLOW "Failed to write %s\n", fullpath );
 		remove( fullpath );
 		return -1;
 	}

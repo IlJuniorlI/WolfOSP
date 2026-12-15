@@ -942,7 +942,7 @@ void CL_DemoCompleted( void )
 				}
 				else
 				{
-					Com_Printf( "Couldn't open %s for writing\n",
+					Com_Printf( S_COLOR_YELLOW "Couldn't open %s for writing\n",
 							cl_timedemoLog->string );
 				}
 			}
@@ -996,7 +996,7 @@ void CL_ReadDemoMessage( void ) {
 	}
 	r = FS_Read( buf.data, buf.cursize, clc.demofile );
 	if ( r != buf.cursize ) {
-		Com_Printf( "Demo file was truncated.\n" );
+		Com_Printf( S_COLOR_YELLOW "Demo file was truncated.\n" );
 		CL_DemoCompleted();
 		return;
 	}

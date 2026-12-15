@@ -2799,7 +2799,7 @@ static void Com_WriteCDKey( const char *filename, const char *ikey ) {
 
 	f = FS_SV_FOpenFileWrite( fbuffer );
 	if ( !f ) {
-		Com_Printf ("Couldn't write CD key to %s.\n", fbuffer );
+		Com_Printf( S_COLOR_YELLOW "Couldn't write CD key to %s.\n", fbuffer );
 		goto out;
 	}
 
