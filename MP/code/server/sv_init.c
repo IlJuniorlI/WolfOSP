@@ -519,8 +519,11 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 
 	for (i=0 ; i<sv_maxclients->integer ; i++) {
 		// save when the server started for each client already connected
+		// WolfOSP: added to the time of the maps it hasn't answered for yet
+		// (it is 0 once it has): after two map changes at once the time sent
+		// to it went backwards, and it dropped itself
 		if (svs.clients[i].state >= CS_CONNECTED) {
-			svs.clients[i].oldServerTime = sv.time;
+			svs.clients[i].oldServerTime += sv.time;
 		}
 	}
 
