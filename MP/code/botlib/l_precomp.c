@@ -478,6 +478,10 @@ int PC_StringizeTokens( token_t *tokens, token_t *token ) {
 // Changes Globals:		-
 //============================================================================
 int PC_MergeTokens( token_t *t1, token_t *t2 ) {
+	//WolfOSP: not past the token's end
+	if ( strlen( t1->string ) + strlen( t2->string ) >= MAX_TOKEN ) {
+		return qfalse;
+	} //end if
 	//merging of a name with a name or number
 	if ( t1->type == TT_NAME && ( t2->type == TT_NAME || t2->type == TT_NUMBER ) ) {
 		strcat( t1->string, t2->string );
@@ -3172,7 +3176,12 @@ int PC_ReadTokenHandle( int handle, pc_token_t *pc_token ) {
 	}
 
 	ret = PC_ReadToken( sourceFiles[handle], &token );
-	strcpy( pc_token->string, token.string );
+	//WolfOSP: one that failed (a name too long) isn't whole, nor its string ended
+	if ( !ret ) {
+		Com_Memset( pc_token, 0, sizeof( *pc_token ) );
+		return 0;
+	} //end if
+	Q_strncpyz( pc_token->string, token.string, sizeof( pc_token->string ) );
 	pc_token->type = token.type;
 	pc_token->subtype = token.subtype;
 	pc_token->intvalue = token.intvalue;
