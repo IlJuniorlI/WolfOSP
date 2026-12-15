@@ -3538,7 +3538,6 @@ static void CL_Cache_StartGather_f( void ) {
 }
 
 static void CL_Cache_UsedFile_f( void ) {
-	char groupStr[MAX_QPATH];
 	char itemStr[MAX_QPATH];
 	int i,group;
 	cacheItem_t *item;
@@ -3548,18 +3547,12 @@ static void CL_Cache_UsedFile_f( void ) {
 		return;
 	}
 
-	strcpy( groupStr, Cmd_Argv( 1 ) );
-
-	strcpy( itemStr, Cmd_Argv( 2 ) );
-	for ( i = 3; i < Cmd_Argc(); i++ ) {
-		strcat( itemStr, " " );
-		strcat( itemStr, Cmd_Argv( i ) );
-	}
+	Q_strncpyz( itemStr, Cmd_ArgsFrom( 2 ), sizeof( itemStr ) );
 	Q_strlwr( itemStr );
 
 	// find the cache group
 	for ( i = 0; i < CACHE_NUMGROUPS; i++ ) {
-		if ( !Q_strncmp( groupStr, cacheGroups[i].name, MAX_QPATH ) ) {
+		if ( !strcmp( Cmd_Argv( 1 ), cacheGroups[i].name ) ) {
 			break;
 		}
 	}
@@ -4038,13 +4031,13 @@ void CL_SaveNewTranslations_f( void ) {
 		return;
 	}
 
-	strcpy( fileName, va( "translations/%s.cfg", Cmd_Argv( 1 ) ) );
+	Com_sprintf( fileName, sizeof( fileName ), "translations/%s.cfg", Cmd_Argv( 1 ) );
 
 	CL_SaveTransTable( fileName, qtrue );
 }
 
 void CL_LoadTranslations_f( void ) {
-	CL_ReloadTranslation();
+	CL_InitTranslation();
 }
 // -NERVE - SMF
 
@@ -5538,42 +5531,16 @@ qboolean CL_GetLimboString( int index, char *buf ) {
 // NERVE - SMF - Localization code
 #define FILE_HASH_SIZE      1024
 #define MAX_VA_STRING       32000
-#define MAX_TRANS_STRING    4096
 
 typedef struct trans_s {
-	char original[MAX_TRANS_STRING];
-	char translated[MAX_LANGUAGES][MAX_TRANS_STRING];
-	struct      trans_s *next;
-	float x_offset;
-	float y_offset;
+	struct trans_s *next;
+	char *original;
+	char *translated[MAX_LANGUAGES];
 	qboolean fromFile;
+	// the strings follow
 } trans_t;
 
 static trans_t* transTable[FILE_HASH_SIZE];
-
-/*
-=======================
-AllocTrans
-=======================
-*/
-static trans_t* AllocTrans( char *original, char *translated[MAX_LANGUAGES] ) {
-	trans_t *t;
-	int i;
-
-	t = malloc( sizeof( trans_t ) );
-	memset( t, 0, sizeof( trans_t ) );
-
-	if ( original ) {
-		Q_strncpyz( t->original, original, MAX_TRANS_STRING );
-	}
-
-	if ( translated ) {
-		for ( i = 0; i < MAX_LANGUAGES; i++ )
-			Q_strncpyz( t->translated[i], translated[i], MAX_TRANS_STRING );
-	}
-
-	return t;
-}
 
 /*
 =======================
@@ -5599,41 +5566,61 @@ static long generateHashValue( const char *fname ) {
 /*
 =======================
 LookupTrans
+
+The link to the entry of ORIGINAL, or to the end of its chain (NULL)
 =======================
 */
-static trans_t* LookupTrans( char *original, char *translated[MAX_LANGUAGES], qboolean isLoading ) {
-	trans_t *t, *newt, *prev = NULL;
-	long hash;
+static trans_t **LookupTrans( const char *original ) {
+	trans_t **link;
 
-	hash = generateHashValue( original );
-
-	for ( t = transTable[hash]; t; prev = t, t = t->next ) {
-		if ( !Q_stricmp( original, t->original ) ) {
-			if ( isLoading ) {
-				Com_DPrintf( S_COLOR_YELLOW "WARNING: Duplicate string found: \"%s\"\n", original );
-			}
-			return t;
+	for ( link = &transTable[generateHashValue( original )]; *link; link = &( *link )->next ) {
+		if ( !Q_stricmp( original, ( *link )->original ) ) {
+			break;
 		}
 	}
+	return link;
+}
 
-	newt = AllocTrans( original, translated );
+/*
+=======================
+SetTrans
 
-	if ( prev ) {
-		prev->next = newt;
-	} else {
-		transTable[hash] = newt;
+Puts an entry of ORIGINAL and its translations (NULL: none) at LINK, see
+LookupTrans, in the place of the one there.
+WolfOSP: in as much memory as the strings need. Each entry took 20 KB, so
+the game's own took 23 MB, and a file of a downloaded pk3 could take all
+there is.
+=======================
+*/
+static void SetTrans( trans_t **link, const char *original, char translated[MAX_LANGUAGES][MAX_TOKEN_CHARS] ) {
+	trans_t *t;
+	size_t size;
+	char *s;
+	int i;
+
+	size = sizeof( *t ) + strlen( original ) + 1;
+	for ( i = 0; i < MAX_LANGUAGES; i++ ) {
+		size += ( translated ? strlen( translated[i] ) : 0 ) + 1;
 	}
 
-	if ( cl_debugTranslation->integer >= 1 && !isLoading ) {
-		Com_Printf( "Missing translation: \'%s\'\n", original );
+	t = calloc( 1, size );
+	if ( !t ) {
+		return;
 	}
 
-	// see if we want to save out the translation table everytime a string is added
-//	if ( cl_debugTranslation->integer == 2 && !isLoading ) {
-//		CL_SaveTransTable();
-//	}
+	s = (char *)( t + 1 );
+	t->original = strcpy( s, original );
+	for ( i = 0; i < MAX_LANGUAGES; i++ ) {
+		s += strlen( s ) + 1;
+		t->translated[i] = translated ? strcpy( s, translated[i] ) : s;
+	}
+	t->fromFile = translated != NULL;
 
-	return newt;
+	if ( *link ) {
+		t->next = ( *link )->next;
+		free( *link );
+	}
+	*link = t;
 }
 
 /*
@@ -5655,6 +5642,10 @@ void CL_SaveTransTable( const char *fileName, qboolean newOnly ) {
 	}
 
 	FS_FOpenFileByMode( fileName, &f, FS_WRITE );
+	if ( !f ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: Can't write %s\n", fileName );
+		return;
+	}
 
 	bucketnum = 0;
 	maxbucketlen = 0;
@@ -5678,13 +5669,13 @@ void CL_SaveTransTable( const char *fileName, qboolean newOnly ) {
 		for ( i = 0; i < FILE_HASH_SIZE; i++ ) {
 			t = transTable[i];
 
-			if ( !t || ( newOnly && t->fromFile ) ) {
-				continue;
-			}
-
 			bucketlen = 0;
 
 			for ( ; t; t = t->next ) {
+				if ( newOnly && t->fromFile ) {
+					continue;
+				}
+
 				bucketlen++;
 
 				if ( strlen( t->translated[0] ) ) {
@@ -5746,54 +5737,35 @@ void CL_SaveTransTable( const char *fileName, qboolean newOnly ) {
 CL_CheckTranslationString
 
 NERVE - SMF - compare formatting characters
+WolfOSP: in the strings themselves: gathered in 128 bytes each, 43 or more
+(in a file of a downloaded pk3) ended every start of the game. And the whole
+of each ("%-5s", not "%-"), up to its letter.
 =======================
 */
-qboolean CL_CheckTranslationString( char *original, char *translated ) {
-	char format_org[128], format_trans[128];
-	int len, i;
+static qboolean CL_CheckTranslationString( const char *original, const char *translated ) {
+	size_t len;
 
-	memset( format_org, 0, 128 );
-	memset( format_trans, 0, 128 );
-
-	// generate formatting string for original
-	len = strlen( original );
-
-	for ( i = 0; i < len; i++ ) {
-		if ( original[i] != '%' ) {
-			continue;
-		}
-
-		strcat( format_org, va( "%c%c ", '%', original[i + 1] ) );
-	}
-
-	// generate formatting string for translated
-	len = strlen( translated );
-	if ( !len ) {
+	if ( !translated[0] ) {
 		return qtrue;
 	}
 
-	for ( i = 0; i < len; i++ ) {
-		if ( translated[i] != '%' ) {
-			continue;
+	while ( 1 ) {
+		original = strchr( original, '%' );
+		translated = strchr( translated, '%' );
+		if ( !original || !translated ) {
+			return !original && !translated;
 		}
 
-		strcat( format_trans, va( "%c%c ", '%', translated[i + 1] ) );
-	}
-
-	// compare
-	len = strlen( format_org );
-
-	if ( len != strlen( format_trans ) ) {
-		return qfalse;
-	}
-
-	for ( i = 0; i < len; i++ ) {
-		if ( format_org[i] != format_trans[i] ) {
+		len = 1 + strspn( original + 1, "0123456789.-+#*'$hlLqjzt" );
+		if ( original[len] ) {
+			len++;
+		}
+		if ( strncmp( original, translated, len ) ) {
 			return qfalse;
 		}
+		original += len;
+		translated += len;
 	}
-
-	return qtrue;
 }
 
 /*
@@ -5802,15 +5774,15 @@ CL_LoadTransTable
 =======================
 */
 void CL_LoadTransTable( const char *fileName ) {
-	char translated[MAX_LANGUAGES][MAX_VA_STRING];
-	char original[MAX_VA_STRING];
+	char translated[MAX_LANGUAGES][MAX_TOKEN_CHARS];	// (each a COM_Parse token)
+	char original[MAX_TOKEN_CHARS];
 	qboolean aborted;
 	char *text;
 	fileHandle_t f;
 	char *text_p;
 	char *token;
-	int len, i;
-	trans_t *t;
+	int len;
+	trans_t **link;
 	int count;
 
 	count = 0;
@@ -5818,12 +5790,13 @@ void CL_LoadTransTable( const char *fileName ) {
 	cl.corruptedTranslationFile = qfalse;
 
 	len = FS_FOpenFileByMode( fileName, &f, FS_READ );
-	if ( len <= 0 ) {
+	if ( !f ) {
 		return;
 	}
 
-	text = malloc( len + 1 );
+	text = len > 0 ? malloc( len + 1 ) : NULL;
 	if ( !text ) {
+		FS_FCloseFile( f );
 		return;
 	}
 
@@ -5840,7 +5813,7 @@ void CL_LoadTransTable( const char *fileName ) {
 			// parse version number
 			if ( !Q_stricmp( "#version", token ) ) {
 				token = COM_Parse( &text_p );
-				strcpy( cl.translationVersion, token );
+				Q_strncpyz( cl.translationVersion, token, sizeof( cl.translationVersion ) );
 				continue;
 			}
 
@@ -5922,29 +5895,19 @@ void CL_LoadTransTable( const char *fileName ) {
 		}
 
 		// do lookup
-		t = LookupTrans( original, NULL, qtrue );
-
-		if ( t ) {
-			t->fromFile = qtrue;
-
-			for ( i = 0; i < MAX_LANGUAGES; i++ )
-				Q_strncpyz( t->translated[i], translated[i], MAX_TRANS_STRING );
+		link = LookupTrans( original );
+		if ( *link ) {
+			Com_DPrintf( S_COLOR_YELLOW "WARNING: Duplicate string found: \"%s\"\n", original );
 		}
+		SetTrans( link, original, translated );
 
 		token = COM_Parse( &text_p );
 
-		// set offset if we have one
+		// skip the offset if we have one
 		if ( !Q_stricmp( "offset", token ) ) {
-			if ( t )
-			{
-				token = COM_Parse( &text_p );
-				t->x_offset = atof( token );
-	
-				token = COM_Parse( &text_p );
-				t->y_offset = atof( token );
-	
-				token = COM_Parse( &text_p );
-			}
+			COM_Parse( &text_p );
+			COM_Parse( &text_p );
+			token = COM_Parse( &text_p );
 		}
 
 		if ( Q_stricmp( "}", token ) ) {
@@ -5976,42 +5939,25 @@ void CL_LoadTransTable( const char *fileName ) {
 
 /*
 =======================
-CL_ReloadTranslation
-=======================
-*/
-void CL_ReloadTranslation( void ) {
-	char    **fileList;
-	int numFiles, i;
-	char fileName[MAX_QPATH];
-
-	for ( i = 0; i < FILE_HASH_SIZE; i++ ) {
-		if ( transTable[i] ) {
-			free( transTable[i] );
-		}
-	}
-
-	memset( transTable, 0, sizeof( trans_t* ) * FILE_HASH_SIZE );
-	CL_LoadTransTable( "scripts/translation.cfg" );
-
-	fileList = FS_ListFiles( "translations", ".cfg", &numFiles );
-
-	for ( i = 0; i < numFiles; i++ ) {
-		Com_sprintf( fileName, sizeof (fileName), "translations/%s", fileList[i] );
-		CL_LoadTransTable( fileName );
-	}
-}
-
-/*
-=======================
 CL_InitTranslation
+
+(Re)loads the translations: at the start, with the files of another game
+folder (Com_GameRestart) and for the LoadTranslations command
 =======================
 */
 void CL_InitTranslation( void ) {
 	char    **fileList;
 	int numFiles, i;
 	char fileName[MAX_QPATH];
+	trans_t *t;
 
-	memset( transTable, 0, sizeof( trans_t* ) * FILE_HASH_SIZE );
+	for ( i = 0; i < FILE_HASH_SIZE; i++ ) {
+		while ( ( t = transTable[i] ) ) {
+			transTable[i] = t->next;
+			free( t );
+		}
+	}
+
 	CL_LoadTransTable( "scripts/translation.cfg" );
 
 	fileList = FS_ListFiles( "translations", ".cfg", &numFiles );
@@ -6020,6 +5966,8 @@ void CL_InitTranslation( void ) {
 		Com_sprintf( fileName, sizeof (fileName), "translations/%s", fileList[i] );
 		CL_LoadTransTable( fileName );
 	}
+
+	FS_FreeFileList( fileList );
 }
 
 /*
@@ -6029,7 +5977,7 @@ CL_TranslateString
 */
 void CL_TranslateString( const char *string, char *dest_buffer ) {
 	int i, count, currentLanguage;
-	trans_t *t;
+	trans_t *t, **link;
 	qboolean newline = qfalse;
 	char *buf;
 
@@ -6058,7 +6006,15 @@ void CL_TranslateString( const char *string, char *dest_buffer ) {
 	}
 	buf[count] = '\0';
 
-	t = LookupTrans( buf, NULL, qfalse );
+	link = LookupTrans( buf );
+	t = *link;
+
+	// WolfOSP: a string without an entry gets one only for a translator (see
+	// SaveNewTranslations): every message with a player's name in it did
+	if ( !t && cl_debugTranslation->integer >= 1 ) {
+		Com_Printf( "Missing translation: \'%s\'\n", buf );
+		SetTrans( link, buf, NULL );
+	}
 
 	if ( t && strlen( t->translated[currentLanguage] ) ) {
 		int offset = 0;
