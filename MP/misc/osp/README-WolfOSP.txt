@@ -415,9 +415,13 @@ user the game files belong to, never as root):
     WorkingDirectory=/home/wolf/rtcw
     ExecStart=/home/wolf/rtcw/wolfosp-server.sh
     Restart=on-failure
+    SuccessExitStatus=1
 
     [Install]
     WantedBy=multi-user.target
+
+(The server ends with 1 when it is told to, by systemctl stop or kill, and
+with 2 or 3 after a crash or an error, when systemd starts it again.)
 
 
 5. Round stats for rtcwPro's stats site
