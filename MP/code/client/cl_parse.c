@@ -468,6 +468,9 @@ int cl_connectedToCheatServer;
 
 static void CL_SetSystemInfoCvars( const char *systemInfo, qboolean gamestate );
 
+// WolfOSP: the most cvars a server's systeminfo creates (CL_SetSystemInfoCvars)
+#define CL_MAX_SERVER_CVARS 256
+
 /*
 ==================
 CL_SystemInfoChanged
@@ -537,6 +540,8 @@ static void CL_SetSystemInfoCvars( const char *systemInfo, qboolean gamestate ) 
 	char	key[BIG_INFO_KEY];
 	char	value[BIG_INFO_VALUE];
 	qboolean	gameSet;
+	int	created = Cvar_CountServerCreated();
+	qboolean	capped = qfalse;
 
 	gameSet = qfalse;
 	// scan through all the variables in the systeminfo and locally set cvars to match
@@ -573,11 +578,30 @@ static void CL_SetSystemInfoCvars( const char *systemInfo, qboolean gamestate ) 
 		}
 
 		if((cvar_flags = Cvar_Flags(key)) == CVAR_NONEXISTENT)
+		{
+			// WolfOSP: at most CL_MAX_SERVER_CVARS for keys no code has
+			// registered: they stay until the program closes, and a server
+			// sending some thousand filled the cvar table, a fatal error
+			if ( created >= CL_MAX_SERVER_CVARS ) {
+				if ( !capped ) {
+					Com_Printf( S_COLOR_YELLOW "WARNING: the server sends more than %d settings this game doesn't know: the rest are ignored\n", CL_MAX_SERVER_CVARS );
+					capped = qtrue;
+				}
+				continue;
+			}
+			created++;
 			Cvar_Get(key, value, CVAR_SERVER_CREATED | CVAR_ROM);
+		}
 		else
 		{
 			// If this cvar may not be modified by a server discard the value.
-			if(!(cvar_flags & (CVAR_SYSTEMINFO | CVAR_SERVER_CREATED | CVAR_USER_CREATED)))
+			// WolfOSP: nor a cvar the player created (CVAR_USER_CREATED: in
+			// their config or set by them, not registered yet: the cgame's
+			// settings before it first loads, the other renderer's,
+			// OpenAL's). It kept the server's value at its registration, or
+			// lost the player's, and went into the config at once: a server
+			// could plant a value in a player's setting for good
+			if(!(cvar_flags & (CVAR_SYSTEMINFO | CVAR_SERVER_CREATED)))
 			{
 #ifndef STANDALONE
 				if(Q_stricmp(key, "g_synchronousClients") && Q_stricmp(key, "pmove_fixed") &&
@@ -590,14 +614,6 @@ static void CL_SetSystemInfoCvars( const char *systemInfo, qboolean gamestate ) 
 			}
 
 			Cvar_SetSafe(key, value);
-
-			// WolfOSP: a cvar the player created (their config's, not
-			// registered yet: the cgame's settings before it first loads,
-			// the other renderer's) is the code's again at its registration,
-			// as one the server created: the server's value stayed, and was
-			// written to the config
-			if(cvar_flags & CVAR_USER_CREATED)
-				Cvar_MarkServerCreated(key);
 		}
 	}
 	// if game folder should not be set and it is set at the client side
