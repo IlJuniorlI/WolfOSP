@@ -2942,6 +2942,12 @@ long FS_ReadFileDir(const char *qpath, void *searchPath, qboolean unpure, void *
 	*buffer = buf;
 
 	r = FS_Read (buf, len, h);
+	if ( r < len ) {
+		// WolfOSP: one in a pk3 that can't be unpacked is empty, not what
+		// another file left in that memory
+		r = MAX( r, 0 );
+		Com_Memset( buf + r, 0, len - r );
+	}
 
 	// guarantee that it will have a trailing 0 for string operations
 	buf[len] = 0;
