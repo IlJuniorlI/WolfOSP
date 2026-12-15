@@ -1308,16 +1308,11 @@ void CL_ShutdownAll(qboolean shutdownRef)
 
 /*
 =================
-CL_ClearMemory
-
-Called by Com_GameRestart
+CL_ClearHunk
 =================
 */
-void CL_ClearMemory(qboolean shutdownRef)
+static void CL_ClearHunk( void )
 {
-	// shutdown all the client stuff
-	CL_ShutdownAll(shutdownRef);
-
 	// if not running a server clear the whole hunk
 	if ( !com_sv_running || !com_sv_running->integer ) {
 		// clear the whole hunk
@@ -1328,6 +1323,20 @@ void CL_ClearMemory(qboolean shutdownRef)
 		// clear all the client data on the hunk
 		Hunk_ClearToMark();
 	}
+}
+
+/*
+=================
+CL_ClearMemory
+
+Called by Com_GameRestart
+=================
+*/
+void CL_ClearMemory(qboolean shutdownRef)
+{
+	// shutdown all the client stuff
+	CL_ShutdownAll(shutdownRef);
+	CL_ClearHunk();
 }
 
 /*
@@ -2110,17 +2119,9 @@ void CL_Vid_Restart_f( void ) {
 		// line or config that had this command), which are on the hunk
 		CL_ShutdownRef();
 
-		// if not running a server clear the whole hunk
-		if(com_sv_running->integer)
-		{
-			// clear all the client data on the hunk
-			Hunk_ClearToMark();
-		}
-		else
-		{
-			// clear the whole hunk
-			Hunk_Clear();
-		}
+		// WolfOSP: the collision map of a server that has ended since too (a
+		// demo of the same map, played while it ran, uses that one)
+		CL_ClearHunk();
 
 		// client is no longer pure untill new checksums are sent
 		CL_ResetPureClientAtServer();
