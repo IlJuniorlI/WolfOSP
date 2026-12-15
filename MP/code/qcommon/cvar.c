@@ -706,10 +706,12 @@ cvar_t *Cvar_Set2( const char *var_name, const char *value, qboolean force ) {
 	value = Cvar_Validate(var, value, qtrue);
 
 	// WolfOSP: a set that isn't a server's: from now on the value is the
-	// player's own (Cvar_SetFromServer), unless the set is refused below
+	// player's own (Cvar_SetFromServer), unless the set is refused below, and
+	// into the config, also when it is the server's value (below, "return var")
 	if ( var->ownString && ( force || !( var->flags & CVAR_CHEAT ) || cvar_cheats->integer ) ) {
 		Z_Free( var->ownString );
 		var->ownString = NULL;
+		cvar_modifiedFlags |= var->flags & CVAR_ARCHIVE;
 	}
 
 	if((var->flags & CVAR_LATCH) && var->latchedString)
