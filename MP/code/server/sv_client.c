@@ -1512,7 +1512,7 @@ static void SV_RemoveKeyAnyCase( char *s, const char *key ) {
 				break;
 			}
 		}
-	} while ( (int)strlen( s ) < len );	// until one was taken out
+	} while ( (int)strlen( s ) < len );	// until a pass takes none out
 }
 
 /*
@@ -1542,6 +1542,10 @@ void SV_UserinfoChanged( client_t *cl ) {
 		ip = (char*)NET_AdrToString( cl->netchan.remoteAddress );
 	Q_strncpyz( ipbuf, ip, sizeof( ipbuf ) );
 	ip = ipbuf;
+	// WolfOSP: every "ip" a client sent, whatever its case, out: the room
+	// for the server's was counted from one in any case, and the set below
+	// takes out only "ip", so the address could be refused
+	SV_RemoveKeyAnyCase( cl->userinfo, "ip" );
 
 	// name for C code
 	name = Info_ValueForKey( cl->userinfo, "name" );
@@ -1607,9 +1611,7 @@ void SV_UserinfoChanged( client_t *cl ) {
 		// the player itself), never the name as sent
 		SV_RemoveKeyAnyCase( cl->userinfo, "name" );
 		sep = cl->userinfo[0] && cl->userinfo[0] != '\\';
-		val = Info_ValueForKey( cl->userinfo, "ip" );
-		len = val[0] ? (int)strlen( ip ) - (int)strlen( val ) : (int)strlen( ip ) + 4;
-		len = MAX_INFO_STRING - 1 - (int)strlen( cl->userinfo ) - MAX( len, 0 ) - sep -
+		len = MAX_INFO_STRING - 1 - (int)strlen( cl->userinfo ) - ( (int)strlen( ip ) + 4 ) - sep -
 			(int)strlen( "\\name\\ " );		// what the name and its ending can take
 		if ( len < MIN( (int)strlen( base ), (int)sizeof( cl->name ) - 2 - (int)strlen( suffix ) ) + (int)strlen( suffix ) ) {
 			Com_sprintf( suffix, sizeof( suffix ), "%d", (int)( cl - svs.clients ) );
@@ -1683,13 +1685,10 @@ void SV_UserinfoChanged( client_t *cl ) {
 	// TTimo
 	// maintain the IP information
 	// the banning code relies on this being consistently present
-	// WolfOSP: and a '\\' before a userinfo not starting with one
-	val = Info_ValueForKey( cl->userinfo, "ip" );
+	// WolfOSP: no "ip" is left (taken out above); and a '\\' before a
+	// userinfo not starting with one
 	sep = cl->userinfo[0] && cl->userinfo[0] != '\\';
-	if( val[0] )
-		len = strlen( ip ) - strlen( val ) + sep + strlen( cl->userinfo );
-	else
-		len = strlen( ip ) + 4 + sep + strlen( cl->userinfo );
+	len = strlen( ip ) + 4 + sep + strlen( cl->userinfo );
 
 	if( len >= MAX_INFO_STRING )
 		SV_DropClient( cl, "userinfo string length exceeded" );
