@@ -403,7 +403,7 @@ they mean:
     - State how shiny this material is.  Note that this is modulated by the 
       alpha channel of the specular map, so if it were set to 16, and the alpha
       channel of the specular map was set to 0.5, then the shininess would be
-      set to 8.  Default 256.
+      set to 8.  The default comes from r_baseGloss: its 0.1 is about 2.6.
 
   `normalScale <x> <y>`
     - State the X and Y scales of the normal map.  This is useful for increasing
