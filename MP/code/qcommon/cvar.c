@@ -1017,8 +1017,8 @@ qboolean Cvar_Command( void ) {
 	// WolfOSP: nor a cvar only a server's systeminfo created: the line goes
 	// on to the modules and the server, as for a name no cvar has. A server
 	// sending "say" or "weaponbank" hid that command ("say is read only.",
-	// or the value printed for a bind's "weapnext"); set and seta still make
-	// such a cvar the player's (Cvar_Set_f)
+	// or the value printed for a bind's "weapnext"); the set commands still
+	// make such a cvar the player's (Cvar_Set_f)
 	if ( v->flags & CVAR_SERVER_CREATED ) {
 		return qfalse;
 	}
