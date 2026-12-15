@@ -3952,8 +3952,7 @@ void FS_Which_f( void ) {
 
 
 // JPW NERVE KLUDGE: "mp_pak*" gets sorted after "pak*", as if it were "zz_pak*"
-// WolfOSP: here only: the names themselves were changed and changed back
-// after the sort, and a "zz_" of their own became "mp_" with them
+// (WolfOSP: the names themselves stay as they are)
 static int QDECL paksort( const void *a, const void *b ) {
 	const char *name[2] = { *(char **)a, *(char **)b };
 	char as[2][MAX_OSPATH];
@@ -3967,6 +3966,19 @@ static int QDECL paksort( const void *a, const void *b ) {
 	}
 	i = FS_PathCmp( as[0], as[1] );
 	return i ? i : FS_PathCmp( name[0], name[1] );
+}
+
+/*
+================
+FS_SkippedPak
+
+Whether a pk3 called FILE is never loaded: the singleplayer game's (JPW NERVE)
+and, WolfOSP, the zz_* that RtCW's sorting never found either. Were one loaded,
+players on older versions would download it again and again.
+================
+*/
+static qboolean FS_SkippedPak( const char *file ) {
+	return !Q_strncmp( file, "sp_", 3 ) || !Q_strncmp( file, "zz_", 3 );
 }
 
 /*
@@ -4041,15 +4053,11 @@ void FS_AddGameDirectory( const char *path, const char *dir, qboolean allowUnzip
 	qsort( sorted, numfiles, sizeof(char*), paksort );
 
 	for ( i = 0 ; i < numfiles ; i++ ) {
-		// WolfOSP: RtCW never found one named so, and nothing said it. Not
-		// loaded here either: an older client of a server with one would
-		// download it again and again
 		if ( !Q_strncmp( sorted[i], "zz_", 3 ) ) {
 			Com_Printf( S_COLOR_YELLOW "%s isn't loaded: RtCW never loads a pk3 named zz_, give it another name\n",
 				FS_BuildOSPath( path, dir, sorted[i] ) );
-			continue;
 		}
-		if ( Q_strncmp( sorted[i],"sp_",3 ) ) { // JPW NERVE -- exclude sp_*
+		if ( !FS_SkippedPak( sorted[i] ) ) {
 			pakfile = FS_BuildOSPath( path, dir, sorted[i] );
 			if ( ( pak = FS_LoadZipFile( pakfile, sorted[i] ) ) == 0 ) {
 				continue;
@@ -4120,20 +4128,34 @@ qboolean FS_idPak(char *pak, char *base, int numPaks) {
 	return qfalse;
 }
 
-// WolfOSP: whether Windows takes a file's or folder's name, up to a '/', for
-// a device ("con", also "com1.pk3.tmp")
-static qboolean FS_IsDeviceName( const char *file ) {
-	static const char *const names[] = { "con", "prn", "aux", "nul", "conin$", "conout$" };
-	int len = strcspn( file, "./" ), i;
+/*
+================
+FS_BadWindowsName
 
-	while ( len > 0 && file[len - 1] == ' ' ) {
+WolfOSP: whether Windows has no file or folder called NAME (up to a '/'): for a
+character no name may have, or as it is one of its devices ("con", also
+"com1.pk3.tmp")
+================
+*/
+static qboolean FS_BadWindowsName( const char *name ) {
+	static const char *const devices[] = { "con", "prn", "aux", "nul", "conin$", "conout$" };
+	const char *c;
+	int len = strcspn( name, "./" ), i;
+
+	for ( c = name ; *c && *c != '/' ; c++ ) {
+		if ( (unsigned char)*c < ' ' || strchr( ":*?<>|\"", *c ) ) {
+			return qtrue;
+		}
+	}
+
+	while ( len > 0 && name[len - 1] == ' ' ) {
 		len--;
 	}
-	if ( len == 4 && file[3] >= '0' && file[3] <= '9' ) {
-		return !Q_stricmpn( file, "com", 3 ) || !Q_stricmpn( file, "lpt", 3 );
+	if ( len == 4 && name[3] >= '0' && name[3] <= '9' ) {
+		return !Q_stricmpn( name, "com", 3 ) || !Q_stricmpn( name, "lpt", 3 );
 	}
-	for ( i = 0 ; i < ARRAY_LEN( names ) ; i++ ) {
-		if ( len == strlen( names[i] ) && !Q_stricmpn( file, names[i], len ) ) {
+	for ( i = 0 ; i < ARRAY_LEN( devices ) ; i++ ) {
+		if ( len == strlen( devices[i] ) && !Q_stricmpn( name, devices[i], len ) ) {
 			return qtrue;
 		}
 	}
@@ -4145,31 +4167,23 @@ static qboolean FS_IsDeviceName( const char *file ) {
 FS_InvalidPakName
 
 WolfOSP: a server names the pk3 files a client gets from it, and the client
-saves them under these names. True for any but "folder/file", for one that
-has the @ between the names in the list of downloads, or that is too long:
-cut off, it would lose its .pk3 and become any file the server likes, such
-as a config or a game module. "main/./pak0" and, on Windows, "main./pak0"
-were no names of RtCW's own pk3s to FS_idPak, but were saved as one, and
-the game then didn't start any more. Nor one of Windows' devices, or with a
-character Windows has in no name: a folder that can't be made ends the game.
+saves them under these names. True for any but "folder/file"; for one with the
+@ that stands between the names in the list of downloads; for one too long:
+cut off, it would lose its .pk3 and become any file the server likes; and for
+one no file can have on every system, or that would never be loaded.
 ================
 */
 static qboolean FS_InvalidPakName( const char *name ) {
 	// the most a name gets added (FS_ComparePaks, CL_BeginDownload)
 	int len = strlen( name ) + strlen( ".12345678.pk3.tmp" );
-	const char *file = strchr( name, '/' ), *c;
-
-	for ( c = name ; *c ; c++ ) {
-		if ( (unsigned char)*c < ' ' ) {
-			return qtrue;
-		}
-	}
+	const char *file = strchr( name, '/' );
 
 	// (Windows leaves out the dots and spaces at the end of a folder's name)
 	if ( !file || file == name || file[-1] == '.' || file[-1] == ' ' || !file[1] || strchr( file + 1, '/' ) ) {
 		return qtrue;
 	}
-	return strpbrk( name, "\\@:*?<>|\"" ) || FS_IsDeviceName( name ) || FS_IsDeviceName( file + 1 ) || len >= MAX_ZPATH
+	return strpbrk( name, "\\@" ) || FS_BadWindowsName( name ) || FS_BadWindowsName( file + 1 )
+		|| FS_SkippedPak( file + 1 ) || len >= MAX_ZPATH
 		|| strlen( fs_homepath->string ) + 1 + len >= MAX_OSPATH;
 }
 
@@ -4182,29 +4196,23 @@ or a sub-directory
 ================
 */
 qboolean FS_InvalidGameDir( const char *gamedir ) {
+	int len = strlen( gamedir );
+
 	if ( !strcmp( gamedir, "." ) || !strcmp( gamedir, ".." )
 		|| strchr( gamedir, '/' ) || strchr( gamedir, '\\' ) ) {
 		return qtrue;
 	}
 	// WolfOSP: a name the game's buffers hold whole (MAX_QPATH: cl_oldGame,
-	// CL_ParseGamestate's oldGame, the bans' game folder in sv_init.c): a
-	// server's of 240 characters or more was followed,
-	// and the folder's config and pid file went, cut short, to the home
-	// folder itself
-	if ( strlen( gamedir ) >= MAX_QPATH ) {
+	// CL_ParseGamestate's oldGame, the bans' game folder in sv_init.c)
+	if ( len >= MAX_QPATH ) {
 		return qtrue;
 	}
 #ifdef _WIN32
-	// WolfOSP: with a ':' the name reaches a folder through a stream name
-	// ("osp::$INDEX_ALLOCATION" is osp under another name), as "osp." does.
-	// The others can't be made: the game ended when a server named one
-	if ( strpbrk( gamedir, ":*?<>|\"" ) || FS_IsDeviceName( gamedir ) ) {
+	// WolfOSP: with a ':', or a dot or space at the end, the name reaches a
+	// folder under another name ("osp::$INDEX_ALLOCATION" and "osp." are osp);
+	// the others can't be made, which would end the game
+	if ( FS_BadWindowsName( gamedir ) || ( len && ( gamedir[len - 1] == '.' || gamedir[len - 1] == ' ' ) ) ) {
 		return qtrue;
-	}
-	for ( ; *gamedir ; gamedir++ ) {
-		if ( (unsigned char)*gamedir < ' ' || ( !gamedir[1] && ( *gamedir == '.' || *gamedir == ' ' ) ) ) {
-			return qtrue;
-		}
 	}
 #endif
 
@@ -4217,11 +4225,9 @@ FS_LocalGameDir
 
 WolfOSP: puts a server's game folder NAME (SIZE: of its buffer) into the
 letters the folder has here: "OSP", as a Windows server may call it, is the
-player's osp. On Linux the game looked for the mod in a folder that isn't
-there. The folder in use comes first. Of others, in the install and the home
-folder, one with pk3s comes before one without, then the installed one before
-the home folder's (a visit to such a server left an OSP/ there), then the very
-name.
+player's osp. The folder in use comes first. Of others, in the install and the
+home folder, one with pk3s comes before one without, then the installed one
+before the home folder's, then the very name.
 ================
 */
 void FS_LocalGameDir( char *name, int size ) {
@@ -4516,9 +4522,6 @@ static void FS_Startup( const char *gameName ) {
 
 	if (!gameName[0]) {
 		Cvar_ForceReset( "com_basegame" );
-		// WolfOSP: and use it; gameName stayed "", so the search paths
-		// came from the base and home folders themselves while the cvar
-		// said main
 		gameName = com_basegame->string;
 	}
 
@@ -5444,16 +5447,6 @@ void FS_InitFilesystem( void ) {
 	Com_StartupVariable("fs_homepath");
 	Com_StartupVariable("fs_game");
 
-	// WolfOSP: an empty com_basegame (a command line's) is main, as
-	// FS_Startup makes it; compared as "", it cleared fs_game when the
-	// command line had none, and the game started in main, not in osp
-	if ( !com_basegame->string[0] ) {
-		Cvar_ForceReset( "com_basegame" );
-	}
-
-	if(!FS_FilenameCompare(Cvar_VariableString("fs_game"), com_basegame->string))
-		Cvar_Set("fs_game", "");
-
 	// try to start up normally
 	FS_Startup(com_basegame->string);
 
@@ -5482,32 +5475,11 @@ void FS_InitFilesystem( void ) {
 
 /*
 ================
-FS_KeepValidGameDir
-
-WolfOSP: a name FS_Startup refuses ends in Com_Error with the file
-system shut down ("Filesystem call made without initialization" on a
-server). Nothing should set one any more (game_restart and Cvar_Set2
-refuse them, a server's is skipped, cl_oldGame holds one that loaded),
-but if fs_game has one anyway, stay in the folder we are in.
-================
-*/
-static void FS_KeepValidGameDir( void ) {
-	if ( FS_InvalidGameDir( fs_gamedirvar->string ) ) {
-		Com_Printf( S_COLOR_YELLOW "WARNING: fs_game %s is not a game folder name, staying in %s\n",
-					fs_gamedirvar->string, lastValidGame[0] ? lastValidGame : com_basegame->string );
-		Cvar_Set( "fs_game", lastValidGame );
-	}
-}
-
-/*
-================
 FS_Restart
 ================
 */
 void FS_Restart( int checksumFeed ) {
 	const char *lastGameDir;
-
-	FS_KeepValidGameDir();
 
 	// free anything we currently have loaded
 	FS_Shutdown( qfalse );
@@ -5579,8 +5551,6 @@ qboolean FS_ConditionalRestart(int checksumFeed, qboolean disconnect)
 {
 	if(fs_gamedirvar->modified)
 	{
-		FS_KeepValidGameDir();
-
 		if(FS_FilenameCompare(lastValidGame, fs_gamedirvar->string) &&
 		   (*lastValidGame || FS_FilenameCompare(fs_gamedirvar->string, com_basegame->string)) &&
 		   (*fs_gamedirvar->string || FS_FilenameCompare(lastValidGame, com_basegame->string)))
