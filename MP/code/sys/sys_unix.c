@@ -728,6 +728,9 @@ Sys_ZenityCommand
 */
 static void Sys_ZenityCommand( dialogType_t type, const char *message, const char *title )
 {
+	char    text[ MAXPRINTMSG + MAX_OSPATH ];		// (the others of execBuffer fit beside it)
+	int     len;
+
 	Sys_ClearExecBuffer( );
 	Sys_AppendToExecBuffer( "zenity" );
 
@@ -750,7 +753,15 @@ static void Sys_ZenityCommand( dialogType_t type, const char *message, const cha
 			break;
 	}
 
-	Sys_AppendToExecBuffer( va( "--text=%s", message ) );
+	// WolfOSP: zenity takes the text for markup: with a "Games & co" in a path
+	// it showed none of it
+	Q_strncpyz( text, "--text=", sizeof( text ) );
+	for( len = strlen( text ); *message && len < sizeof( text ) - 6; len = strlen( text ), message++ )
+	{
+		Com_sprintf( text + len, sizeof( text ) - len, *message == '&' ? "&amp;" :
+			*message == '<' ? "&lt;" : *message == '>' ? "&gt;" : "%c", *message );
+	}
+	Sys_AppendToExecBuffer( text );
 	Sys_AppendToExecBuffer( va( "--title=%s", title ) );
 }
 

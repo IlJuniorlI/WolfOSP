@@ -2373,7 +2373,7 @@ static const char *Cfg_Fix( const ccmd_t *cmd, int compress, int hdsound, char *
 		}
 	} else if ( StrCaseEq( n, "com_hunkMegs" ) ) {
 		if ( i >= 1024 ) {
-			snprintf( why, whySize, "%d MB can't be had in one piece by the 32-bit game, which then stops at its start (common.c: \"Hunk data failed to allocate\"). 256 is WolfOSP's own.", i );
+			snprintf( why, whySize, "The 32-bit game can't have %d MB in one piece on every Windows, and where it can't, it stops at its start (common.c: \"Hunk data failed to allocate\"). 256 is WolfOSP's own.", i );
 			return "256";
 		}
 	} else if ( StrCaseEq( n, "com_soundMegs" ) ) {
