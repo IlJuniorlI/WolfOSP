@@ -642,7 +642,7 @@ void Sys_ErrorDialog( const char *error )
 }
 
 #ifndef __APPLE__
-static char execBuffer[ 1024 ];
+static char execBuffer[ MAXPRINTMSG + MAX_OSPATH + 1024 ];	// WolfOSP: for a whole error message (it was 1024)
 static char *execBufferPointer;
 static char *execArgv[ 16 ];
 static int execArgc;
@@ -1088,7 +1088,6 @@ void Sys_Chmod( char *file, int mode ) {
 
 
 #define MAX_CMD 1024
-static char exit_cmdline[MAX_CMD] = "";
 /*
 ==================
 Sys_DoStartProcess
@@ -1137,17 +1136,12 @@ void Sys_DoStartProcess( char *cmdline ) {
 /*
 ==================
 Sys_StartProcess
-if !doexit, start the process asap
-otherwise, push it for execution at exit
-(i.e. let complete shutdown of the game and freeing of resources happen)
-NOTE: might even want to add a small delay?
+starts the process, and with doexit the game ends
 ==================
 */
 void Sys_StartProcess( char *cmdline, qboolean doexit ) {
 
 	if ( doexit ) {
-		Com_DPrintf( "Sys_StartProcess %s (delaying to final exit)\n", cmdline );
-		Q_strncpyz( exit_cmdline, cmdline, MAX_CMD );
 		Cbuf_ExecuteText( EXEC_APPEND, "quit" );
 	}
 
