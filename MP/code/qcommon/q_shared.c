@@ -1312,59 +1312,31 @@ void Info_NextPair( const char **head, char *key, char *value ) {
 /*
 ===================
 Info_RemoveKey
+
+WolfOSP: every KEY, in any case, as Info_ValueForKey reads it, in one pass (a
+client can send a hundred of them)
 ===================
 */
 void Info_RemoveKey( char *s, const char *key ) {
-	char    *start;
 	char pkey[MAX_INFO_KEY];
 	char value[MAX_INFO_VALUE];
-	char    *o;
+	const char  *pair, *next = s;
+	char    *out = s;
 
 	if ( strlen( s ) >= MAX_INFO_STRING ) {
 		Com_Error( ERR_DROP, "Info_RemoveKey: oversize infostring" );
 	}
 
-	if ( strchr( key, '\\' ) ) {
-		return;
-	}
-
-	while ( 1 )
-	{
-		start = s;
-		if ( *s == '\\' ) {
-			s++;
-		}
-		o = pkey;
-		while ( *s != '\\' )
-		{
-			if ( !*s ) {
-				return;
-			}
-			*o++ = *s++;
-		}
-		*o = 0;
-		s++;
-
-		o = value;
-		while ( *s != '\\' && *s )
-		{
-			if ( !*s ) {
-				return;
-			}
-			*o++ = *s++;
-		}
-		*o = 0;
-
-		if ( !strcmp( key, pkey ) ) {
-			memmove(start, s, strlen(s) + 1); // remove this part
-			return;
-		}
-
-		if ( !*s ) {
-			return;
+	while ( *next ) {
+		pair = next;
+		Info_NextPair( &next, pkey, value );
+		if ( Q_stricmp( key, pkey ) ) {
+			// kept: moved up over those taken out
+			memmove( out, pair, next - pair );
+			out += next - pair;
 		}
 	}
-
+	*out = '\0';
 }
 
 /*

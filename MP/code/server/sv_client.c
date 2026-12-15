@@ -324,8 +324,6 @@ static qboolean SV_IsBanned(netadr_t *from, qboolean isexception)
 	return qfalse;
 }
 
-static void SV_RemoveKeyAnyCase( char *s, const char *key );
-
 /*
 ==================
 SV_LastOfTeam
@@ -493,7 +491,7 @@ void SV_DirectConnect( netadr_t from ) {
 	// one counted: at the exact length both sets of the server's address
 	// were refused, and the game read the client's own "IP" (OSP 0.9:
 	// "localhost", past g_password)
-	SV_RemoveKeyAnyCase( userinfo, "ip" );
+	Info_RemoveKey( userinfo, "ip" );
 	if( ( strlen( ip ) + strlen( userinfo ) + 4 + ( userinfo[0] && userinfo[0] != '\\' ) ) >= MAX_INFO_STRING ) {
 		NET_OutOfBandPrint( NS_SERVER, from,
 			"print\nUserinfo string length exceeded.  "
@@ -1610,38 +1608,6 @@ static qboolean SV_NameEndsIn( const char *name, const char *suffix ) {
 
 /*
 =================
-SV_RemoveKeyAnyCase
-
-WolfOSP: Info_RemoveKey for KEY in any case. Info_ValueForKey, the server's
-and the game's, reads a key in any case, and Info_RemoveKey takes out only
-the same case: a "NAME" a client sent stayed past a set of "name"
-=================
-*/
-static void SV_RemoveKeyAnyCase( char *s, const char *key ) {
-	char pkey[MAX_INFO_KEY], value[MAX_INFO_VALUE];
-	const char *p, *start;
-	char *out;
-	int n;
-
-	// one pass, the pairs kept moved up over those taken out: a pass per
-	// key (Info_RemoveKey) was some 100 times a connect packet's work, before
-	// its challenge is checked, for a userinfo of 126 "ip" keys
-	for ( p = s, out = s; *p; ) {
-		start = p;
-		Info_NextPair( &p, pkey, value );
-		if ( Q_stricmp( pkey, key ) ) {
-			n = p - start;
-			if ( out != start ) {
-				memmove( out, start, n );
-			}
-			out += n;
-		}
-	}
-	*out = '\0';
-}
-
-/*
-=================
 SV_UserinfoChanged
 
 Pull specific info from a newly changed userinfo string
@@ -1667,10 +1633,8 @@ void SV_UserinfoChanged( client_t *cl ) {
 		ip = (char*)NET_AdrToString( cl->netchan.remoteAddress );
 	Q_strncpyz( ipbuf, ip, sizeof( ipbuf ) );
 	ip = ipbuf;
-	// WolfOSP: every "ip" a client sent, whatever its case, out: the room
-	// for the server's was counted from one in any case, and the set below
-	// takes out only "ip", so the address could be refused
-	SV_RemoveKeyAnyCase( cl->userinfo, "ip" );
+	// WolfOSP: what the client sent as its "ip" takes no room from the server's
+	Info_RemoveKey( cl->userinfo, "ip" );
 
 	// WolfOSP: here, before the room for sv_forceNameUniq's name is counted
 	// (it made "\\handicap\\0" longer after the name was cut to fit, and the
@@ -1679,7 +1643,7 @@ void SV_UserinfoChanged( client_t *cl ) {
 	if ( strlen( val ) ) {
 		i = atoi( val );
 		if ( i <= 0 || i > 100 || strlen( val ) > 4 ) {
-			SV_RemoveKeyAnyCase( cl->userinfo, "handicap" );
+			Info_RemoveKey( cl->userinfo, "handicap" );
 			Info_SetValueForKey( cl->userinfo, "handicap", "100" );
 		}
 	}
@@ -1748,7 +1712,7 @@ void SV_UserinfoChanged( client_t *cl ) {
 		// cl_guid's ending; when not even that fits, no name (the game names
 		// the player itself), never the name as sent. The ending in white
 		// after a name with colours: a "^0" at its end hid it on screen
-		SV_RemoveKeyAnyCase( cl->userinfo, "name" );
+		Info_RemoveKey( cl->userinfo, "name" );
 		white = strchr( base, Q_COLOR_ESCAPE ) ? S_COLOR_WHITE : "";
 		sep = cl->userinfo[0] && cl->userinfo[0] != '\\';
 		len = MAX_INFO_STRING - 1 - (int)strlen( cl->userinfo ) - ( (int)strlen( ip ) + 4 ) - sep -
