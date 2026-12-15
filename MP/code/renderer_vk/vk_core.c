@@ -1274,8 +1274,10 @@ static qboolean VK_CreateDevice( char *reason, int reasonSize ) {
 	want2.pNext = &want12;
 	want2.features.shaderClipDistance = VK_TRUE;
 	want2.features.wideLines = have2.features.wideLines;
+	want2.features.fillModeNonSolid = have2.features.fillModeNonSolid;
 	want2.features.samplerAnisotropy = have2.features.samplerAnisotropy;
 	vk.wideLines = have2.features.wideLines;
+	vk.lineMode = have2.features.fillModeNonSolid;
 	vk.samplerAnisotropy = have2.features.samplerAnisotropy;
 
 	Com_Memset( &qinfo, 0, sizeof( qinfo ) );

@@ -260,6 +260,7 @@ typedef struct {
 	VkQueue			queue;
 	uint32_t		queueFamily;
 	qboolean		wideLines;
+	qboolean		lineMode;		// polygons drawn as their edges
 	qboolean		samplerAnisotropy;
 
 	// the GPU's progress

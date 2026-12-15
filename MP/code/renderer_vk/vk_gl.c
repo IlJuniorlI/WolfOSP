@@ -196,9 +196,6 @@ static struct {
 	int				numPending, maxPending;
 	vkglTexture_t	*uploadTarget;		// the texture VK_StagingAlloc is getting room for
 
-	uint32_t		*corners;			// a GL_POLYGON's in line mode
-	int				maxCorners;
-
 	VkDescriptorPool *setPools;
 	int				numSetPools;
 
@@ -1554,7 +1551,9 @@ static uint64_t VKGL_PipelineKey( VkPrimitiveTopology topology ) {
 	if ( S.cullFace ) {
 		k |= ( S.cullFaceMode == GL_FRONT ? 1 : 2 ) << 14;
 	}
-	if ( S.polygonOffsetFill && S.polygonMode == GL_FILL ) {
+	if ( S.polygonMode == GL_LINE ) {
+		k |= (uint64_t)1 << 35;
+	} else if ( S.polygonOffsetFill ) {
 		k |= 1 << 17;
 	}
 	k |= ( S.colorMask[0] | ( S.colorMask[1] << 1 ) | ( S.colorMask[2] << 2 ) | ( S.colorMask[3] << 3 ) ) << 18;
@@ -1631,7 +1630,7 @@ static VkPipeline VKGL_CreatePipeline( uint64_t key ) {
 
 	Com_Memset( &rs, 0, sizeof( rs ) );
 	rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-	rs.polygonMode = VK_POLYGON_MODE_FILL;
+	rs.polygonMode = ( key & ( (uint64_t)1 << 35 ) ) ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL;
 	switch ( ( key >> 14 ) & 3 ) {
 		case 1:		rs.cullMode = VK_CULL_MODE_FRONT_BIT; break;
 		case 2:		rs.cullMode = VK_CULL_MODE_BACK_BIT; break;
@@ -2064,124 +2063,6 @@ static ID_INLINE uint32_t VKGL_Index( const vkglIndexSrc_t *s, int i ) {
 	}
 }
 
-// clip coordinates x, y and w of vertex V, with w 1 as the vertex shader has it
-static void VKGL_ClipXYW( const vkglArrays_t *a, const float *m, uint32_t v, float *out ) {
-	const float *p = (const float *)( (const byte *)a->pos + (size_t)v * a->posStride );
-	float z = p[2];
-
-	out[0] = m[0] * p[0] + m[4] * p[1] + m[8] * z + m[12];
-	out[1] = m[1] * p[0] + m[5] * p[1] + m[9] * z + m[13];
-	out[2] = m[3] * p[0] + m[7] * p[1] + m[11] * z + m[15];
-}
-
-/*
-line mode: the edges of a polygon with corners V, if it isn't culled; returns
-the number of indexes. It faces the way its corners go round in normalized
-device coordinates, counter-clockwise the front (glFrontFace isn't used); the
-sum of its fan's determinants of clip x, y and w has that sign, also for
-corners behind the eye, which OpenGL would clip first
-*/
-static int VKGL_LinePolygon( const vkglArrays_t *a, const float *mvp, const uint32_t *v, int numCorners, uint32_t *dst ) {
-	float c0[3], c1[3], c2[3], area = 0.0f;
-	int i, n = 0;
-
-	if ( S.cullFace ) {
-		VKGL_ClipXYW( a, mvp, v[0], c0 );
-		VKGL_ClipXYW( a, mvp, v[1], c1 );
-		for ( i = 2; i < numCorners; i++ ) {
-			VKGL_ClipXYW( a, mvp, v[i], c2 );
-			area += c0[0] * ( c1[1] * c2[2] - c1[2] * c2[1] ) - c0[1] * ( c1[0] * c2[2] - c1[2] * c2[0] ) +
-				c0[2] * ( c1[0] * c2[1] - c1[1] * c2[0] );
-			VectorCopy( c2, c1 );
-		}
-		if ( ( area > 0.0f ) == ( S.cullFaceMode == GL_FRONT ) ) {
-			return 0;
-		}
-	}
-	for ( i = 0; i < numCorners; i++ ) {
-		dst[n++] = v[i];
-		dst[n++] = v[i + 1 < numCorners ? i + 1 : 0];
-	}
-	return n;
-}
-
-/*
-line mode (r_showtris, R_DebugPolygon): OpenGL draws the edges of each polygon
-it doesn't cull, so they come as a line list, culled here (lines aren't). At
-most 6 indexes for each of COUNT, written to DST only: it's mapped memory, slow
-to read back, so GL_POLYGON's corners wait in vkgl.corners
-*/
-static int VKGL_ExpandLines( GLenum mode, const vkglIndexSrc_t *s, int count, const vkglArrays_t *a, uint32_t *dst ) {
-	float mvp[16];
-	uint32_t v[4], *corners;
-	int i, n = 0;
-
-	VKGL_Multiply( S.projection[S.projectionDepth], S.modelView[S.modelViewDepth], mvp );
-	switch ( mode ) {
-		case GL_TRIANGLES:
-			for ( i = 0; i + 2 < count; i += 3 ) {
-				v[0] = VKGL_Index( s, i );
-				v[1] = VKGL_Index( s, i + 1 );
-				v[2] = VKGL_Index( s, i + 2 );
-				n += VKGL_LinePolygon( a, mvp, v, 3, dst + n );
-			}
-			break;
-		case GL_TRIANGLE_STRIP:
-			for ( i = 0; i + 2 < count; i++ ) {
-				// every other triangle the other way round, so all face alike
-				v[0] = VKGL_Index( s, ( i & 1 ) ? i + 1 : i );
-				v[1] = VKGL_Index( s, ( i & 1 ) ? i : i + 1 );
-				v[2] = VKGL_Index( s, i + 2 );
-				n += VKGL_LinePolygon( a, mvp, v, 3, dst + n );
-			}
-			break;
-		case GL_TRIANGLE_FAN:
-			for ( i = 1; i + 1 < count; i++ ) {
-				v[0] = VKGL_Index( s, 0 );
-				v[1] = VKGL_Index( s, i );
-				v[2] = VKGL_Index( s, i + 1 );
-				n += VKGL_LinePolygon( a, mvp, v, 3, dst + n );
-			}
-			break;
-		case GL_QUADS:
-			for ( i = 0; i + 3 < count; i += 4 ) {
-				v[0] = VKGL_Index( s, i );
-				v[1] = VKGL_Index( s, i + 1 );
-				v[2] = VKGL_Index( s, i + 2 );
-				v[3] = VKGL_Index( s, i + 3 );
-				n += VKGL_LinePolygon( a, mvp, v, 4, dst + n );
-			}
-			break;
-		case GL_QUAD_STRIP:
-			for ( i = 0; i + 3 < count; i += 2 ) {
-				v[0] = VKGL_Index( s, i );
-				v[1] = VKGL_Index( s, i + 1 );
-				v[2] = VKGL_Index( s, i + 3 );
-				v[3] = VKGL_Index( s, i + 2 );
-				n += VKGL_LinePolygon( a, mvp, v, 4, dst + n );
-			}
-			break;
-		case GL_POLYGON:
-			if ( count >= 3 ) {
-				if ( count > vkgl.maxCorners ) {
-					corners = realloc( vkgl.corners, count * sizeof( *corners ) );
-					if ( !corners ) {
-						ri.Error( ERR_FATAL, "Vulkan: out of memory for a polygon" );
-					}
-					vkgl.corners = corners;
-					vkgl.maxCorners = count;
-				}
-				corners = vkgl.corners;
-				for ( i = 0; i < count; i++ ) {
-					corners[i] = VKGL_Index( s, i );
-				}
-				n = VKGL_LinePolygon( a, mvp, corners, count, dst );
-			}
-			break;
-	}
-	return n;
-}
-
 // the vertices COUNT indexes of S use, which takes in all an expansion keeps;
 // read from S, not from the expansion in mapped memory
 static void VKGL_IndexRange( const vkglIndexSrc_t *s, int count, uint32_t *minV, uint32_t *maxV ) {
@@ -2293,28 +2174,25 @@ static void VKGL_Draw( GLenum mode, const vkglIndexSrc_t *s, int count, const vk
 	vkChunk_t *chunk;
 	VkDeviceSize offset, maxIndexes;
 	uint32_t *idx, minV = UINT32_MAX, maxV = 0;
-	qboolean lines, copy;
+	qboolean copy;
 	int i, n;
 
 	// (a viewport without area draws nothing, and Vulkan has none such)
 	if ( count <= 0 || !vk.initialized || !a->pos || S.viewport[2] <= 0 || S.viewport[3] <= 0 ) {
 		return;
 	}
-	lines = S.polygonMode == GL_LINE && ( mode == GL_TRIANGLES || mode == GL_TRIANGLE_STRIP ||
-		mode == GL_TRIANGLE_FAN || mode == GL_QUADS || mode == GL_QUAD_STRIP || mode == GL_POLYGON );
+	if ( S.polygonMode == GL_LINE && !vk.lineMode ) {
+		VKGL_WarnOnce( 12, "the device draws no outlines (r_showtris, r_debugSurface)" );
+		return;
+	}
 
 	// GL_TRIANGLES from 32-bit indexes, as R_DrawElements draws, are copied;
-	// the other modes expand (line mode's edges up to 6 a vertex)
-	copy = !lines && mode == GL_TRIANGLES && s->idx && s->type == GL_UNSIGNED_INT;
-	maxIndexes = copy ? (VkDeviceSize)count : (VkDeviceSize)count * ( lines ? 6 : 3 ) + 6;
+	// the other modes expand
+	copy = mode == GL_TRIANGLES && s->idx && s->type == GL_UNSIGNED_INT;
+	maxIndexes = copy ? (VkDeviceSize)count : (VkDeviceSize)count * 3 + 6;
 	idx = VK_StreamAlloc( maxIndexes * sizeof( uint32_t ), 4, &chunk, &offset );
 	if ( !copy ) {
-		if ( lines ) {
-			n = VKGL_ExpandLines( mode, s, count, a, idx );
-			topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
-		} else {
-			n = VKGL_ExpandIndexes( mode, s, count, idx, &topology );
-		}
+		n = VKGL_ExpandIndexes( mode, s, count, idx, &topology );
 		VKGL_IndexRange( s, count, &minV, &maxV );
 	} else {
 		const uint32_t *src = s->idx;
@@ -3067,7 +2945,6 @@ void VKGL_Shutdown( void ) {
 	free( vkgl.textures );
 	VKGL_FreeTexture( &vkgl.white );
 	free( vkgl.pendingList );
-	free( vkgl.corners );
 
 	for ( i = 0; i < vkgl.maxPipelines; i++ ) {
 		if ( vkgl.pipelines[i].pipeline ) {
