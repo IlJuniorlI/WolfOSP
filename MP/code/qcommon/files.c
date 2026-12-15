@@ -4017,7 +4017,7 @@ void FS_Which_f( void ) {
 
 // JPW NERVE KLUDGE: "mp_pak*" gets sorted after "pak*", as if it were "zz_pak*"
 // WolfOSP: here only: the names themselves were changed and changed back
-// after the sort, a "zz_" of their own too, and that pk3 wasn't found
+// after the sort, and a "zz_" of their own became "mp_" with them
 static int QDECL paksort( const void *a, const void *b ) {
 	const char *name[2] = { *(char **)a, *(char **)b };
 	char as[2][MAX_OSPATH];
@@ -4105,6 +4105,14 @@ void FS_AddGameDirectory( const char *path, const char *dir, qboolean allowUnzip
 	qsort( sorted, numfiles, sizeof(char*), paksort );
 
 	for ( i = 0 ; i < numfiles ; i++ ) {
+		// WolfOSP: RtCW never found one named so, and nothing said it. Not
+		// loaded here either: an older client of a server with one would
+		// download it again and again
+		if ( !Q_strncmp( sorted[i], "zz_", 3 ) ) {
+			Com_Printf( S_COLOR_YELLOW "%s isn't loaded: RtCW never loads a pk3 named zz_, give it another name\n",
+				FS_BuildOSPath( path, dir, sorted[i] ) );
+			continue;
+		}
 		if ( Q_strncmp( sorted[i],"sp_",3 ) ) { // JPW NERVE -- exclude sp_*
 			pakfile = FS_BuildOSPath( path, dir, sorted[i] );
 			if ( ( pak = FS_LoadZipFile( pakfile, sorted[i] ) ) == 0 ) {
