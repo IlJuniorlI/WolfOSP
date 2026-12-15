@@ -2095,6 +2095,16 @@ void CL_Vid_Restart_f( void ) {
 
 	if(!FS_ConditionalRestart(clc.checksumFeed, qtrue))
 	{
+		// shutdown the UI
+		CL_ShutdownUI();
+		// shutdown the CGame
+		CL_ShutdownCGame();
+		// shutdown the renderer and clear the renderer interface
+		// WolfOSP: before the hunk is cleared, as in CL_ClearMemory: the
+		// renderer still does the commands it has (two screenshots from the
+		// line or config that had this command), which are on the hunk
+		CL_ShutdownRef();
+
 		// if not running a server clear the whole hunk
 		if(com_sv_running->integer)
 		{
@@ -2107,12 +2117,6 @@ void CL_Vid_Restart_f( void ) {
 			Hunk_Clear();
 		}
 
-		// shutdown the UI
-		CL_ShutdownUI();
-		// shutdown the CGame
-		CL_ShutdownCGame();
-		// shutdown the renderer and clear the renderer interface
-		CL_ShutdownRef();
 		// client is no longer pure untill new checksums are sent
 		CL_ResetPureClientAtServer();
 		// clear pak references
