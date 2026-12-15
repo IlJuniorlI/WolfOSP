@@ -5757,14 +5757,15 @@ static qboolean CL_CheckTranslationString( const char *original, const char *tra
 		}
 
 		len = 1 + strspn( original + 1, "0123456789.-+#*'$hlLqjzt" );
-		if ( original[len] ) {
-			len++;
-		}
-		if ( strncmp( original, translated, len ) ) {
+		// (with the letter, or the string's end)
+		if ( strncmp( original, translated, len + 1 ) ) {
 			return qfalse;
 		}
-		original += len;
-		translated += len;
+		if ( !original[len] ) {
+			return qtrue;
+		}
+		original += len + 1;
+		translated += len + 1;
 	}
 }
 
@@ -6016,7 +6017,9 @@ void CL_TranslateString( const char *string, char *dest_buffer ) {
 		SetTrans( link, buf, NULL );
 	}
 
-	if ( t && strlen( t->translated[currentLanguage] ) ) {
+	// WolfOSP: checked again, with the string itself: the lookup takes "%i" for
+	// a file's "%I"
+	if ( t && strlen( t->translated[currentLanguage] ) && CL_CheckTranslationString( buf, t->translated[currentLanguage] ) ) {
 		int offset = 0;
 
 		if ( cl_debugTranslation->integer >= 1 ) {

@@ -659,18 +659,10 @@ void Con_DrawNotify( void ) {
 
 	// draw the chat line
 	if ( Key_GetCatcher( ) & KEYCATCH_MESSAGE ) {
-		if ( chat_team ) {
-			char buf[128];
-			CL_TranslateString( "say_team:", buf );
-			SCR_DrawBigString( 8, v, buf, 1.0f, qfalse );
-			skip = strlen( buf ) + 2;
-		} else
-		{
-			char buf[128];
-			CL_TranslateString( "say:", buf );
-			SCR_DrawBigString( 8, v, buf, 1.0f, qfalse );
-			skip = strlen( buf ) + 1;
-		}
+		const char *prompt = CL_TranslateStringBuf( chat_team ? "say_team:" : "say:" );
+
+		SCR_DrawBigString( 8, v, prompt, 1.0f, qfalse );
+		skip = strlen( prompt ) + ( chat_team ? 2 : 1 );
 
 		Field_BigDraw( &chatField, skip * BIGCHAR_WIDTH, v, SCREEN_WIDTH - ( skip + 1 ) * BIGCHAR_WIDTH, qtrue, qtrue );
 
