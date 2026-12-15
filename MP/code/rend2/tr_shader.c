@@ -4252,7 +4252,7 @@ static void ScanAndLoadShaderFiles( void )
 	// load and parse shader files
 	for ( i = 0; i < numShaderFiles; i++ )
 	{
-		char filename[MAX_QPATH];
+		char filename[MAX_OSPATH];	// WolfOSP: not MAX_QPATH, which a map's longer name ended the game with
 
 		// look for a .mtr file first
 		{
@@ -4272,8 +4272,11 @@ static void ScanAndLoadShaderFiles( void )
 		ri.Printf( PRINT_DEVELOPER, "...loading '%s'\n", filename );
 		summand = ri.FS_ReadFile( filename, (void **)&buffers[i] );
 		
-		if ( !buffers[i] )
-			ri.Error( ERR_DROP, "Couldn't load %s", filename );
+		if ( !buffers[i] ) {
+			// WolfOSP: not an error, which ended the game
+			ri.Printf( PRINT_WARNING, "WARNING: Couldn't load %s\n", filename );
+			continue;
+		}
 		
 		// Do a simple check on the shader structure in that file to make sure one bad shader file cannot fuck up all other shaders.
 		p = buffers[i];
