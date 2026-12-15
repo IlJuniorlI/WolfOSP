@@ -702,6 +702,9 @@ gotnewcl:
 	// doesn't take it (RtCW's, one with a ';')
 	if ( newcl->state == CS_ZOMBIE ) {
 		NET_OutOfBandPrint( NS_SERVER, from, "print\nInvalid or too long userinfo.\n" );
+		if ( challengeptr ) {
+			challengeptr->wasrefused = qtrue;
+		}
 		return;
 	}
 
@@ -774,7 +777,8 @@ void SV_DropClient( client_t *drop, const char *reason ) {
 	}
 	drop->dropping = qtrue;
 
-	if ( !isBot ) {
+	// (WolfOSP: one dropped while it connects keeps it, for SV_DirectConnect)
+	if ( !isBot && drop->state != CS_FREE ) {
 		// see if we already have a challenge for this ip
 		challenge = &svs.challenges[0];
 
