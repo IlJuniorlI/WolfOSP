@@ -1273,7 +1273,8 @@ static void QDECL OS_Say( const osTracker_t *tr, const char *fmt, ... ) __attrib
 OS_Say
 
 A message line: control characters (also in what came from the log)
-escaped, as ospstats' emit.
+escaped, as ospstats' emit. One whose fmt starts with S_COLOR_YELLOW is
+yellow as a whole: a problem.
 ==================
 */
 static void QDECL OS_Say( const osTracker_t *tr, const char *fmt, ... ) {
@@ -1282,11 +1283,15 @@ static void QDECL OS_Say( const osTracker_t *tr, const char *fmt, ... ) {
 	osBuf_t b;
 	int i;
 
+	Com_Memset( &b, 0, sizeof( b ) );
+	if ( !Q_strncmp( fmt, S_COLOR_YELLOW, 2 ) ) {
+		OB_Str( &b, S_COLOR_YELLOW );
+		fmt += 2;
+	}
 	va_start( ap, fmt );
 	Q_vsnprintf( text, sizeof( text ), fmt, ap );
 	va_end( ap );
 
-	Com_Memset( &b, 0, sizeof( b ) );
 	OB_Str( &b, tr ? tr->tag : "ospstats" );
 	OB_Str( &b, ": " );
 	for ( i = 0; text[i]; i++ ) {
@@ -1601,7 +1606,7 @@ static void OS_OnGameInfo( osTracker_t *tr, int64_t secs, const char *rest ) {
 		// the game opens it, before InitGame is written, so only when that
 		// line was too long to read (in ospstats.py and ospstats_replay,
 		// which read a log file, also when the log was cut between the two)
-		OS_Say( tr, "GameInfo without its InitGame; round not tracked" );
+		OS_Say( tr, S_COLOR_YELLOW "GameInfo without its InitGame; round not tracked" );
 		return;
 	}
 	tr->starting = qfalse;
@@ -1609,7 +1614,7 @@ static void OS_OnGameInfo( osTracker_t *tr, int64_t secs, const char *rest ) {
 		return;
 	}
 	if ( !OS_IsUnix( OS_InfoInt( rest, "unixtime", 0 ) ) ) {
-		OS_Say( tr, "GameInfo without a valid time; round not tracked" );
+		OS_Say( tr, S_COLOR_YELLOW "GameInfo without a valid time; round not tracked" );
 		return;
 	}
 	r = OS_Alloc( sizeof( *r ) );
@@ -2027,7 +2032,7 @@ static void OS_OnWeaponStats( osTracker_t *tr, int64_t secs, const char *rest ) 
 		return;
 	}
 	if ( !OS_ParseWeaponStats( rest, &n, &rounds, &st ) ) {
-		OS_Say( tr, "a WeaponStats line could not be read" );
+		OS_Say( tr, S_COLOR_YELLOW "a WeaponStats line could not be read" );
 		return;
 	}
 	s = tr->slots[n];
@@ -3016,7 +3021,7 @@ static qboolean OS_Deliver( osTracker_t *tr, const osRound_t *r, const osBuilt_t
 	}
 	outbox = OS_Path( tr->dir, "outbox", NULL );
 	if ( !OS_MakeDirs( outbox ) ) {
-		OS_Say( tr, "%s: could not be saved in %s (%s); not sent", b->desc, outbox, strerror( errno ) );
+		OS_Say( tr, S_COLOR_YELLOW "%s: could not be saved in %s (%s); not sent", b->desc, outbox, strerror( errno ) );
 		return qfalse;
 	}
 	// A file of that name in the outbox, or sent already: the same round
@@ -3049,12 +3054,12 @@ static qboolean OS_Deliver( osTracker_t *tr, const osRound_t *r, const osBuilt_t
 				return qtrue;
 			}
 			if ( errno != EEXIST ) {
-				OS_Say( tr, "%s: could not be saved as %s (%s); not sent", b->desc, path, strerror( errno ) );
+				OS_Say( tr, S_COLOR_YELLOW "%s: could not be saved as %s (%s); not sent", b->desc, path, strerror( errno ) );
 				return qfalse;
 			}
 		}
 	}
-	OS_Say( tr, "%s: could not be saved: %s and %d more names are taken by other rounds; not sent", b->desc,
+	OS_Say( tr, S_COLOR_YELLOW "%s: could not be saved: %s and %d more names are taken by other rounds; not sent", b->desc,
 		b->name, OS_NAMES - 1 );
 	return qfalse;
 }
@@ -4608,13 +4613,13 @@ static void OS_SetAside( const char *outbox, const char *name, const char *suffi
 		OS_NamedDrop( &os_nextTry, name );
 		OS_NamedDrop( &os_unknown, name );
 		OS_NamedDrop( &os_tooLarge, name );
-		OS_Say( NULL, "%s: %s; moved aside as %s%s", name, why, name, suffix );
+		OS_Say( NULL, S_COLOR_YELLOW "%s: %s; moved aside as %s%s", name, why, name, suffix );
 	} else {
 		// not tried again by this run; a count it has stays (at the limit, or past
 		// it if this failed before), so the next such answer after a restart sets
 		// it aside
 		OS_NamedSet( &os_stuck, name, 0 );
-		OS_Say( NULL, "%s: %s; could not move it aside as %s%s (%s): move it there, or it is tried again when "
+		OS_Say( NULL, S_COLOR_YELLOW "%s: %s; could not move it aside as %s%s (%s): move it there, or it is tried again when "
 			"the server starts again", name, why, name, suffix, strerror( err ) );
 	}
 }
@@ -4708,13 +4713,13 @@ static void OS_Answered( const ospAnswer_t *a ) {
 			int err = errno;
 
 			OS_NamedSet( &os_stuck, name, 0 );
-			OS_Say( NULL, "sent %s, but could not move it to %s (%s): move it there, or it is sent again when "
+			OS_Say( NULL, S_COLOR_YELLOW "sent %s, but could not move it to %s (%s): move it there, or it is sent again when "
 				"the server starts again", name, sent, strerror( err ) );
 		}
 		break;
 	case OSR_BUSY:
 		os_waitUntil = now + wait;
-		OS_Say( NULL, "%s not sent: %s; sending again in %d s", name, msg, (int)wait );
+		OS_Say( NULL, S_COLOR_YELLOW "%s not sent: %s; sending again in %d s", name, msg, (int)wait );
 		break;
 	case OSR_REJECTED:
 		OS_SetAside( outbox, name, ".rejected", msg );
@@ -4734,7 +4739,7 @@ static void OS_Answered( const ospAnswer_t *a ) {
 		// fall through
 	case OSR_FAILED:
 		OS_NamedSet( &os_nextTry, name, os_postedAt + 60 * retry );
-		OS_Say( NULL, "%s not sent: %s; trying it again in %d min", name, msg, (int)retry );
+		OS_Say( NULL, S_COLOR_YELLOW "%s not sent: %s; trying it again in %d min", name, msg, (int)retry );
 		break;
 	case OSR_UNKNOWN:
 		{
@@ -4752,7 +4757,7 @@ static void OS_Answered( const ospAnswer_t *a ) {
 		// fall through
 	case OSR_DOWN:
 		os_waitUntil = now + 60 * retry;
-		OS_Say( NULL, "%s not sent: %s; sending again in %d min", name, msg, (int)retry );
+		OS_Say( NULL, S_COLOR_YELLOW "%s not sent: %s; sending again in %d min", name, msg, (int)retry );
 		break;
 	}
 	free( name );
@@ -4888,7 +4893,7 @@ static void OS_SendNext( void ) {
 				free( b64 );
 				os_waitUntil = now + 60 * os_live.s.retryMinutes;
 				os_stateChanged = qtrue;
-				OS_Say( NULL, "%s not sent: %s; sending again in %d min", name, why, os_live.s.retryMinutes );
+				OS_Say( NULL, S_COLOR_YELLOW "%s not sent: %s; sending again in %d min", name, why, os_live.s.retryMinutes );
 				break;
 			}
 			free( b64 );
