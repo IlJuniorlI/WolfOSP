@@ -2732,7 +2732,7 @@ parameters:
 ================
 R_CreateImage2
 
-This is the only way any image_t are created
+Makes an image_t from PIC
 ================
 */
 image_t *R_CreateImage2( const char *name, byte *pic, int width, int height, GLenum picFormat, int numMips, imgType_t type, imgFlags_t flags, int internalFormat ) {
@@ -3106,8 +3106,6 @@ static void R_MakeNormalMapStock( byte *pic, byte *normalPic, int width, int hei
 }
 
 // WolfOSP: R_MakeNormalMapFast's threads (see there)
-
-
 #if defined( __GNUC__ ) && defined( __i386__ )
 // SSE2 for R_NormalMapPixels only, where the 32-bit build has x87 maths; the
 // stack aligned for it, as a thread's stack on 32-bit Windows needn't be
@@ -3301,14 +3299,14 @@ static qboolean R_MakeNormalMapFast( byte *pic, byte *normalPic, int width, int 
 
 WolfOSP: THE TEXTURE CACHE
 
-A compressed image's blocks, all its levels as the driver made them (and
-the RGTC2 blocks of the normal maps, see RawImage_UploadToRgtc2Texture),
-kept by the engine (client/cl_texcache.c) under a key of everything that
-made them: a later load uploads them as they are, without reading the image
-file, making its normal map or mipmaps, or the driver compressing it (115
-to 127 ms a megapixel in BC7). Only images from pk3s are kept: the key holds
-the file's size and CRC-32 from the pk3's index, and the pk3's checksum, so
-the file needn't be read to make it.
+A compressed image's blocks, all its levels as the engine's encoder or the
+driver made them (and the RGTC2 blocks of the normal maps, see
+RawImage_UploadToRgtc2Texture), kept by the engine (client/cl_texcache.c)
+under a key of everything that made them: a later load uploads them as they
+are, without reading the image file, making its normal map or mipmaps, or
+compressing it (the driver takes 115 to 127 ms a megapixel in BC7). Only
+images from pk3s are kept: the key holds the file's size and CRC-32 from the
+pk3's index, and the pk3's checksum, so the file needn't be read to make it.
 
 =============================================================================
 */
@@ -3558,13 +3556,6 @@ static void R_TexCacheStore( const texCacheKey_t *key, image_t *image ) {
 	ri.Free( data );
 }
 
-/*
-================
-R_TexCacheCheck
-
-Whether DATA, LEN bytes from the cache, holds what R_TexCacheStore stored.
-================
-*/
 // the bytes of a 4x4 block of FORMAT, one of those this renderer stores;
 // 0 for any other
 static int R_TexCacheBlockSize( int format ) {
@@ -3592,6 +3583,13 @@ static int R_TexCacheBlockSize( int format ) {
 	}
 }
 
+/*
+================
+R_TexCacheCheck
+
+Whether DATA, LEN bytes from the cache, holds what R_TexCacheStore stored.
+================
+*/
 static qboolean R_TexCacheCheck( const texCacheData_t *data, int len ) {
 	int i, w, h, block, total = sizeof( *data );
 

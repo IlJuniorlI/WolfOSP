@@ -741,12 +741,6 @@ byte * gles_convertLuminanceAlpha(byte * data, int width, int height)
 
 /*
 ===============
-Upload32
-
-===============
-*/
-/*
-===============
 R_SetTextureFilter
 
 The bound texture's filtering. WolfOSP: out of Upload32, for the texture
@@ -896,6 +890,12 @@ static qboolean R_UseBptc( void ) {
 	return textureCompressionBptc && ( !textureCompressionBptcPoor || ri.TexEncoder() );
 }
 
+/*
+===============
+Upload32
+
+===============
+*/
 static void Upload32(   unsigned *data,
 						int width, int height,
 						qboolean mipmap,
@@ -1401,7 +1401,7 @@ static image_t *R_CreateImageCached( const char *name, byte *pic, int width, int
 ================
 R_CreateImage
 
-This is the only way any image_t are created
+Makes an image_t from PIC
 ================
 */
 image_t *R_CreateImage( const char *name, byte *pic, int width, int height,
@@ -1544,10 +1544,11 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height )
 
 WolfOSP: THE TEXTURE CACHE
 
-A compressed image's blocks, all its levels as the driver made them, kept
-by the engine (client/cl_texcache.c) under a key of everything that made
-them: a later load uploads them as they are, without reading the image file,
-making its mipmaps or the driver compressing it (72 to 127 ms a megapixel).
+A compressed image's blocks, all its levels as the engine's encoder or the
+driver made them, kept by the engine (client/cl_texcache.c) under a key of
+everything that made them: a later load uploads them as they are, without
+reading the image file, making its mipmaps or compressing it (the driver
+takes 72 to 127 ms a megapixel).
 Only images from pk3s are kept: the key holds the file's size and CRC-32 from
 the pk3's index, and the pk3's checksum, so the file needn't be read to make
 it.
@@ -1728,7 +1729,7 @@ static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, imgType_t t
 ================
 R_TexCacheStore
 
-Stores the bound IMAGE's levels, as the driver compressed them, under KEY.
+Stores the bound IMAGE's levels, as they were compressed, under KEY.
 ================
 */
 static void R_TexCacheStore( const texCacheKey_t *key, image_t *image ) {
@@ -1790,13 +1791,6 @@ static void R_TexCacheStore( const texCacheKey_t *key, image_t *image ) {
 	ri.Free( data );
 }
 
-/*
-================
-R_TexCacheCheck
-
-Whether DATA, LEN bytes from the cache, holds what R_TexCacheStore stored.
-================
-*/
 // the bytes of a 4x4 block of FORMAT, one of those this renderer stores;
 // 0 for any other
 static int R_TexCacheBlockSize( int format ) {
@@ -1816,6 +1810,13 @@ static int R_TexCacheBlockSize( int format ) {
 	}
 }
 
+/*
+================
+R_TexCacheCheck
+
+Whether DATA, LEN bytes from the cache, holds what R_TexCacheStore stored.
+================
+*/
 static qboolean R_TexCacheCheck( const texCacheData_t *data, int len ) {
 	int i, w, h, block, total = sizeof( *data );
 
