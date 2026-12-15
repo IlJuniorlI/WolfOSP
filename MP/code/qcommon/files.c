@@ -4176,6 +4176,26 @@ qboolean FS_idPak(char *pak, char *base, int numPaks) {
 	return qfalse;
 }
 
+// WolfOSP: whether Windows takes a file name for a device ("con", also
+// "com1.pk3.tmp"), and not a file
+static qboolean FS_IsDeviceName( const char *file ) {
+	static const char *const names[] = { "con", "prn", "aux", "nul", "conin$", "conout$" };
+	int len = strcspn( file, "." ), i;
+
+	while ( len > 0 && file[len - 1] == ' ' ) {
+		len--;
+	}
+	if ( len == 4 && file[3] >= '0' && file[3] <= '9' ) {
+		return !Q_stricmpn( file, "com", 3 ) || !Q_stricmpn( file, "lpt", 3 );
+	}
+	for ( i = 0 ; i < ARRAY_LEN( names ) ; i++ ) {
+		if ( len == strlen( names[i] ) && !Q_stricmpn( file, names[i], len ) ) {
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
 /*
 ================
 FS_InvalidPakName
@@ -4186,7 +4206,7 @@ has the @ between the names in the list of downloads, or that is too long:
 cut off, it would lose its .pk3 and become any file the server likes, such
 as a config or a game module. "main/./pak0" and, on Windows, "main./pak0"
 were no names of RtCW's own pk3s to FS_idPak, but were saved as one, and
-the game then didn't start any more.
+the game then didn't start any more. Nor one of Windows' devices.
 ================
 */
 static qboolean FS_InvalidPakName( const char *name ) {
@@ -4198,7 +4218,7 @@ static qboolean FS_InvalidPakName( const char *name ) {
 	if ( !file || file == name || file[-1] == '.' || file[-1] == ' ' || !file[1] || strchr( file + 1, '/' ) ) {
 		return qtrue;
 	}
-	return strpbrk( name, "\\@:" ) || len >= MAX_ZPATH
+	return strpbrk( name, "\\@:" ) || FS_IsDeviceName( file + 1 ) || len >= MAX_ZPATH
 		|| strlen( fs_homepath->string ) + 1 + len >= MAX_OSPATH;
 }
 
