@@ -4184,11 +4184,11 @@ qboolean FS_idPak(char *pak, char *base, int numPaks) {
 	return qfalse;
 }
 
-// WolfOSP: whether Windows takes a file name for a device ("con", also
-// "com1.pk3.tmp"), and not a file
+// WolfOSP: whether Windows takes a file's or folder's name, up to a '/', for
+// a device ("con", also "com1.pk3.tmp")
 static qboolean FS_IsDeviceName( const char *file ) {
 	static const char *const names[] = { "con", "prn", "aux", "nul", "conin$", "conout$" };
-	int len = strcspn( file, "." ), i;
+	int len = strcspn( file, "./" ), i;
 
 	while ( len > 0 && file[len - 1] == ' ' ) {
 		len--;
@@ -4214,7 +4214,8 @@ has the @ between the names in the list of downloads, or that is too long:
 cut off, it would lose its .pk3 and become any file the server likes, such
 as a config or a game module. "main/./pak0" and, on Windows, "main./pak0"
 were no names of RtCW's own pk3s to FS_idPak, but were saved as one, and
-the game then didn't start any more. Nor one of Windows' devices.
+the game then didn't start any more. Nor one of Windows' devices, or with a
+character Windows has in no name: a folder that can't be made ends the game.
 ================
 */
 static qboolean FS_InvalidPakName( const char *name ) {
@@ -4226,7 +4227,7 @@ static qboolean FS_InvalidPakName( const char *name ) {
 	if ( !file || file == name || file[-1] == '.' || file[-1] == ' ' || !file[1] || strchr( file + 1, '/' ) ) {
 		return qtrue;
 	}
-	return strpbrk( name, "\\@:" ) || FS_IsDeviceName( file + 1 ) || len >= MAX_ZPATH
+	return strpbrk( name, "\\@:*?<>|\"" ) || FS_IsDeviceName( name ) || FS_IsDeviceName( file + 1 ) || len >= MAX_ZPATH
 		|| strlen( fs_homepath->string ) + 1 + len >= MAX_OSPATH;
 }
 
@@ -4253,9 +4254,15 @@ qboolean FS_InvalidGameDir( const char *gamedir ) {
 	}
 #ifdef _WIN32
 	// WolfOSP: with a ':' the name reaches a folder through a stream name
-	// ("osp::$INDEX_ALLOCATION" is osp under another name)
-	if ( strchr( gamedir, ':' ) ) {
+	// ("osp::$INDEX_ALLOCATION" is osp under another name), as "osp." does.
+	// The others can't be made: the game ended when a server named one
+	if ( strpbrk( gamedir, ":*?<>|\"" ) || FS_IsDeviceName( gamedir ) ) {
 		return qtrue;
+	}
+	for ( ; *gamedir ; gamedir++ ) {
+		if ( (unsigned char)*gamedir < ' ' || ( !gamedir[1] && ( *gamedir == '.' || *gamedir == ' ' ) ) ) {
+			return qtrue;
+		}
 	}
 #endif
 
