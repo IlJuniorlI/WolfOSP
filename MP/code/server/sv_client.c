@@ -324,6 +324,8 @@ static qboolean SV_IsBanned(netadr_t *from, qboolean isexception)
 	return qfalse;
 }
 
+static void SV_RemoveKeyAnyCase( char *s, const char *key );
+
 /*
 ==================
 SV_DirectConnect
@@ -433,7 +435,13 @@ void SV_DirectConnect( netadr_t from ) {
 		ip = "localhost";
 	else
 		ip = (char *)NET_AdrToString( from );
-	if( ( strlen( ip ) + strlen( userinfo ) + 4 ) >= MAX_INFO_STRING ) {
+	// WolfOSP: every "ip" the client sent, whatever its case, out first, and
+	// the '\\' Info_SetValueForKey puts before a userinfo not starting with
+	// one counted: at the exact length both sets of the server's address
+	// were refused, and the game read the client's own "IP" (OSP 0.9:
+	// "localhost", past g_password)
+	SV_RemoveKeyAnyCase( userinfo, "ip" );
+	if( ( strlen( ip ) + strlen( userinfo ) + 4 + ( userinfo[0] && userinfo[0] != '\\' ) ) >= MAX_INFO_STRING ) {
 		NET_OutOfBandPrint( NS_SERVER, from,
 			"print\nUserinfo string length exceeded.  "
 			"Try removing setu cvars from your config.\n" );
