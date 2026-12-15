@@ -39,5 +39,6 @@ Removed
 -------
 buyNow
 centerview
+cropimages
 singlePlayLink
 streamingsound
