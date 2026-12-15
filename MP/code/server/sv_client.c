@@ -1491,6 +1491,32 @@ static qboolean SV_NameEndsIn( const char *name, const char *suffix ) {
 
 /*
 =================
+SV_RemoveKeyAnyCase
+
+WolfOSP: Info_RemoveKey for KEY in any case. Info_ValueForKey, the server's
+and the game's, reads a key in any case, and Info_RemoveKey takes out only
+the same case: a "NAME" a client sent stayed past a set of "name"
+=================
+*/
+static void SV_RemoveKeyAnyCase( char *s, const char *key ) {
+	char pkey[MAX_INFO_KEY], value[MAX_INFO_VALUE];
+	const char *p;
+	int len;
+
+	do {
+		len = strlen( s );
+		for ( p = s; *p; ) {
+			Info_NextPair( &p, pkey, value );
+			if ( !Q_stricmp( pkey, key ) ) {
+				Info_RemoveKey( s, pkey );
+				break;
+			}
+		}
+	} while ( (int)strlen( s ) < len );	// until one was taken out
+}
+
+/*
+=================
 SV_UserinfoChanged
 
 Pull specific info from a newly changed userinfo string
@@ -1503,8 +1529,18 @@ void SV_UserinfoChanged( client_t *cl ) {
 	char	*guid;
 	char	*name;
 	char	gname[MAX_QPATH];
+	char	ipbuf[NET_ADDRSTRMAXLEN];
 	int i;
 	int	len;
+
+	// TTimo's ip, below; here for the room the name of sv_forceNameUniq
+	// leaves it
+	if( NET_IsLocalAddress(cl->netchan.remoteAddress) )
+		ip = "localhost";
+	else
+		ip = (char*)NET_AdrToString( cl->netchan.remoteAddress );
+	Q_strncpyz( ipbuf, ip, sizeof( ipbuf ) );
+	ip = ipbuf;
 
 	// name for C code
 	name = Info_ValueForKey( cl->userinfo, "name" );
@@ -1520,12 +1556,9 @@ void SV_UserinfoChanged( client_t *cl ) {
 		// ends the same (players without a CD key on WolfOSP 1.0.3 and older
 		// all send one cl_guid), unless this player has that ending already
 		// and the other not: the newcomer takes the number, and the first
-		// keeps theirs at their next userinfo change. The name is cut to leave room for the ending
-		// in the server's own copy (cl->name, 31 characters: status, kick by
-		// name); the game keeps 35 (MAX_NETNAME 36), so a long name lost it
+		// keeps theirs at their next userinfo change
 		char suffix[16];
 		char base[MAX_NAME_LENGTH];
-		char before[MAX_INFO_STRING];
 		int room, j;
 
 		Q_strncpyz( base, name, sizeof( base ) );	// Info_ValueForKey below reuses its buffers
@@ -1539,7 +1572,14 @@ void SV_UserinfoChanged( client_t *cl ) {
 		suffix[0] = '\0';
 		if ( strlen( guid ) >= 32 ) {
 			Q_strncpyz( suffix, guid + 24, 9 );
-			for ( j = 0; j < sv_maxclients->integer; j++ ) {
+			// hex digits, as clients make it: a ';' or '"' a client put
+			// there would make the set below refuse the name
+			for ( j = 0; suffix[j] && isxdigit( (unsigned char)suffix[j] ); j++ ) {
+			}
+			if ( suffix[j] ) {
+				suffix[0] = '\0';
+			}
+			for ( j = 0; suffix[0] && j < sv_maxclients->integer; j++ ) {
 				client_t *other = &svs.clients[j];
 
 				if ( other != cl && other->state >= CS_CONNECTED ) {
@@ -1555,14 +1595,26 @@ void SV_UserinfoChanged( client_t *cl ) {
 		if ( !suffix[0] ) {
 			Com_sprintf( suffix, sizeof( suffix ), "%d", (int)( cl - svs.clients ) );
 		}
-		room = (int)sizeof( cl->name ) - 2 - (int)strlen( suffix );
-		Com_sprintf( gname, sizeof( gname ), "%.*s %s", room, base, suffix );
-		Q_strncpyz( before, cl->userinfo, sizeof( before ) );
-		Info_SetValueForKey( cl->userinfo, "name", gname );
-		if ( strcmp( Info_ValueForKey( cl->userinfo, "name" ), gname ) ) {
-			// no room for the longer name in an userinfo near its limit: the
-			// set took the name out and put none in; the name as sent stays
-			Q_strncpyz( cl->userinfo, before, sizeof( cl->userinfo ) );
+		// Every name taken out, whatever its case, and the name made cut to
+		// fit: in the server's own copy (cl->name, 31 characters: status,
+		// kick by name; the game keeps 35, MAX_NETNAME 36, so a long name
+		// lost its ending), and in the userinfo, with room for the ip put in
+		// below, so the ending gets no one dropped. The client number, shorter,
+		// when the userinfo has no room for the name with the cl_guid's
+		// ending; when not even that fits, no name (the game's
+		// UnnamedPlayer), never the name as sent
+		SV_RemoveKeyAnyCase( cl->userinfo, "name" );
+		val = Info_ValueForKey( cl->userinfo, "ip" );
+		len = val[0] ? (int)strlen( ip ) - (int)strlen( val ) : (int)strlen( ip ) + 4;
+		len = MAX_INFO_STRING - 1 - (int)strlen( cl->userinfo ) - MAX( len, 0 ) -
+			(int)strlen( "\\name\\ " );		// what the name and its ending can take
+		if ( len < MIN( (int)strlen( base ), (int)sizeof( cl->name ) - 2 - (int)strlen( suffix ) ) + (int)strlen( suffix ) ) {
+			Com_sprintf( suffix, sizeof( suffix ), "%d", (int)( cl - svs.clients ) );
+		}
+		room = MIN( len, (int)sizeof( cl->name ) - 2 ) - (int)strlen( suffix );
+		if ( room >= 0 ) {
+			Com_sprintf( gname, sizeof( gname ), "%.*s %s", room, base, suffix );
+			Info_SetValueForKey( cl->userinfo, "name", gname );
 		}
 		name = Info_ValueForKey( cl->userinfo, "name" );	// for cl->name
 	}
@@ -1628,11 +1680,6 @@ void SV_UserinfoChanged( client_t *cl ) {
 	// TTimo
 	// maintain the IP information
 	// the banning code relies on this being consistently present
-	if( NET_IsLocalAddress(cl->netchan.remoteAddress) )
-		ip = "localhost";
-	else
-		ip = (char*)NET_AdrToString( cl->netchan.remoteAddress );
-
 	val = Info_ValueForKey( cl->userinfo, "ip" );
 	if( val[0] )
 		len = strlen( ip ) - strlen( val ) + strlen( cl->userinfo );
