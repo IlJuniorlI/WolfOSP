@@ -1380,6 +1380,28 @@ cvar_t *Cvar_Unset(cvar_t *cv)
 
 /*
 ============
+Cvar_UnsetServerCreated
+
+WolfOSP: throws out the cvars a server's systeminfo created that no code
+has registered, at a disconnect: they stayed until the program closed, and
+counted toward the next server's CL_MAX_SERVER_CVARS
+============
+*/
+void Cvar_UnsetServerCreated( void )
+{
+	cvar_t *var = cvar_vars;
+
+	while ( var ) {
+		if ( var->flags & CVAR_SERVER_CREATED ) {
+			var = Cvar_Unset( var );
+		} else {
+			var = var->next;
+		}
+	}
+}
+
+/*
+============
 Cvar_Unset_f
 
 Unsets a userdefined cvar

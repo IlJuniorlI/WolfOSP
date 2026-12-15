@@ -641,6 +641,7 @@ int	Cvar_Flags(const char *var_name);
 // returns CVAR_NONEXISTENT if cvar doesn't exist or the flags of that particular CVAR.
 
 int	Cvar_CountServerCreated( void );
+void	Cvar_UnsetServerCreated( void );
 // WolfOSP: how many cvars servers' systeminfo created that no code has registered
 
 void Cvar_CommandCompletion( void ( *callback )( const char *s ) );

@@ -588,9 +588,17 @@ static void CL_SetSystemInfoCvars( const char *systemInfo, qboolean gamestate ) 
 		if((cvar_flags = Cvar_Flags(key)) == CVAR_NONEXISTENT)
 		{
 			// WolfOSP: at most CL_MAX_SERVER_CVARS for keys no code has
-			// registered: they stay until the program closes, and a server
-			// sending some thousand filled the cvar table, a fatal error
-			if ( created >= CL_MAX_SERVER_CVARS ) {
+			// registered: they stay until the client disconnects, and a
+			// server sending some thousand filled the cvar table, a fatal
+			// error. Never the three movement cvars, which prediction needs
+			// as the server has them (thrown out with the cgame at a game
+			// restart, so created here again)
+			if ( created >= CL_MAX_SERVER_CVARS
+#ifndef STANDALONE
+				&& Q_stricmp( key, "g_synchronousClients" ) && Q_stricmp( key, "pmove_fixed" )
+				&& Q_stricmp( key, "pmove_msec" )
+#endif
+				) {
 				if ( !capped ) {
 					Com_Printf( S_COLOR_YELLOW "WARNING: the server sends more than %d settings this game doesn't know: the rest are ignored\n", CL_MAX_SERVER_CVARS );
 					capped = qtrue;
