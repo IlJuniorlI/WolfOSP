@@ -1051,7 +1051,10 @@ static void SV_SayCvarRules( const client_t *cl, const char *what, const char *r
 		Q_strncpyz( text + len, rules, fit + 1 );
 		Q_strcat( text, sizeof( text ), ", ..." );
 	}
-	Com_Printf( "%s\n", text );
+	// (the host of a listen server reads it as everyone does)
+	if ( com_dedicated->integer ) {
+		Com_Printf( "%s\n", text );
+	}
 	for ( i = 0, other = svs.clients; i < sv_maxclients->integer; i++, other++ ) {
 		if ( other != cl || toPlayer ) {
 			SV_SendServerCommand( other, "chat \"%s\"", text );
