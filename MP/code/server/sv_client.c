@@ -330,13 +330,19 @@ static void SV_RemoveKeyAnyCase( char *s, const char *key );
 ==================
 SV_LastOfTeam
 
-WolfOSP: whether nobody else is in a player's team
+WolfOSP: whether nobody else is in a player's team, and the game lets them
+into it again in the middle of a round: with OSP's match_latejoin 0 (its
+competition settings) it locks a team it finds empty, and the round went on
+with nobody in it
 ==================
 */
 static qboolean SV_LastOfTeam( int clientNum ) {
 	int i, team = atoi( Info_ValueForKey( sv.configstrings[CS_PLAYERS + clientNum], "t" ) );
 
 	if ( team != TEAM_RED && team != TEAM_BLUE ) {
+		return qfalse;
+	}
+	if ( Cvar_Flags( "match_latejoin" ) != CVAR_NONEXISTENT && !Cvar_VariableIntegerValue( "match_latejoin" ) ) {
 		return qfalse;
 	}
 	for ( i = 0 ; i < sv_maxclients->integer ; i++ ) {
@@ -561,8 +567,9 @@ void SV_DirectConnect( netadr_t from ) {
 			// connected a new one over them, and the documents they carried
 			// and their stats line were lost. A zombie gets none of the
 			// commands this sends: with a dead line's unread ones they could
-			// be too many, a drop. Not the last one of a team: OSP ends the
-			// round when they leave. They are kept for a refusal, too
+			// be too many, a drop. Not the last one of a team, who can join it
+			// again: OSP ends the round when they leave. They are kept for a
+			// refusal, too
 			if ( cl->state >= CS_CONNECTED ) {
 				if ( SV_LastOfTeam( i ) ) {
 					before = *cl;
