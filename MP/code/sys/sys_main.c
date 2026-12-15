@@ -683,6 +683,28 @@ void Sys_SigHandler( int signal )
 
 /*
 =================
+Sys_QuitSignal
+
+WolfOSP: SIGTERM and SIGINT. They may come while the game is in the GL
+driver or in malloc, whose lock Sys_SigHandler's shutdown then waited for,
+for good (half the time at the menu with Mesa's software renderer): the main
+loop does it, between two frames. A second one, or one before the loop runs,
+is done at once.
+=================
+*/
+static volatile sig_atomic_t quitSignal;
+static volatile sig_atomic_t inMainLoop;
+
+static void Sys_QuitSignal( int signal )
+{
+	if( quitSignal || !inMainLoop )
+		Sys_SigHandler( signal );
+
+	quitSignal = signal;
+}
+
+/*
+=================
 main
 =================
 */
@@ -756,11 +778,14 @@ int main( int argc, char **argv )
 	signal( SIGILL, Sys_SigHandler );
 	signal( SIGFPE, Sys_SigHandler );
 	signal( SIGSEGV, Sys_SigHandler );
-	signal( SIGTERM, Sys_SigHandler );
-	signal( SIGINT, Sys_SigHandler );
+	signal( SIGTERM, Sys_QuitSignal );
+	signal( SIGINT, Sys_QuitSignal );
 
+	inMainLoop = 1;
 	while( 1 )
 	{
+		if( quitSignal )
+			Sys_SigHandler( quitSignal );
 		Com_Frame( );
 	}
 
