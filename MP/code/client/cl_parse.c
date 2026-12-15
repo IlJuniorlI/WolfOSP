@@ -937,7 +937,7 @@ void CL_ParseDownload( msg_t *msg ) {
 	}
 
 	if ( size && FS_Write( data, size, clc.download ) != size ) {
-		Com_Error( ERR_DROP, "Can't write %s: is the disk full?", clc.downloadTempName );
+		CL_DownloadNotWritten();
 		return;
 	}
 

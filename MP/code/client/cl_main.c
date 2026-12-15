@@ -2381,6 +2381,24 @@ static const char *CL_DownloadPath( const char *name ) {
 
 /*
 =================
+CL_DownloadNotWritten
+
+Ends a download that fills the disk. What there is of the file goes, or the
+config would be written onto a full disk
+=================
+*/
+void CL_DownloadNotWritten( void ) {
+	if ( clc.download ) {
+		FS_FCloseFile( clc.download );
+		clc.download = 0;
+	}
+	FS_Remove( CL_DownloadPath( clc.downloadTempName ) );
+
+	Com_Error( ERR_DROP, "Can't write %s: is the disk full?", clc.downloadTempName );
+}
+
+/*
+=================
 CL_DownloadIsGood
 
 Is this file in the home folder the one we asked for?

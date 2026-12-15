@@ -379,6 +379,7 @@ void CL_cURL_PerformDownload(void)
 	int c;
 	int i = 0;
 	long code = 0;
+	qboolean notWritten;
 	char reason[MAX_STRING_CHARS];
 
 	res = qcurl_multi_perform(clc.downloadCURLM, &c);
@@ -395,6 +396,7 @@ void CL_cURL_PerformDownload(void)
 	FS_FCloseFile(clc.download);
 	clc.download = 0;
 	qcurl_easy_getinfo(msg->easy_handle, CURLINFO_RESPONSE_CODE, &code);
+	notWritten = msg->msg == CURLMSG_DONE && msg->data.result == CURLE_WRITE_ERROR;
 	*reason = 0;
 	if(msg->msg != CURLMSG_DONE || msg->data.result != CURLE_OK)
 		Com_sprintf(reason, sizeof(reason), "%s Code: %ld",
@@ -406,6 +408,12 @@ void CL_cURL_PerformDownload(void)
 
 	// CL_Frame would go on with it while the game server sends a file
 	CL_cURL_Cleanup();
+
+	// WolfOSP: not the site's fault, and the game server's file won't fit either
+	if(notWritten) {
+		CL_DownloadNotWritten();
+		return;
+	}
 
 	if(*reason) {
 		// no code: the site didn't answer at all
