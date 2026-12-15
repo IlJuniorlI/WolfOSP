@@ -888,7 +888,7 @@ void SV_LoadBans(void)
 
 		// WolfOSP: line by line: "<0 ban|1 exception> <address> [subnet]"; no
 		// subnet is the whole address
-		for(index = 0, line = 1; index < SERVER_MAXBANS && curpos < endpos; curpos = newlinepos + 1, line++)
+		for(index = 0, line = 1; curpos < endpos; curpos = newlinepos + 1, line++)
 		{
 			newlinepos = memchr(curpos, '\n', endpos - curpos);
 			if(!newlinepos)
@@ -901,6 +901,13 @@ void SV_LoadBans(void)
 			// a blank line, or one put out of use with a '#'
 			if(sscanf(curpos, "%3s %63s %d", kind, address, &subnet) < 1 || *kind == '#')
 				continue;
+
+			if(index == SERVER_MAXBANS)
+			{
+				Com_Printf(S_COLOR_YELLOW "WARNING: %s holds more than %d bans: those from line %d on aren't used, "
+					"and the next change to the bans takes them out of it\n", sv_banFile->string, SERVER_MAXBANS, line);
+				break;
+			}
 
 			// the address in numbers, as the file is written, not a name to look
 			// up; a port after it (":<port>", "[<IPv6>]:<port>") is let be
