@@ -449,7 +449,7 @@ Sys_Error
 void Sys_Error( const char *error, ... )
 {
 	va_list argptr;
-	char    string[1024];
+	char    string[MAXPRINTMSG];	// WolfOSP: a whole error message (it was 1024)
 
 	va_start (argptr,error);
 	Q_vsnprintf (string, sizeof(string), error, argptr);
