@@ -1080,11 +1080,8 @@ void SV_Shutdown( char *finalmsg ) {
 	}
 
 	SV_RemoveOperatorCommands();
-	SV_ShutdownGameProgs();
-	// WolfOSP: after the game's shutdown: this asks for the masters' addresses
-	// again, and where no name server answers that can take longer than a
-	// signal to quit leaves (Sys_QuitSignal)
 	SV_MasterShutdown();
+	SV_ShutdownGameProgs();
 
 	// free current level
 	SV_ClearServer();

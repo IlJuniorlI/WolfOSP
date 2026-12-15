@@ -248,8 +248,8 @@ but not on every player enter or exit.
 ================
 */
 #define HEARTBEAT_MSEC	300 * 1000
-#define MASTERDNS_MSEC	24 * 60 * 60 * 1000
-#define MASTERRETRY_MSEC	60 * 60 * 1000
+#define MASTERDNS_MSEC	60 * 60 * 1000
+#define MASTERDNS_SLOW_MSEC	24 * 60 * 60 * 1000
 void SV_MasterHeartbeat(const char *message)
 {
 	static const struct {
@@ -259,11 +259,11 @@ void SV_MasterHeartbeat(const char *message)
 	} family[2] = { { NET_ENABLEV4, NA_IP, "IPv4" }, { NET_ENABLEV6, NA_IP6, "IPv6" } };
 	static netadr_t	adr[MAX_MASTER_SERVERS][2]; // [2] for v4 and v6 address for the same address string.
 	static char		name[MAX_MASTER_SERVERS][MAX_CVAR_VALUE_STRING];	// whose addresses these are
+	const qboolean	last = !strcmp( message, FLATLINE_FOR_MASTER );
 	netadr_t		found;
 	int			i, j;
 	int			res;
 	int			netenabled;
-	static qboolean		firstRes = qtrue;
 
 	// DHM - Nerve :: Update Server doesn't send heartbeat
 #ifdef UPDATE_SERVER
@@ -281,7 +281,7 @@ void SV_MasterHeartbeat(const char *message)
 		return;
 
 	// WolfOSP: not for the last one, at the shutdown: it said that the server is there
-	if ( !Q_stricmp( com_gamename->string, LEGACY_MASTER_GAMENAME ) && strcmp( message, FLATLINE_FOR_MASTER ) )
+	if ( !Q_stricmp( com_gamename->string, LEGACY_MASTER_GAMENAME ) && !last )
 		message = LEGACY_HEARTBEAT_FOR_MASTER;
 
 	svs.nextHeartbeatTime = svs.time + HEARTBEAT_MSEC;
@@ -301,24 +301,16 @@ void SV_MasterHeartbeat(const char *message)
 		if(!sv_master[i]->string[0])
 			continue;
 
-		// if server resolves on first attempt, attempt resolution on subsequent heartbeats
-		// if server does not resolve on first attempt, do not attempt another dns lookup for 24 hours
-		if(sv_master[i]->modified || svs.time > svs.masterResolveTime[i])
+		// WolfOSP: the name server is asked once an hour, or once a day where
+		// that held the server up, and not for the last heartbeat, as the
+		// server quits. An address it doesn't know now stays in use
+		if(!last && svs.time > svs.masterResolveTime[i])
 		{
-			qboolean resolved[2] = { qfalse, qfalse };
 			int start = Sys_Milliseconds();
-
-			sv_master[i]->modified = qfalse;
-
-			if(svs.time > svs.masterResolveTime[i])
-			{
-				svs.masterResolveTime[i] = svs.time + MASTERDNS_MSEC;
-				firstRes = qtrue;
-			}
 
 			for (j = 0; j < 2; j++)
 			{
-				if(!(netenabled & family[j].enable) || (!firstRes && adr[i][j].type == NA_BAD))
+				if(!(netenabled & family[j].enable))
 					continue;
 
 				Com_Printf("Resolving %s (%s)\n", sv_master[i]->string, family[j].name);
@@ -334,41 +326,18 @@ void SV_MasterHeartbeat(const char *message)
 				{
 					adr[i][j] = found;
 					Com_Printf( "%s resolved to %s\n", sv_master[i]->string, NET_AdrToStringwPort(adr[i][j]));
-					resolved[j] = sv_master[i]->modified = qtrue;
 				}
+				else if(adr[i][j].type != NA_BAD)
+					Com_Printf( S_COLOR_YELLOW "Couldn't look up %s (%s) now, using its last address\n", sv_master[i]->string, family[j].name);
 				else
 					Com_Printf( "%s has no %s address.\n", sv_master[i]->string, family[j].name);
 			}
 
-			if(resolved[0] || resolved[1])
-			{
-				// the name server answers: what it doesn't know is gone.
-				// WolfOSP: or that one lookup failed: ask again in an hour
-				for (j = 0; j < 2; j++)
-				{
-					if(!resolved[j] && adr[i][j].type != NA_BAD)
-					{
-						adr[i][j].type = NA_BAD;
-						svs.masterResolveTime[i] = MIN(svs.masterResolveTime[i], svs.time + MASTERRETRY_MSEC);
-					}
-				}
-			}
-			else
-			{
-				// WolfOSP: an address it had stays in use until the next
-				// lookup: one that failed (the name server busy) took the
-				// server off the master's list for up to 24 hours
-				if(adr[i][0].type != NA_BAD || adr[i][1].type != NA_BAD)
-					Com_Printf( S_COLOR_YELLOW "Couldn't look up %s now, using its last address\n", sv_master[i]->string);
-				else
-					Com_Printf("Couldn't resolve address: %s\n", sv_master[i]->string);
+			if(adr[i][0].type == NA_BAD && adr[i][1].type == NA_BAD)
+				Com_Printf("Couldn't resolve address: %s\n", sv_master[i]->string);
 
-				// and where the answer came at once (no network yet, as the
-				// machine starts), so that asking holds nobody up, the next
-				// one is in an hour
-				if(Sys_Milliseconds() - start < 1000)
-					svs.masterResolveTime[i] = svs.time + MASTERRETRY_MSEC;
-			}
+			svs.masterResolveTime[i] = svs.time +
+				(Sys_Milliseconds() - start < 1000 ? MASTERDNS_MSEC : MASTERDNS_SLOW_MSEC);
 		}
 
 		for (j = 0; j < 2; j++)
@@ -380,8 +349,6 @@ void SV_MasterHeartbeat(const char *message)
 			}
 		}
 	}
-
-	firstRes = qfalse;
 }
 
 /*
