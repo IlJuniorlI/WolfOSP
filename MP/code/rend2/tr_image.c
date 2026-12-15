@@ -3303,6 +3303,9 @@ static void R_TexCacheStore( const texCacheKey_t *key, const image_t *image ) {
 	if ( !data ) {
 		return;
 	}
+	// what failed (out of memory) left DATA as it was: nothing is stored then.
+	// An error from before isn't this one's
+	qglGetError();
 	for ( i = 0, p = (byte *)( data + 1 ); i < levels.num; p += levels.sizes[i], i++ ) {
 		// nothing is stored if OpenGL has another size, or doesn't have it
 		size = 0;
@@ -3312,7 +3315,7 @@ static void R_TexCacheStore( const texCacheKey_t *key, const image_t *image ) {
 		}
 		qglGetCompressedTextureImageEXT( image->texnum, GL_TEXTURE_2D, i, p );
 	}
-	if ( i == levels.num ) {
+	if ( i == levels.num && qglGetError() == GL_NO_ERROR ) {
 		ri.TexCache_Write( key->data, key->len, data, sizeof( *data ) + levels.total );
 	}
 	ri.Free( data );
