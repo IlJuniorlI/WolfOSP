@@ -1337,14 +1337,12 @@ ifeq ($(USE_INTERNAL_JPEG),1)
     endif
     ifneq ($(JPEG_NASMFLAGS),)
       ifeq ($(shell command -v $(NASM) 2>/dev/null),)
-        # (said only when building the client, the only one that loads
-        # JPEGs, not for a clean)
-        ifneq ($(BUILD_CLIENT),0)
-          ifneq ($(if $(MAKECMDGOALS),$(filter-out clean% distclean,$(MAKECMDGOALS)),all),)
-            $(warning NASM ($(NASM)) not found: libjpeg-turbo built without SIMD, JPEG loading slower; install nasm, or set USE_JPEG_SIMD=0)
-          endif
-        endif
         JPEG_NASMFLAGS =
+        # (the targets rule says so, for a build with the client, the only
+        # one that loads JPEGs)
+        ifneq ($(BUILD_CLIENT),0)
+          NASM_MISSING = 1
+        endif
       endif
     endif
     ifneq ($(JPEG_NASMFLAGS),)
@@ -1654,6 +1652,10 @@ endif
 	@echo "  Output:"
 	$(call print_list, $(NAKED_TARGETS))
 	@echo ""
+ifdef NASM_MISSING
+	@echo "WARNING: NASM ($(NASM)) not found: libjpeg-turbo built without SIMD, JPEG loading slower; install nasm, or set USE_JPEG_SIMD=0" >&2
+	@echo ""
+endif
 ifneq ($(TARGETS),)
   ifndef DEBUG_MAKEFILE
 	@$(MAKE) $(TARGETS) $(B).zip V=$(V)
