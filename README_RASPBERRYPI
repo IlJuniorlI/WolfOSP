@@ -4,11 +4,11 @@ the Raspberry Pi can't play OSP.)
 
 (Under Raspbian, you can set the GPU memory using the raspi-config tool under Advanced Options->Memory Split)
 
-SDL 2.0.8 is required for compatibility with Raspbian stretch.
+SDL 2.0.9 or newer is required. If your Raspbian has an older one:
 
-Download the SDL2 source code (2.0.8 at the time of this writing) from:
+Download the SDL2 source code (2.0.9 or newer) from:
 
-http://libsdl.org/release/SDL2-2.0.8.tar.gz
+http://libsdl.org/release/SDL2-2.0.9.tar.gz
 
 You will need to install the libudev development files for mouse support.
 On the Raspbian distro, this is done by running the command:

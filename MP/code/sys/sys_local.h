@@ -34,11 +34,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 // (WolfOSP: 2.0.9 for SDL_CreateThreadWithStackSize, client/cl_texenc.c)
 #define MINSDL_MAJOR 2
 #define MINSDL_MINOR 0
-#if SDL_VERSION_ATLEAST( 2, 0, 9 )
 #define MINSDL_PATCH 9
-#else
-#define MINSDL_PATCH 0
-#endif
 #endif
 
 // Console

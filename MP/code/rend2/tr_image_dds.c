@@ -320,7 +320,7 @@ void R_LoadDDS ( const char *filename, byte **pic, int *width, int *height, GLen
 	//
 	if (len < 4 + sizeof(*ddsHeader))
 	{
-		ri.Printf(PRINT_ALL, "File %s is too small to be a DDS file.\n", filename);
+		ri.Printf(PRINT_WARNING, "File %s is too small to be a DDS file.\n", filename);
 		ri.FS_FreeFile(buffer.v);
 		return;
 	}
@@ -330,7 +330,7 @@ void R_LoadDDS ( const char *filename, byte **pic, int *width, int *height, GLen
 	//
 	if (*((ui32_t *)(buffer.b)) != EncodeFourCC("DDS "))
 	{
-		ri.Printf(PRINT_ALL, "File %s is not a DDS file.\n", filename);
+		ri.Printf(PRINT_WARNING, "File %s is not a DDS file.\n", filename);
 		ri.FS_FreeFile(buffer.v);
 		return;
 	}
@@ -343,7 +343,7 @@ void R_LoadDDS ( const char *filename, byte **pic, int *width, int *height, GLen
 	{
 		if (len < 4 + sizeof(*ddsHeader) + sizeof(*ddsHeaderDxt10))
 		{
-			ri.Printf(PRINT_ALL, "File %s indicates a DX10 header it is too small to contain.\n", filename);
+			ri.Printf(PRINT_WARNING, "File %s indicates a DX10 header it is too small to contain.\n", filename);
 			ri.FS_FreeFile(buffer.v);
 			return;
 		}

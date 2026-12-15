@@ -191,7 +191,7 @@ Cvars for advanced material usage:
                                    include a specular map or use the
                                    specularExponent keyword.
                                      0   - Rough.
-                                     0.3 - Default.
+                                     0.1 - Default.
                                      1.0 - Shiny.
 
 *  `r_baseNormalX`                  - Set the scale of the X values from normal
@@ -321,13 +321,13 @@ Cvars that you probably don't care about or shouldn't mess with:
                                      1 - Do. (default)
 
 *  `r_shadowCascadeZNear`           - Near plane for shadow cascade frustums.
-                                     4 - Default.
+                                     8 - Default.
 
 *  `r_shadowCascadeZFar`            - Far plane for shadow cascade frustums.
-                                     3072 - Default.
+                                     1024 - Default.
 
 *  `r_shadowCascadeZBias`           - Z-bias for shadow cascade frustums.
-                                     -256 - Default.
+                                     0 - Default.
 
 Cvars that have broken bits:
 
