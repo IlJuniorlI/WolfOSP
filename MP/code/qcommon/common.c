@@ -2489,6 +2489,14 @@ void Com_GameRestart(int checksumFeed, qboolean disconnect)
 		// command line's commands run after the config files at start
 		Cbuf_Hold();
 
+		// WolfOSP: the settings changed since the last frame go into this
+		// game folder's config, as each frame writes them: they were lost
+		// ("sensitivity 4;game_restart osp" on one line)
+		if ( cvar_modifiedFlags & CVAR_ARCHIVE ) {
+			cvar_modifiedFlags &= ~CVAR_ARCHIVE;
+			Com_WriteConfigToFile( Q3CONFIG_CFG );
+		}
+
 		// Kill server if we have one
 		if(com_sv_running->integer)
 			SV_Shutdown("Game directory changed");
