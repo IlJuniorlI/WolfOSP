@@ -1597,9 +1597,19 @@ char *Cvar_InfoString( int bit ) {
 
 	info[0] = 0;
 
+	// WolfOSP: the player's info with the engine's own first (cl_netcaps,
+	// cl_guid): what no longer fits is left out, and long setu cvars of the
+	// player's made a server take them for one whose cvars it can't ask for
+	if ( bit == CVAR_USERINFO ) {
+		for ( var = cvar_vars; var; var = var->next ) {
+			if ( var->name && ( var->flags & bit ) && ( var->flags & CVAR_ROM ) ) {
+				Info_SetValueForKey( info, var->name, var->string );
+			}
+		}
+	}
 	for(var = cvar_vars; var; var = var->next)
 	{
-		if(var->name && (var->flags & bit))
+		if(var->name && (var->flags & bit) && !(bit == CVAR_USERINFO && (var->flags & CVAR_ROM)))
 			Info_SetValueForKey( info, var->name, var->string );
 	}
 	return info;
