@@ -465,13 +465,10 @@ documents, poison kills.
 OSP turns sv_ospStats on and off itself. Its sample comp config sets it to
 1, and its pub config, which osp/wolfosp-server.cfg runs, to 0. In
 stopwatch, so do its comp and pub settings, when server_autoconfig (1 comp,
-2 pub), a vote or a referee loads them. So:
-
-  - a match server: in wolfosp-server.cfg's last line, run
-    stopwatch-comp-server.cfg;
-  - a public server that should save rounds: run a config of your own with
-    server_autoconfig 0 and set sv_ospStats 1 in it (comp or pub settings
-    loaded by a vote or a referee still change it).
+2 pub), a vote or a referee loads them. Round stats are for match servers:
+in wolfosp-server.cfg's last line, run stopwatch-comp-server.cfg. Setting
+sv_ospStats 1 in wolfosp-server.cfg does nothing while it runs the pub
+config.
 
 Comp settings loaded during a match save rounds from the next match on; pub
 settings loaded during a round throw its stats away.

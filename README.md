@@ -403,7 +403,7 @@ Put every custom pk3 of the server there, also those in its OSP folder. A file t
     
 	8 - do not ask the client to disconnect when using HTTP/FTP ( leave it off while players still use WolfOSP 1.0 or iortcw: a long download can end with an error there )
 
-OSP's sample configs ( server_autoconfig 1 or 2 ) set sv_allowDownload back to 1 in stopwatch: when the server starts, when the game type changes and when comp or pub settings are loaded. Set another value after the line that loads the first map.
+OSP 0.9.5 and older set sv_allowDownload back to 1 in stopwatch with their sample configs ( server_autoconfig 1 or 2 ): when the server starts, when the game type changes and when comp or pub settings are loaded. Set another value after the line that loads the first map there. OSP 0.9.6 leaves it alone.
 
 
 Server operators who are concerned about potential "leeching" from their HTTP servers from other game servers can make use of the HTTP_REFERER that WolfOSP clients send, which is "ioQ3://{SERVER_IP}:{SERVER_PORT}". For example, Apache's mod_rewrite can restrict access based on HTTP_REFERER.
