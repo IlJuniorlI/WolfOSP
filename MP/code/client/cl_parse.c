@@ -582,6 +582,14 @@ static void CL_SetSystemInfoCvars( const char *systemInfo, qboolean gamestate ) 
 			}
 				
 			gameSet = qtrue;
+
+			// WolfOSP: our folder in other letters ("OSP" from a Windows
+			// server) is our folder: no game restart came, and on Linux the
+			// next FS_Restart looked for the mod in a folder that isn't there
+			// (its pk3s from the server: FS_LocalPakName)
+			if ( !Q_stricmp( value, Cvar_VariableString( "fs_game" ) ) ) {
+				continue;
+			}
 		}
 
 		cvar_flags = Cvar_Flags( key );

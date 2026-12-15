@@ -4270,6 +4270,28 @@ qboolean FS_InvalidGameDir( const char *gamedir ) {
 
 /*
 ================
+FS_LocalPakName
+
+WolfOSP: the name a pk3 of the server's gets here: a folder that is ours in
+other letters ("OSP/osp-pak02" from a Windows server, see
+CL_SetSystemInfoCvars) is spelled as ours, or the file went to a folder the
+game doesn't look in.
+================
+*/
+static const char *FS_LocalPakName( const char *name ) {
+	static char local[MAX_ZPATH];
+	const char *game = fs_gamedirvar->string;
+	int len = strlen( game );
+
+	Q_strncpyz( local, name, sizeof( local ) );
+	if ( len && !Q_stricmpn( name, game, len ) && name[len] == '/' ) {
+		Com_Memcpy( local, game, len );
+	}
+	return local;
+}
+
+/*
+================
 FS_ComparePaks
 
 ----------------
@@ -4298,6 +4320,7 @@ qboolean FS_ComparePaks( char *neededpaks, int len, qboolean dlstring ) {
 	searchpath_t    *sp;
 	qboolean havepak;
 	char *origpos = neededpaks;
+	const char *localName;
 	int i;
 
 	if ( !fs_numServerReferencedPaks )
@@ -4332,6 +4355,7 @@ qboolean FS_ComparePaks( char *neededpaks, int len, qboolean dlstring ) {
 
 		if ( !havepak && fs_serverReferencedPakNames[i] && *fs_serverReferencedPakNames[i] ) {
 			// Don't got it
+			localName = FS_LocalPakName( fs_serverReferencedPakNames[i] );
 
 			if ( dlstring ) {
 				// We need this to make sure we won't hit the end of the buffer or the server could
@@ -4348,15 +4372,15 @@ qboolean FS_ComparePaks( char *neededpaks, int len, qboolean dlstring ) {
 				// Local name
 				Q_strcat( neededpaks, len, "@" );
 				// Do we have one with the same name?
-				if ( FS_SV_FileExists( va( "%s.pk3", fs_serverReferencedPakNames[i] ) ) ) {
+				if ( FS_SV_FileExists( va( "%s.pk3", localName ) ) ) {
 					char st[MAX_ZPATH];
 					// We already have one called this, we need to download it to another name
 					// Make something up with the checksum in it
-					Com_sprintf( st, sizeof( st ), "%s.%08x.pk3", fs_serverReferencedPakNames[i], fs_serverReferencedPaks[i] );
+					Com_sprintf( st, sizeof( st ), "%s.%08x.pk3", localName, fs_serverReferencedPaks[i] );
 					Q_strcat( neededpaks, len, st );
 				} else
 				{
-					Q_strcat( neededpaks, len, fs_serverReferencedPakNames[i] );
+					Q_strcat( neededpaks, len, localName );
 					Q_strcat( neededpaks, len, ".pk3" );
 				}
 
@@ -4372,7 +4396,7 @@ qboolean FS_ComparePaks( char *neededpaks, int len, qboolean dlstring ) {
 				Q_strcat( neededpaks, len, fs_serverReferencedPakNames[i] );
 				Q_strcat( neededpaks, len, ".pk3" );
 				// Do we have one with the same name?
-				if ( FS_SV_FileExists( va( "%s.pk3", fs_serverReferencedPakNames[i] ) ) ) {
+				if ( FS_SV_FileExists( va( "%s.pk3", localName ) ) ) {
 					Q_strcat( neededpaks, len, " (local file exists with wrong checksum)" );
 				}
 				Q_strcat( neededpaks, len, "\n" );
