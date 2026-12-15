@@ -332,12 +332,13 @@ static void ResampleTexture( unsigned *in, int inwidth, int inheight, unsigned *
 	int i, j;
 	unsigned    *inrow, *inrow2;
 	unsigned frac, fracstep;
-	unsigned p1[2048], p2[2048];
+	unsigned    *p1, *p2;
 	byte        *pix1, *pix2, *pix3, *pix4;
 
-	if ( outwidth > 2048 ) {
-		ri.Error( ERR_DROP, "ResampleTexture: max width" );
-	}
+	// WolfOSP: for any width: one image over 2048 wide, its size not a power
+	// of 2, ended the load with "ResampleTexture: max width"
+	p1 = ri.Hunk_AllocateTempMemory( 2 * outwidth * sizeof( *p1 ) );
+	p2 = p1 + outwidth;
 
 	fracstep = inwidth * 0x10000 / outwidth;
 
@@ -366,6 +367,7 @@ static void ResampleTexture( unsigned *in, int inwidth, int inheight, unsigned *
 			( ( byte * )( out + j ) )[3] = ( pix1[3] + pix2[3] + pix3[3] + pix4[3] ) >> 2;
 		}
 	}
+	ri.Hunk_FreeTempMemory( p1 );
 }
 
 /*
@@ -1762,6 +1764,10 @@ static void R_TexCacheStore( const texCacheKey_t *key, image_t *image ) {
 		header.levels[i].height = h;
 		header.levels[i].size = size;
 		total += size;
+		if ( w == 1 && h == 1 ) {
+			i++;
+			break;		// the last (one more is a GL error at the largest size)
+		}
 	}
 	header.numLevels = i;
 	if ( !header.numLevels ) {

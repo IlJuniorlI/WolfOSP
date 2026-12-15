@@ -346,13 +346,15 @@ static void ResampleTexture( byte *in, int inwidth, int inheight, byte *out,
 							int outwidth, int outheight ) {
 	int		i, j;
 	byte	*inrow, *inrow2;
-	int		frac, fracstep;
-	int		p1[2048], p2[2048];
+	unsigned	frac, fracstep;
+	unsigned	*p1, *p2;
 	byte	*pix1, *pix2, *pix3, *pix4;
 
-	if (outwidth>2048)
-		ri.Error(ERR_DROP, "ResampleTexture: max width");
-								
+	// WolfOSP: for any width: one image over 2048 wide, its size not a power
+	// of 2, ended the load with "ResampleTexture: max width"
+	p1 = ri.Hunk_AllocateTempMemory(2*outwidth*sizeof(*p1));
+	p2 = p1 + outwidth;
+
 	fracstep = inwidth*0x10000/outwidth;
 
 	frac = fracstep>>2;
@@ -380,6 +382,7 @@ static void ResampleTexture( byte *in, int inwidth, int inheight, byte *out,
 			*out++ = (pix1[3] + pix2[3] + pix3[3] + pix4[3])>>2;
 		}
 	}
+	ri.Hunk_FreeTempMemory(p1);
 }
 
 static void RGBAtoYCoCgA(const byte *in, byte *out, int width, int height)
@@ -1362,12 +1365,13 @@ static void R_RunImageJobs( SDL_ThreadFunction fn, void *jobs, int size, int num
 	}
 }
 
-// WolfOSP: one thread's rows of R_MipMapsRGB, from IN into OUT (a new buffer,
-// not IN as there: a thread's rows would overwrite what another still reads)
+// WolfOSP: one thread's rows of R_MipMapsRGB, from IN into OUT: a new buffer
+// for more than one (a thread's rows would overwrite what another still
+// reads), else IN itself
 typedef struct {
 	const byte *in;
 	byte *out;
-	int inWidth;			// even and over 1
+	int inWidth;			// over 1
 	int y0, y1;				// the rows of OUT
 	const float *lookup;
 } mipMapsRGBJob_t;
@@ -1378,7 +1382,7 @@ static int SDLCALL R_MipMapsRGBRows( void *data )
 	int stride = job->inWidth * 4;
 	int x, y, c;
 	const byte *in, *in2;
-	byte *out = job->out + job->y0 * stride / 2;
+	byte *out = job->out + job->y0 * ( job->inWidth >> 1 ) * 4;
 	float total;
 
 	for ( y = job->y0; y < job->y1; y++ ) {
@@ -1408,8 +1412,7 @@ Colors are gamma correct
 */
 static void R_MipMapsRGB( byte *in, int inWidth, int inHeight)
 {
-	int x, y, c, stride;
-	const byte *in2;
+	int x, y, c;
 	float total;
 	static float downmipSrgbLookup[256];
 	static int downmipSrgbLookupSet = 0;
@@ -1439,42 +1442,29 @@ static void R_MipMapsRGB( byte *in, int inWidth, int inHeight)
 
 	// WolfOSP: split by rows over threads, into a new buffer, when it's big
 	// enough to be worth it: 2 s of a rend2 load with the HD packs at
-	// r_picmip 1. The same sums, so the same bytes.
+	// r_picmip 1. One thread does it in place, as before; the same sums, so
+	// the same bytes. (An odd width, which only images without mipmaps and
+	// over the largest size have here, slanted the picture.)
 	{
 		mipMapsRGBJob_t jobs[IMAGE_MAX_JOBS];
 		int numJobs = R_ImageJobs( inWidth * inHeight / 4, inHeight / 2 );
 		byte *half = numJobs > 1 ? ri.Z_TryMalloc( inWidth * inHeight ) : NULL;
 
-		if ( half ) {
-			for ( y = 0; y < numJobs; y++ ) {
-				jobs[y].in = in;
-				jobs[y].out = half;
-				jobs[y].inWidth = inWidth;
-				jobs[y].y0 = inHeight / 2 * y / numJobs;
-				jobs[y].y1 = inHeight / 2 * ( y + 1 ) / numJobs;
-				jobs[y].lookup = downmipSrgbLookup;
-			}
-			R_RunImageJobs( R_MipMapsRGBRows, jobs, sizeof( jobs[0] ), numJobs );
-			Com_Memcpy( in, half, inWidth * inHeight );
-			ri.Free( half );
-			return;
+		if ( !half ) {
+			numJobs = 1;
 		}
-	}
-
-	stride = inWidth * 4;
-	inWidth >>= 1; inHeight >>= 1;
-
-	in2 = in + stride;
-	for (y = inHeight; y; y--, in += stride, in2 += stride) {
-		for (x = inWidth; x; x--) {
-			for (c = 3; c; c--, in++, in2++) {
-				total = downmipSrgbLookup[*(in)]  + downmipSrgbLookup[*(in + 4)]
-				      + downmipSrgbLookup[*(in2)] + downmipSrgbLookup[*(in2 + 4)];
-
-				*out++ = (byte)(powf(total, 1.0f / 2.2f) * 255.0f);
-			}
-
-			*out++ = (*(in) + *(in + 4) + *(in2) + *(in2 + 4)) >> 2; in += 5, in2 += 5;
+		for ( y = 0; y < numJobs; y++ ) {
+			jobs[y].in = in;
+			jobs[y].out = half ? half : in;
+			jobs[y].inWidth = inWidth;
+			jobs[y].y0 = inHeight / 2 * y / numJobs;
+			jobs[y].y1 = inHeight / 2 * ( y + 1 ) / numJobs;
+			jobs[y].lookup = downmipSrgbLookup;
+		}
+		R_RunImageJobs( R_MipMapsRGBRows, jobs, sizeof( jobs[0] ), numJobs );
+		if ( half ) {
+			Com_Memcpy( in, half, ( inWidth >> 1 ) * ( inHeight >> 1 ) * 4 );
+			ri.Free( half );
 		}
 	}
 }
@@ -3542,6 +3532,10 @@ static void R_TexCacheStore( const texCacheKey_t *key, image_t *image ) {
 		header.levels[i].height = h;
 		header.levels[i].size = size;
 		total += size;
+		if ( w == 1 && h == 1 ) {
+			i++;
+			break;		// the last (one more is a GL error at the largest size)
+		}
 	}
 	header.numLevels = i;
 	if ( !header.numLevels ) {
