@@ -237,6 +237,9 @@ void        NET_Sleep( int msec );
 #define MAX_MSGLEN              32768       // max length of a message, which may
 //#define	MAX_MSGLEN				16384		// max length of a message, which may
 // be fragmented into multiple packets
+// WolfOSP: a buffer for receiving them: Netchan_Process puts the whole message
+// behind its 4 byte sequence number
+#define MAX_MSGLEN_BUF          ( MAX_MSGLEN + 4 )
 #define MAX_DOWNLOAD_WINDOW		48	// ACK window of 48 download chunks. Cannot set this higher, or clients
 						// will overflow the reliable commands buffer
 #define MAX_DOWNLOAD_BLKSIZE		1024	// 896 byte block chunks

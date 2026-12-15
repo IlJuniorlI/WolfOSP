@@ -243,9 +243,9 @@ Netchan_Process
 Returns qfalse if the message should not be processed due to being
 out of order or a fragment.
 
-Msg must be large enough to hold MAX_MSGLEN, because if this is the
+Msg must be large enough to hold MAX_MSGLEN_BUF, because if this is the
 final fragment of a multi-part message, the entire thing will be
-copied out.
+copied out, behind the sequence number.
 =================
 */
 qboolean Netchan_Process( netchan_t *chan, msg_t *msg ) {
@@ -378,7 +378,8 @@ qboolean Netchan_Process( netchan_t *chan, msg_t *msg ) {
 			return qfalse;
 		}
 
-		if ( chan->fragmentLength > msg->maxsize ) {
+		// WolfOSP: with the 4 bytes of the sequence number
+		if ( chan->fragmentLength + 4 > msg->maxsize ) {
 			Com_Printf( "%s:fragmentLength %i > msg->maxsize\n"
 						, NET_AdrToString( chan->remoteAddress ),
 						chan->fragmentLength );
