@@ -792,7 +792,11 @@ main
 */
 int main( int argc, char **argv )
 {
+#ifdef _WIN32
+	const char *arg;
+#else
 	int   i;
+#endif
 	char  commandLine[ BIG_INFO_STRING ] = { 0 };
 
 #ifndef DEDICATED
@@ -839,8 +843,14 @@ int main( int argc, char **argv )
 	Sys_SetDefaultInstallPath( DEFAULT_BASEDIR );
 
 	// Concatenate the command line for passing to Com_Init
+#ifdef _WIN32
+	Sys_NextArgument( );	// the program
+	while( ( arg = Sys_NextArgument( ) ) != NULL )
+		Sys_AddArgument( commandLine, sizeof( commandLine ), arg );
+#else
 	for( i = 1; i < argc; i++ )
 		Sys_AddArgument( commandLine, sizeof( commandLine ), argv[ i ] );
+#endif
 
 	CON_Init( );
 	Com_Init( commandLine );

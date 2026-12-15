@@ -96,6 +96,44 @@ void Sys_SetFloatEnv(void)
 
 /*
 ================
+Sys_NextArgument
+
+WolfOSP: the command line's arguments, one a call (first the program's name),
+then NULL. Not main()'s: Windows takes the \" that ends "C:\wolf\" for a quote in
+the text, and what follows for the same argument; here a \ is only a \. And
+the client's come in UTF-8 (from SDL), which the file functions below don't take
+================
+*/
+const char *Sys_NextArgument( void )
+{
+	static const char *line;
+	static char arg[ BIG_INFO_STRING ];
+	qboolean quoted = qfalse;
+	int len = 0;
+
+	if( !line )
+		line = GetCommandLineA( );
+
+	while( *line == ' ' || *line == '\t' )
+		line++;
+
+	if( !*line )
+		return NULL;
+
+	for( ; *line && ( quoted || ( *line != ' ' && *line != '\t' ) ); line++ )
+	{
+		if( *line == '"' )
+			quoted = !quoted;
+		else if( len < sizeof( arg ) - 1 )
+			arg[ len++ ] = *line;
+	}
+	arg[ len ] = '\0';
+
+	return arg;
+}
+
+/*
+================
 Sys_DefaultHomePath
 ================
 */

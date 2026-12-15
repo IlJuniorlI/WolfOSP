@@ -57,6 +57,9 @@ void Sys_GLimpSafeInit( void );
 void Sys_GLimpInit( void );
 void Sys_PlatformInit( void );
 void Sys_PlatformExit( void );
+#ifdef _WIN32
+const char *Sys_NextArgument( void );
+#endif
 void Sys_SigHandler( int signal ) __attribute__ ((noreturn));
 #ifndef _WIN32
 // WolfOSP: see Sys_QuitSignal
