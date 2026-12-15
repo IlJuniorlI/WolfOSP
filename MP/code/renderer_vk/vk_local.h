@@ -60,6 +60,9 @@ If you have questions concerning this license or the applicable additional terms
 #define VK_COLOR_STRIDE		4
 #define VK_TC_STRIDE		8
 
+// the most VK_StagingAlloc is asked for: a bigger texture level goes in bands of rows
+#define VK_STAGING_BAND		( 4 * 1024 * 1024 )
+
 //
 // functions, loaded through SDL's vkGetInstanceProcAddr
 //
@@ -389,8 +392,7 @@ const char	*VK_DeviceVendor( void );
 void		VKGL_Init( void );
 void		VKGL_Shutdown( void );
 void		VKGL_DestroySetPools( void );
-void		VKGL_FinalizePendingTextures( void );
-void		VKGL_FinalizeOtherPending( void );
+void		VKGL_FinalizePending( void );
 void		VKGL_NewCommandBuffer( void );
 void		VKGL_CopyDepthTests( void );
 void		VKGL_StampDepthTests( uint64_t value );

@@ -34,7 +34,6 @@ If you have questions concerning this license or the applicable additional terms
 
 #define VKGL_UNITS			2
 #define VKGL_MAX_PENDING	256		// copies waiting for one texture: past this they go in
-#define VKGL_BAND_BYTES		( 4 * 1024 * 1024 )	// a bigger level is staged in bands of rows
 #define VKGL_MAX_SIZE		8192	// the texture size the renderer is told
 #define VKGL_MAX_NAMES		( 1 << 20 )	// texture names above this aren't taken
 #define VKGL_MV_DEPTH		32
@@ -1003,7 +1002,7 @@ static qboolean VKGL_PixelsOk( GLenum format, GLenum type, const GLvoid *pixels 
 // no mapping has to hold all of it in one piece
 static void VKGL_AddUpload( vkglTexture_t *t, GLuint name, int level, int x, int y, int w, int h,
 	const GLvoid *pixels ) {
-	int rowBytes = w * 4, rows = VKGL_BAND_BYTES / rowBytes, y0;
+	int rowBytes = w * 4, rows = VK_STAGING_BAND / rowBytes, y0;
 
 	vkgl.uploadTarget = t;
 	for ( y0 = 0; y0 < h; y0 += rows ) {
@@ -1252,10 +1251,9 @@ static void VKGL_FinalizeTexture( vkglTexture_t *t ) {
 	VKGL_TextureToShader( cb, t->image, 0, t->imageLevels );
 }
 
-// the staging is past its cap, or has no room for another chunk: every texture
-// waiting for its copies gets them, but the one taking a level now, whose other
-// levels may still come
-void VKGL_FinalizeOtherPending( void ) {
+// every texture waiting for its copies gets them, but the one taking a level now
+// (the staging came to its cap in the middle of it), whose other levels may still come
+void VKGL_FinalizePending( void ) {
 	int i, n = 0;
 
 	for ( i = 0; i < vkgl.numPending; i++ ) {
@@ -1274,20 +1272,6 @@ void VKGL_FinalizeOtherPending( void ) {
 	if ( vkgl.uploadTarget != &vkgl.white ) {
 		VKGL_FinalizeTexture( &vkgl.white );
 	}
-}
-
-void VKGL_FinalizePendingTextures( void ) {
-	int i;
-
-	for ( i = 0; i < vkgl.numPending; i++ ) {
-		vkglTexture_t *t = VKGL_Texture( vkgl.pendingList[i], qfalse );
-		if ( t ) {
-			VKGL_FinalizeTexture( t );
-			t->listed = qfalse;
-		}
-	}
-	vkgl.numPending = 0;
-	VKGL_FinalizeTexture( &vkgl.white );
 }
 
 static uint32_t VKGL_SamplerKey( const vkglTexture_t *t ) {

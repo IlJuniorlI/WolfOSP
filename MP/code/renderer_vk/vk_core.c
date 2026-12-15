@@ -431,7 +431,7 @@ qboolean VK_CreateMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage, qbo
 		return qtrue;
 	}
 	// staging holding copies not yet sent goes back only once they are
-	VKGL_FinalizeOtherPending();
+	VKGL_FinalizePending();
 	VK_SubmitInternal( qfalse, VK_NULL_HANDLE, VK_NULL_HANDLE, -1 );
 	VK_WaitSubmitted();
 	VK_TrimChunks( -1 );
@@ -585,75 +585,55 @@ static void VK_FreeStagingChunk( vkChunk_t *c ) {
 	VK_DestroyChunk( &vk.stagingChunks, c );
 }
 
-// texture data on its way to the GPU; the copies go in vk.uploadCmd
-void *VK_StagingAlloc( VkDeviceSize size, vkChunk_t **chunk, VkDeviceSize *offset ) {
-	vkChunk_t *c = vk.staging;
-	VkDeviceSize start, align = 16, s = VK_STAGING_CHUNK;
-	qboolean finalized = qfalse, noRoom = qfalse;
+static vkChunk_t *VK_FreeStaging( void ) {
+	vkChunk_t *c;
 
-	while ( s < size ) {	// (a guard: vk_gl.c asks for VKGL_BAND_BYTES at most)
-		s *= 2;
+	for ( c = vk.stagingChunks; c && !VK_ChunkFree( c ); c = c->next ) {
 	}
+	return c;
+}
 
-	if ( c ) {
-		start = ( c->used + align - 1 ) & ~( align - 1 );
-		if ( start + size <= c->b.size ) {
-			goto found;
-		}
-	}
+// an empty chunk for texture data
+static vkChunk_t *VK_StagingChunk( void ) {
+	vkChunk_t *c;
+	uint64_t oldest = 0;
 
 	VK_UpdateCompleted();
-	for ( ;; ) {
-		uint64_t oldest = 0;
-
-		for ( c = vk.stagingChunks; c; c = c->next ) {
-			if ( c->b.size >= size && VK_ChunkFree( c ) ) {
-				break;
-			}
-		}
-		if ( c ) {
-			break;
-		}
-		if ( !noRoom && vk.stagingTotal + s <= VK_STAGING_CAP ) {
-			if ( ( c = VK_TryNewChunk( &vk.stagingChunks, s, VK_BUFFER_USAGE_TRANSFER_SRC_BIT ) ) != NULL ) {
-				vk.stagingTotal += s;
-				break;
-			}
-			noRoom = qtrue;		// the 32-bit client short of address space
-		}
-		// past the cap, or no room for another chunk: the copies of every
-		// other texture waiting for them (not the one being uploaded, its
-		// levels may not all be here yet), sent, and a wait for the oldest
-		// busy chunk, to use it
-		if ( !finalized ) {
-			VKGL_FinalizeOtherPending();
-			finalized = qtrue;
-		}
+	c = VK_FreeStaging();
+	if ( !c && vk.stagingTotal + VK_STAGING_CHUNK > VK_STAGING_CAP ) {
+		// past the cap: the copies of every texture waiting for them (but the one
+		// being uploaded's, whose levels may not all be here yet), sent, and a wait
+		// for the oldest busy chunk, to use it
+		VKGL_FinalizePending();
 		VK_SubmitInternal( qfalse, VK_NULL_HANDLE, VK_NULL_HANDLE, -1 );
 		for ( c = vk.stagingChunks; c; c = c->next ) {
-			if ( !c->toStamp && !c->pendingRefs && c->busyUntil > vk.completed && ( !oldest || c->busyUntil < oldest ) ) {
+			if ( !c->toStamp && !c->pendingRefs && ( !oldest || c->busyUntil < oldest ) ) {
 				oldest = c->busyUntil;
 			}
 		}
-		if ( !oldest ) {
-			// nothing to wait for: past the cap, with a smaller chunk where
-			// a whole one has no room
-			c = NULL;
-			break;
-		}
 		VK_WaitValue( oldest );
+		c = VK_FreeStaging();	// (none: they all hold the texture being uploaded)
 	}
 	if ( !c ) {
-		if ( noRoom || !( c = VK_TryNewChunk( &vk.stagingChunks, s, VK_BUFFER_USAGE_TRANSFER_SRC_BIT ) ) ) {
-			c = VK_NewChunk( &vk.stagingChunks, size <= s / 4 ? s / 4 : size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT );
+		// where a whole chunk has no room (the 32-bit client short of address space), a smaller one
+		c = VK_TryNewChunk( &vk.stagingChunks, VK_STAGING_CHUNK, VK_BUFFER_USAGE_TRANSFER_SRC_BIT );
+		if ( !c ) {
+			c = VK_NewChunk( &vk.stagingChunks, VK_STAGING_BAND, VK_BUFFER_USAGE_TRANSFER_SRC_BIT );
 		}
 		vk.stagingTotal += c->b.size;
 	}
-	c->used = 0;
-	vk.staging = c;
-	start = 0;
+	return c;
+}
 
-found:
+// texture data on its way to the GPU, VK_STAGING_BAND at most; the copies go in vk.uploadCmd
+void *VK_StagingAlloc( VkDeviceSize size, vkChunk_t **chunk, VkDeviceSize *offset ) {
+	vkChunk_t *c = vk.staging;
+	VkDeviceSize start = c ? PAD( c->used, 16 ) : 0;
+
+	if ( !c || start + size > c->b.size ) {
+		c = vk.staging = VK_StagingChunk();
+		start = 0;
+	}
 	c->used = start + size;
 	c->lastFrame = vk.frameCount;
 	vk.stats.uploadBytes += size;
@@ -944,7 +924,7 @@ static void VK_SubmitInternal( qboolean frame, VkSemaphore wait, VkSemaphore sig
 
 	// every texture with data waiting gets its copies now
 	if ( frame ) {
-		VKGL_FinalizePendingTextures();
+		VKGL_FinalizePending();
 	}
 
 	if ( vk.uploadCmd ) {
