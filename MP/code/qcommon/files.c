@@ -4893,15 +4893,8 @@ static void FS_CheckPak0( void )
 			{
 				if(pakBasename[3] == '0')
 				{
-					Com_Printf("\n\n"
-						"**************************************************\n"
-						"WARNING: " BASEGAME "/pak0.pk3 is present but its checksum (%u)\n"
-						"is not correct. Please re-copy pak0.pk3 from your\n"
-						"legitimate RTCW CDROM.\n"
-						"**************************************************\n\n\n",
-						curpack->checksum );
-
-						Com_Error(ERR_FATAL, NULL);
+					Com_Error( ERR_FATAL, BASEGAME "/pak0.pk3 is present but its checksum (%u) is not correct. "
+						"Please re-copy pak0.pk3 from your legitimate RTCW CDROM.", curpack->checksum );
 				}
 				/*
 				else
