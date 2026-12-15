@@ -614,19 +614,8 @@ void Cvar_SetLatched( const char *var_name, const char *value );
 void    Cvar_SetValue( const char *var_name, float value );
 // expands value to a string and calls Cvar_Set
 
-// what a game module's set comes from (Cvar_SetFromModule)
-typedef enum {
-	MODSET_GAME,		// not a menu that has the player's input
-	MODSET_MENU,		// a ui menu that has it: may hide the hud
-	MODSET_MENU_MASKED	// one while the hud hides or masks the view itself: may not, quietly
-} modSet_t;
-
-void	Cvar_SetFromModule( const char *var_name, const char *value, modSet_t from );
-void	Cvar_SetValueFromModule( const char *var_name, float value, modSet_t from );
-// a game module's set: Cvar_SetSafe, but never sv_cheats, and a cheat cvar only to its default
-// while cheats are off, but for a menu's cg_draw2D (MODSET_MENU) until Cvar_EndMenuCheats
-qboolean Cvar_MenuCheatsSet( void );
-void	Cvar_EndMenuCheats( void );
+void	Cvar_SetFromModule( const char *var_name, const char *value, qboolean players );
+// WolfOSP: a ui's or cgame's set: Cvar_SetSafe, but not of what the player can't set either
 
 float   Cvar_VariableValue( const char *var_name );
 int     Cvar_VariableIntegerValue( const char *var_name );

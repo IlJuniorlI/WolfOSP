@@ -33,7 +33,6 @@ If you have questions concerning this license or the applicable additional terms
 
 cvar_t      *cvar_vars = NULL;
 cvar_t      *cvar_cheats;
-static qboolean cvar_menuCheats;    // a module set a cheat cvar while a menu was up (Cvar_SetFromModule)
 int cvar_modifiedFlags;
 
 #define MAX_CVARS   2048
@@ -896,60 +895,37 @@ void Cvar_SetValue( const char *var_name, float value ) {
 Cvar_SetFromModule
 
 WolfOSP: a game module's set (ui, cgame), past the console's checks as
-Cvar_SetSafe; but while cheats are off, a cheat cvar only to its default
-(the cgame resets some). A menu file loads from outside the pk3s even on
-a pure server, and its setcvar turned on r_showtris (the world's
-triangles through walls), r_drawworld 0, cg_thirdPerson 1 and the like.
-But for cg_draw2D from MODSET_MENU (a ui menu has the player's input):
-RtCW's and OSP's in-game menus hide the cgame's hud with it (0), and it
-goes back to its default once no menu has the input (Cvar_EndMenuCheats).
-Not from MODSET_MENU_MASKED, where the hud hides or masks the view itself
-(CL_HudMasksView): that menu's 0 is passed over without a word, as those
-menus set it on opening.
-Nor does a module set these, read-only to the player, as its set is
-forced: sv_cheats (a menu turned cheats on for itself, and the console),
-cl_guid (a menu gave its player another one's, or a new one past a ban),
-cl_netcaps (with 0 the server took the player for one whose cvars it can't
-ask for, and its cvar rules were off), sv_running and cl_running (1 without
-a server crashed the game) and ui_blackout below 0: OSP's cgame paints a
-spectator of a locked team's view black while it is over 0, and sets it only
-where it is 0 itself (see CL_HoldsBlackout, too).
-A set by the mod itself (the cgame brings pmove_msec into its range) leaves
-what Cvar_SetFromServer kept: a menu's is the player's own.
+Cvar_SetSafe, but while cheats are off a cheat cvar only to its default, and
+none that a module's forced set would break: the player's identity, what the
+server may ask of them, and whether a game runs. PLAYERS: it is the player's
+own doing (a menu's); the mod's (the cgame brings pmove_msec into its range)
+leaves what Cvar_SetFromServer kept
 ============
 */
-void Cvar_SetFromModule( const char *var_name, const char *value, modSet_t from )
+void Cvar_SetFromModule( const char *var_name, const char *value, qboolean players )
 {
 	cvar_t *var = Cvar_FindVar( var_name );
 	char safe[MAX_STRING_CHARS];
 	char *own = NULL;
 
 	if ( var == cvar_cheats || !Q_stricmp( var_name, "cl_guid" ) || !Q_stricmp( var_name, "cl_netcaps" )
-		 || !Q_stricmp( var_name, "sv_running" ) || !Q_stricmp( var_name, "cl_running" )
-		 || ( !Q_stricmp( var_name, "ui_blackout" ) && value && atoi( value ) < 0 ) ) {
-		Com_Printf( S_COLOR_YELLOW "%s is read only: a mod or menu can't set it%s.\n", var_name,
-			Q_stricmp( var_name, "ui_blackout" ) ? "" : " below 0" );
+		 || !Q_stricmp( var_name, "sv_running" ) || !Q_stricmp( var_name, "cl_running" ) ) {
+		Com_Printf( S_COLOR_YELLOW "%s is read only: a mod or menu can't set it.\n", var_name );
 		return;
 	}
 	if ( var && ( var->flags & CVAR_CHEAT ) && !cvar_cheats->integer && value ) {
-		if ( !Q_stricmp( value, var->resetString )
-			 || ( Q_isanumber( value ) && Q_isanumber( var->resetString )
-				  && atof( value ) == atof( var->resetString ) ) ) {
-			// as the default itself: "1e-400" is the default 0 to atof,
-			// but 1 to the code that reads the cvar's integer
-			Q_strncpyz( safe, var->resetString, sizeof( safe ) );
-			value = safe;
-		} else if ( from != MODSET_GAME && !Q_stricmp( var_name, "cg_draw2D" ) ) {
-			if ( from == MODSET_MENU_MASKED ) {
-				return;
-			}
-			cvar_menuCheats = qtrue;
-		} else {
+		if ( Q_stricmp( value, var->resetString )
+			 && !( Q_isanumber( value ) && Q_isanumber( var->resetString )
+				   && atof( value ) == atof( var->resetString ) ) ) {
 			Com_Printf( S_COLOR_YELLOW "%s is cheat protected: a mod or menu can't set it.\n", var_name );
 			return;
 		}
+		// as the default itself: "1e-400" is the default 0 to atof,
+		// but 1 to the code that reads the cvar's integer
+		Q_strncpyz( safe, var->resetString, sizeof( safe ) );
+		value = safe;
 	}
-	if ( var && from == MODSET_GAME ) {
+	if ( var && !players ) {
 		own = var->ownString;
 		var->ownString = NULL;
 	}
@@ -957,51 +933,6 @@ void Cvar_SetFromModule( const char *var_name, const char *value, modSet_t from 
 	if ( own ) {
 		var->ownString = own;
 	}
-}
-
-/*
-============
-Cvar_EndMenuCheats
-
-WolfOSP: no menu has the player's input (any more): while cheats are
-off, the hud a menu hid (Cvar_SetFromModule) is back, also when the menu
-didn't show it again itself or was closed some other way (ui_restart, a
-map load). Cvar_MenuCheatsSet: whether a menu hid it, and the player
-isn't to play meanwhile (CL_CreateCmd).
-============
-*/
-qboolean Cvar_MenuCheatsSet( void )
-{
-	return cvar_menuCheats;
-}
-
-void Cvar_EndMenuCheats( void )
-{
-	if ( !cvar_menuCheats ) {
-		return;
-	}
-	cvar_menuCheats = qfalse;
-	if ( !cvar_cheats->integer ) {
-		Cvar_SetCheatState();
-	}
-}
-
-/*
-============
-Cvar_SetValueFromModule
-
-Cvar_SetFromModule with a number
-============
-*/
-void Cvar_SetValueFromModule( const char *var_name, float value, modSet_t from )
-{
-	char val[32];
-
-	if( Q_isintegral( value ) )
-		Com_sprintf( val, sizeof( val ), "%i", (int)value );
-	else
-		Com_sprintf( val, sizeof( val ), "%f", value );
-	Cvar_SetFromModule( var_name, val, from );
 }
 
 /*

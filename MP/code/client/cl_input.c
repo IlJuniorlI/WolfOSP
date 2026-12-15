@@ -748,11 +748,11 @@ usercmd_t CL_CreateCmd( void ) {
 	}
 
 	// WolfOSP: and no movement, aiming or buttons while a ui menu hides the
-	// hud (cg_draw2D, Cvar_SetFromModule), the sniper's scope mask with it:
-	// a menu's key scripts can still fire and turn (exec "+attack"), and
-	// keys held as it opened stay held. Nor are its buttons carried into
-	// the commands after it (CL_CmdButtons).
-	if ( Cvar_MenuCheatsSet() ) {
+	// hud, and the screen's fades and flashes with it: a menu's key scripts
+	// can still fire and turn (exec "+attack"), and keys held as it opened
+	// stay held. Nor are its buttons carried into the commands after it
+	// (CL_CmdButtons).
+	if ( CL_MenuHidHud() ) {
 		VectorCopy( oldAngles, cl.viewangles );
 		cmd.buttons &= BUTTON_TALK;
 		cmd.wbuttons = 0;

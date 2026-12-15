@@ -3317,12 +3317,7 @@ void CL_Frame( int msec ) {
 		return;
 	}
 
-	// WolfOSP: the hud the ui's menus hid is back once they close, or
-	// once it hides or masks the view itself (a blackout or a scope
-	// begins with the menu open)
-	if ( CL_MenuSets() != MODSET_MENU ) {
-		Cvar_EndMenuCheats();
-	}
+	CL_RestoreHud();
 
 #ifdef USE_CURL
 	if(clc.downloadCURLM) {

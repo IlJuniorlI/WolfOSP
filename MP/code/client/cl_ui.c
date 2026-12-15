@@ -731,19 +731,107 @@ static int FloatAsInt( float f ) {
 	return fi.i;
 }
 
+// WolfOSP: a menu hid the cgame's hud (CL_SetModuleCvar). Not in cl, which
+// every gamestate clears
+static qboolean cl_menuHidHud;
+
 /*
 ====================
-CL_HoldsBlackout
+CL_BlackedOut
 
-WolfOSP: whether NAME is ui_blackout and the player spectates a locked team.
-OSP's cgame then paints the view black, and a set of it by the ui is passed
-over: one to 0 opened the view for a frame, and a menu that did it on
-opening, or ui_restart, time after time, for good. The cgame sets it back
-to 0 itself.
+WolfOSP: whether OSP's cgame paints the view black: the player spectates a
+locked team
 ====================
 */
-static qboolean CL_HoldsBlackout( const char *name ) {
-	return cl.snap.valid && cl.snap.ps.powerups[PW_BALL] && !Q_stricmp( name, "ui_blackout" );
+static qboolean CL_BlackedOut( void ) {
+	return cl.snap.valid && cl.snap.ps.powerups[PW_BALL];
+}
+
+static qboolean CL_IsScoped( int weapon ) {
+	return weapon == WP_SNIPERRIFLE || weapon == WP_SNOOPERSCOPE || weapon == WP_FG42SCOPE;
+}
+
+/*
+====================
+CL_HudMasksView
+
+WolfOSP: whether the cgame's hud (cg_draw2D) hides or masks the view itself,
+with OSP's blackout, a scope or the binoculars: a menu may not hide it then
+====================
+*/
+static qboolean CL_HudMasksView( void ) {
+	const playerState_t *ps = &cl.snap.ps;
+
+	if ( !cl.snap.valid ) {
+		return qfalse;
+	}
+	if ( CL_BlackedOut() || ( ps->eFlags & EF_ZOOMING ) || CL_IsScoped( ps->weapon ) ) {
+		return qtrue;
+	}
+	// the weapon the player's own cgame chose (CG_SETUSERCMDVALUE) masks at
+	// once, but is in the snapshots only after the switch and the ping
+	return ps->pm_type == PM_NORMAL && !( ps->pm_flags & PMF_FOLLOW ) && CL_IsScoped( cl.cgameUserCmdValue );
+}
+
+/*
+====================
+CL_SetModuleCvar
+
+WolfOSP: the cgame or the ui sets a cvar. Menu files load from outside the
+pk3s even on a pure server, so what they may do to the hud is limited here,
+and the rest in Cvar_SetFromModule
+====================
+*/
+void CL_SetModuleCvar( const char *name, const char *value, qboolean ui ) {
+	// OSP's cgame paints a blackout while this is over 0, starts it only at 0
+	// and ends it itself
+	if ( !Q_stricmp( name, "ui_blackout" ) ) {
+		if ( ui && CL_BlackedOut() ) {
+			return;
+		}
+		if ( value && atoi( value ) < 0 ) {
+			Com_Printf( S_COLOR_YELLOW "%s is read only: a mod or menu can't set it below 0.\n", name );
+			return;
+		}
+	}
+
+	// RtCW's and OSP's in-game menus hide the hud while they are open, though
+	// cg_draw2D is a cheat. The player can't play meanwhile (CL_CreateCmd),
+	// and CL_RestoreHud ends it
+	if ( ui && !Q_stricmp( name, "cg_draw2D" ) && value && !atoi( value ) && CL_MenuHasInput()
+		 && ( Cvar_Flags( name ) & CVAR_CHEAT ) && !Cvar_VariableIntegerValue( "sv_cheats" ) ) {
+		if ( !CL_HudMasksView() ) {
+			Cvar_Set( name, value );
+			cl_menuHidHud = qtrue;
+		}
+		return;
+	}
+
+	Cvar_SetFromModule( name, value, ui );
+}
+
+/*
+====================
+CL_MenuHidHud
+====================
+*/
+qboolean CL_MenuHidHud( void ) {
+	return cl_menuHidHud;
+}
+
+/*
+====================
+CL_RestoreHud
+
+WolfOSP: each frame: the hud a menu hid is back once no menu has the input,
+however it was closed, and once the hud hides or masks the view itself
+====================
+*/
+void CL_RestoreHud( void ) {
+	if ( cl_menuHidHud && ( !CL_MenuHasInput() || CL_HudMasksView() ) ) {
+		cl_menuHidHud = qfalse;
+		Cvar_ForceReset( "cg_draw2D" );
+	}
 }
 
 /*
@@ -775,10 +863,7 @@ intptr_t CL_UISystemCalls( intptr_t *args ) {
 		return 0;
 
 	case UI_CVAR_SET:
-		if ( CL_HoldsBlackout( VMA(1) ) ) {
-			return 0;
-		}
-		Cvar_SetFromModule( VMA(1), VMA(2), CL_MenuSets() );
+		CL_SetModuleCvar( VMA( 1 ), VMA( 2 ), qtrue );
 		return 0;
 
 	case UI_CVAR_VARIABLEVALUE:
@@ -788,12 +873,12 @@ intptr_t CL_UISystemCalls( intptr_t *args ) {
 		Cvar_VariableStringBuffer( VMA( 1 ), VMA( 2 ), args[3] );
 		return 0;
 
-	case UI_CVAR_SETVALUE:
-		if ( CL_HoldsBlackout( VMA(1) ) ) {
-			return 0;
-		}
-		Cvar_SetValueFromModule( VMA(1), VMF(2), CL_MenuSets() );
+	case UI_CVAR_SETVALUE: {
+		float value = VMF( 2 );
+
+		CL_SetModuleCvar( VMA( 1 ), Q_isintegral( value ) ? va( "%i", (int)value ) : va( "%f", value ), qtrue );
 		return 0;
+	}
 
 	case UI_CVAR_RESET:
 		Cvar_Reset( VMA( 1 ) );
