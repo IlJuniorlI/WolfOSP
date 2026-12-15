@@ -470,15 +470,11 @@ static void SV_MapRestart_f( void ) {
 			continue;
 		}
 
-		// WolfOSP: the same by what the game sent it there
-		if ( client->state < CS_CONNECTED ) {
-			continue;
-		}
-
-		// WolfOSP: a client that hasn't been sent this map yet gets it with
-		// its next packet, as after a map change. Put in the game here, one
-		// still loading the last map could stay in that one.
-		if ( client->state == CS_CONNECTED ) {
+		// WolfOSP: the same by what the game sent it there. And one that
+		// hasn't been sent this map yet (CS_CONNECTED) gets it with its next
+		// packet, as after a map change: put in the game here, one still
+		// loading the last map could stay in that one
+		if ( client->state <= CS_CONNECTED ) {
 			continue;
 		}
 

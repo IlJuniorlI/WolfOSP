@@ -675,7 +675,8 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 				// this generally shouldn't happen, because the client
 				// was connected before the level change
 				SV_DropClient( &svs.clients[i], denied );
-			} else {
+			} else if ( svs.clients[i].state >= CS_CONNECTED ) {
+				// WolfOSP: not one dropped there, by what the game sent it
 				if ( !isBot ) {
 					// when we get the next packet from a connected client,
 					// the new gamestate will be sent
