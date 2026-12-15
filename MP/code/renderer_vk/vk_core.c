@@ -854,12 +854,8 @@ static void VK_DestroyRetired( vkRetire_t *r ) {
 	if ( r->set ) {
 		qvkFreeDescriptorSets( vk.device, r->setPool, 1, &r->set );
 	}
-	if ( r->view ) {
-		qvkDestroyImageView( vk.device, r->view, NULL );
-	}
-	if ( r->image ) {
-		qvkDestroyImage( vk.device, r->image, NULL );
-	}
+	qvkDestroyImageView( vk.device, r->view, NULL );
+	qvkDestroyImage( vk.device, r->image, NULL );
 	VK_FreeMemory( &r->mem );
 }
 
@@ -1312,15 +1308,11 @@ static void VK_DestroySwapchain( void ) {
 	uint32_t i;
 
 	for ( i = 0; i < VK_MAX_SWAPCHAIN_IMAGES; i++ ) {
-		if ( vk.presentSemaphores[i] ) {
-			qvkDestroySemaphore( vk.device, vk.presentSemaphores[i], NULL );
-			vk.presentSemaphores[i] = VK_NULL_HANDLE;
-		}
+		qvkDestroySemaphore( vk.device, vk.presentSemaphores[i], NULL );
+		vk.presentSemaphores[i] = VK_NULL_HANDLE;
 	}
-	if ( vk.swapchain ) {
-		qvkDestroySwapchainKHR( vk.device, vk.swapchain, NULL );
-		vk.swapchain = VK_NULL_HANDLE;
-	}
+	qvkDestroySwapchainKHR( vk.device, vk.swapchain, NULL );
+	vk.swapchain = VK_NULL_HANDLE;
 	vk.swapchainImageCount = 0;
 }
 
@@ -2031,6 +2023,7 @@ void VK_Shutdown( void ) {
 	int i;
 
 	if ( vk.device ) {
+		// (what a failed start never made is null, which vkDestroy* ignores)
 		qvkDeviceWaitIdle( vk.device );
 		vk.completed = vk.submitted;
 
@@ -2053,64 +2046,30 @@ void VK_Shutdown( void ) {
 		VK_DestroyMappedBuffer( &vk.read );
 
 		VK_DestroySwapchain();
-		if ( vk.framebuffer ) {
-			qvkDestroyFramebuffer( vk.device, vk.framebuffer, NULL );
-		}
-		if ( vk.renderPass ) {
-			qvkDestroyRenderPass( vk.device, vk.renderPass, NULL );
-		}
-		if ( vk.colorView ) {
-			qvkDestroyImageView( vk.device, vk.colorView, NULL );
-		}
-		if ( vk.depthView ) {
-			qvkDestroyImageView( vk.device, vk.depthView, NULL );
-		}
-		if ( vk.colorImage ) {
-			qvkDestroyImage( vk.device, vk.colorImage, NULL );
-		}
-		if ( vk.depthImage ) {
-			qvkDestroyImage( vk.device, vk.depthImage, NULL );
-		}
+		qvkDestroyFramebuffer( vk.device, vk.framebuffer, NULL );
+		qvkDestroyRenderPass( vk.device, vk.renderPass, NULL );
+		qvkDestroyImageView( vk.device, vk.colorView, NULL );
+		qvkDestroyImageView( vk.device, vk.depthView, NULL );
+		qvkDestroyImage( vk.device, vk.colorImage, NULL );
+		qvkDestroyImage( vk.device, vk.depthImage, NULL );
 		VK_FreeMemory( &vk.colorMem );
 		VK_FreeMemory( &vk.depthMem );
 
-		if ( vk.uboPool ) {
-			qvkDestroyDescriptorPool( vk.device, vk.uboPool, NULL );
-		}
-		if ( vk.queryPool ) {
-			qvkDestroyQueryPool( vk.device, vk.queryPool, NULL );
-		}
-		if ( vk.pipelineCache ) {
-			qvkDestroyPipelineCache( vk.device, vk.pipelineCache, NULL );
-		}
-		if ( vk.vertModule ) {
-			qvkDestroyShaderModule( vk.device, vk.vertModule, NULL );
-		}
-		if ( vk.fragModule ) {
-			qvkDestroyShaderModule( vk.device, vk.fragModule, NULL );
-		}
-		if ( vk.pipelineLayout ) {
-			qvkDestroyPipelineLayout( vk.device, vk.pipelineLayout, NULL );
-		}
-		if ( vk.uboSetLayout ) {
-			qvkDestroyDescriptorSetLayout( vk.device, vk.uboSetLayout, NULL );
-		}
-		if ( vk.texSetLayout ) {
-			qvkDestroyDescriptorSetLayout( vk.device, vk.texSetLayout, NULL );
-		}
+		qvkDestroyDescriptorPool( vk.device, vk.uboPool, NULL );
+		qvkDestroyQueryPool( vk.device, vk.queryPool, NULL );
+		qvkDestroyPipelineCache( vk.device, vk.pipelineCache, NULL );
+		qvkDestroyShaderModule( vk.device, vk.vertModule, NULL );
+		qvkDestroyShaderModule( vk.device, vk.fragModule, NULL );
+		qvkDestroyPipelineLayout( vk.device, vk.pipelineLayout, NULL );
+		qvkDestroyDescriptorSetLayout( vk.device, vk.uboSetLayout, NULL );
+		qvkDestroyDescriptorSetLayout( vk.device, vk.texSetLayout, NULL );
 
-		if ( vk.commandPool ) {
-			qvkDestroyCommandPool( vk.device, vk.commandPool, NULL );
-		}
+		qvkDestroyCommandPool( vk.device, vk.commandPool, NULL );
 		free( vk.cmdBufs );
 		for ( i = 0; i < VK_FRAMES_IN_FLIGHT; i++ ) {
-			if ( vk.acquireSemaphores[i] ) {
-				qvkDestroySemaphore( vk.device, vk.acquireSemaphores[i], NULL );
-			}
+			qvkDestroySemaphore( vk.device, vk.acquireSemaphores[i], NULL );
 		}
-		if ( vk.timeline ) {
-			qvkDestroySemaphore( vk.device, vk.timeline, NULL );
-		}
+		qvkDestroySemaphore( vk.device, vk.timeline, NULL );
 
 		VK_FreeAllBlocks();
 		qvkDestroyDevice( vk.device, NULL );

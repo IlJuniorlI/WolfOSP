@@ -2625,9 +2625,7 @@ void VKGL_Shutdown( void ) {
 	free( vkgl.pendingList );
 
 	for ( i = 0; i < vkgl.maxPipelines; i++ ) {
-		if ( vkgl.pipelines[i].pipeline ) {
-			qvkDestroyPipeline( vk.device, vkgl.pipelines[i].pipeline, NULL );
-		}
+		qvkDestroyPipeline( vk.device, vkgl.pipelines[i].pipeline, NULL );
 	}
 	free( vkgl.pipelines );
 	for ( i = 0; i < VKGL_SAMPLERS; i++ ) {
