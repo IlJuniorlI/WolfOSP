@@ -509,6 +509,14 @@ void CL_SystemInfoChanged( qboolean gamestate ) {
 
 	s = Info_ValueForKey( systemInfo, "sv_cheats" );
 	cl_connectedToCheatServer = atoi( s );
+	// WolfOSP: and the cvar the same, the key or not: the cvar was set from
+	// the key only (below), and a systeminfo too long for it (a pure server
+	// with hundreds of pk3s: sv_cheats is the last key it tries) left the
+	// cvar at 1, its value off a server, while the cheat cvars were reset.
+	// On the player's own server the cvar is that server's
+	if ( !com_sv_running->integer ) {
+		Cvar_Set( "sv_cheats", cl_connectedToCheatServer ? "1" : "0" );
+	}
 	if ( !cl_connectedToCheatServer ) {
 		Cvar_SetCheatState();
 	}
