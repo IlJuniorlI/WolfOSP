@@ -238,10 +238,7 @@ static struct {
 
 	// depth tests without waiting (coronas): a ring, oldest first;
 	// copied <= head, stamped <= copied, tail <= stamped
-	VkBuffer		depthBuffer;	// a texel for each ring entry
-	VkDeviceMemory	depthMemory;
-	byte			*depthMapped;
-	qboolean		depthCoherent;
+	vkMapped_t		depthTexels;	// a texel for each ring entry
 	vkglDepthTest_t	depthTests[VKGL_DEPTH_RING];
 	unsigned		depthHead, depthCopied, depthStamped, depthTail;
 	vkglDepthAnswer_t depthAnswers[1 << VKGL_ANSWER_BITS];
@@ -1234,7 +1231,7 @@ static void VKGL_FinalizeTexture( vkglTexture_t *t ) {
 			copy.imageExtent.width = u->w;
 			copy.imageExtent.height = u->h;
 			copy.imageExtent.depth = 1;
-			qvkCmdCopyBufferToImage( cb, u->chunk->buffer, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy );
+			qvkCmdCopyBufferToImage( cb, u->chunk->b.buffer, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy );
 		}
 		u->chunk->pendingRefs--;
 		u->chunk->toStamp = qtrue;
@@ -1963,7 +1960,7 @@ static void VKGL_Stream( const void *src, int stride, int elemSize, int destStri
 	byte *dst = VK_StreamAlloc( (VkDeviceSize)n * destStride, 16, &chunk, offset );
 	int i;
 
-	*buffer = chunk->buffer;
+	*buffer = chunk->b.buffer;
 	src = (const byte *)src + (size_t)first * stride;
 	if ( stride == destStride ) {
 		// in one piece, but no further than the last element's own bytes
@@ -2038,7 +2035,7 @@ static void VKGL_DrawIndexed( VkPrimitiveTopology topology, vkChunk_t *ichunk, V
 			// no array: the current coordinates for every vertex
 			vkChunk_t *chunk;
 			float *dst = VK_StreamAlloc( (VkDeviceSize)n * VK_TC_STRIDE, 16, &chunk, &offsets[2 + u] );
-			buffers[2 + u] = chunk->buffer;
+			buffers[2 + u] = chunk->b.buffer;
 			for ( i = 0; i < n; i++ ) {
 				dst[i * 2 + 0] = S.texCoord[u][0];
 				dst[i * 2 + 1] = S.texCoord[u][1];
@@ -2046,7 +2043,7 @@ static void VKGL_DrawIndexed( VkPrimitiveTopology topology, vkChunk_t *ichunk, V
 		}
 	}
 	qvkCmdBindVertexBuffers( cb, 0, 4, buffers, offsets );
-	qvkCmdBindIndexBuffer( cb, ichunk->buffer, ioffset, VK_INDEX_TYPE_UINT32 );
+	qvkCmdBindIndexBuffer( cb, ichunk->b.buffer, ioffset, VK_INDEX_TYPE_UINT32 );
 	qvkCmdDrawIndexed( cb, numIndexes, 1, 0, -minV, 0 );
 }
 
@@ -2460,7 +2457,7 @@ static qboolean VKGL_ReadImage( VkImage image, VkImageAspectFlags aspect, int x,
 	copy.imageExtent.width = w;
 	copy.imageExtent.height = h;
 	copy.imageExtent.depth = 1;
-	qvkCmdCopyImageToBuffer( cb, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, vk.readBuffer, 1, &copy );
+	qvkCmdCopyImageToBuffer( cb, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, vk.read.buffer, 1, &copy );
 
 	VK_ImageBarrier( cb, image, barrierAspect, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, layout,
 		VK_PIPELINE_STAGE_TRANSFER_BIT, 0, stage, access );
@@ -2470,19 +2467,12 @@ static qboolean VKGL_ReadImage( VkImage image, VkImageAspectFlags aspect, int x,
 	b.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
 	b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 	b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	b.buffer = vk.readBuffer;
+	b.buffer = vk.read.buffer;
 	b.size = VK_WHOLE_SIZE;
 	qvkCmdPipelineBarrier( cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, NULL, 1, &b, 0, NULL );
 
 	VK_SubmitAndWait();
-	if ( !vk.readCoherent ) {
-		VkMappedMemoryRange range;
-		Com_Memset( &range, 0, sizeof( range ) );
-		range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
-		range.memory = vk.readMemory;
-		range.size = VK_WHOLE_SIZE;
-		qvkInvalidateMappedMemoryRanges( vk.device, 1, &range );
-	}
+	VK_InvalidateMapped( &vk.read );
 	return qtrue;
 }
 
@@ -2513,7 +2503,7 @@ void APIENTRY vkgl_ReadPixels( GLint x, GLint y, GLsizei w, GLsizei h, GLenum fo
 
 	for ( r = 0; r < h; r++ ) {
 		// OpenGL's first row is the bottom one
-		const byte *src = vk.readMapped + (size_t)( h - 1 - r ) * w * ( format == GL_STENCIL_INDEX ? 1 : 4 );
+		const byte *src = vk.read.mapped + (size_t)( h - 1 - r ) * w * ( format == GL_STENCIL_INDEX ? 1 : 4 );
 		byte *dst = out + (size_t)r * stride;
 
 		if ( format == GL_STENCIL_INDEX ) {
@@ -2577,7 +2567,7 @@ void VKGL_CopyDepthTests( void ) {
 			copies[n].imageExtent.height = 1;
 			copies[n].imageExtent.depth = 1;
 		}
-		qvkCmdCopyImageToBuffer( cb, vk.depthImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, vkgl.depthBuffer, n, copies );
+		qvkCmdCopyImageToBuffer( cb, vk.depthImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, vkgl.depthTexels.buffer, n, copies );
 	}
 
 	VK_ImageBarrier( cb, vk.depthImage, aspect, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -2588,7 +2578,7 @@ void VKGL_CopyDepthTests( void ) {
 	b.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
 	b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 	b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	b.buffer = vkgl.depthBuffer;
+	b.buffer = vkgl.depthTexels.buffer;
 	b.size = VK_WHOLE_SIZE;
 	qvkCmdPipelineBarrier( cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, NULL, 1, &b, 0, NULL );
 }
@@ -2652,14 +2642,8 @@ static void VKGL_CollectDepthTests( void ) {
 		if ( t->value > vk.completed ) {
 			break;
 		}
-		if ( !invalidated && !vkgl.depthCoherent ) {
-			VkMappedMemoryRange range;
-
-			Com_Memset( &range, 0, sizeof( range ) );
-			range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
-			range.memory = vkgl.depthMemory;
-			range.size = VK_WHOLE_SIZE;
-			qvkInvalidateMappedMemoryRanges( vk.device, 1, &range );
+		if ( !invalidated ) {
+			VK_InvalidateMapped( &vkgl.depthTexels );
 			invalidated = qtrue;
 		}
 		a = VKGL_DepthAnswer( t->tag, qtrue );
@@ -2667,7 +2651,7 @@ static void VKGL_CollectDepthTests( void ) {
 			a->known = qtrue;
 			a->tag = t->tag;
 			a->frame = t->frame;
-			a->nearer = VKGL_DepthValue( vkgl.depthMapped + index * 4 ) < t->threshold;
+			a->nearer = VKGL_DepthValue( vkgl.depthTexels.mapped + index * 4 ) < t->threshold;
 		}
 		vkgl.depthTail++;
 	}
@@ -2699,10 +2683,9 @@ int VKGL_DepthTest( unsigned tag, int x, int y, float threshold ) {
 	if ( x < 0 || y < 0 || x >= vk.width || y >= vk.height || vkgl.depthHead - vkgl.depthTail >= VKGL_DEPTH_RING ) {
 		return answer;
 	}
-	if ( !vkgl.depthBuffer ) {
+	if ( !vkgl.depthTexels.buffer ) {
 		if ( vk.frameCount - vkgl.depthRetry < 0 || !VK_CreateMappedBuffer( VKGL_DEPTH_RING * 4,
-			VK_BUFFER_USAGE_TRANSFER_DST_BIT, qtrue, &vkgl.depthBuffer, &vkgl.depthMemory, &vkgl.depthMapped,
-			&vkgl.depthCoherent ) ) {
+			VK_BUFFER_USAGE_TRANSFER_DST_BIT, qtrue, &vkgl.depthTexels ) ) {
 			// the address space may be back later (staging goes after 100 idle frames)
 			if ( vk.frameCount - vkgl.depthRetry >= 0 ) {
 				vkgl.depthRetry = vk.frameCount + 100;
@@ -2844,9 +2827,7 @@ void VKGL_Shutdown( void ) {
 	for ( i = 0; i < vkgl.numSamplers; i++ ) {
 		qvkDestroySampler( vk.device, vkgl.samplers[i].sampler, NULL );
 	}
-	if ( vkgl.depthBuffer ) {
-		VK_DestroyMappedBuffer( vkgl.depthBuffer, vkgl.depthMemory, VKGL_DEPTH_RING * 4 );
-	}
+	VK_DestroyMappedBuffer( &vkgl.depthTexels );
 
 	free( vkgl.immPos );
 	free( vkgl.immColor );

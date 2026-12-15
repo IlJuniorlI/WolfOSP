@@ -182,12 +182,18 @@ typedef struct {
 	int				block;		// index in vkBlocks (vk_core.c), -1 for a memory of its own
 } vkMem_t;
 
-// a mapped buffer the CPU writes into: vertex streams, uniforms, staging
-typedef struct vkChunk_s {
-	VkBuffer		buffer;
+// a buffer in memory the CPU writes or reads
+typedef struct {
+	VkBuffer		buffer;		// null: none
 	VkDeviceMemory	memory;
 	byte			*mapped;
 	VkDeviceSize	size;
+	qboolean		coherent;	// else VK_InvalidateMapped before the CPU reads
+} vkMapped_t;
+
+// one the CPU writes into: vertex streams, uniforms, staging
+typedef struct vkChunk_s {
+	vkMapped_t		b;
 	VkDeviceSize	used;
 	uint64_t		busyUntil;	// timeline value the GPU is done with it at
 	qboolean		toStamp;	// stream: written, staging: copied from, by commands not yet submitted
@@ -314,14 +320,10 @@ typedef struct {
 	vkChunk_t		*streamChunks, *stream;
 	vkChunk_t		*stagingChunks, *staging;
 	VkDeviceSize	stagingTotal;
-	VkBuffer		readBuffer;		// glReadPixels
-	VkDeviceMemory	readMemory;
-	byte			*readMapped;
-	VkDeviceSize	readSize;
+	vkMapped_t		read;			// glReadPixels
 	int64_t			readLastFrame;	// vk.frameCount at the last read
 	VkDeviceSize	readNoRoomSize;	// the last size there was no room for (said once)
 	int64_t			readRetry;		// and vk.frameCount to try it again
-	qboolean		readCoherent;
 
 	vkRetire_t		*retired;
 	int				numRetired, maxRetired;
@@ -374,9 +376,9 @@ void		VK_ImageBarrier( VkCommandBuffer cb, VkImage image, VkImageAspectFlags asp
 				VkImageLayout from, VkImageLayout to, VkPipelineStageFlags srcStage, VkAccessFlags srcAccess,
 				VkPipelineStageFlags dstStage, VkAccessFlags dstAccess );
 qboolean	VK_EnsureReadBuffer( VkDeviceSize size );
-qboolean	VK_CreateMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage, qboolean readback,
-				VkBuffer *buffer, VkDeviceMemory *memory, byte **mapped, qboolean *coherent );
-void		VK_DestroyMappedBuffer( VkBuffer buffer, VkDeviceMemory memory, VkDeviceSize size );
+qboolean	VK_CreateMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage, qboolean readback, vkMapped_t *m );
+void		VK_DestroyMappedBuffer( vkMapped_t *m );
+void		VK_InvalidateMapped( const vkMapped_t *m );
 const char	*VK_DeviceVendor( void );
 
 //

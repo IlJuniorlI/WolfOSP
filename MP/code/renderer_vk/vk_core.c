@@ -362,25 +362,26 @@ MAPPED BUFFERS
 static void VK_TrimChunks( int idle );
 static void VK_SubmitInternal( qboolean frame, VkSemaphore wait, VkSemaphore signal, int presentCmd );
 
-static qboolean VK_TryMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage, qboolean readback,
-	VkBuffer *buffer, VkDeviceMemory *memory, byte **mapped, qboolean *coherent ) {
+static qboolean VK_TryMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage, qboolean readback, vkMapped_t *m ) {
 	VkBufferCreateInfo binfo;
 	VkMemoryRequirements req;
 	VkMemoryAllocateInfo minfo;
-	VkBuffer b;
-	VkDeviceMemory m;
+	VkBuffer buffer;			// (a failed call leaves its output undefined)
+	VkDeviceMemory memory;
 	uint32_t type;
 	void *p;
+
+	Com_Memset( m, 0, sizeof( *m ) );
 
 	Com_Memset( &binfo, 0, sizeof( binfo ) );
 	binfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
 	binfo.size = size;
 	binfo.usage = usage;
 	binfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-	if ( qvkCreateBuffer( vk.device, &binfo, NULL, &b ) != VK_SUCCESS ) {
+	if ( qvkCreateBuffer( vk.device, &binfo, NULL, &buffer ) != VK_SUCCESS ) {
 		return qfalse;
 	}
-	qvkGetBufferMemoryRequirements( vk.device, b, &req );
+	qvkGetBufferMemoryRequirements( vk.device, buffer, &req );
 
 	if ( readback ) {
 		type = VK_FindMemoryType( req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 0 );
@@ -391,7 +392,7 @@ static qboolean VK_TryMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage,
 		type = VK_FindMemoryType( req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0 );
 	}
 	if ( type == UINT32_MAX ) {
-		qvkDestroyBuffer( vk.device, b, NULL );
+		qvkDestroyBuffer( vk.device, buffer, NULL );
 		return qfalse;
 	}
 
@@ -399,38 +400,34 @@ static qboolean VK_TryMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage,
 	minfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
 	minfo.allocationSize = req.size;
 	minfo.memoryTypeIndex = type;
-	if ( qvkAllocateMemory( vk.device, &minfo, NULL, &m ) != VK_SUCCESS ) {
-		qvkDestroyBuffer( vk.device, b, NULL );
+	if ( qvkAllocateMemory( vk.device, &minfo, NULL, &memory ) != VK_SUCCESS ) {
+		qvkDestroyBuffer( vk.device, buffer, NULL );
 		return qfalse;
 	}
-	if ( qvkBindBufferMemory( vk.device, b, m, 0 ) != VK_SUCCESS ||
-		qvkMapMemory( vk.device, m, 0, VK_WHOLE_SIZE, 0, &p ) != VK_SUCCESS ) {
+	if ( qvkBindBufferMemory( vk.device, buffer, memory, 0 ) != VK_SUCCESS ||
+		qvkMapMemory( vk.device, memory, 0, VK_WHOLE_SIZE, 0, &p ) != VK_SUCCESS ) {
 		// the 32-bit client can be short of address space for the map
-		qvkDestroyBuffer( vk.device, b, NULL );
-		qvkFreeMemory( vk.device, m, NULL );
+		qvkDestroyBuffer( vk.device, buffer, NULL );
+		qvkFreeMemory( vk.device, memory, NULL );
 		return qfalse;
 	}
-	*buffer = b;
-	*memory = m;
-	*mapped = p;
+	m->buffer = buffer;
+	m->memory = memory;
+	m->mapped = p;
+	m->size = size;
+	m->coherent = ( vk.memProps.memoryTypes[type].propertyFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT ) != 0;
 	vk.hostBytes += size;
-	if ( coherent ) {
-		*coherent = ( vk.memProps.memoryTypes[type].propertyFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT ) != 0;
-	}
 	return qtrue;
 }
 
-// a buffer the CPU writes or reads; qfalse (BUFFER and MEMORY null) when
-// there's no room for one (the 32-bit client short of address space) after
-// the texture copies waiting for the card were sent (but the one being
-// uploaded's) and the staging and stream chunks the card is done with (but
-// the stream being filled) and the read buffer went back: so not between a
-// read's copy and its wait, nor from VK_SubmitInternal
-qboolean VK_CreateMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage, qboolean readback,
-	VkBuffer *buffer, VkDeviceMemory *memory, byte **mapped, qboolean *coherent ) {
-	*buffer = VK_NULL_HANDLE;
-	*memory = VK_NULL_HANDLE;
-	if ( VK_TryMappedBuffer( size, usage, readback, buffer, memory, mapped, coherent ) ) {
+// a buffer the CPU writes or reads; qfalse (*M empty) when there's no room for
+// one (the 32-bit client short of address space) after the texture copies
+// waiting for the card were sent (but the one being uploaded's) and the staging
+// and stream chunks the card is done with (but the stream being filled) and the
+// read buffer went back: so not between a read's copy and its wait, nor from
+// VK_SubmitInternal
+qboolean VK_CreateMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage, qboolean readback, vkMapped_t *m ) {
+	if ( VK_TryMappedBuffer( size, usage, readback, m ) ) {
 		return qtrue;
 	}
 	// staging holding copies not yet sent goes back only once they are
@@ -438,14 +435,29 @@ qboolean VK_CreateMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage, qbo
 	VK_SubmitInternal( qfalse, VK_NULL_HANDLE, VK_NULL_HANDLE, -1 );
 	VK_WaitSubmitted();
 	VK_TrimChunks( -1 );
-	return VK_TryMappedBuffer( size, usage, readback, buffer, memory, mapped, coherent );
+	return VK_TryMappedBuffer( size, usage, readback, m );
 }
 
-// the GPU must be done with it
-void VK_DestroyMappedBuffer( VkBuffer buffer, VkDeviceMemory memory, VkDeviceSize size ) {
-	qvkDestroyBuffer( vk.device, buffer, NULL );
-	qvkFreeMemory( vk.device, memory, NULL );
-	vk.hostBytes -= size;
+// the GPU must be done with it; an empty one is fine
+void VK_DestroyMappedBuffer( vkMapped_t *m ) {
+	qvkDestroyBuffer( vk.device, m->buffer, NULL );
+	qvkFreeMemory( vk.device, m->memory, NULL );
+	vk.hostBytes -= m->size;
+	Com_Memset( m, 0, sizeof( *m ) );
+}
+
+// what the GPU wrote becomes the CPU's to read
+void VK_InvalidateMapped( const vkMapped_t *m ) {
+	VkMappedMemoryRange range;
+
+	if ( m->coherent ) {
+		return;
+	}
+	Com_Memset( &range, 0, sizeof( range ) );
+	range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+	range.memory = m->memory;
+	range.size = VK_WHOLE_SIZE;
+	qvkInvalidateMappedMemoryRanges( vk.device, 1, &range );
 }
 
 // takes C out of LIST and gives its memory back; the GPU must be done with it
@@ -461,9 +473,7 @@ static void VK_DestroyChunk( vkChunk_t **list, vkChunk_t *c ) {
 	if ( c->uboSet ) {
 		qvkFreeDescriptorSets( vk.device, vk.uboPool, 1, &c->uboSet );
 	}
-	qvkDestroyBuffer( vk.device, c->buffer, NULL );
-	qvkFreeMemory( vk.device, c->memory, NULL );
-	vk.hostBytes -= c->size;
+	VK_DestroyMappedBuffer( &c->b );
 	free( c );
 }
 
@@ -484,11 +494,10 @@ static vkChunk_t *VK_TryNewChunk( vkChunk_t **list, VkDeviceSize size, VkBufferU
 	if ( !c ) {
 		ri.Error( ERR_FATAL, "Vulkan: out of memory for a buffer" );
 	}
-	if ( !VK_CreateMappedBuffer( size, usage, qfalse, &c->buffer, &c->memory, &c->mapped, NULL ) ) {
+	if ( !VK_CreateMappedBuffer( size, usage, qfalse, &c->b ) ) {
 		free( c );
 		return NULL;
 	}
-	c->size = size;
 	c->next = *list;
 	*list = c;
 	return c;
@@ -510,7 +519,7 @@ void *VK_StreamAlloc( VkDeviceSize size, VkDeviceSize align, vkChunk_t **chunk, 
 
 	if ( c ) {
 		start = ( c->used + align - 1 ) & ~( align - 1 );
-		if ( start + size <= c->size ) {
+		if ( start + size <= c->b.size ) {
 			goto found;
 		}
 	}
@@ -518,7 +527,7 @@ void *VK_StreamAlloc( VkDeviceSize size, VkDeviceSize align, vkChunk_t **chunk, 
 	VK_UpdateCompleted();
 	for ( c = vk.streamChunks; c; c = c->next ) {
 		// (the chunk in use too: it is free once the card is done with it)
-		if ( c->size >= size && VK_ChunkFree( c ) ) {
+		if ( c->b.size >= size && VK_ChunkFree( c ) ) {
 			break;
 		}
 	}
@@ -542,7 +551,7 @@ void *VK_StreamAlloc( VkDeviceSize size, VkDeviceSize align, vkChunk_t **chunk, 
 		ainfo.pSetLayouts = &vk.uboSetLayout;
 		VK_CheckMade( qvkAllocateDescriptorSets( vk.device, &ainfo, &c->uboSet ), &c->uboSet, "vkAllocateDescriptorSets (uniforms)" );
 
-		binfo.buffer = c->buffer;
+		binfo.buffer = c->b.buffer;
 		binfo.offset = 0;
 		binfo.range = sizeof( vkUniforms_t );
 		Com_Memset( &w, 0, sizeof( w ) );
@@ -565,14 +574,14 @@ found:
 	vk.stats.streamBytes += size;
 	*chunk = c;
 	*offset = start;
-	return c->mapped + start;
+	return c->b.mapped + start;
 }
 
 static void VK_FreeStagingChunk( vkChunk_t *c ) {
 	if ( c == vk.staging ) {
 		vk.staging = NULL;
 	}
-	vk.stagingTotal -= c->size;
+	vk.stagingTotal -= c->b.size;
 	VK_DestroyChunk( &vk.stagingChunks, c );
 }
 
@@ -588,7 +597,7 @@ void *VK_StagingAlloc( VkDeviceSize size, vkChunk_t **chunk, VkDeviceSize *offse
 
 	if ( c ) {
 		start = ( c->used + align - 1 ) & ~( align - 1 );
-		if ( start + size <= c->size ) {
+		if ( start + size <= c->b.size ) {
 			goto found;
 		}
 	}
@@ -598,7 +607,7 @@ void *VK_StagingAlloc( VkDeviceSize size, vkChunk_t **chunk, VkDeviceSize *offse
 		uint64_t oldest = 0;
 
 		for ( c = vk.stagingChunks; c; c = c->next ) {
-			if ( c->size >= size && VK_ChunkFree( c ) ) {
+			if ( c->b.size >= size && VK_ChunkFree( c ) ) {
 				break;
 			}
 		}
@@ -638,7 +647,7 @@ void *VK_StagingAlloc( VkDeviceSize size, vkChunk_t **chunk, VkDeviceSize *offse
 		if ( noRoom || !( c = VK_TryNewChunk( &vk.stagingChunks, s, VK_BUFFER_USAGE_TRANSFER_SRC_BIT ) ) ) {
 			c = VK_NewChunk( &vk.stagingChunks, size <= s / 4 ? s / 4 : size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT );
 		}
-		vk.stagingTotal += c->size;
+		vk.stagingTotal += c->b.size;
 	}
 	c->used = 0;
 	vk.staging = c;
@@ -650,23 +659,13 @@ found:
 	vk.stats.uploadBytes += size;
 	*chunk = c;
 	*offset = start;
-	return c->mapped + start;
-}
-
-// the last read waited for the GPU
-static void VK_FreeReadBuffer( void ) {
-	if ( vk.readBuffer ) {
-		VK_DestroyMappedBuffer( vk.readBuffer, vk.readMemory, vk.readSize );
-		vk.readBuffer = VK_NULL_HANDLE;
-		vk.readMemory = VK_NULL_HANDLE;
-		vk.readSize = 0;
-	}
+	return c->b.mapped + start;
 }
 
 // qfalse when there's no room for it (a screenshot at a big size in the 32-bit client)
 qboolean VK_EnsureReadBuffer( VkDeviceSize size ) {
 	vk.readLastFrame = vk.frameCount;
-	if ( vk.readBuffer && vk.readSize >= size ) {
+	if ( vk.read.size >= size ) {
 		return qtrue;
 	}
 	size = ( size + 0xFFFF ) & ~(VkDeviceSize)0xFFFF;
@@ -675,9 +674,8 @@ qboolean VK_EnsureReadBuffer( VkDeviceSize size ) {
 	if ( vk.frameCount - vk.readRetry < 0 && size >= vk.readNoRoomSize ) {
 		return qfalse;
 	}
-	VK_FreeReadBuffer();
-	if ( !VK_CreateMappedBuffer( size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, qtrue,
-		&vk.readBuffer, &vk.readMemory, &vk.readMapped, &vk.readCoherent ) ) {
+	VK_DestroyMappedBuffer( &vk.read );		// (the last read waited for the GPU)
+	if ( !VK_CreateMappedBuffer( size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, qtrue, &vk.read ) ) {
 		vk.readRetry = vk.frameCount + 100;
 		// said once for a size
 		if ( vk.readNoRoomSize != size ) {
@@ -686,7 +684,6 @@ qboolean VK_EnsureReadBuffer( VkDeviceSize size ) {
 		}
 		return qfalse;
 	}
-	vk.readSize = size;
 	return qtrue;
 }
 
@@ -2061,7 +2058,7 @@ void VK_Shutdown( void ) {
 
 		VK_DestroyChunks( &vk.streamChunks );
 		VK_DestroyChunks( &vk.stagingChunks );
-		VK_FreeReadBuffer();
+		VK_DestroyMappedBuffer( &vk.read );
 
 		VK_DestroySwapchain();
 		if ( vk.framebuffer ) {
@@ -2163,8 +2160,8 @@ static void VK_TrimChunks( int idle ) {
 	}
 	// a screenshot's: kept while reads come each frame (cl_avi); a read
 	// waits for the card, so it is idle here
-	if ( vk.readBuffer && vk.frameCount - vk.readLastFrame > idle ) {
-		VK_FreeReadBuffer();
+	if ( vk.read.buffer && vk.frameCount - vk.readLastFrame > idle ) {
+		VK_DestroyMappedBuffer( &vk.read );
 	}
 }
 
