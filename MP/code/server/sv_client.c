@@ -392,7 +392,8 @@ void SV_DirectConnect( netadr_t from ) {
 	int startIndex;
 	intptr_t		denied;
 	int count;
-	qboolean	wasPlaying = qfalse, hasLeft = qfalse;
+	static client_t	before;
+	qboolean	hasLeft = qfalse, isKept = qfalse;
 	char		*ip;
 	char		*guid;
 #ifdef LEGACY_PROTOCOL
@@ -558,15 +559,19 @@ void SV_DirectConnect( netadr_t from ) {
 			// WolfOSP: a player still in the game (theirs crashed, or the
 			// line was cut) leaves it first, as in SV_DropClient: the game
 			// connected a new one over them, and the documents they carried
-			// and their stats line were lost. Not the last one of a team:
-			// OSP ends the round when they leave, and here they are back. A
-			// zombie gets none of the commands this sends: with a dead
-			// line's unread ones they could be too many, a drop
-			wasPlaying = ( cl->state >= CS_CONNECTED );
-			if ( wasPlaying && !SV_LastOfTeam( i ) ) {
-				cl->state = CS_ZOMBIE;
-				VM_Call( gvm, GAME_CLIENT_DISCONNECT, i );
-				hasLeft = qtrue;
+			// and their stats line were lost. A zombie gets none of the
+			// commands this sends: with a dead line's unread ones they could
+			// be too many, a drop. Not the last one of a team: OSP ends the
+			// round when they leave. They are kept for a refusal, too
+			if ( cl->state >= CS_CONNECTED ) {
+				if ( SV_LastOfTeam( i ) ) {
+					before = *cl;
+					isKept = qtrue;
+				} else {
+					cl->state = CS_ZOMBIE;
+					VM_Call( gvm, GAME_CLIENT_DISCONNECT, i );
+					hasLeft = qtrue;
+				}
 			}
 
 			goto gotnewcl;
@@ -669,12 +674,13 @@ gotnewcl:
 		NET_OutOfBandPrint( NS_SERVER, from, "print\n%s\n", str );
 		Com_DPrintf ("Game rejected a connection: %s.\n", str);
 
-		// WolfOSP: the one who was in the slot is gone with it: they stayed
-		// in everyone's player list until another one got the slot
-		if ( wasPlaying ) {
-			if ( !hasLeft ) {
-				VM_Call( gvm, GAME_CLIENT_DISCONNECT, clientNum );
-			}
+		// WolfOSP: the last one of a team is put back, for their next try
+		// (the server's password was missing, say) or sv_timeout: their slot
+		// was free, and they stayed in everyone's player list until another
+		// one got it
+		if ( isKept ) {
+			*newcl = before;
+		} else if ( hasLeft ) {
 			SV_HeartbeatIfEmpty();
 		}
 		return;
