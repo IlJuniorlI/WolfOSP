@@ -53,8 +53,12 @@ or printing.
 
 r_textureCache 0 turns the cache off; r_textureCacheMB caps the folder (the
 files used longest ago go first); texcache_clear empties it and texcache_info
-says where it is and how full.
+says where it is and how full. It leaves TEXCACHE_KEEP_FREE bytes of the disk
+free: what else is written there, the config first of all, needs room too.
 */
+
+// stat, readdir and statvfs for large disks in the 32-bit build too
+#define _FILE_OFFSET_BITS 64
 
 #include "client.h"
 #include "zlib.h"
@@ -70,11 +74,13 @@ says where it is and how full.
 #include <sys/stat.h>
 #include <sys/types.h>
 #ifdef _WIN32
+#	include <windows.h>
 #	include <sys/utime.h>
 #	include <io.h>
 #else
 #	include <utime.h>
 #	include <dirent.h>
+#	include <sys/statvfs.h>
 #endif
 
 #define TEXCACHE_DIR		"texcache"
@@ -86,6 +92,7 @@ says where it is and how full.
 #define TEXCACHE_MAX_DATA	( 128 << 20 )
 // what may wait for the writer thread, the file it is writing included
 #define TEXCACHE_MAX_QUEUED	( 32 << 20 )
+#define TEXCACHE_KEEP_FREE	( 256 << 20 )
 // a temporary file older than this is left over from a run that ended
 // while writing it (younger ones may be another game's, writing now)
 #define TEXCACHE_TEMP_AGE	600
@@ -137,6 +144,7 @@ static int tcQueued;			// bytes waiting or being written
 static qboolean tcQuit;
 static qboolean tcNoThread;		// it couldn't be started: written at once
 static qboolean tcFailed;		// a file couldn't be written
+static qboolean tcDiskFull;		// as there was no room: no more are tried
 static qboolean tcSaidFailed;
 
 static const char *TC_Dir( void ) {
@@ -208,7 +216,7 @@ static void TC_EachFile( const char *ext, void ( *fn )( const char *name, int si
 #endif
 }
 
-static void TC_ListOne( const char *name, int size, int time, void *to ) {
+static void TC_ListOne( const char *name, int size, int used, void *to ) {
 	texCacheList_t *list = to;
 	texCacheFile_t *file;
 
@@ -228,7 +236,8 @@ static void TC_ListOne( const char *name, int size, int time, void *to ) {
 	if ( strlen( name ) < sizeof( file->name ) ) {
 		strcpy( file->name, name );
 		file->size = size;
-		file->time = time;
+		// (a day ahead: the clock was wrong when it was used)
+		file->time = (long long)used - time( NULL ) > 24 * 3600 ? 0 : used;
 		list->num++;
 	}
 }
@@ -328,8 +337,8 @@ void *CL_TexCacheRead( const void *key, int keyLen, int *dataLen ) {
 		return NULL;
 	}
 
-	// at the start and after a change: the folder may be over its cap, and
-	// when everything is in it nothing is written
+	// after a change in play: the folder may be over its cap, and when
+	// everything is in it nothing is written
 	if ( r_textureCacheMB->modified ) {
 		r_textureCacheMB->modified = qfalse;
 		TC_MakeRoom( 0 );
@@ -383,6 +392,22 @@ void *CL_TexCacheRead( const void *key, int keyLen, int *dataLen ) {
 	return buf;
 }
 
+// whether the disk DIR is on keeps TEXCACHE_KEEP_FREE with SIZE bytes more on
+// it (so it seems when it can't be asked: the write shows it)
+static qboolean TC_DiskHasRoom( const char *dir, int size ) {
+#ifdef _WIN32
+	ULARGE_INTEGER avail;
+
+	return !GetDiskFreeSpaceExA( dir, &avail, NULL, NULL ) ||
+		avail.QuadPart >= (unsigned long long)TEXCACHE_KEEP_FREE + size;
+#else
+	struct statvfs st;
+
+	return statvfs( dir, &st ) ||
+		(unsigned long long)st.f_bavail * st.f_frsize >= (unsigned long long)TEXCACHE_KEEP_FREE + size;
+#endif
+}
+
 // writes JOB's file (in the writer thread, or at once without one); false
 // if it couldn't
 static qboolean TC_WriteJob( const texCacheJob_t *job ) {
@@ -392,6 +417,10 @@ static qboolean TC_WriteJob( const texCacheJob_t *job ) {
 #ifdef _WIN32
 	int i;
 #endif
+
+	if ( tcDiskFull ) {
+		return qfalse;
+	}
 
 	f = Sys_FOpen( job->temp, "wb" );
 	if ( !f ) {
@@ -408,13 +437,16 @@ static qboolean TC_WriteJob( const texCacheJob_t *job ) {
 	h.dataLen = LittleLong( job->dataLen );
 	h.crc = LittleLong( crc32( 0, job->bytes, job->keyLen + job->dataLen ) );
 
-	ok = fwrite( &h, sizeof( h ), 1, f ) == 1 &&
+	ok = TC_DiskHasRoom( job->dir, sizeof( h ) + job->keyLen + job->dataLen ) &&
+		fwrite( &h, sizeof( h ), 1, f ) == 1 &&
 		fwrite( job->bytes, job->keyLen + job->dataLen, 1, f ) == 1;
 	if ( fclose( f ) ) {
 		ok = qfalse;
 	}
 
-	if ( ok ) {
+	if ( !ok ) {
+		tcDiskFull = qtrue;
+	} else {
 #ifdef _WIN32
 		// rename doesn't replace a file there
 		remove( job->path );
@@ -429,7 +461,11 @@ static qboolean TC_WriteJob( const texCacheJob_t *job ) {
 				remove( job->temp );
 				return qtrue;
 			}
-			// a virus scanner may hold the new file for a moment
+			// a virus scanner may hold the new file for a moment (not waited
+			// for again when it was in vain)
+			if ( tcFailed ) {
+				break;
+			}
 			SDL_Delay( 20 );
 			ok = !rename( job->temp, job->path );
 		}
@@ -564,7 +600,7 @@ void CL_TexCacheWrite( const void *key, int keyLen, const void *data, int dataLe
 	}
 	if ( failed && !tcSaidFailed ) {
 		tcSaidFailed = qtrue;
-		Com_Printf( S_COLOR_YELLOW "WARNING: the texture cache can't write to %s (no right to, or the disk is full): "
+		Com_Printf( S_COLOR_YELLOW "WARNING: the texture cache can't write to %s (no right to, or the disk is nearly full): "
 			"textures are made again at each load\n", TC_Dir() );
 	}
 	if ( !room ) {
@@ -627,7 +663,7 @@ static void CL_TexCacheClear_f( void ) {
 	TC_EachFile( TEXCACHE_EXT, TC_ClearOne, &removed );
 	tcTotal = -1;
 	tcFullAt = 0;
-	tcFailed = tcSaidFailed = qfalse;
+	tcFailed = tcDiskFull = tcSaidFailed = qfalse;
 	Com_Printf( "texture cache: %d files deleted from %s\n", removed, TC_Dir() );
 }
 
@@ -645,8 +681,11 @@ static void CL_TexCacheInfo_f( void ) {
 	Com_Printf( "%d files, %d MB of %d MB (r_textureCacheMB), %s\n", list.count,
 		(int)( ( tcTotal + ( 1 << 19 ) ) >> 20 ), r_textureCacheMB->integer,
 		r_textureCache->integer ? "on" : "off (r_textureCache 0)" );
-	if ( tcFailed || tcFullAt ) {
-		Com_Printf( S_COLOR_YELLOW "Files couldn't be written to it this run: no right to, or the disk is full.\n" );
+	if ( tcFailed ) {
+		Com_Printf( S_COLOR_YELLOW "Files couldn't be written to it this run: no right to, or the disk is nearly full.\n" );
+	}
+	if ( tcFullAt == TC_CAP() ) {
+		Com_Printf( S_COLOR_YELLOW "It is full, and its files can't be deleted.\n" );
 	}
 }
 
@@ -660,6 +699,9 @@ void CL_TexCacheInit( void ) {
 	Cvar_CheckRange( r_textureCache, 0, 1, qtrue );
 	r_textureCacheMB = Cvar_Get( "r_textureCacheMB", "2048", CVAR_ARCHIVE );
 	Cvar_CheckRange( r_textureCacheMB, 64, 65536, qtrue );
+	// (not a change: each game folder's config has a cap of its own, and this
+	// one's doesn't trim the folder they share until a new file needs room)
+	r_textureCacheMB->modified = qfalse;
 
 	Cmd_AddCommand( "texcache_clear", CL_TexCacheClear_f );
 	Cmd_AddCommand( "texcache_info", CL_TexCacheInfo_f );
@@ -676,5 +718,5 @@ void CL_TexCacheShutdown( void ) {
 	Cmd_RemoveCommand( "texcache_info" );
 	tcTotal = -1;
 	tcFullAt = 0;
-	tcFailed = tcSaidFailed = qfalse;
+	tcFailed = tcDiskFull = tcSaidFailed = qfalse;
 }

@@ -258,7 +258,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * r_ext_texture_filter_anisotropic - anisotropic texture filtering
 * r_ext_compressed_textures ( 0 ) - compress textures: 1 = S3TC, 2 = BC7, which looks better, if the graphics card has it. It applies after vid_restart
 * r_textureCache ( 1 ) - keep the compressed textures (r_ext_compressed_textures) in the home folder's texcache folder, so later loads take them from there instead of compressing them again; 0 = off
-* r_textureCacheMB ( 2048 ) - the most the texture cache holds, in MB (64 to 65536); the files used longest ago go first
+* r_textureCacheMB ( 2048 ) - the most the texture cache holds, in MB (64 to 65536); the files used longest ago go first. All game folders share the cache, but each has its own setting. It stops filling when the disk has less than 256 MB free
 * r_textureEncoder ( 1 ) - compress the textures (r_ext_compressed_textures) on the CPU, in several threads, instead of leaving it to the graphics driver: they look closer to the originals, and the first load of a map is faster (slower with r_ext_compressed_textures 1 and 4 CPU threads or fewer); 0 = the driver does it, as on a CPU without SSE2
 * r_textureEncoderThreads ( 0 ) - the most threads r_textureEncoder uses, the game's own counted; 0 = one less than the CPU has, at most 16
 * r_terrainLit ( 0 ) - rend2 only: 1 = light the ground of maps with RTCW's blended terrain like the rest of the world. It applies after vid_restart
