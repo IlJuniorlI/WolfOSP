@@ -1305,6 +1305,8 @@ FS_FileSource too.
 static void FS_MarkPakReferenced( pack_t *pak, const char *filename ) {
 	int len = strlen( filename );
 
+	// Mark the pak as having been referenced and mark specifics on cgame and ui.
+	// Shaders, txt, and arena files by themselves do not count as a reference as 
 	// these are loaded from all pk3s 
 	if (!(pak->referenced & FS_GENERAL_REF))
 	{
@@ -1486,8 +1488,6 @@ long FS_FOpenFileReadDir(const char *filename, searchpath_t *search, fileHandle_
 				{
 					// found it!
 
-					// Mark the pak as having been referenced and mark specifics on cgame and ui.
-					// Shaders, txt, and arena files by themselves do not count as a reference as 
 					len = strlen(filename);
 
 					FS_MarkPakReferenced( pak, filename );
@@ -4223,8 +4223,9 @@ qboolean FS_InvalidGameDir( const char *gamedir ) {
 		|| strchr( gamedir, '/' ) || strchr( gamedir, '\\' ) ) {
 		return qtrue;
 	}
-	// WolfOSP: a name the game's paths hold whole (MAX_QPATH: a pk3's game
-	// name, cl_oldGame): a server's of 240 characters or more was followed,
+	// WolfOSP: a name the game's buffers hold whole (MAX_QPATH: cl_oldGame,
+	// CL_ParseGamestate's oldGame, the bans' game folder in sv_init.c): a
+	// server's of 240 characters or more was followed,
 	// and the folder's config and pid file went, cut short, to the home
 	// folder itself
 	if ( strlen( gamedir ) >= MAX_QPATH ) {

@@ -813,11 +813,6 @@ void Cvar_SetValue( const char *var_name, float value ) {
 	Cvar_Set( var_name, val );
 }
 
-/*
-============
-Cvar_SetValueSafe
-============
-*/
 // WolfOSP: VALUE as Cvar_SetValueSafe and Cvar_SetValueFromModule write it
 static void Cvar_ValueString( char *val, int size, float value )
 {
@@ -827,6 +822,11 @@ static void Cvar_ValueString( char *val, int size, float value )
 		Com_sprintf( val, size, "%f", value );
 }
 
+/*
+============
+Cvar_SetValueSafe
+============
+*/
 void Cvar_SetValueSafe( const char *var_name, float value )
 {
 	char val[32];
