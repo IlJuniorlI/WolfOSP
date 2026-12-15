@@ -313,18 +313,10 @@ qboolean SV_OspCurlLoad( void ) {
 			}
 		}
 	}
-	// The requests run with CURLOPT_NOSIGNAL (libcurl must not use signals
-	// in a game server), and libcurl then doesn't keep SIGPIPE away itself:
-	// a TLS library that writes to a connection the site has closed (OpenSSL
-	// under some libcurl versions) would raise it, and its default action
-	// ends the server. Ignored, so the write fails and the request with it.
-	{
-		struct sigaction sa;
-
-		if ( sigaction( SIGPIPE, NULL, &sa ) == 0 && sa.sa_handler == SIG_DFL ) {
-			signal( SIGPIPE, SIG_IGN );
-		}
-	}
+	// The requests run with CURLOPT_NOSIGNAL (libcurl must not use signals in a
+	// game server): libcurl then doesn't keep SIGPIPE away itself, from a TLS
+	// library that writes to a connection the site has closed. Sys_PlatformInit
+	// ignores it.
 #endif
 	if ( OC( curl_global_init )( CURL_GLOBAL_DEFAULT ) != CURLE_OK ) {
 		Q_strncpyz( oc_why, "libcurl could not start", sizeof( oc_why ) );

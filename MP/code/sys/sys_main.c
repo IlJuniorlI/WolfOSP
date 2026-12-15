@@ -56,11 +56,10 @@ static char installPath[ MAX_OSPATH ] = { 0 };
 // WolfOSP: see Sys_QuitSignal. Windows uses none of it: there the signals go
 // to Sys_SigHandler, and the console's Ctrl-C has CON_CtrlHandler
 volatile sig_atomic_t sys_quitSignal;
-volatile sig_atomic_t sys_quitAtOnce = 1;
 #define SYS_HANG_SECONDS 10
 static volatile qboolean signalcaught = qfalse;
 
-static qboolean isPIDFileWritten = qfalse;
+static qboolean isPIDFileOurs = qfalse;
 
 /*
 =================
@@ -226,6 +225,10 @@ static qboolean Sys_WritePIDFile( const char *gamedir )
 	if( pidFile == NULL )
 		return qfalse;
 
+	// (to take away at the exit, also one that can't be written below, with
+	// another user's name on it: it would be stale at every start)
+	isPIDFileOurs = qtrue;
+
 	// First, check if the pid file is already there
 	if( ( f = fopen( pidFile, "r" ) ) != NULL )
 	{
@@ -251,7 +254,6 @@ static qboolean Sys_WritePIDFile( const char *gamedir )
 
 	if( ( f = fopen( pidFile, "w" ) ) != NULL )
 	{
-		isPIDFileWritten = qtrue;
 		fprintf( f, "%d", Sys_PID( ) );
 		fclose( f );
 	}
@@ -303,7 +305,7 @@ static __attribute__ ((noreturn)) void Sys_Exit( int exitCode )
 
 	// WolfOSP: also when a signal ends the start (com_fullyInitialized isn't
 	// set yet): the next start asked about safe video settings
-	if( exitCode < 2 && isPIDFileWritten )
+	if( exitCode < 2 && isPIDFileOurs )
 	{
 		// Normal exit
 		Sys_RemovePIDFile( FS_GetCurrentGameDir() );
@@ -453,8 +455,6 @@ void Sys_Error( const char *error, ... )
 	Q_vsnprintf (string, sizeof(string), error, argptr);
 	va_end (argptr);
 
-	// WolfOSP: the exit is under way, a signal to quit has nothing to add
-	sys_quitAtOnce = 0;
 	Sys_ErrorDialog( string );
 
 	Sys_Exit( 3 );
@@ -677,7 +677,6 @@ void Sys_SigHandler( int signal )
 #ifndef _WIN32
 	// WolfOSP: a crashed game's shutdown hung for good now and then
 	alarm( SYS_HANG_SECONDS );
-	sys_quitAtOnce = 0;
 #endif
 
 	if( signalcaught )
@@ -714,11 +713,10 @@ Sys_QuitSignal
 WolfOSP: SIGTERM, SIGINT, SIGHUP and SIGQUIT. They may come while the game is
 in the GL driver or in malloc, whose lock Sys_SigHandler's shutdown then
 waited for, for good (half the time at the menu with Mesa's software
-renderer): the main loop does it, between two frames. It is done here only
-while the loop isn't running: at the start, and while a dialog is open
-(Sys_Exec). More of them are the same wish (Ctrl-C twice, a closed terminal
-and a script's SIGTERM), and the shutdown may be running. Should the game
-hang, Sys_HangSignal ends it.
+renderer). So nothing is done here: the main loop does it, between two frames
+or when the start is through, and Sys_Exec looks while a dialog is open. More
+of them are the same wish (Ctrl-C twice, a closed terminal and a script's
+SIGTERM). Should the game hang, Sys_HangSignal ends it.
 =================
 */
 void Sys_QuitSignal( int sig )
@@ -728,9 +726,6 @@ void Sys_QuitSignal( int sig )
 
 	sys_quitSignal = sig;
 	alarm( SYS_HANG_SECONDS );
-
-	if( sys_quitAtOnce )
-		Sys_SigHandler( sig );
 }
 
 /*
@@ -752,7 +747,7 @@ void Sys_HangSignal( int sig )
 	sigaddset( &set, SIGALRM );
 	sigprocmask( SIG_UNBLOCK, &set, NULL );
 
-	if( isQuit && isPIDFileWritten )
+	if( isQuit && isPIDFileOurs )
 		Sys_RemovePIDFile( FS_GetCurrentGameDir() );
 	Sys_Exit( isQuit ? 1 : 2 );
 }
@@ -836,12 +831,8 @@ int main( int argc, char **argv )
 #ifdef _WIN32
 	signal( SIGTERM, Sys_SigHandler );
 	signal( SIGINT, Sys_SigHandler );
-#else
-	signal( SIGTERM, Sys_QuitSignal );
-	signal( SIGINT, Sys_QuitSignal );
-#endif
+#endif	// (elsewhere Sys_PlatformInit)
 
-	sys_quitAtOnce = 0;
 	while( 1 )
 	{
 		if( sys_quitSignal )

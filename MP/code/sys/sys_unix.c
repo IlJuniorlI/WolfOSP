@@ -685,23 +685,21 @@ Sys_Exec
 */
 static int Sys_Exec( void )
 {
-	const int atOnce = sys_quitAtOnce;
 	int status = 0, r;
 	pid_t pid;
 
-	// WolfOSP: the main loop waits here, so a signal to quit is done at once.
-	// One that came before needs no dialog any more
-	sys_quitAtOnce = 1;
+	// WolfOSP: after a signal to quit nobody is asked or told anything
 	if( sys_quitSignal )
-	{
-		sys_quitAtOnce = atOnce;
 		return 1;
-	}
 
 	pid = fork( );
+	if( pid < 0 )
+		return -1;
+
 	if( pid == 0 )
 	{
 		// Child
+		signal( SIGPIPE, SIG_DFL );
 		execvp( execArgv[ 0 ], execArgv );
 
 		// Failed to execute
@@ -711,12 +709,19 @@ static int Sys_Exec( void )
 	}
 
 	// Parent
-	do {
-		r = pid < 0 ? -1 : waitpid( pid, &status, 0 );
-	} while( r == -1 && pid > 0 && errno == EINTR );
-	sys_quitAtOnce = atOnce;
+	// WolfOSP: a signal to quit closes the dialog, and the caller goes on (an
+	// error ends the game, a start the main loop ends)
+	while( ( r = waitpid( pid, &status, WNOHANG ) ) == 0 || ( r < 0 && errno == EINTR ) )
+	{
+		if( sys_quitSignal )
+		{
+			kill( pid, SIGTERM );
+			return 1;
+		}
+		usleep( 20000 );
+	}
 
-	if( r == -1 || ( WIFEXITED( status ) && WEXITSTATUS( status ) == 127 ) )
+	if( r < 0 || ( WIFEXITED( status ) && WEXITSTATUS( status ) == 127 ) )
 		return -1;
 
 	// (one that was killed is no "Yes")
@@ -871,7 +876,8 @@ dialogResult_t Sys_Dialog( dialogType_t type, const char *message, const char *t
 	}
 
 	Com_DPrintf( S_COLOR_YELLOW "WARNING: failed to show a dialog\n" );
-	return DR_OK;
+	// WolfOSP: a question nobody saw isn't answered with Yes
+	return ( type == DT_YES_NO || type == DT_OK_CANCEL ) ? DR_NO : DR_OK;
 }
 #endif
 
@@ -921,6 +927,14 @@ void Sys_PlatformInit( void )
 	if( signal( SIGHUP, SIG_IGN ) != SIG_IGN )
 		signal( SIGHUP, Sys_QuitSignal );
 	signal( SIGQUIT, Sys_QuitSignal );
+	// WolfOSP: these two now, not after the start: the system's own end for
+	// them left the terminal without echo, and SDL, which takes over only what
+	// has no handler, noted them for a main loop that didn't run yet
+	signal( SIGTERM, Sys_QuitSignal );
+	signal( SIGINT, Sys_QuitSignal );
+	// Sys_Exec waits for its program and its answer: a launcher that ignores
+	// SIGCHLD hands that down, and there is no answer then
+	signal( SIGCHLD, SIG_DFL );
 	// WolfOSP: with "| tee" Ctrl-C ends tee first, and the next line printed
 	// ended the server in the middle of its shutdown
 	signal( SIGPIPE, SIG_IGN );
