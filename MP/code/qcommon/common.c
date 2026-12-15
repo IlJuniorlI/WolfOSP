@@ -315,6 +315,13 @@ void QDECL Com_Error( int code, const char *fmt, ... ) {
 	if (code != ERR_DISCONNECT && code != ERR_NEED_CD)
 		Cvar_Set( "com_errorMessage", com_errorMessage );
 
+	// WolfOSP: an rcon command that ends here never gets back to its
+	// Com_EndRedirect, and its buffer is gone with it
+	if ( rd_buffer ) {
+		Com_Printf( "ERROR: %s\n", com_errorMessage );
+		Com_EndRedirect();
+	}
+
 	restartClient = com_gameClientRestarting && !( com_cl_running && com_cl_running->integer );
 
 	com_gameRestarting = qfalse;
