@@ -109,11 +109,15 @@ typedef struct {
 static cvar_t *r_textureCache;
 static cvar_t *r_textureCacheMB;
 
-// the folder's files, listed at the first write of a run (eviction)
+// the folder's files, listed at the first write of a run (eviction); in
+// the C heap, not the zone, which a list of very many ran out of (a fatal
+// error at each map load). TCNOLIST: no memory for the whole list, so
+// nothing more is stored this run (its cap couldn't be kept)
 static texCacheFile_t *tcFiles;
 static int tcNumFiles, tcMaxFiles;
 static long long tcTotal;
 static qboolean tcListed;
+static qboolean tcNoList;
 static int tcTempCount;
 
 // a file for the writer thread to write: the key, then the data
@@ -186,21 +190,30 @@ static void TC_RemoveFile( int i ) {
 // FRESH: the name isn't listed yet (TC_ListFiles: a folder's names are
 // unique), so it isn't looked for: that took a while with many files
 static void TC_AddFile2( const char *name, int size, int time, qboolean fresh ) {
-	int i = fresh ? -1 : TC_FindFile( name );
+	int i;
 
+	if ( tcNoList ) {
+		return;
+	}
+	i = fresh ? -1 : TC_FindFile( name );
 	if ( i >= 0 ) {
 		tcTotal -= tcFiles[i].size;
 	} else {
 		if ( tcNumFiles == tcMaxFiles ) {
-			texCacheFile_t *more;
+			int max = tcMaxFiles ? tcMaxFiles * 2 : 1024;
+			texCacheFile_t *more = NULL;
 
-			tcMaxFiles = tcMaxFiles ? tcMaxFiles * 2 : 1024;
-			more = Z_Malloc( tcMaxFiles * sizeof( *more ) );
-			if ( tcNumFiles ) {
-				Com_Memcpy( more, tcFiles, tcNumFiles * sizeof( *more ) );
-				Z_Free( tcFiles );
+			if ( max > 0 && (size_t)max <= ( (size_t)-1 ) / sizeof( *more ) ) {
+				more = realloc( tcFiles, max * sizeof( *more ) );
+			}
+			if ( !more ) {
+				Com_Printf( S_COLOR_YELLOW "WARNING: no memory to list the %d files and more of %s: "
+					"nothing more is stored in it this run\n", tcNumFiles, TC_Dir() );
+				tcNoList = qtrue;
+				return;
 			}
 			tcFiles = more;
+			tcMaxFiles = max;
 		}
 		i = tcNumFiles++;
 		Q_strncpyz( tcFiles[i].name, name, sizeof( tcFiles[i].name ) );
@@ -214,9 +227,33 @@ static void TC_AddFile( const char *name, int size, int time ) {
 	TC_AddFile2( name, size, time, qfalse );
 }
 
+// whether NAME ends in EXT
+static qboolean TC_EndsIn( const char *name, const char *ext ) {
+	size_t len = strlen( name ), extLen = strlen( ext );
+
+	return len > extLen && !strcmp( name + len - extLen, ext );
+}
+
+#ifndef _WIN32
+// whether D is a file, not a folder or anything else ("a.wtc" as a folder
+// was counted, and removed when empty)
+static qboolean TC_IsFile( const struct dirent *d ) {
+	struct stat st;
+
+#ifdef DT_REG
+	if ( d->d_type != DT_UNKNOWN ) {
+		return d->d_type == DT_REG;
+	}
+#endif
+	return !stat( TC_Path( d->d_name ), &st ) && S_ISREG( st.st_mode );
+}
+#endif
+
 // calls FN for each file in the folder whose name ends in EXT, however
 // many there are (Sys_ListFiles gives at most 4095: a cache of stock-size
-// textures has more, and then its cap and texcache_clear missed the rest)
+// textures has more, and then its cap and texcache_clear missed the rest).
+// Files only, with that ending (Windows also matches "*.wtc" with a long
+// name's short one: "notes.wtcx" was counted and deleted)
 static void TC_EachFile( const char *ext, void ( *fn )( const char *name ) ) {
 #ifdef _WIN32
 	struct _finddata_t found;
@@ -227,7 +264,7 @@ static void TC_EachFile( const char *ext, void ( *fn )( const char *name ) ) {
 		return;
 	}
 	do {
-		if ( !( found.attrib & _A_SUBDIR ) ) {
+		if ( !( found.attrib & _A_SUBDIR ) && TC_EndsIn( found.name, ext ) ) {
 			fn( found.name );
 		}
 	} while ( _findnext( handle, &found ) == 0 );
@@ -235,16 +272,13 @@ static void TC_EachFile( const char *ext, void ( *fn )( const char *name ) ) {
 #else
 	DIR *dir;
 	struct dirent *d;
-	size_t extLen = strlen( ext );
 
 	dir = opendir( TC_Dir() );
 	if ( !dir ) {
 		return;
 	}
 	while ( ( d = readdir( dir ) ) != NULL ) {
-		size_t len = strlen( d->d_name );
-
-		if ( len > extLen && !strcmp( d->d_name + len - extLen, ext ) ) {
+		if ( TC_EndsIn( d->d_name, ext ) && TC_IsFile( d ) ) {
 			fn( d->d_name );
 		}
 	}
@@ -537,6 +571,9 @@ void CL_TexCacheWrite( const void *key, int keyLen, const void *data, int dataLe
 		return;
 	}
 	TC_ListFiles();
+	if ( tcNoList ) {
+		return;
+	}
 	TC_Evict( size );
 
 	// room in the queue first, so no more than it waits in memory
@@ -610,6 +647,7 @@ static void CL_TexCacheClear_f( void ) {
 	tcNumFiles = 0;
 	tcTotal = 0;
 	tcListed = qfalse;
+	tcNoList = qfalse;
 	Com_Printf( "texture cache: %d files deleted from %s\n", removed, TC_Dir() );
 }
 
@@ -624,6 +662,9 @@ static void CL_TexCacheInfo_f( void ) {
 	Com_Printf( "%d files, %d MB of %d MB (r_textureCacheMB), %s\n", tcNumFiles,
 		(int)( ( tcTotal + ( 1 << 19 ) ) >> 20 ), r_textureCacheMB->integer,
 		r_textureCache->integer ? "on" : "off (r_textureCache 0)" );
+	if ( tcNoList ) {
+		Com_Printf( S_COLOR_YELLOW "Not all its files are counted (no memory to list them): nothing more is stored in it this run.\n" );
+	}
 }
 
 /*
@@ -650,11 +691,10 @@ void CL_TexCacheShutdown( void ) {
 	TC_StopWriter();
 	Cmd_RemoveCommand( "texcache_clear" );
 	Cmd_RemoveCommand( "texcache_info" );
-	if ( tcFiles ) {
-		Z_Free( tcFiles );
-	}
+	free( tcFiles );
 	tcFiles = NULL;
 	tcNumFiles = tcMaxFiles = 0;
 	tcTotal = 0;
 	tcListed = qfalse;
+	tcNoList = qfalse;
 }
