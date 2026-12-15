@@ -923,9 +923,10 @@ Nor does a module set these, read-only to the player, as its set is
 forced: sv_cheats (a menu turned cheats on for itself, and the console),
 cl_guid (a menu gave its player another one's, or a new one past a ban),
 cl_netcaps (with 0 the server took the player for one whose cvars it can't
-ask for, and its cvar rules were off) and ui_blackout below 0: OSP's cgame
-paints a spectator of a locked team's view black while it is over 0, and
-sets it only where it is 0 itself (see CL_HoldsBlackout, too).
+ask for, and its cvar rules were off), sv_running and cl_running (1 without
+a server crashed the game) and ui_blackout below 0: OSP's cgame paints a
+spectator of a locked team's view black while it is over 0, and sets it only
+where it is 0 itself (see CL_HoldsBlackout, too).
 A set by the mod itself (the cgame brings pmove_msec into its range) leaves
 what Cvar_SetFromServer kept: a menu's is the player's own.
 ============
@@ -937,6 +938,7 @@ void Cvar_SetFromModule( const char *var_name, const char *value, modSet_t from 
 	char *own = NULL;
 
 	if ( var == cvar_cheats || !Q_stricmp( var_name, "cl_guid" ) || !Q_stricmp( var_name, "cl_netcaps" )
+		 || !Q_stricmp( var_name, "sv_running" ) || !Q_stricmp( var_name, "cl_running" )
 		 || ( !Q_stricmp( var_name, "ui_blackout" ) && value && atoi( value ) < 0 ) ) {
 		Com_Printf( S_COLOR_YELLOW "%s is read only: a mod or menu can't set it%s.\n", var_name,
 			Q_stricmp( var_name, "ui_blackout" ) ? "" : " below 0" );
