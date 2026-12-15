@@ -57,7 +57,7 @@ typedef enum {
 // texture data waiting in staging for its copy
 typedef struct {
 	int				level, x, y, w, h;
-	vkChunk_t		*chunk;		// NULL: no data (glTexImage2D with NULL pixels)
+	vkChunk_t		*chunk;
 	VkDeviceSize	offset;
 } vkglUpload_t;
 
@@ -66,7 +66,6 @@ typedef struct {
 	int				width, height;	// level 0
 	int				levels;			// specified from level 0 on without a gap
 	vkglSwizzle_t	swizzle;
-	GLint			internalFormat;	// level 0's, as asked for
 	GLenum			minFilter, magFilter, wrapS, wrapT;
 	int				anisotropy;
 
@@ -123,7 +122,7 @@ typedef struct {
 typedef struct {
 	// enables
 	qboolean		blend, depthTest, cullFace, alphaTest, fog, scissorTest;
-	qboolean		polygonOffsetFill, polygonOffsetLine, stencilTest, clipPlane0;
+	qboolean		polygonOffsetFill, stencilTest, clipPlane0;
 	qboolean		texture2D[VKGL_UNITS];
 
 	GLenum			blendSrc, blendDst;
@@ -167,8 +166,6 @@ typedef struct {
 	float			projection[VKGL_PROJ_DEPTH][16];
 	int				projectionDepth;
 	float			clipPlane[4];		// eye space
-
-	int				packAlignment, unpackAlignment;
 } vkglState_t;
 
 // a depth test waiting for the card
@@ -279,6 +276,12 @@ static void VKGL_WarnOnce( int which, const char *msg ) {
 		vkgl.warned[which] = qtrue;
 		ri.Printf( PRINT_DEVELOPER, "Vulkan: %s\n", msg );
 	}
+}
+
+// for the functions qgl.h lists, which need a definition, but the renderer calls
+// only as OpenGL ES or not at all
+static void VKGL_NotThere( const char *name ) {
+	VKGL_WarnOnce( 11, va( "%s isn't there", name ) );
 }
 
 /*
@@ -432,17 +435,7 @@ void APIENTRY vkgl_Ortho( GLdouble l, GLdouble r, GLdouble b, GLdouble t, GLdoub
 }
 
 void APIENTRY vkgl_Frustum( GLdouble l, GLdouble r, GLdouble b, GLdouble t, GLdouble n, GLdouble f ) {
-	float m[16];
-
-	Com_Memset( m, 0, sizeof( m ) );
-	m[0] = 2.0 * n / ( r - l );
-	m[5] = 2.0 * n / ( t - b );
-	m[8] = ( r + l ) / ( r - l );
-	m[9] = ( t + b ) / ( t - b );
-	m[10] = -( f + n ) / ( f - n );
-	m[11] = -1.0f;
-	m[14] = -2.0 * f * n / ( f - n );
-	VKGL_MultMatrix( m );
+	VKGL_NotThere( "glFrustum" );
 }
 
 void APIENTRY vkgl_ClipPlane( GLenum plane, const GLdouble *eq ) {
@@ -485,7 +478,6 @@ static qboolean *VKGL_Cap( GLenum cap ) {
 		case GL_FOG:					return &S.fog;
 		case GL_SCISSOR_TEST:			return &S.scissorTest;
 		case GL_POLYGON_OFFSET_FILL:	return &S.polygonOffsetFill;
-		case GL_POLYGON_OFFSET_LINE:	return &S.polygonOffsetLine;
 		case GL_STENCIL_TEST:			return &S.stencilTest;
 		case GL_CLIP_PLANE0:			return &S.clipPlane0;
 		case GL_TEXTURE_2D:				return &S.texture2D[S.activeTexture];
@@ -517,16 +509,7 @@ static vkglArray_t *VKGL_ClientArray( GLenum cap ) {
 }
 
 GLboolean APIENTRY vkgl_IsEnabled( GLenum cap ) {
-	qboolean *p = VKGL_Cap( cap );
-	vkglArray_t *a;
-
-	if ( p ) {
-		return *p ? GL_TRUE : GL_FALSE;
-	}
-	a = VKGL_ClientArray( cap );
-	if ( a ) {
-		return a->enabled ? GL_TRUE : GL_FALSE;
-	}
+	VKGL_NotThere( "glIsEnabled" );
 	return GL_FALSE;
 }
 
@@ -671,14 +654,7 @@ void APIENTRY vkgl_DrawBuffer( GLenum mode ) {
 }
 
 void APIENTRY vkgl_PixelStorei( GLenum pname, GLint param ) {
-	if ( param != 1 && param != 2 && param != 4 && param != 8 ) {
-		return;
-	}
-	if ( pname == GL_PACK_ALIGNMENT ) {
-		S.packAlignment = param;
-	} else if ( pname == GL_UNPACK_ALIGNMENT ) {
-		S.unpackAlignment = param;
-	}
+	VKGL_NotThere( "glPixelStorei" );
 }
 
 // the uniforms only when a value changes: the renderer sets them for every fogged batch
@@ -793,10 +769,7 @@ void APIENTRY vkgl_GetIntegerv( GLenum pname, GLint *params ) {
 			*params = VKGL_UNITS;
 			break;
 		case GL_PACK_ALIGNMENT:
-			*params = S.packAlignment;
-			break;
-		case GL_UNPACK_ALIGNMENT:
-			*params = S.unpackAlignment;
+			*params = 4;
 			break;
 		case GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT:
 			*params = vk.samplerAnisotropy ? (GLint)vk.props.limits.maxSamplerAnisotropy : 1;
@@ -991,19 +964,6 @@ static vkglSwizzle_t VKGL_SwizzleFor( GLint internalFormat ) {
 	}
 }
 
-// RGBA rows, tight, from rows STRIDE bytes apart
-static void VKGL_CopyRows( byte *dst, const byte *src, int w, int h, int stride ) {
-	int y;
-
-	if ( stride == w * 4 ) {
-		Com_Memcpy( dst, src, (size_t)w * 4 * h );
-		return;
-	}
-	for ( y = 0; y < h; y++ ) {
-		Com_Memcpy( dst + (size_t)y * w * 4, src + (size_t)y * stride, (size_t)w * 4 );
-	}
-}
-
 static void VKGL_ListPending( vkglTexture_t *t, GLuint name ) {
 	if ( t->listed ) {
 		return;
@@ -1043,8 +1003,8 @@ static vkglUpload_t *VKGL_NewUpload( vkglTexture_t *t ) {
 
 // the pixels VKGL_AddUpload takes: RGBA bytes, which is all the renderer uploads
 // (its other formats are OpenGL ES's, a build without this renderer)
-static qboolean VKGL_PixelsOk( GLenum format, GLenum type ) {
-	if ( format != GL_RGBA || type != GL_UNSIGNED_BYTE ) {
+static qboolean VKGL_PixelsOk( GLenum format, GLenum type, const GLvoid *pixels ) {
+	if ( format != GL_RGBA || type != GL_UNSIGNED_BYTE || !pixels ) {
 		VKGL_WarnOnce( 3, "glTex(Sub)Image2D: only RGBA unsigned bytes (nothing uploaded)" );
 		return qfalse;
 	}
@@ -1055,37 +1015,22 @@ static qboolean VKGL_PixelsOk( GLenum format, GLenum type ) {
 // no mapping has to hold all of it in one piece
 static void VKGL_AddUpload( vkglTexture_t *t, GLuint name, int level, int x, int y, int w, int h,
 	const GLvoid *pixels ) {
-	vkglUpload_t *u;
-	int stride, rows, y0;
+	int rowBytes = w * 4, rows = VKGL_BAND_BYTES / rowBytes, y0;
 
-	if ( !pixels ) {
-		u = VKGL_NewUpload( t );
+	vkgl.uploadTarget = t;
+	for ( y0 = 0; y0 < h; y0 += rows ) {
+		vkglUpload_t *u = VKGL_NewUpload( t );
+
 		u->level = level;
 		u->x = x;
-		u->y = y;
+		u->y = y + y0;
 		u->w = w;
-		u->h = h;
-	} else {
-		stride = ( w * 4 + S.unpackAlignment - 1 ) & ~( S.unpackAlignment - 1 );
-		rows = VKGL_BAND_BYTES / ( w * 4 );
-		if ( rows < 1 ) {
-			rows = 1;
-		}
-		vkgl.uploadTarget = t;
-		for ( y0 = 0; y0 < h; y0 += rows ) {
-			int n = ( h - y0 < rows ) ? h - y0 : rows;
-			u = VKGL_NewUpload( t );
-			u->level = level;
-			u->x = x;
-			u->y = y + y0;
-			u->w = w;
-			u->h = n;
-			VKGL_CopyRows( VK_StagingAlloc( (VkDeviceSize)w * n * 4, &u->chunk, &u->offset ),
-				(const byte *)pixels + (size_t)y0 * stride, w, n, stride );
-			u->chunk->pendingRefs++;
-		}
-		vkgl.uploadTarget = NULL;
+		u->h = ( h - y0 < rows ) ? h - y0 : rows;
+		Com_Memcpy( VK_StagingAlloc( (VkDeviceSize)rowBytes * u->h, &u->chunk, &u->offset ),
+			(const byte *)pixels + (size_t)y0 * rowBytes, (size_t)rowBytes * u->h );
+		u->chunk->pendingRefs++;
 	}
+	vkgl.uploadTarget = NULL;
 	if ( name ) {
 		VKGL_ListPending( t, name );
 	}
@@ -1098,7 +1043,7 @@ void APIENTRY vkgl_TexImage2D( GLenum target, GLint level, GLint internalFormat,
 	int i;
 
 	if ( !t || target != GL_TEXTURE_2D || level < 0 || level > 15 || width <= 0 || height <= 0 ||
-		width > VKGL_MaxSize() || height > VKGL_MaxSize() || ( pixels && !VKGL_PixelsOk( format, type ) ) ) {
+		width > VKGL_MaxSize() || height > VKGL_MaxSize() || !VKGL_PixelsOk( format, type, pixels ) ) {
 		return;
 	}
 
@@ -1111,7 +1056,6 @@ void APIENTRY vkgl_TexImage2D( GLenum target, GLint level, GLint internalFormat,
 		t->height = height;
 		t->levels = 1;
 		t->swizzle = VKGL_SwizzleFor( internalFormat );
-		t->internalFormat = internalFormat;
 	} else {
 		int w = t->width >> level, h = t->height >> level;
 		if ( w < 1 ) {
@@ -1137,7 +1081,7 @@ void APIENTRY vkgl_TexSubImage2D( GLenum target, GLint level, GLint x, GLint y, 
 	vkglTexture_t *t = VKGL_BoundTexture();
 	int lw, lh;
 
-	if ( !t || !pixels || level < 0 || level >= t->levels || w <= 0 || h <= 0 || !VKGL_PixelsOk( format, type ) ) {
+	if ( !t || level < 0 || level >= t->levels || w <= 0 || h <= 0 || !VKGL_PixelsOk( format, type, pixels ) ) {
 		return;
 	}
 	lw = t->width >> level;
@@ -1148,24 +1092,10 @@ void APIENTRY vkgl_TexSubImage2D( GLenum target, GLint level, GLint x, GLint y, 
 	VKGL_AddUpload( t, name, level, x, y, w, h, pixels );
 }
 
-// what opengl1's texture cache asks of a level (only with texture compression,
-// which this renderer doesn't offer): its size and internal format, never compressed
+// (opengl1's texture cache asks, with texture compression, which this renderer doesn't offer)
 void APIENTRY vkgl_GetTexLevelParameteriv( GLenum target, GLint level, GLenum pname, GLint *params ) {
-	vkglTexture_t *t = VKGL_BoundTexture();
-	int w = 0, h = 0;
-
-	if ( t && target == GL_TEXTURE_2D && level >= 0 && level < t->levels ) {
-		w = t->width >> level;
-		h = t->height >> level;
-		w = w ? w : 1;
-		h = h ? h : 1;
-	}
-	switch ( pname ) {
-		case GL_TEXTURE_WIDTH:				*params = w; break;
-		case GL_TEXTURE_HEIGHT:				*params = h; break;
-		case GL_TEXTURE_INTERNAL_FORMAT:	*params = w ? t->internalFormat : 0; break;
-		default:							*params = 0; break;	// GL_TEXTURE_COMPRESSED: GL_FALSE
-	}
+	VKGL_NotThere( "glGetTexLevelParameteriv" );
+	*params = 0;
 }
 
 static void VKGL_TexParameter( GLenum pname, float value ) {
@@ -1290,14 +1220,11 @@ static void VKGL_FinalizeTexture( vkglTexture_t *t ) {
 		vkglUpload_t *u = &t->pending[i];
 		VkBufferImageCopy copy;
 
-		if ( !u->chunk ) {
-			continue;
-		}
 		if ( u->level < t->imageLevels ) {
 			// where two uploads overlap, OpenGL's later one wins: its copy waits
 			for ( j = 0; j < i; j++ ) {
 				const vkglUpload_t *e = &t->pending[j];
-				if ( e->chunk && e->level == u->level && e->x < u->x + u->w && u->x < e->x + e->w &&
+				if ( e->level == u->level && e->x < u->x + u->w && u->x < e->x + e->w &&
 					e->y < u->y + u->h && u->y < e->y + e->h ) {
 					VK_ImageBarrier( cb, t->image, VK_IMAGE_ASPECT_COLOR_BIT, u->level, 1,
 						VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -1625,11 +1552,9 @@ static uint64_t VKGL_PipelineKey( VkPrimitiveTopology topology ) {
 		}
 	}
 	if ( S.cullFace ) {
-		k |= ( S.cullFaceMode == GL_FRONT ? 1 : S.cullFaceMode == GL_BACK ? 2 : 3 ) << 14;
+		k |= ( S.cullFaceMode == GL_FRONT ? 1 : 2 ) << 14;
 	}
-	// (Vulkan biases polygons only: line mode's lists get no GL_POLYGON_OFFSET_LINE,
-	// which the renderer never turns on)
-	if ( S.polygonMode == GL_LINE ? S.polygonOffsetLine : S.polygonOffsetFill ) {
+	if ( S.polygonOffsetFill && S.polygonMode == GL_FILL ) {
 		k |= 1 << 17;
 	}
 	k |= ( S.colorMask[0] | ( S.colorMask[1] << 1 ) | ( S.colorMask[2] << 2 ) | ( S.colorMask[3] << 3 ) ) << 18;
@@ -1710,7 +1635,6 @@ static VkPipeline VKGL_CreatePipeline( uint64_t key ) {
 	switch ( ( key >> 14 ) & 3 ) {
 		case 1:		rs.cullMode = VK_CULL_MODE_FRONT_BIT; break;
 		case 2:		rs.cullMode = VK_CULL_MODE_BACK_BIT; break;
-		case 3:		rs.cullMode = VK_CULL_MODE_FRONT_AND_BACK; break;
 		default:	rs.cullMode = VK_CULL_MODE_NONE; break;
 	}
 	// the viewport's negative height keeps OpenGL's winding
@@ -2162,9 +2086,6 @@ static int VKGL_LinePolygon( const vkglArrays_t *a, const float *mvp, const uint
 	int i, n = 0;
 
 	if ( S.cullFace ) {
-		if ( S.cullFaceMode == GL_FRONT_AND_BACK ) {
-			return 0;
-		}
 		VKGL_ClipXYW( a, mvp, v[0], c0 );
 		VKGL_ClipXYW( a, mvp, v[1], c1 );
 		for ( i = 2; i < numCorners; i++ ) {
@@ -2652,7 +2573,7 @@ static void VKGL_ClearColorMasked( void ) {
 	int u;
 
 	S.blend = S.depthTest = S.cullFace = S.alphaTest = S.fog = qfalse;
-	S.polygonOffsetFill = S.polygonOffsetLine = S.stencilTest = S.clipPlane0 = qfalse;
+	S.polygonOffsetFill = S.stencilTest = S.clipPlane0 = qfalse;
 	for ( u = 0; u < VKGL_UNITS; u++ ) {
 		S.texture2D[u] = qfalse;
 	}
@@ -2815,7 +2736,7 @@ void APIENTRY vkgl_ReadPixels( GLint x, GLint y, GLsizei w, GLsizei h, GLenum fo
 		return;
 	}
 	rowBytes = w * bpp;
-	stride = ( rowBytes + S.packAlignment - 1 ) & ~( S.packAlignment - 1 );
+	stride = ( rowBytes + 3 ) & ~3;		// (GL_PACK_ALIGNMENT is 4)
 	if ( format == GL_STENCIL_INDEX ? !VKGL_ReadImage( vk.depthImage, VK_IMAGE_ASPECT_STENCIL_BIT, x, vk.height - y - h, w, h, 1 ) :
 		!VKGL_ReadImage( vk.colorImage, VK_IMAGE_ASPECT_COLOR_BIT, x, vk.height - y - h, w, h, 4 ) ) {
 		// black, not what the memory held
@@ -3103,7 +3024,6 @@ static void VKGL_DefaultState( void ) {
 	S.matrixMode = GL_MODELVIEW;
 	VKGL_Identity( S.modelView[0] );
 	VKGL_Identity( S.projection[0] );
-	S.packAlignment = S.unpackAlignment = 4;
 	vkgl.uniformsDirty = qtrue;
 }
 
