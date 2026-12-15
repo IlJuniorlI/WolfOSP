@@ -246,7 +246,7 @@ typedef struct client_s {
 	char name[MAX_NAME_LENGTH];                     // extracted from userinfo, high bits masked
 
 	// downloading
-	char downloadName[MAX_QPATH];            // if not empty string, we are downloading
+	char downloadName[MAX_ZPATH];            // if not empty string, we are downloading
 	fileHandle_t download;              // file being downloaded
 	int downloadSize;                   // total bytes (can't use EOF because of paks)
 	int downloadCount;                  // bytes sent

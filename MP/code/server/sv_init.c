@@ -738,7 +738,7 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 	p = FS_ReferencedPakNames();
 	Cvar_Set( "sv_referencedPakNames", p );
 	if ( com_dedicated->integer ) {
-		FS_NoteUnusedOspPaks();
+		FS_NotePaks();
 	}
 
 	// save systeminfo and serverinfo strings

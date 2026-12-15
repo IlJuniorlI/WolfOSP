@@ -1063,7 +1063,7 @@ int SV_WriteDownloadToClient( client_t *cl, msg_t *msg ) {
 	int curindex;
 	int unreferenced = 1;
 	char errorMessage[1024];
-	char pakbuf[MAX_QPATH], *pakptr;
+	char pakbuf[MAX_ZPATH], *pakptr;
 	int numRefPaks;
 
 #ifdef UPDATE_SERVER

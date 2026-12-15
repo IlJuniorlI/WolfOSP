@@ -690,6 +690,8 @@ issues.
 ==============================================================
 */
 
+#define MAX_ZPATH           256     // of a file in a pk3, and of a pk3's folder/name
+
 // #define BASEGAME "main"
 
 // referenced flags
@@ -844,7 +846,7 @@ const char *FS_LoadedPakPureChecksums( void );
 // Servers with sv_pure set will get this string and pass it to clients.
 
 const char *FS_ReferencedPakNames( void );
-void FS_NoteUnusedOspPaks( void );
+void FS_NotePaks( void );
 const char *FS_ReferencedPakChecksums( void );
 const char *FS_ReferencedPakPureChecksums( void );
 // Returns a space separated string containing the checksums of all loaded

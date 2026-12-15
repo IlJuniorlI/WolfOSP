@@ -300,7 +300,6 @@ static const byte wolfosp_module_keys[][32] = {
 
 #endif
 
-#define MAX_ZPATH           256
 #define MAX_SEARCH_PATHS    4096
 #define MAX_FILEHASH_SIZE   1024
 
@@ -4169,20 +4168,27 @@ FS_InvalidPakName
 WolfOSP: a server names the pk3 files a client gets from it, and the client
 saves them under these names. True for any but "folder/file"; for one with the
 @ that stands between the names in the list of downloads; for one too long:
-cut off, it would lose its .pk3 and become any file the server likes; and for
-one no file can have on every system, or that would never be loaded.
+cut off, it would lose its .pk3 and become any file the server likes; for one
+no file can have on every system, or that would never be loaded; and for one
+that doesn't arrive as it is (a space parts the names, a '%' or a letter
+outside ASCII becomes a '.', no info string takes a ';').
 ================
 */
 static qboolean FS_InvalidPakName( const char *name ) {
 	// the most a name gets added (FS_ComparePaks, CL_BeginDownload)
 	int len = strlen( name ) + strlen( ".12345678.pk3.tmp" );
-	const char *file = strchr( name, '/' );
+	const char *file = strchr( name, '/' ), *c;
 
+	for ( c = name ; *c ; c++ ) {
+		if ( *c <= ' ' || *c > '~' || *c == '%' || *c == ';' ) {
+			return qtrue;
+		}
+	}
 	// (Windows leaves out the dots and spaces at the end of a folder's name)
 	if ( !file || file == name || file[-1] == '.' || file[-1] == ' ' || !file[1] || strchr( file + 1, '/' ) ) {
 		return qtrue;
 	}
-	return strpbrk( name, "\\@" ) || FS_BadWindowsName( name ) || FS_BadWindowsName( file + 1 )
+	return strpbrk( name, "\\@" ) || strstr( name, ".." ) || FS_BadWindowsName( name ) || FS_BadWindowsName( file + 1 )
 		|| FS_SkippedPak( file + 1 ) || len >= MAX_ZPATH
 		|| strlen( fs_homepath->string ) + 1 + len >= MAX_OSPATH;
 }
@@ -5008,6 +5014,54 @@ const char *FS_LoadedPakPureChecksums( void ) {
 
 /*
 =====================
+FS_RequiredPak
+
+Whether the players need PACK (NULL: not a pk3): all pk3s of the fs_game
+folder, and the referenced ones of the base game's
+WolfOSP: that are used
+=====================
+*/
+static qboolean FS_RequiredPak( const pack_t *pack ) {
+	return pack && !pack->unused &&
+		( pack->referenced || Q_stricmpn( pack->pakGamename, com_basegame->string, strlen( com_basegame->string ) ) );
+}
+
+/*
+=====================
+FS_PakNotOffered
+
+WolfOSP: why the players aren't told of a pk3 they need (NULL if they are):
+what can't be downloaded kept out everyone who lacks it. "" for a copy of one
+they are told of
+=====================
+*/
+static const char *FS_PakNotOffered( const pack_t *pack ) {
+	const searchpath_t *search;
+	const pack_t *first;
+
+	if ( FS_InvalidPakName( va( "%s/%s", pack->pakGamename, pack->pakBasename ) ) ) {
+		return "it can't be downloaded under this name";
+	}
+	// of two with one name, in the home folder and the install, the one found
+	// first is sent (a key file isn't)
+	for ( search = fs_searchpaths ; search && search->pack != pack ; search = search->next ) {
+		first = search->pack;
+		if ( !first || strcmp( first->pakGamename, pack->pakGamename ) || strcmp( first->pakBasename, pack->pakBasename ) ||
+			 COM_CompareExtension( first->pakFilename, ".pakkey" ) ) {
+			continue;
+		}
+		if ( first->checksum != pack->checksum ) {
+			return va( "they get %s", first->pakFilename );
+		}
+		if ( FS_RequiredPak( first ) ) {
+			return "";
+		}
+	}
+	return NULL;
+}
+
+/*
+=====================
 FS_ReferencedPakChecksums
 
 Returns a space separated string containing the checksums of all referenced pk3 files.
@@ -5021,11 +5075,8 @@ const char *FS_ReferencedPakChecksums( void ) {
 	info[0] = 0;
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
-		// is the element a pak file? (WolfOSP: one that is used)
-		if ( search->pack && !search->pack->unused ) {
-			if (search->pack->referenced || Q_stricmpn(search->pack->pakGamename, com_basegame->string, strlen(com_basegame->string))) {
-				Q_strcat( info, sizeof( info ), va( "%i ", search->pack->checksum ) );
-			}
+		if ( FS_RequiredPak( search->pack ) && !FS_PakNotOffered( search->pack ) ) {
+			Q_strcat( info, sizeof( info ), va( "%i ", search->pack->checksum ) );
 		}
 	}
 
@@ -5046,19 +5097,14 @@ const char *FS_ReferencedPakNames( void ) {
 
 	info[0] = 0;
 
-	// we want to return ALL pk3's from the fs_game path
-	// and referenced one's from baseq3
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
-		// is the element a pak file? (WolfOSP: one that is used)
-		if ( search->pack && !search->pack->unused ) {
-			if (search->pack->referenced || Q_stricmpn(search->pack->pakGamename, com_basegame->string, strlen(com_basegame->string))) {
-				if (*info) {
-					Q_strcat(info, sizeof( info ), " " );
-				}
-				Q_strcat( info, sizeof( info ), search->pack->pakGamename );
-				Q_strcat( info, sizeof( info ), "/" );
-				Q_strcat( info, sizeof( info ), search->pack->pakBasename );
+		if ( FS_RequiredPak( search->pack ) && !FS_PakNotOffered( search->pack ) ) {
+			if (*info) {
+				Q_strcat(info, sizeof( info ), " " );
 			}
+			Q_strcat( info, sizeof( info ), search->pack->pakGamename );
+			Q_strcat( info, sizeof( info ), "/" );
+			Q_strcat( info, sizeof( info ), search->pack->pakBasename );
 		}
 	}
 
@@ -5261,17 +5307,21 @@ static void FS_PickOspBins( void ) {
 
 /*
 =====================
-FS_NoteUnusedOspPaks
+FS_NotePaks
 
-WolfOSP: names the osp-bins a server doesn't use, which can be deleted
+WolfOSP: names the osp-bins a server doesn't use, which can be deleted, and
+the pk3s its players aren't offered (FS_PakNotOffered)
 =====================
 */
-void FS_NoteUnusedOspPaks( void ) {
+void FS_NotePaks( void ) {
 	searchpath_t *search;
+	const char *why;
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
 		if ( search->pack && search->pack->unused ) {
 			Com_Printf( "%s is not used: it is from an older OSP. It can be deleted.\n", search->pack->pakFilename );
+		} else if ( FS_RequiredPak( search->pack ) && ( why = FS_PakNotOffered( search->pack ) ) != NULL && *why ) {
+			Com_Printf( S_COLOR_YELLOW "%s isn't offered to the players who lack it: %s\n", search->pack->pakFilename, why );
 		}
 	}
 }
