@@ -1240,7 +1240,7 @@ static qboolean VK_PickDevice( VkSurfaceKHR surface, qboolean list, VkPhysicalDe
 		return qfalse;
 	}
 	if ( want > 0 && chosen < 0 && list ) {
-		ri.Printf( PRINT_WARNING, "r_vkDevice %d: there are %d usable devices, using the best one\n", want, usable );
+		ri.Printf( PRINT_WARNING, "r_vkDevice %d: no such device (usable: %d), using the best one\n", want, usable );
 	}
 	if ( chosen >= 0 ) {
 		*out = devices[chosen];

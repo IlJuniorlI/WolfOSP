@@ -277,7 +277,7 @@ static int VKGL_MaxSize( void ) {
 static void VKGL_WarnOnce( int which, const char *msg ) {
 	if ( !vkgl.warned[which] ) {
 		vkgl.warned[which] = qtrue;
-		ri.Printf( PRINT_DEVELOPER, "^3Vulkan: %s\n", msg );
+		ri.Printf( PRINT_DEVELOPER, "Vulkan: %s\n", msg );
 	}
 }
 
