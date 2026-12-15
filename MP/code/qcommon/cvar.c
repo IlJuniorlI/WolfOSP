@@ -689,11 +689,15 @@ cvar_t *Cvar_Set2( const char *var_name, const char *value, qboolean force ) {
 	if ( var->flags & CVAR_USERINFO ) {
 		char *cleaned = Cvar_ClearForeignCharacters( value );
 		if ( strcmp( value, cleaned ) ) {
+			if ( strlen( value ) >= MAX_CVAR_VALUE_STRING ) {
+				Com_Printf( S_COLOR_YELLOW "A setting sent to the server can't be longer than %i characters.\n", MAX_CVAR_VALUE_STRING - 1 );
+			} else {
 			#ifdef DEDICATED
-			Com_Printf( FOREIGN_MSG );
+				Com_Printf( S_COLOR_YELLOW FOREIGN_MSG );
 			#else
-			Com_Printf( "%s", CL_TranslateStringBuf( FOREIGN_MSG ) );
+				Com_Printf( S_COLOR_YELLOW "%s", CL_TranslateStringBuf( FOREIGN_MSG ) );
 			#endif
+			}
 			Com_Printf( "Using %s instead of %s\n", cleaned, value );
 			return Cvar_Set2( var_name, cleaned, force );
 		}
@@ -1588,29 +1592,67 @@ void Cvar_Restart_f(void)
 
 /*
 =====================
-Cvar_InfoString
+Cvar_UserinfoRank
+
+WolfOSP: in what order the player's info is filled
 =====================
 */
+static int Cvar_UserinfoRank( const cvar_t *var ) {
+	if ( !Q_stricmp( var->name, "cl_netcaps" ) || !Q_stricmp( var->name, "cl_guid" ) ) {
+		return 0;
+	}
+	return ( var->flags & CVAR_USER_CREATED ) ? 2 : 1;
+}
+
+/*
+=====================
+Cvar_InfoString
+
+WolfOSP: of the player's info, what no longer fits is left out. That is the
+player's own setu cvars now: it was the cvars made first, a name or cl_netcaps,
+without which a server takes them for one whose cvars it can't ask for. And it
+leaves room for all that is put around it: the userinfo command was cut off at
+its end, and a connect's protocol and challenge, or the address a server adds,
+found no place
+=====================
+*/
+#define MAX_USERINFO ( MAX_INFO_STRING - 128 )
+
 char *Cvar_InfoString( int bit ) {
 	static char info[MAX_INFO_STRING];
+	static int saidLeftOut;
+	const char *leftOut = NULL;
 	cvar_t  *var;
+	int rank, numLeftOut = 0;
 
 	info[0] = 0;
 
-	// WolfOSP: the player's info with the engine's own first (cl_netcaps,
-	// cl_guid): what no longer fits is left out, and long setu cvars of the
-	// player's made a server take them for one whose cvars it can't ask for
-	if ( bit == CVAR_USERINFO ) {
+	for ( rank = 0; rank < ( bit == CVAR_USERINFO ? 3 : 1 ); rank++ ) {
 		for ( var = cvar_vars; var; var = var->next ) {
-			if ( var->name && ( var->flags & bit ) && ( var->flags & CVAR_ROM ) ) {
-				Info_SetValueForKey( info, var->name, var->string );
+			if ( !var->name || !( var->flags & bit ) ) {
+				continue;
 			}
+			if ( bit == CVAR_USERINFO ) {
+				if ( Cvar_UserinfoRank( var ) != rank || !var->string[0] ) {
+					continue;
+				}
+				if ( strlen( info ) + strlen( var->name ) + strlen( var->string ) + 2 > MAX_USERINFO ) {
+					leftOut = var->name;
+					numLeftOut++;
+					continue;
+				}
+			}
+			Info_SetValueForKey( info, var->name, var->string );
 		}
 	}
-	for(var = cvar_vars; var; var = var->next)
-	{
-		if(var->name && (var->flags & bit) && !(bit == CVAR_USERINFO && (var->flags & CVAR_ROM)))
-			Info_SetValueForKey( info, var->name, var->string );
+
+	if ( bit == CVAR_USERINFO && numLeftOut != saidLeftOut ) {
+		saidLeftOut = numLeftOut;
+		if ( numLeftOut ) {
+			Com_Printf( S_COLOR_YELLOW "WARNING: too much to send to a server, left out: %s%s. "
+				"Try removing setu cvars from your config.\n",
+				leftOut, numLeftOut > 1 ? va( " and %i more", numLeftOut - 1 ) : "" );
+		}
 	}
 	return info;
 }
