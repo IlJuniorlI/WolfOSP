@@ -1612,6 +1612,11 @@ static qboolean R_TexCacheSource( const char *name, char *file, int *len, unsign
 	const char *ext;
 	int i, orgLoader = -1, source;
 
+	// names cut to MAX_QPATH could name another file than R_LoadImage reads
+	// (the file system takes longer ones): such an image isn't kept
+	if ( strlen( name ) >= MAX_QPATH ) {
+		return qfalse;
+	}
 	Q_strncpyz( localName, name, MAX_QPATH );
 	ext = COM_GetExtension( localName );
 
@@ -1639,6 +1644,9 @@ static qboolean R_TexCacheSource( const char *name, char *file, int *len, unsign
 			continue;
 		}
 		altName = va( "%s.%s", localName, imageLoaders[i].ext );
+		if ( strlen( altName ) >= MAX_QPATH ) {
+			return qfalse;
+		}
 		source = ri.FS_FileSource( altName, len, crc, pak );
 		if ( source >= 0 ) {
 			Q_strncpyz( file, altName, MAX_QPATH );
