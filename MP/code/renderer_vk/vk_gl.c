@@ -254,9 +254,7 @@ static int VKGL_MaxSize( void ) {
 
 // for the functions qgl.h lists, which need a definition, but the renderer calls
 // only as OpenGL ES or not at all
-static void VKGL_NotThere( const char *name ) {
-	VKGL_WarnOnce( va( "%s isn't there", name ) );
-}
+#define VKGL_NotThere( name )	VKGL_WarnOnce( name " isn't there" )
 
 /*
 ==============================================================================
