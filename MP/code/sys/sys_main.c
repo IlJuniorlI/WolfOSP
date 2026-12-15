@@ -297,19 +297,19 @@ Single exit point (regular exit or in case of error)
 */
 static __attribute__ ((noreturn)) void Sys_Exit( int exitCode )
 {
-	CON_Shutdown( );
-
-#ifndef DEDICATED
-	SDL_Quit( );
-#endif
-
-	// WolfOSP: also when a signal ends the start (com_fullyInitialized isn't
-	// set yet): the next start asked about safe video settings
+	// WolfOSP: first, as what follows may hang. Also when a signal ends the
+	// start, with com_fullyInitialized not set yet
 	if( exitCode < 2 && isPIDFileOurs )
 	{
 		// Normal exit
 		Sys_RemovePIDFile( FS_GetCurrentGameDir() );
 	}
+
+	CON_Shutdown( );
+
+#ifndef DEDICATED
+	SDL_Quit( );
+#endif
 
 	NET_Shutdown( );
 
@@ -738,7 +738,6 @@ and by the system's own hand should this hang too.
 */
 void Sys_HangSignal( int sig )
 {
-	const qboolean isQuit = sys_quitSignal != 0;
 	sigset_t set;
 
 	signal( SIGALRM, SIG_DFL );
@@ -747,9 +746,7 @@ void Sys_HangSignal( int sig )
 	sigaddset( &set, SIGALRM );
 	sigprocmask( SIG_UNBLOCK, &set, NULL );
 
-	if( isQuit && isPIDFileOurs )
-		Sys_RemovePIDFile( FS_GetCurrentGameDir() );
-	Sys_Exit( isQuit ? 1 : 2 );
+	Sys_Exit( sys_quitSignal ? 1 : 2 );
 }
 #endif
 
