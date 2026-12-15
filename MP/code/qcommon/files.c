@@ -5091,6 +5091,12 @@ static const char *FS_PakNotOffered( const pack_t *pack ) {
 	if ( FS_InvalidPakName( va( "%s/%s", pack->pakGamename, pack->pakBasename ) ) ) {
 		return "it can't be downloaded under this name";
 	}
+#ifndef _WIN32
+	// asked for as .pk3, and not found
+	if ( COM_CompareExtension( pack->pakFilename, ".pk3" ) && strcmp( COM_GetExtension( pack->pakFilename ), "pk3" ) ) {
+		return "its name must end in .pk3, in small letters";
+	}
+#endif
 	// of two with one name, in the home folder and the install, the one found
 	// first is sent (a key file isn't)
 	for ( search = fs_searchpaths ; search && search->pack != pack ; search = search->next ) {
