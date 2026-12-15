@@ -81,9 +81,8 @@ says where it is and how full.
 #define TEXCACHE_EXT		".wtc"
 #define TEXCACHE_MAGIC		0x31435457	// "WTC1"
 #define TEXCACHE_VERSION	1
-// sanity limits for a file's header: a key holds a few names and numbers;
-// a 4096x4096 image with all its levels is 22 MiB in one byte a pixel
-#define TEXCACHE_MAX_KEY	4096
+// a sanity limit for a file's header: a 4096x4096 image with all its levels is
+// 22 MiB in one byte a pixel
 #define TEXCACHE_MAX_DATA	( 128 << 20 )
 // what may wait for the writer thread, the file it is writing included
 #define TEXCACHE_MAX_QUEUED	( 32 << 20 )

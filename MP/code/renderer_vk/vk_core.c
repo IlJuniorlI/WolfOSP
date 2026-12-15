@@ -1159,7 +1159,7 @@ static qboolean VK_PickDevice( VkSurfaceKHR surface, qboolean list, VkPhysicalDe
 	uint32_t bestFamily = 0, chosenFamily = 0;
 	char why[256], cpu[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE] = "";
 	cvar_t *r_vkDevice = ri.Cvar_Get( "r_vkDevice", "0", CVAR_ARCHIVE | CVAR_LATCH );
-	// as for OpenGL: not the CPU's drawing (lavapipe), unless asked for
+	// not the CPU's drawing (lavapipe), unless asked for
 	cvar_t *r_allowSoftwareGL = ri.Cvar_Get( "r_allowSoftwareGL", "0", CVAR_LATCH );
 
 	if ( qvkEnumeratePhysicalDevices( vk.instance, &n, devices ) < 0 || !n ) {
