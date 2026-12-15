@@ -53,6 +53,7 @@ typedef struct {
 } imageSource_t;
 
 int R_ImageSource( const char *name, imageSource_t *source );
+qboolean R_LoadImageSource( const imageSource_t *source, byte **pic, int *width, int *height );
 
 // the levels of a compressed image
 typedef struct {

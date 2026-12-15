@@ -3462,11 +3462,7 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	picFormat = GL_RGBA8;
 	picNumMips = 0;
 	if ( cacheable ) {
-		// WolfOSP: the file the key names, and no other: where that one
-		// doesn't load (a damaged file, or one too large for the zone)
-		// R_LoadImage may take another, and the image isn't kept
-		imageLoaders[R_ImageLoader( source.file )].ImageLoader( source.file, &pic, &width, &height );
-		cacheable = pic != NULL;
+		cacheable = R_LoadImageSource( &source, &pic, &width, &height );
 	}
 	if ( pic == NULL ) {
 		R_LoadImage( name, &pic, &width, &height, &picFormat, &picNumMips, ( flags & IMGFLAG_CUBEMAP ) ? 6 : 1, ddsLast );

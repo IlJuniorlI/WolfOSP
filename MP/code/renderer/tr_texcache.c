@@ -113,6 +113,23 @@ int R_ImageSource( const char *name, imageSource_t *source ) {
 
 /*
 ================
+R_LoadImageSource
+
+Loads the file SOURCE names, and no other, and says whether its image may be
+kept. Where it doesn't load (a damaged file, or one too large for the zone)
+R_LoadImage may take another, and where reading it found it damaged, the same
+key would be that of the whole file, once the player has replaced the pk3.
+================
+*/
+qboolean R_LoadImageSource( const imageSource_t *source, byte **pic, int *width, int *height ) {
+	imageSource_t read = *source;
+
+	imageLoaders[R_ImageLoader( source->file )].ImageLoader( source->file, pic, width, height );
+	return *pic && ri.FS_FileSource( source->file, &read.len, &read.crc, &read.pak ) == 1;
+}
+
+/*
+================
 R_TexLevels
 
 The levels of an image of WIDTH x HEIGHT pixels compressed into FORMAT, with

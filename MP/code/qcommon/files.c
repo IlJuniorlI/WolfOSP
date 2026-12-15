@@ -308,6 +308,7 @@ typedef struct fileInPack_s {
 	unsigned long pos;                  // file info position in zip
 	unsigned long			len;		// uncompress file size
 	unsigned long			crc;		// WolfOSP: the zip's CRC-32 of it (FS_FileSource)
+	qboolean				damaged;	// WolfOSP: what was read isn't what crc says (FS_NoteDamaged)
 	struct  fileInPack_s*   next;       // next file in the hash
 } fileInPack_t;
 
@@ -2756,10 +2757,9 @@ it: 1 = a pk3, with the file's size and the zip's CRC-32 of its contents set in
 LEN and CRC, the pk3's checksum (of all its files' CRC-32s) in PAK, and the pk3
 marked as used as reading the file would mark it; 0 = a folder; -1 = nowhere.
 The renderers' texture cache keys an image by it, so a cached image's file isn't
-read. (A zip's CRC-32s aren't checked against what is read: PAK ties a cached
-image to the whole pk3, so one forged file with another's name, size and CRC
-doesn't take that file's place in the cache, as a pure server's check is
-of the same checksums.)
+read. Also 0: a file that FS_ReadFile found damaged, so its image isn't kept. (A
+zip with forged CRC-32s is found by that too; and PAK ties a cached image to the
+whole pk3.)
 ============
 */
 int FS_FileSource( const char *filename, int *len, unsigned *crc, int *pak ) {
@@ -2784,6 +2784,9 @@ int FS_FileSource( const char *filename, int *len, unsigned *crc, int *pak ) {
 			pakFile = search->pack->unused ? NULL : FS_FindInPack( search->pack, filename );
 			if ( pakFile && FS_PakIsPure( search->pack ) ) {
 				FS_MarkPakReferenced( search->pack, filename );
+				if ( pakFile->damaged ) {
+					return 0;
+				}
 				*len = pakFile->len;
 				*crc = pakFile->crc;
 				*pak = search->pack->checksum;
@@ -2802,6 +2805,30 @@ int FS_FileSource( const char *filename, int *len, unsigned *crc, int *pak ) {
 
 /*
 ============
+FS_NoteDamaged
+
+WolfOSP: marks the file of a pk3 that H has just read, and says so, the first
+time: its contents aren't what the zip says they are
+============
+*/
+static void FS_NoteDamaged( fileHandle_t h ) {
+	searchpath_t *search;
+	fileInPack_t *pakFile;
+
+	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		if ( search->pack && search->pack->handle == fsh[h].handleFiles.file.z ) {
+			pakFile = FS_FindInPack( search->pack, fsh[h].name );
+			if ( pakFile && !pakFile->damaged ) {
+				pakFile->damaged = qtrue;
+				Com_Printf( S_COLOR_YELLOW "WARNING: %s in %s is damaged: replace the pk3\n", pakFile->name, search->pack->pakFilename );
+			}
+			return;
+		}
+	}
+}
+
+/*
+============
 FS_ReadFileDir
 
 Filename are relative to the quake search path
@@ -2816,6 +2843,7 @@ long FS_ReadFileDir(const char *qpath, void *searchPath, qboolean unpure, void *
 	byte*			buf;
 	qboolean		isConfig;
 	long				len;
+	int				r;
 
 	if ( !fs_searchpaths ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
@@ -2832,8 +2860,6 @@ long FS_ReadFileDir(const char *qpath, void *searchPath, qboolean unpure, void *
 	if ( strstr( qpath, ".cfg" ) ) {
 		isConfig = qtrue;
 		if ( com_journal && com_journal->integer == 2 ) {
-			int		r;
-
 			Com_DPrintf( "Loading %s from journal file.\n", qpath );
 			r = FS_Read( &len, sizeof( len ), com_journalDataFile );
 			if ( r != sizeof( len ) ) {
@@ -2915,10 +2941,14 @@ long FS_ReadFileDir(const char *qpath, void *searchPath, qboolean unpure, void *
 	buf = Hunk_AllocateTempMemory(len+1);
 	*buffer = buf;
 
-	FS_Read (buf, len, h);
+	r = FS_Read (buf, len, h);
 
 	// guarantee that it will have a trailing 0 for string operations
 	buf[len] = 0;
+	// WolfOSP: unzCloseCurrentFile says whether the contents had their CRC-32
+	if ( fsh[h].zipFile && ( r != len || unzCloseCurrentFile( fsh[h].handleFiles.file.z ) == UNZ_CRCERROR ) ) {
+		FS_NoteDamaged( h );
+	}
 	FS_FCloseFile( h );
 
 	// if we are journalling and it is a config file, write it to the journal file
