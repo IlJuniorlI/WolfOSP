@@ -139,6 +139,8 @@ static int tcQueued;			// bytes waiting
 static qboolean tcWriting;		// the thread is writing one
 static qboolean tcQuit;
 static qboolean tcNoThread;		// it couldn't be started: written at once
+static qboolean tcFailed;		// a file couldn't be written
+static qboolean tcSaidFailed;
 
 static const char *TC_Dir( void ) {
 	static char dir[MAX_OSPATH];
@@ -422,8 +424,9 @@ void *CL_TexCacheRead( const void *key, int keyLen, int *dataLen ) {
 	return buf;
 }
 
-// writes JOB's file (in the writer thread, or at once without one)
-static void TC_WriteJob( const texCacheJob_t *job ) {
+// writes JOB's file (in the writer thread, or at once without one); false
+// if it couldn't
+static qboolean TC_WriteJob( const texCacheJob_t *job ) {
 	texCacheHeader_t h;
 	FILE *f;
 	qboolean ok;
@@ -433,7 +436,7 @@ static void TC_WriteJob( const texCacheJob_t *job ) {
 		Sys_Mkdir( job->dir );
 		f = Sys_FOpen( job->temp, "wb" );
 		if ( !f ) {
-			return;
+			return qfalse;
 		}
 	}
 
@@ -459,10 +462,12 @@ static void TC_WriteJob( const texCacheJob_t *job ) {
 	if ( !ok ) {
 		remove( job->temp );
 	}
+	return ok;
 }
 
 static int TC_Writer( void *unused ) {
 	texCacheJob_t *job;
+	qboolean ok;
 
 	SDL_LockMutex( tcLock );
 	for ( ;; ) {
@@ -480,9 +485,12 @@ static int TC_Writer( void *unused ) {
 		tcWriting = qtrue;
 		SDL_UnlockMutex( tcLock );
 
-		TC_WriteJob( job );
+		ok = TC_WriteJob( job );
 
 		SDL_LockMutex( tcLock );
+		if ( !ok ) {
+			tcFailed = qtrue;
+		}
 		tcQueued -= job->keyLen + job->dataLen;
 		tcWriting = qfalse;
 		free( job );
@@ -567,6 +575,7 @@ void CL_TexCacheWrite( const void *key, int keyLen, const void *data, int dataLe
 	char name[24], temp[48];
 	texCacheJob_t *job;
 	int size = sizeof( texCacheHeader_t ) + keyLen + dataLen;
+	qboolean failed = tcFailed;
 
 	if ( !TC_Enabled() || keyLen <= 0 || keyLen > TEXCACHE_MAX_KEY || dataLen <= 0 || dataLen > TEXCACHE_MAX_DATA ) {
 		return;
@@ -589,7 +598,13 @@ void CL_TexCacheWrite( const void *key, int keyLen, const void *data, int dataLe
 		while ( tcQueued && tcQueued + keyLen + dataLen > TEXCACHE_MAX_QUEUED ) {
 			SDL_CondWait( tcDone, tcLock );
 		}
+		failed = tcFailed;
 		SDL_UnlockMutex( tcLock );
+	}
+	if ( failed && !tcSaidFailed ) {
+		tcSaidFailed = qtrue;
+		Com_Printf( S_COLOR_YELLOW "WARNING: the texture cache can't write to %s (no right to, or the disk is full): "
+			"textures are made again at each load\n", TC_Dir() );
 	}
 
 	job = malloc( sizeof( *job ) + keyLen + dataLen );
@@ -609,11 +624,13 @@ void CL_TexCacheWrite( const void *key, int keyLen, const void *data, int dataLe
 	Com_Memcpy( job->bytes + keyLen, data, dataLen );
 
 	// counted now: a write that fails leaves a file listed that isn't there,
-	// which eviction passes over
+	// which eviction passes over (texcache_info lists them again)
 	TC_AddFile( name, size, (int)time( NULL ) );
 
 	if ( !tcThread ) {
-		TC_WriteJob( job );
+		if ( !TC_WriteJob( job ) ) {
+			tcFailed = qtrue;
+		}
 		free( job );
 		return;
 	}
@@ -655,6 +672,7 @@ static void CL_TexCacheClear_f( void ) {
 	tcTotal = 0;
 	tcListed = qfalse;
 	tcNoList = qfalse;
+	tcFailed = tcSaidFailed = qfalse;
 	Com_Printf( "texture cache: %d files deleted from %s\n", removed, TC_Dir() );
 }
 
@@ -664,6 +682,13 @@ CL_TexCacheInfo_f
 =================
 */
 static void CL_TexCacheInfo_f( void ) {
+	TC_Flush();
+	if ( tcFailed && !tcNoList ) {
+		// some are listed that aren't there
+		tcNumFiles = 0;
+		tcTotal = 0;
+		tcListed = qfalse;
+	}
 	TC_ListFiles();
 	Com_Printf( "texture cache: %s\n", TC_Dir() );
 	Com_Printf( "%d files, %d MB of %d MB (r_textureCacheMB), %s\n", tcNumFiles,
@@ -671,6 +696,9 @@ static void CL_TexCacheInfo_f( void ) {
 		r_textureCache->integer ? "on" : "off (r_textureCache 0)" );
 	if ( tcNoList ) {
 		Com_Printf( S_COLOR_YELLOW "Not all its files are counted (no memory to list them): nothing more is stored in it this run.\n" );
+	}
+	if ( tcFailed ) {
+		Com_Printf( S_COLOR_YELLOW "Files couldn't be written to it this run: no right to, or the disk is full.\n" );
 	}
 }
 
@@ -704,4 +732,5 @@ void CL_TexCacheShutdown( void ) {
 	tcTotal = 0;
 	tcListed = qfalse;
 	tcNoList = qfalse;
+	tcFailed = tcSaidFailed = qfalse;
 }
