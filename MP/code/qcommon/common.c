@@ -3203,12 +3203,23 @@ void Com_ReadFromPipe( void )
 
 //==================================================================
 
+// more than any config takes
+#define CONFIG_MIN_ROOM		( 256 << 10 )
+
 void Com_WriteConfigToFile( const char *filename ) {
 	fileHandle_t f;
+	long long avail = Sys_DiskFree( Cvar_VariableString( "fs_homepath" ) );
+
+	// WolfOSP: on a full disk the file would be cut short, and the settings it
+	// had after that gone at the next start: what it holds stays
+	if ( avail >= 0 && avail < CONFIG_MIN_ROOM ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: the disk is full, your settings aren't saved in %s\n", filename );
+		return;
+	}
 
 	f = FS_FOpenFileWrite( filename );
 	if ( !f ) {
-		Com_Printf( "Couldn't write %s.\n", filename );
+		Com_Printf( S_COLOR_YELLOW "Couldn't write %s.\n", filename );
 		return;
 	}
 

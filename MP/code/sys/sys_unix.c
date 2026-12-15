@@ -20,6 +20,9 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 
+// for statvfs64 (Sys_DiskFree)
+#define _LARGEFILE64_SOURCE
+
 #include "../qcommon/q_shared.h"
 #include "../qcommon/qcommon.h"
 #include "sys_local.h"
@@ -27,6 +30,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include <signal.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <errno.h>
 #include <stdio.h>
 #include <dirent.h>
@@ -276,6 +280,30 @@ FILE *Sys_FOpen( const char *ospath, const char *mode ) {
 		return NULL;
 
 	return fopen( ospath, mode );
+}
+
+/*
+==================
+Sys_DiskFree
+
+WolfOSP: the bytes free on the disk DIR is on; -1 if it can't be told. Also
+called by the texture cache's thread (cl_texcache.c)
+==================
+*/
+long long Sys_DiskFree( const char *dir ) {
+#ifdef __linux__
+	// the 32-bit build's statvfs fails on large disks
+	struct statvfs64 st;
+
+	if ( statvfs64( dir, &st ) || !st.f_blocks ) {
+#else
+	struct statvfs st;
+
+	if ( statvfs( dir, &st ) || !st.f_blocks ) {
+#endif
+		return -1;
+	}
+	return (long long)st.f_bavail * st.f_frsize;
 }
 
 /*

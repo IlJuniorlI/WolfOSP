@@ -48,7 +48,7 @@ The files are written by a thread of their own, so the load goes on
 meanwhile (the CRC and the write took 0.6 s of a first load with the HD
 packs here, and creating files costs more on Windows); at most
 TEXCACHE_MAX_QUEUED bytes wait for it, in memory from malloc. Of the
-engine's the thread uses Sys_FOpen and Sys_Mkdir only: no zone memory, cvars
+engine's the thread uses Sys_FOpen, Sys_Mkdir and Sys_DiskFree only: no zone memory, cvars
 or printing.
 
 r_textureCache 0 turns the cache off; r_textureCacheMB caps the folder (the
@@ -57,7 +57,7 @@ says where it is and how full. It leaves TEXCACHE_KEEP_FREE bytes of the disk
 free: what else is written there, the config first of all, needs room too.
 */
 
-// stat, readdir and statvfs for large disks in the 32-bit build too
+// stat and readdir for large disks in the 32-bit build too
 #define _FILE_OFFSET_BITS 64
 
 #include "client.h"
@@ -74,13 +74,11 @@ free: what else is written there, the config first of all, needs room too.
 #include <sys/stat.h>
 #include <sys/types.h>
 #ifdef _WIN32
-#	include <windows.h>
 #	include <sys/utime.h>
 #	include <io.h>
 #else
 #	include <utime.h>
 #	include <dirent.h>
-#	include <sys/statvfs.h>
 #endif
 
 #define TEXCACHE_DIR		"texcache"
@@ -392,20 +390,12 @@ void *CL_TexCacheRead( const void *key, int keyLen, int *dataLen ) {
 	return buf;
 }
 
-// whether the disk DIR is on keeps TEXCACHE_KEEP_FREE with SIZE bytes more on
-// it (so it seems when it can't be asked: the write shows it)
+// whether the disk keeps TEXCACHE_KEEP_FREE with SIZE bytes more in DIR (so it
+// seems when that can't be told: the write shows it)
 static qboolean TC_DiskHasRoom( const char *dir, int size ) {
-#ifdef _WIN32
-	ULARGE_INTEGER avail;
+	long long avail = Sys_DiskFree( dir );
 
-	return !GetDiskFreeSpaceExA( dir, &avail, NULL, NULL ) ||
-		avail.QuadPart >= (unsigned long long)TEXCACHE_KEEP_FREE + size;
-#else
-	struct statvfs st;
-
-	return statvfs( dir, &st ) ||
-		(unsigned long long)st.f_bavail * st.f_frsize >= (unsigned long long)TEXCACHE_KEEP_FREE + size;
-#endif
+	return avail < 0 || avail >= (long long)TEXCACHE_KEEP_FREE + size;
 }
 
 // writes JOB's file (in the writer thread, or at once without one); false

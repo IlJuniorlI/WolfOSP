@@ -1317,6 +1317,7 @@ void        Sys_ShowIP( void );
 int Sys_PID( void );
 FILE  *Sys_FOpen( const char *ospath, const char *mode );
 qboolean Sys_Mkdir( const char *path );
+long long Sys_DiskFree( const char *dir );
 FILE	*Sys_Mkfifo( const char *ospath );
 char    *Sys_Cwd( void );
 char    *Sys_DefaultBasePath( void );

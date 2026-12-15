@@ -480,6 +480,20 @@ FILE *Sys_FOpen( const char *ospath, const char *mode ) {
 
 /*
 ==============
+Sys_DiskFree
+
+WolfOSP: the bytes free on the disk DIR is on; -1 if it can't be told. Also
+called by the texture cache's thread (cl_texcache.c)
+==============
+*/
+long long Sys_DiskFree( const char *dir ) {
+	ULARGE_INTEGER avail;
+
+	return GetDiskFreeSpaceExA( dir, &avail, NULL, NULL ) ? (long long)avail.QuadPart : -1;
+}
+
+/*
+==============
 Sys_Mkdir
 ==============
 */
