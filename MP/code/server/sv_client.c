@@ -1753,8 +1753,8 @@ static void SV_UpdateUserinfo_f( client_t *cl ) {
 	SV_UserinfoChanged( cl );
 
 	// WolfOSP: not for a client it dropped (userinfo too long): the game
-	// had its ClientDisconnect
-	if ( cl->state == CS_ZOMBIE ) {
+	// had its ClientDisconnect (a bot dropped is CS_FREE, others CS_ZOMBIE)
+	if ( cl->state < CS_CONNECTED ) {
 		return;
 	}
 
