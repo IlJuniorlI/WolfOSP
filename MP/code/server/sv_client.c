@@ -1555,6 +1555,18 @@ void SV_UserinfoChanged( client_t *cl ) {
 	// takes out only "ip", so the address could be refused
 	SV_RemoveKeyAnyCase( cl->userinfo, "ip" );
 
+	// WolfOSP: here, before the room for sv_forceNameUniq's name is counted
+	// (it made "\\handicap\\0" longer after the name was cut to fit, and the
+	// client was dropped); and in any case, as Info_ValueForKey reads it
+	val = Info_ValueForKey( cl->userinfo, "handicap" );
+	if ( strlen( val ) ) {
+		i = atoi( val );
+		if ( i <= 0 || i > 100 || strlen( val ) > 4 ) {
+			SV_RemoveKeyAnyCase( cl->userinfo, "handicap" );
+			Info_SetValueForKey( cl->userinfo, "handicap", "100" );
+		}
+	}
+
 	// name for C code
 	name = Info_ValueForKey( cl->userinfo, "name" );
 	guid = Info_ValueForKey( cl->userinfo, "cl_guid" );
@@ -1658,13 +1670,6 @@ void SV_UserinfoChanged( client_t *cl ) {
 			}
 		} else {
 			cl->rate = 5000;
-		}
-	}
-	val = Info_ValueForKey( cl->userinfo, "handicap" );
-	if ( strlen( val ) ) {
-		i = atoi( val );
-		if ( i <= 0 || i > 100 || strlen( val ) > 4 ) {
-			Info_SetValueForKey( cl->userinfo, "handicap", "100" );
 		}
 	}
 
