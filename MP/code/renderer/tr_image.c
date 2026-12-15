@@ -765,10 +765,11 @@ static void R_SetTextureFilter( qboolean mipmap ) {
 	}
 }
 
-#ifndef USE_OPENGLES
 // WolfOSP: the engine's encoder was to compress the image Upload32 just
 // uploaded, but couldn't (no memory), so the driver did
 static qboolean encodeFellBack;
+
+#ifndef USE_OPENGLES
 
 /*
 ================
@@ -1730,10 +1731,12 @@ static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, imgType_t t
 ================
 R_TexCacheStore
 
-Stores the bound IMAGE's levels, as they were compressed, under KEY.
+Stores the bound IMAGE's levels, as they were compressed, under KEY. OpenGL ES
+doesn't give them back: nothing is stored there.
 ================
 */
 static void R_TexCacheStore( const texCacheKey_t *key, image_t *image ) {
+#ifndef USE_OPENGLES
 	texCacheData_t header;
 	GLint compressed = 0, format = 0, w, h, size;
 	int i, total;
@@ -1790,12 +1793,14 @@ static void R_TexCacheStore( const texCacheKey_t *key, image_t *image ) {
 	}
 	ri.TexCache_Write( key->data, key->len, data, total );
 	ri.Free( data );
+#endif
 }
 
 // the bytes of a 4x4 block of FORMAT, one of those this renderer stores;
 // 0 for any other
 static int R_TexCacheBlockSize( int format ) {
 	switch ( format ) {
+#ifndef USE_OPENGLES
 	case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
 	case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
 	case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT:
@@ -1806,6 +1811,7 @@ static int R_TexCacheBlockSize( int format ) {
 	case GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM_ARB:
 	case GL_COMPRESSED_LUMINANCE_ALPHA_LATC2_EXT:
 		return 16;
+#endif
 	default:
 		return 0;
 	}
