@@ -228,8 +228,8 @@ static int CL_cURL_CallbackProgress( void *dummy, double dltotal, double dlnow,
 static size_t CL_cURL_CallbackWrite(void *buffer, size_t size, size_t nmemb,
 	void *stream)
 {
-	FS_Write( buffer, size*nmemb, ((fileHandle_t*)stream)[0] );
-	return size*nmemb;
+	// WolfOSP: 0 when it can't (the disk is full), which ends the download
+	return FS_Write( buffer, size*nmemb, ((fileHandle_t*)stream)[0] );
 }
 
 CURLcode qcurl_easy_setopt_warn(CURL *curl, CURLoption option, ...)
@@ -294,6 +294,8 @@ void CL_cURL_BeginDownload( const char *localName, const char *remoteURL )
 		Com_Error( ERR_DROP, "Can't write %s: is the folder write-protected, or the disk full?", clc.downloadTempName );
 		return;
 	}
+	// WolfOSP: unbuffered, or FS_Write can't tell that the disk is full
+	FS_ForceFlush( clc.download );
 
 	if(com_developer->integer)
 		qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_VERBOSE, 1);

@@ -932,10 +932,13 @@ void CL_ParseDownload( msg_t *msg ) {
 			Com_Error( ERR_DROP, "Can't write %s: is the folder write-protected, or the disk full?", clc.downloadTempName );
 			return;
 		}
+		// WolfOSP: unbuffered, or FS_Write can't tell that the disk is full
+		FS_ForceFlush( clc.download );
 	}
 
-	if ( size ) {
-		FS_Write( data, size, clc.download );
+	if ( size && FS_Write( data, size, clc.download ) != size ) {
+		Com_Error( ERR_DROP, "Can't write %s: is the disk full?", clc.downloadTempName );
+		return;
 	}
 
 	CL_AddReliableCommand(va("nextdl %d", clc.downloadBlock), qfalse);
