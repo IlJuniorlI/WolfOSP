@@ -539,7 +539,9 @@ void SV_DirectConnect( netadr_t from ) {
 	// WolfOSP: the server's own player (a listen server's) always gets a
 	// slot. With sv_privateClients at sv_maxclients or more it had none to
 	// look at: the last slot was dropped as "only bots on server", a person
-	// in it too, and the lines below wrote past the clients' array
+	// in it too, and a reset of reliableAcknowledge and reliableSequence
+	// after the search (gone: the slot is cleared below) wrote past the
+	// clients' array
 	if ( startIndex >= sv_maxclients->integer && NET_IsLocalAddress( from ) ) {
 		startIndex = 0;
 	}
