@@ -513,6 +513,18 @@ void SV_DirectConnect( netadr_t from ) {
 			SV_CvarGuardDropped( cl );
 			SV_FreeClient( cl );
 
+			// WolfOSP: a player still in the game (theirs crashed, or the
+			// line was cut) leaves it first, as in SV_DropClient: the game
+			// connected a new one over them, and the documents they carried
+			// and their stats line were lost; or it refused the new connect,
+			// and the old one stayed in the player lists, in a slot that
+			// was free here. A zombie gets none of the commands this sends:
+			// with a dead line's unread ones they could be too many, a drop
+			if ( cl->state >= CS_CONNECTED ) {
+				cl->state = CS_ZOMBIE;
+				VM_Call( gvm, GAME_CLIENT_DISCONNECT, i );
+			}
+
 			goto gotnewcl;
 		}
 	}
