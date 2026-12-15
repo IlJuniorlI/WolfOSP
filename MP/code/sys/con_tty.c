@@ -381,10 +381,9 @@ void CON_Init( void )
 	// If SIGCONT is received, reinitialize console
 	signal(SIGCONT, CON_SigCont);
 
-	CON_NonBlock();
-
 	if (!stdinIsATTY)
 	{
+		CON_NonBlock();
 		Com_Printf("tty console mode disabled\n");
 		ttycon_on = qfalse;
 		stdin_active = qtrue;
@@ -393,6 +392,9 @@ void CON_Init( void )
 
 	Field_Clear(&TTY_con);
 	tcgetattr (STDIN_FILENO, &TTY_tc);
+	// (nothing else is set on a terminal before we are in front: the programs
+	// of a shell that started us with & share O_NONBLOCK too, and the next one
+	// couldn't read its input)
 	ttycon_on = qtrue;
 	ttycon_hide = 1; // Mark as hidden, so prompt is shown in CON_Show
 	CON_TakeTerminal();
