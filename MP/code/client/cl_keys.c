@@ -2518,7 +2518,16 @@ qboolean CL_HudMasksView( void ) {
 	if ( ps->powerups[PW_BALL] || ( ps->eFlags & EF_ZOOMING ) ) {
 		return qtrue;
 	}
-	return ps->weapon == WP_SNIPERRIFLE || ps->weapon == WP_SNOOPERSCOPE || ps->weapon == WP_FG42SCOPE;
+	if ( ps->weapon == WP_SNIPERRIFLE || ps->weapon == WP_SNOOPERSCOPE || ps->weapon == WP_FG42SCOPE ) {
+		return qtrue;
+	}
+	// and the weapon the player's own cgame chose (CG_SETUSERCMDVALUE): it
+	// zooms and masks with it at once, while the snapshot shows it after
+	// the switch (250 ms from the Mauser or the Garand) and the ping; a menu
+	// running weapalt as it opened hid the hud meanwhile
+	return ps->pm_type == PM_NORMAL && !( ps->pm_flags & PMF_FOLLOW ) &&
+		( cl.cgameUserCmdValue == WP_SNIPERRIFLE || cl.cgameUserCmdValue == WP_SNOOPERSCOPE ||
+		  cl.cgameUserCmdValue == WP_FG42SCOPE );
 }
 
 /*
