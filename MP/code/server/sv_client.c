@@ -877,6 +877,11 @@ void SV_ClientEnterWorld( client_t *client, usercmd_t *cmd ) {
 	// no longer sent when the client is CS_PRIMED
 	SV_UpdateConfigstrings( client );
 
+	// WolfOSP: dropped there, with too many commands waiting: it is gone
+	if ( client->state != CS_ACTIVE ) {
+		return;
+	}
+
 	// set up the entity for the client
 	clientNum = client - svs.clients;
 	ent = SV_GentityNum( clientNum );
