@@ -843,10 +843,11 @@ banaddr wrote the file again with only its own ban
 */
 void SV_LoadBans(void)
 {
-	int index, filelen;
+	int index, filelen, line;
 	fileHandle_t readfrom;
-	char *textbuf, *curpos, *maskpos, *newlinepos, *endpos;
+	char *textbuf, *curpos, *maskpos, *newlinepos, *endpos, *addr;
 	char filepath[MAX_QPATH];
+	char shown[64];
 	
 	serverBansCount = 0;
 	
@@ -884,7 +885,7 @@ void SV_LoadBans(void)
 		// it, zeros at a start (NA_BAD, which SV_WriteBans wrote out as the
 		// last address NET_AdrToString had made, someone else's) or after
 		// rehashbans a ban taken out of the file
-		for(index = 0; index < SERVER_MAXBANS && curpos < endpos; curpos = newlinepos + 1)
+		for(index = 0, line = 1; index < SERVER_MAXBANS && curpos < endpos; curpos = newlinepos + 1, line++)
 		{
 			// the line: up to its line break or the end of the file, without
 			// a carriage return (a Windows editor's)
@@ -895,38 +896,65 @@ void SV_LoadBans(void)
 			if(newlinepos > curpos && newlinepos[-1] == '\r')
 				newlinepos[-1] = '\0';
 
+			// blanks before it, and between its parts tabs as well as spaces
+			// (an editor's): a line written so held no ban without a word,
+			// and the next banaddr or bandel wrote the file without it
+			for(maskpos = curpos; *maskpos; maskpos++)
+				if(*maskpos == '\t')
+					*maskpos = ' ';
+			while(*curpos == ' ')
+				curpos++;
+
+			// a blank line, or one put out of use with a '#'
+			if(!*curpos || *curpos == '#')
+				continue;
+
+			Q_strncpyz(shown, curpos, sizeof(shown));
+
 			// "<0 ban|1 exception> <address> [subnet]": a shorter line, or one
 			// starting otherwise, holds no ban (anything but 0 was read as an
 			// exception: a ban put out of use as "# 1.2.3.4" let that address
 			// past every ban)
-			if((curpos[0] != '0' && curpos[0] != '1') || curpos[1] != ' ' || !curpos[2])
+			if((curpos[0] != '0' && curpos[0] != '1') || curpos[1] != ' ')
+			{
+				Com_Printf(S_COLOR_YELLOW "WARNING: %s, line %d, holds no ban: %s\n", sv_banFile->string, line, shown);
 				continue;
+			}
+
+			for(addr = curpos + 2; *addr == ' '; addr++);
 
 			// the end of the address: the subnet follows, or none (the whole
 			// address: an empty subnet is read as that below)
-			for(maskpos = curpos + 2; *maskpos && *maskpos != ' '; maskpos++);
+			for(maskpos = addr; *maskpos && *maskpos != ' '; maskpos++);
 
 			if(*maskpos)
 				*maskpos++ = '\0';
 
-			if(NET_StringToAdr(curpos + 2, &serverBans[index].ip, NA_UNSPEC))
+			// an internet address only, as banaddr takes: "localhost" was
+			// read as a ban of the player on the server's own computer, which
+			// the file then held as "loopback", which it couldn't read again
+			if(!*addr || !NET_StringToAdr(addr, &serverBans[index].ip, NA_UNSPEC) ||
+			   (serverBans[index].ip.type != NA_IP && serverBans[index].ip.type != NA_IP6))
 			{
-				serverBans[index].isexception = (curpos[0] == '1');
-				serverBans[index].subnet = atoi(maskpos);
-				
-				if(serverBans[index].ip.type == NA_IP &&
-				   (serverBans[index].subnet < 1 || serverBans[index].subnet > 32))
-				{
-					serverBans[index].subnet = 32;
-				}
-				else if(serverBans[index].ip.type == NA_IP6 &&
-					(serverBans[index].subnet < 1 || serverBans[index].subnet > 128))
-				{
-					serverBans[index].subnet = 128;
-				}
-
-				index++;
+				Com_Printf(S_COLOR_YELLOW "WARNING: %s, line %d, holds no ban: %s\n", sv_banFile->string, line, shown);
+				continue;
 			}
+
+			serverBans[index].isexception = (curpos[0] == '1');
+			serverBans[index].subnet = atoi(maskpos);
+
+			if(serverBans[index].ip.type == NA_IP &&
+			   (serverBans[index].subnet < 1 || serverBans[index].subnet > 32))
+			{
+				serverBans[index].subnet = 32;
+			}
+			else if(serverBans[index].ip.type == NA_IP6 &&
+				(serverBans[index].subnet < 1 || serverBans[index].subnet > 128))
+			{
+				serverBans[index].subnet = 128;
+			}
+
+			index++;
 		}
 			
 		serverBansCount = index;
