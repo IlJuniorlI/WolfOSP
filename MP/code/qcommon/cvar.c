@@ -1137,7 +1137,9 @@ void Cvar_Set_f( void ) {
 	if( !v ) {
 		return;
 	}
-	switch( cmd[3] ) {
+	// WolfOSP: in any case, as the command itself is found: "SETA" set the
+	// cvar but never archived it, "SETU" and "SETS" added no flag
+	switch( tolower( (unsigned char)cmd[3] ) ) {
 		case 'a':
 			if( !( v->flags & CVAR_ARCHIVE ) ) {
 				v->flags |= CVAR_ARCHIVE;
