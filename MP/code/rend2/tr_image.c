@@ -3325,7 +3325,7 @@ the file needn't be read to make it.
 
 // what this renderer stores; raise it when a change here, in R_CreateImage2
 // or in what it calls changes the blocks an image gets with the same key
-#define TEXCACHE_KEY_VERSION	2		// 2: the pk3's checksum (and the RGTC2 levels of 901bfb64)
+#define TEXCACHE_KEY_VERSION	3		// 2: the pk3's checksum (and the RGTC2 levels of 901bfb64); 3: a texture brightened by its normal map says so
 #define TEXCACHE_DATA_VERSION	1
 #define TEXCACHE_MAX_LEVELS		16
 
