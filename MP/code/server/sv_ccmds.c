@@ -875,6 +875,11 @@ void SV_LoadBans(void)
 		
 		endpos = textbuf + filelen;
 		*endpos = '\0';
+
+		// WolfOSP: the byte order mark Notepad puts before a file saved as
+		// "UTF-8 with BOM": its first line held no ban
+		if(filelen >= 3 && (byte)curpos[0] == 0xEF && (byte)curpos[1] == 0xBB && (byte)curpos[2] == 0xBF)
+			curpos += 3;
 		
 		// WolfOSP: line by line, each read only within itself. The lines ran
 		// into each other: a line with no subnet (written by hand), a blank
@@ -905,7 +910,8 @@ void SV_LoadBans(void)
 			while(*curpos == ' ')
 				curpos++;
 
-			// a blank line, or one put out of use with a '#'
+			// a blank line, or one put out of use with a '#' (banaddr, bandel
+			// and flushbans write the file from the bans read: such lines go)
 			if(!*curpos || *curpos == '#')
 				continue;
 
