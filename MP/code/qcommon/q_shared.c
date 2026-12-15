@@ -580,7 +580,9 @@ char *COM_ParseExt( char **data_p, qboolean allowLineBreaks ) {
 			c = *data++;
 			if ( c == '\"' || !c ) {
 				com_token[len] = 0;
-				*data_p = ( char * ) data;
+				// WolfOSP: the next one starts at the text's end, not past
+				// it, when it ends inside the quotes
+				*data_p = ( char * ) ( c ? data : data - 1 );
 				return com_token;
 			}
 			if ( c == '\n' )
