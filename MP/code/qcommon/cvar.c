@@ -913,9 +913,11 @@ Not from MODSET_MENU_MASKED, where the hud hides or masks the view itself
 menus set it on opening.
 Nor does a module set these, read-only to the player, as its set is
 forced: sv_cheats (a menu turned cheats on for itself, and the console),
-cl_guid (a menu gave its player another one's, or a new one past a ban)
-and ui_blackout below 0: OSP's cgame paints a spectator of a locked team's
-view black while it is over 0, and sets it only where it is 0 itself.
+cl_guid (a menu gave its player another one's, or a new one past a ban),
+cl_netcaps (with 0 the server took the player for one whose cvars it can't
+ask for, and its cvar rules were off) and ui_blackout below 0: OSP's cgame
+paints a spectator of a locked team's view black while it is over 0, and
+sets it only where it is 0 itself (see CL_HoldsBlackout, too).
 ============
 */
 void Cvar_SetFromModule( const char *var_name, const char *value, modSet_t from )
@@ -923,7 +925,7 @@ void Cvar_SetFromModule( const char *var_name, const char *value, modSet_t from 
 	cvar_t *var = Cvar_FindVar( var_name );
 	char safe[MAX_STRING_CHARS];
 
-	if ( var == cvar_cheats || !Q_stricmp( var_name, "cl_guid" )
+	if ( var == cvar_cheats || !Q_stricmp( var_name, "cl_guid" ) || !Q_stricmp( var_name, "cl_netcaps" )
 		 || ( !Q_stricmp( var_name, "ui_blackout" ) && value && atoi( value ) < 0 ) ) {
 		Com_Printf( S_COLOR_YELLOW "%s is read only: a mod or menu can't set it%s.\n", var_name,
 			Q_stricmp( var_name, "ui_blackout" ) ? "" : " below 0" );

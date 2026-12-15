@@ -733,6 +733,21 @@ static int FloatAsInt( float f ) {
 
 /*
 ====================
+CL_HoldsBlackout
+
+WolfOSP: whether NAME is ui_blackout and the player spectates a locked team.
+OSP's cgame then paints the view black, and a set of it by the ui is passed
+over: one to 0 opened the view for a frame, and a menu that did it on
+opening, or ui_restart, time after time, for good. The cgame sets it back
+to 0 itself.
+====================
+*/
+static qboolean CL_HoldsBlackout( const char *name ) {
+	return cl.snap.valid && cl.snap.ps.powerups[PW_BALL] && !Q_stricmp( name, "ui_blackout" );
+}
+
+/*
+====================
 CL_UISystemCalls
 
 The ui module is making a system call
@@ -760,6 +775,9 @@ intptr_t CL_UISystemCalls( intptr_t *args ) {
 		return 0;
 
 	case UI_CVAR_SET:
+		if ( CL_HoldsBlackout( VMA(1) ) ) {
+			return 0;
+		}
 		Cvar_SetFromModule( VMA(1), VMA(2), CL_MenuSets() );
 		return 0;
 
@@ -771,6 +789,9 @@ intptr_t CL_UISystemCalls( intptr_t *args ) {
 		return 0;
 
 	case UI_CVAR_SETVALUE:
+		if ( CL_HoldsBlackout( VMA(1) ) ) {
+			return 0;
+		}
 		Cvar_SetValueFromModule( VMA(1), VMF(2), CL_MenuSets() );
 		return 0;
 
