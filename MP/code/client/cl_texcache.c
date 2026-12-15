@@ -48,8 +48,8 @@ The files are written by a thread of their own, so the load goes on
 meanwhile (the CRC and the write took 0.6 s of a first load with the HD
 packs here, and creating files costs more on Windows); at most
 TEXCACHE_MAX_QUEUED bytes wait for it, in memory from malloc. Of the
-engine's the thread uses Sys_FOpen, Sys_Mkdir and Sys_DiskFree only: no zone memory, cvars
-or printing.
+engine's the thread uses Sys_FOpen, Sys_Mkdir and Sys_DiskFree only: no zone
+memory, cvars or printing.
 
 r_textureCache 0 turns the cache off; r_textureCacheMB caps the folder (the
 files used longest ago go first); texcache_clear empties it and texcache_info
@@ -94,6 +94,8 @@ free: what else is written there, the config first of all, needs room too.
 // a temporary file older than this is left over from a run that ended
 // while writing it (younger ones may be another game's, writing now)
 #define TEXCACHE_TEMP_AGE	600
+// a date this far ahead, in seconds: the clock was wrong then
+#define TEXCACHE_CLOCK_WRONG	( 24 * 3600 )
 
 typedef struct {
 	int magic;
@@ -234,14 +236,15 @@ static void TC_ListOne( const char *name, int size, int used, void *to ) {
 	if ( strlen( name ) < sizeof( file->name ) ) {
 		strcpy( file->name, name );
 		file->size = size;
-		// (a day ahead: the clock was wrong when it was used)
-		file->time = (long long)used - time( NULL ) > 24 * 3600 ? 0 : used;
+		file->time = (long long)used - time( NULL ) > TEXCACHE_CLOCK_WRONG ? 0 : used;
 		list->num++;
 	}
 }
 
 static void TC_RemoveOldTemp( const char *name, int size, int written, void *to ) {
-	if ( (long long)time( NULL ) - written > TEXCACHE_TEMP_AGE ) {
+	long long age = (long long)time( NULL ) - written;
+
+	if ( age > TEXCACHE_TEMP_AGE || age < -TEXCACHE_CLOCK_WRONG ) {
 		remove( TC_Path( name ) );
 	}
 }
@@ -704,6 +707,10 @@ CL_TexCacheShutdown
 */
 void CL_TexCacheShutdown( void ) {
 	TC_StopWriter();
+	// a cap lowered since the last texture was read
+	if ( r_textureCacheMB->modified ) {
+		TC_MakeRoom( 0 );
+	}
 	Cmd_RemoveCommand( "texcache_clear" );
 	Cmd_RemoveCommand( "texcache_info" );
 	tcTotal = -1;
