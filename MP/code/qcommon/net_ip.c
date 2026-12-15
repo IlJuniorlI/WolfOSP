@@ -50,6 +50,8 @@ typedef unsigned short sa_family_t;
 #	define EADDRNOTAVAIL	WSAEADDRNOTAVAIL
 #	define EAFNOSUPPORT		WSAEAFNOSUPPORT
 #	define ECONNRESET			WSAECONNRESET
+#	undef EINTR
+#	define EINTR				WSAEINTR
 typedef u_long	ioctlarg_t;
 #	define socketError		WSAGetLastError( )
 
@@ -1723,7 +1725,11 @@ void NET_Sleep(int msec)
 	retval = select(highestfd + 1, &fdr, NULL, NULL, &timeout);
 
 	if(retval == SOCKET_ERROR)
-		Com_Printf("Warning: select() syscall failed: %s\n", NET_ErrorString());
+	{
+		// WolfOSP: a signal, such as the one to quit, is no failure
+		if(socketError != EINTR)
+			Com_Printf(S_COLOR_YELLOW "Warning: select() syscall failed: %s\n", NET_ErrorString());
+	}
 	else if(retval > 0)
 		NET_Event(&fdr);
 }

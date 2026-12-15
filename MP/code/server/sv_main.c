@@ -1408,7 +1408,9 @@ void SV_Frame( int msec ) {
 		// Running as a server, but no map loaded
 #ifdef DEDICATED
 		// Block until something interesting happens
-		Sys_Sleep(-1);
+		// WolfOSP: not for good: a signal to quit that came just before the
+		// wait is seen after it
+		Sys_Sleep(100);
 #endif
 
 		return;

@@ -30,6 +30,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include <string.h>
 #include <ctype.h>
 #include <errno.h>
+#include <time.h>
 
 #ifndef DEDICATED
 #ifdef USE_LOCAL_HEADERS
@@ -49,6 +50,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 static char binaryPath[ MAX_OSPATH ] = { 0 };
 static char installPath[ MAX_OSPATH ] = { 0 };
+
+// WolfOSP: see Sys_QuitSignal
+static volatile sig_atomic_t quitSignal;
+static volatile sig_atomic_t quitAtOnce = 1;
 
 /*
 =================
@@ -258,6 +263,7 @@ void Sys_InitPIDFile( const char *gamedir ) {
 #ifndef DEDICATED
 		char message[1024];
 		char modName[MAX_OSPATH];
+		int atOnce;
 
 		FS_GetModDescription( gamedir, modName, sizeof ( modName ) );
 		Q_CleanStr( modName );
@@ -266,9 +272,13 @@ void Sys_InitPIDFile( const char *gamedir ) {
 			"it didn't exit properly. This may be due to inappropriate video "
 			"settings. Would you like to start with \"safe\" video settings?", modName );
 
+		// (the main loop waits for the answer)
+		atOnce = quitAtOnce;
+		quitAtOnce = 1;
 		if( Sys_Dialog( DT_YES_NO, message, "Abnormal Exit" ) == DR_YES ) {
 			Cvar_Set( "com_abnormalExit", "1" );
 		}
+		quitAtOnce = atOnce;
 #endif
 	}
 }
@@ -438,6 +448,8 @@ void Sys_Error( const char *error, ... )
 	Q_vsnprintf (string, sizeof(string), error, argptr);
 	va_end (argptr);
 
+	// the main loop doesn't come round any more
+	quitAtOnce = 1;
 	Sys_ErrorDialog( string );
 
 	Sys_Exit( 3 );
@@ -675,7 +687,11 @@ void Sys_SigHandler( int signal )
 		VM_Forced_Unload_Done();
 	}
 
-	if( signal == SIGTERM || signal == SIGINT )
+	if( signal == SIGTERM || signal == SIGINT
+#ifndef _WIN32
+		|| signal == SIGHUP || signal == SIGQUIT
+#endif
+		)
 		Sys_Exit( 1 );
 	else
 		Sys_Exit( 2 );
@@ -685,22 +701,38 @@ void Sys_SigHandler( int signal )
 =================
 Sys_QuitSignal
 
-WolfOSP: SIGTERM and SIGINT. They may come while the game is in the GL
-driver or in malloc, whose lock Sys_SigHandler's shutdown then waited for,
-for good (half the time at the menu with Mesa's software renderer): the main
-loop does it, between two frames. A second one, or one before the loop runs,
-is done at once.
+WolfOSP: SIGTERM, SIGINT, SIGHUP and SIGQUIT. They may come while the game is
+in the GL driver or in malloc, whose lock Sys_SigHandler's shutdown then
+waited for, for good (half the time at the menu with Mesa's software
+renderer): the main loop does it, between two frames. It is done here, at
+once, while the loop isn't running, and for another signal 5 seconds or more
+after the first: the game hangs. One before that is the same wish said twice
+(Ctrl-C twice, or by a script too), and the shutdown may be running.
 =================
 */
-static volatile sig_atomic_t quitSignal;
-static volatile sig_atomic_t inMainLoop;
-
-static void Sys_QuitSignal( int signal )
+void Sys_QuitSignal( int sig )
 {
-	if( quitSignal || !inMainLoop )
-		Sys_SigHandler( signal );
+	static volatile time_t quitTime;
+	const time_t now = time( NULL );
 
-	quitSignal = signal;
+#ifdef _WIN32
+	// a handler is good for one signal there
+	signal( sig, Sys_QuitSignal );
+#endif
+
+	if( !quitAtOnce )
+	{
+		if( !quitSignal )
+		{
+			quitTime = now;
+			quitSignal = sig;
+			return;
+		}
+		if( now - quitTime < 5 )
+			return;
+	}
+
+	Sys_SigHandler( sig );
 }
 
 /*
@@ -781,7 +813,7 @@ int main( int argc, char **argv )
 	signal( SIGTERM, Sys_QuitSignal );
 	signal( SIGINT, Sys_QuitSignal );
 
-	inMainLoop = 1;
+	quitAtOnce = 0;
 	while( 1 )
 	{
 		if( quitSignal )
