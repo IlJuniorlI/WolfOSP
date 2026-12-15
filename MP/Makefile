@@ -432,6 +432,11 @@ ifneq (,$(findstring "$(PLATFORM)", "linux" "gnu_kfreebsd" "kfreebsd-gnu" "gnu")
   SHLIBCFLAGS=-fPIC -fvisibility=hidden
   SHLIBLDFLAGS=-shared $(LDFLAGS)
 
+  # WolfOSP: a build of the same source gives the same binaries, in any
+  # folder (make-release.sh, the same zip): no build id, a hash which takes
+  # in the path of the object files written in assembler
+  LDFLAGS += -Wl,--build-id=none
+
   THREAD_LIBS=-lpthread
   LIBS=-ldl -lm
 
