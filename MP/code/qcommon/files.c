@@ -4274,19 +4274,25 @@ FS_LocalPakName
 
 WolfOSP: the name a pk3 of the server's gets here: its folder in the letters
 of ours (FS_LocalGameDir), or the file went to a folder the game doesn't look
-in.
+in. NULL if this game doesn't load the folder (the server's fs_basegame): the
+pk3 would still be missing after its download, and be downloaded again without
+end.
 ================
 */
 static const char *FS_LocalPakName( const char *name ) {
+	const char *const folders[] = { fs_gamedirvar->string, fs_basegame->string, com_basegame->string, BASEGAME };
 	static char local[MAX_ZPATH];
-	const char *game = fs_gamedirvar->string;
-	int len = strlen( game );
+	int i, len;
 
-	Q_strncpyz( local, name, sizeof( local ) );
-	if ( len && !Q_stricmpn( name, game, len ) && name[len] == '/' ) {
-		Com_Memcpy( local, game, len );
+	for ( i = 0 ; i < ARRAY_LEN( folders ) ; i++ ) {
+		len = strlen( folders[i] );
+		if ( len && !Q_stricmpn( name, folders[i], len ) && name[len] == '/' ) {
+			Q_strncpyz( local, name, sizeof( local ) );
+			Com_Memcpy( local, folders[i], len );
+			return local;
+		}
 	}
-	return local;
+	return NULL;
 }
 
 /*
@@ -4355,6 +4361,11 @@ qboolean FS_ComparePaks( char *neededpaks, int len, qboolean dlstring ) {
 		if ( !havepak && fs_serverReferencedPakNames[i] && *fs_serverReferencedPakNames[i] ) {
 			// Don't got it
 			localName = FS_LocalPakName( fs_serverReferencedPakNames[i] );
+			if ( !localName ) {
+				Com_Printf( S_COLOR_YELLOW "WARNING: %s.pk3 of the server's is missing, and is not downloaded: "
+					"this game doesn't load its folder\n", fs_serverReferencedPakNames[i] );
+				continue;
+			}
 
 			if ( dlstring ) {
 				// We need this to make sure we won't hit the end of the buffer or the server could
