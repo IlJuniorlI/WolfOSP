@@ -5082,6 +5082,23 @@ static qboolean FS_RequiredPak( const pack_t *pack ) {
 
 /*
 =====================
+FS_PakFoundByName
+
+WolfOSP: whether the server finds a pk3 that is asked for as NAME.pk3: on Linux
+not one called NAME.PK3
+=====================
+*/
+static qboolean FS_PakFoundByName( const pack_t *pack ) {
+#ifndef _WIN32
+	if ( COM_CompareExtension( pack->pakFilename, ".pk3" ) && strcmp( COM_GetExtension( pack->pakFilename ), "pk3" ) ) {
+		return qfalse;
+	}
+#endif
+	return qtrue;
+}
+
+/*
+=====================
 FS_PakNotOffered
 
 WolfOSP: why the players aren't told of a pk3 they need (NULL if they are):
@@ -5096,18 +5113,15 @@ static const char *FS_PakNotOffered( const pack_t *pack ) {
 	if ( FS_InvalidPakName( va( "%s/%s", pack->pakGamename, pack->pakBasename ) ) ) {
 		return "it can't be downloaded under this name";
 	}
-#ifndef _WIN32
-	// asked for as .pk3, and not found
-	if ( COM_CompareExtension( pack->pakFilename, ".pk3" ) && strcmp( COM_GetExtension( pack->pakFilename ), "pk3" ) ) {
+	if ( !FS_PakFoundByName( pack ) ) {
 		return "its name must end in .pk3, in small letters";
 	}
-#endif
 	// of two with one name, in the home folder and the install, the one found
 	// first is sent (a key file isn't)
 	for ( search = fs_searchpaths ; search && search->pack != pack ; search = search->next ) {
 		first = search->pack;
 		if ( !first || strcmp( first->pakGamename, pack->pakGamename ) || strcmp( first->pakBasename, pack->pakBasename ) ||
-			 COM_CompareExtension( first->pakFilename, ".pakkey" ) ) {
+			 COM_CompareExtension( first->pakFilename, ".pakkey" ) || !FS_PakFoundByName( first ) ) {
 			continue;
 		}
 		if ( first->checksum != pack->checksum ) {
