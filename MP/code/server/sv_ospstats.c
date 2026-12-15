@@ -3477,29 +3477,36 @@ static int os_lock = -1;
 #endif
 static qboolean os_owner;		// this server holds the data folder's lock
 
-// a whole file, NUL-terminated (*len without the NUL), or NULL
+// a whole file, NUL-terminated (*len without the NUL), or NULL (errno says
+// why: EFBIG for one over OS_MAX_JSON)
 static char *OS_ReadFile( const char *path, int *len ) {
 	FILE *f = Sys_FOpen( path, "rb" );
 	long size;
-	char *buf;
+	char *buf = NULL;
+	int err;
 
 	if ( !f ) {
 		return NULL;
 	}
-	if ( fseek( f, 0, SEEK_END ) || ( size = ftell( f ) ) < 0 || size > OS_MAX_JSON || fseek( f, 0, SEEK_SET ) ) {
-		fclose( f );
-		return NULL;
+	errno = 0;
+	if ( !fseek( f, 0, SEEK_END ) && ( size = ftell( f ) ) >= 0 && !fseek( f, 0, SEEK_SET ) ) {
+		if ( size > OS_MAX_JSON ) {
+			errno = EFBIG;
+		} else {
+			buf = OS_Alloc( size + 1 );
+			if ( fread( buf, 1, size, f ) == (size_t)size ) {
+				fclose( f );
+				buf[size] = 0;
+				*len = size;
+				return buf;
+			}
+		}
 	}
-	buf = OS_Alloc( size + 1 );
-	if ( fread( buf, 1, size, f ) != (size_t)size ) {
-		free( buf );
-		fclose( f );
-		return NULL;
-	}
+	err = errno ? errno : EIO;
+	free( buf );
 	fclose( f );
-	buf[size] = 0;
-	*len = size;
-	return buf;
+	errno = err;
+	return NULL;
 }
 
 // puts from in to's place (replacing a file there)
@@ -4837,8 +4844,18 @@ static void OS_SendNext( void ) {
 				continue;
 			}
 			body = OS_ReadFile( OS_Path( outbox, name, NULL ), &len );
+			if ( !body && errno == EFBIG ) {
+				OS_SetAside( outbox, name, ".bad", "too large for a round" );
+				continue;
+			}
 			if ( !body ) {
-				OS_SetAside( outbox, name, ".bad", va( "unreadable (%s)", strerror( errno ) ) );
+				// that may pass (another program has it open, too many open files)
+				const char *problem = strerror( errno );
+
+				OS_NamedSet( &os_nextTry, name, now + 60 * os_live.s.retryMinutes );
+				os_stateChanged = qtrue;
+				OS_Say( NULL, S_COLOR_YELLOW "%s can't be read (%s); trying it again in %d min", name, problem,
+					os_live.s.retryMinutes );
 				continue;
 			}
 			if ( !OS_MatchId( body, len, matchId, why, sizeof( why ) ) ) {

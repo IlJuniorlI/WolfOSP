@@ -567,6 +567,8 @@ file itself (HTTP 400, 413, 422) holds back only that file, for
 sv_ospStatsRetryMinutes; one too large for the site (HTTP 413) is set aside
 (below), if it went as more than 1 MiB (the site's limit; a proxy with a
 lower one isn't the file's fault, so a smaller file is only held back).
+A file that can't be opened just then (another program has it open) is
+held back as long.
 Rounds that end meanwhile wait in outbox/. The waits and each file's count
 of answers that weren't the site's are kept in state.json, so a restart
 keeps them too (no wait longer than an hour, or sv_ospStatsRetryMinutes if
@@ -578,7 +580,7 @@ Files set aside, in outbox/, not sent again:
                    intake_dlq/...")
     NAME.toolarge  too large for the site (HTTP 413), and sent as more than
                    1 MiB
-    NAME.bad       the file can't be read
+    NAME.bad       not a round's stats, or damaged
     NAME.unknown   three answers that weren't the site's (a proxy's or a
                    network's login page, a wrong address): the site may have
                    stored it, and sending it on would store it again each time
