@@ -410,7 +410,6 @@ void SV_DirectConnect( netadr_t from ) {
 	int qport;
 	int challenge;
 	challenge_t *challengeptr = NULL;
-	challenge_t	savedChallenge;
 	char        *password;
 	int startIndex;
 	intptr_t		denied;
@@ -707,34 +706,12 @@ gotnewcl:
 		return;
 	}
 
-	if ( challengeptr ) {
-		savedChallenge = *challengeptr;
-	}
-
 	SV_UserinfoChanged( newcl );
 
-	// WolfOSP: dropped there (its userinfo too long with the server's
-	// changes): it is gone. The connect went on, answered connectResponse
-	// and set CS_CONNECTED on the emptied slot. The drop wiped the address's
-	// first challenge, this client's or an older one: this client's is put
-	// back, or kept, refused, as for a ping refused, so its next tries are
-	// ignored and it keeps showing this line (they got "No or bad
-	// challenge", or a second connect and drop)
+	// WolfOSP: dropped there: its userinfo fitted above, but the game may have
+	// put more into it (a name for a player without one)
 	if ( newcl->state == CS_ZOMBIE ) {
-		if ( challengeptr ) {
-			*challengeptr = savedChallenge;
-			challengeptr->wasrefused = qtrue;
-		}
-		// the server's own player has no challenge to refuse: its client
-		// connected and was dropped again every 3 s, with the game's
-		// ClientConnect and the broadcast each time. Its server stops, and
-		// the player sees the reason
-		if ( NET_IsLocalAddress( from ) ) {
-			Com_Error( ERR_DROP, "Userinfo string length exceeded.  "
-				"Try removing setu cvars from your config." );
-		}
-		NET_OutOfBandPrint( NS_SERVER, from, "print\nUserinfo string length exceeded.  "
-			"Try removing setu cvars from your config.\n" );
+		NET_OutOfBandPrint( NS_SERVER, from, "print\nUserinfo string length exceeded.\n" );
 		return;
 	}
 
@@ -1648,15 +1625,13 @@ void SV_UserinfoChanged( client_t *cl ) {
 	// WolfOSP: what the client sent as its "ip" takes no room from the server's
 	Info_RemoveKey( cl->userinfo, "ip" );
 
-	// WolfOSP: here, before the room for sv_forceNameUniq's name is counted
-	// (it made "\\handicap\\0" longer after the name was cut to fit, and the
-	// client was dropped); and in any case, as Info_ValueForKey reads it
+	// WolfOSP: one out of range is taken out, not set to 100, which could make
+	// the userinfo too long: the game reads none as 100
 	val = Info_ValueForKey( cl->userinfo, "handicap" );
 	if ( strlen( val ) ) {
 		i = atoi( val );
 		if ( i <= 0 || i > 100 || strlen( val ) > 4 ) {
 			Info_RemoveKey( cl->userinfo, "handicap" );
-			Info_SetValueForKey( cl->userinfo, "handicap", "100" );
 		}
 	}
 
