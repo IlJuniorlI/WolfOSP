@@ -549,7 +549,7 @@ static void CL_SetSystemInfoCvars( const char *systemInfo, qboolean gamestate ) 
 	char	value[BIG_INFO_VALUE];
 	qboolean	gameSet;
 	int	created = Cvar_CountServerCreated();
-	qboolean	capped = qfalse;
+	qboolean	capped = qfalse, tooLong = qfalse;
 
 	gameSet = qfalse;
 	// scan through all the variables in the systeminfo and locally set cvars to match
@@ -585,7 +585,21 @@ static void CL_SetSystemInfoCvars( const char *systemInfo, qboolean gamestate ) 
 			gameSet = qtrue;
 		}
 
-		if((cvar_flags = Cvar_Flags(key)) == CVAR_NONEXISTENT)
+		cvar_flags = Cvar_Flags( key );
+
+		// WolfOSP: for a key no code has registered, no more than a cvar of the
+		// game modules holds. CL_MAX_SERVER_CVARS of them with the some thousand
+		// characters a value can have here filled the small zone, a fatal error
+		if ( ( cvar_flags == CVAR_NONEXISTENT || ( cvar_flags & CVAR_SERVER_CREATED ) ) &&
+			 ( strlen( value ) >= MAX_CVAR_VALUE_STRING || strlen( key ) >= MAX_CVAR_VALUE_STRING ) ) {
+			if ( !tooLong ) {
+				Com_Printf( S_COLOR_YELLOW "WARNING: the server sends settings this game doesn't know that are too long: they are ignored\n" );
+				tooLong = qtrue;
+			}
+			continue;
+		}
+
+		if ( cvar_flags == CVAR_NONEXISTENT )
 		{
 			// WolfOSP: at most CL_MAX_SERVER_CVARS for keys no code has
 			// registered: they stay until the client disconnects, and a
