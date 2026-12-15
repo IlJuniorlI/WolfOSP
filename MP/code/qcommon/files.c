@@ -1292,6 +1292,8 @@ char *FS_ShiftStr( const char *string, int shift ) {
 	return buf;
 }
 
+extern qboolean		com_fullyInitialized;
+
 /*
 ===========
 FS_MarkPakReferenced
@@ -1338,20 +1340,66 @@ static void FS_MarkPakReferenced( pack_t *pak, const char *filename ) {
 
 /*
 ===========
+FS_FindInPack
+
+WolfOSP: FILENAME's entry in PACK, case and separator insensitive, or NULL
+===========
+*/
+static fileInPack_t *FS_FindInPack( const pack_t *pack, const char *filename ) {
+	fileInPack_t *pakFile = pack->hashTable[FS_HashFileName( filename, pack->hashSize )];
+
+	while ( pakFile && FS_FilenameCompare( pakFile->name, filename ) ) {
+		pakFile = pakFile->next;
+	}
+	return pakFile;
+}
+
+/*
+===========
+FS_RefusedName
+
+WolfOSP: whether FILENAME, without a leading slash, is never read: one that
+could back up the path (the searchpaths guarantee that something is always
+prepended, so "c:" and "//limbo" are no worry), or, once the game has started,
+the CD key's file, which is only for the functions made for it
+===========
+*/
+static qboolean FS_RefusedName( const char *filename ) {
+	return strstr( filename, ".." ) || strstr( filename, "::" ) ||
+		( com_fullyInitialized && strstr( filename, "rtcwkey" ) );
+}
+
+/*
+===========
+FS_PureReadsFolder
+
+WolfOSP: whether a pure server lets FILENAME be read from a folder, not only
+from its pk3s
+===========
+*/
+static qboolean FS_PureReadsFolder( const char *filename ) {
+	int len = strlen( filename );
+
+	return FS_IsExt( filename, ".cfg", len ) ||		// for config files
+		FS_IsExt( filename, ".menu", len ) ||		// menu files
+		FS_IsExt( filename, ".game", len ) ||		// menu files
+		FS_IsExt( filename, ".dat", len ) ||		// for journal files
+		FS_IsDemoExt( filename, len );				// demos
+}
+
+/*
+===========
 FS_FOpenFileReadDir
 
 Tries opening file "filename" in searchpath "search"
 Returns filesize and an open FILE pointer.
 ===========
 */
-extern qboolean		com_fullyInitialized;
-
 // see FS_FOpenFileRead_Filtered
 static int fs_filter_flag = 0;
 
 long FS_FOpenFileReadDir(const char *filename, searchpath_t *search, fileHandle_t *file, qboolean uniqueFILE, qboolean unpure)
 {
-	long			hash;
 	pack_t		*pak;
 	fileInPack_t	*pakFile;
 	directory_t	*dir;
@@ -1366,24 +1414,10 @@ long FS_FOpenFileReadDir(const char *filename, searchpath_t *search, fileHandle_
 	if(filename[0] == '/' || filename[0] == '\\')
 		filename++;
 
-	// make absolutely sure that it can't back up the path.
-	// The searchpaths do guarantee that something will always
-	// be prepended, so we don't need to worry about "c:" or "//limbo" 
-	if(strstr(filename, ".." ) || strstr(filename, "::"))
+	if(FS_RefusedName(filename))
 	{
-	        if(file == NULL)
-	                return qfalse;
-	                
-		*file = 0;
-		return -1;
-	}
-        
-	// make sure the rtcwkey file is only readable by the WolfMP.exe at initialization
-	// any other time the key should only be accessed in memory using the provided functions
-	if(com_fullyInitialized && strstr(filename, "rtcwkey"))
-	{
-	        if(file == NULL)
-	                return qfalse;
+		if(file == NULL)
+			return qfalse;
 
 		*file = 0;
 		return -1;
@@ -1408,33 +1442,14 @@ long FS_FOpenFileReadDir(const char *filename, searchpath_t *search, fileHandle_
 		// is the element a pak file?
 		if(search->pack)
 		{
-			hash = FS_HashFileName(filename, search->pack->hashSize);
-                        
-                        if(search->pack->hashTable[hash] && !(fs_filter_flag & FS_EXCLUDE_PK3))
-                        {
-				// look through all the pak file elements
-				pak = search->pack;
-				pakFile = pak->hashTable[hash];
+			pakFile = FS_FindInPack(search->pack, filename);
 
-				do
-				{
-					// case and separator insensitive comparisons
-					if(!FS_FilenameCompare(pakFile->name, filename))
-					{
-						// found it!
-						if(pakFile->len)
-        						return pakFile->len;
-                                                else
-                                                {
-                                                        // It's not nice, but legacy code depends
-                                                        // on positive value if file exists no matter
-                                                        // what size
-                                                        return 1;
-                                                }
-					}
-
-					pakFile = pakFile->next;
-				} while(pakFile != NULL);
+			if(pakFile && !(fs_filter_flag & FS_EXCLUDE_PK3))
+			{
+				// It's not nice, but legacy code depends
+				// on positive value if file exists no matter
+				// what size
+				return pakFile->len ? pakFile->len : 1;
 			}
 		}
 		else if(search->dir && !(fs_filter_flag & FS_EXCLUDE_DIR))
@@ -1465,73 +1480,53 @@ long FS_FOpenFileReadDir(const char *filename, searchpath_t *search, fileHandle_
 	// is the element a pak file?
 	if(search->pack)
 	{
-		hash = FS_HashFileName(filename, search->pack->hashSize);
+		pak = search->pack;
+		pakFile = FS_FindInPack(pak, filename);
 
-		if(search->pack->hashTable[hash] && !(fs_filter_flag & FS_EXCLUDE_PK3))
+		// disregard if it doesn't match one of the allowed pure pak files
+		if(pakFile && !(fs_filter_flag & FS_EXCLUDE_PK3) && (unpure || FS_PakIsPure(pak)))
 		{
-			// disregard if it doesn't match one of the allowed pure pak files
-			if(!unpure && !FS_PakIsPure(search->pack))
-			{
+			len = strlen(filename);
+
+			FS_MarkPakReferenced( pak, filename );
+
+			// DHM -- Nerve :: Don't allow singleplayer maps to be loaded from pak0
+			if ( Q_stricmp( filename + len - 4, ".bsp" ) == 0 &&
+				 Q_stricmp( pak->pakBasename, "pak0" ) == 0 ) {
+
 				*file = 0;
 				return -1;
 			}
 
-			// look through all the pak file elements
-			pak = search->pack;
-			pakFile = pak->hashTable[hash];
-		
-			do
+			if(uniqueFILE)
 			{
-				// case and separator insensitive comparisons
-				if(!FS_FilenameCompare(pakFile->name, filename))
-				{
-					// found it!
+				// open a new file on the pakfile
+				fsh[*file].handleFiles.file.z = unzOpen(pak->pakFilename);
 
-					len = strlen(filename);
+				if(fsh[*file].handleFiles.file.z == NULL)
+					Com_Error(ERR_FATAL, "Couldn't open %s", pak->pakFilename);
+			}
+			else
+				fsh[*file].handleFiles.file.z = pak->handle;
 
-					FS_MarkPakReferenced( pak, filename );
+			Q_strncpyz(fsh[*file].name, filename, sizeof(fsh[*file].name));
+			fsh[*file].zipFile = qtrue;
 
-					// DHM -- Nerve :: Don't allow singleplayer maps to be loaded from pak0
-					if ( Q_stricmp( filename + len - 4, ".bsp" ) == 0 &&
-						 Q_stricmp( pak->pakBasename, "pak0" ) == 0 ) {
+			// set the file position in the zip file (also sets the current file info)
+			unzSetOffset(fsh[*file].handleFiles.file.z, pakFile->pos);
 
-						*file = 0;
-						return -1;
-					}
+			// open the file in the zip
+			unzOpenCurrentFile(fsh[*file].handleFiles.file.z);
+			fsh[*file].zipFilePos = pakFile->pos;
+			fsh[*file].zipFileLen = pakFile->len;
 
-					if(uniqueFILE)
-					{
-						// open a new file on the pakfile
-						fsh[*file].handleFiles.file.z = unzOpen(pak->pakFilename);
-					
-						if(fsh[*file].handleFiles.file.z == NULL)
-							Com_Error(ERR_FATAL, "Couldn't open %s", pak->pakFilename);
-					}
-					else
-						fsh[*file].handleFiles.file.z = pak->handle;
+			if(fs_debug->integer)
+			{
+				Com_Printf("FS_FOpenFileRead: %s (found in '%s')\n",
+					filename, pak->pakFilename);
+			}
 
-					Q_strncpyz(fsh[*file].name, filename, sizeof(fsh[*file].name));
-					fsh[*file].zipFile = qtrue;
-				
-					// set the file position in the zip file (also sets the current file info)
-					unzSetOffset(fsh[*file].handleFiles.file.z, pakFile->pos);
-
-					// open the file in the zip
-					unzOpenCurrentFile(fsh[*file].handleFiles.file.z);
-					fsh[*file].zipFilePos = pakFile->pos;
-					fsh[*file].zipFileLen = pakFile->len;
-
-					if(fs_debug->integer)
-					{
-						Com_Printf("FS_FOpenFileRead: %s (found in '%s')\n", 
-							filename, pak->pakFilename);
-					}
-				
-					return pakFile->len;
-				}
-			
-				pakFile = pakFile->next;
-			} while(pakFile != NULL);
+			return pakFile->len;
 		}
 	}
 	else if(search->dir && !(fs_filter_flag & FS_EXCLUDE_DIR))
@@ -1540,23 +1535,15 @@ long FS_FOpenFileReadDir(const char *filename, searchpath_t *search, fileHandle_
 
 		// if we are running restricted, the only files we
 		// will allow to come from the directory are .cfg files
-		len = strlen(filename);
 		// FIXME TTimo I'm not sure about the fs_numServerPaks test
 		// if you are using FS_ReadFile to find out if a file exists,
 		//   this test can make the search fail although the file is in the directory
 		// I had the problem on https://zerowing.idsoftware.com/bugzilla/show_bug.cgi?id=8
 		// turned out I used FS_FileExists instead
-		if(!unpure && fs_numServerPaks)
+		if(!unpure && fs_numServerPaks && !FS_PureReadsFolder(filename))
 		{
-			if(!FS_IsExt(filename, ".cfg", len) &&		// for config files
-			   !FS_IsExt(filename, ".menu", len) &&		// menu files
-			   !FS_IsExt(filename, ".game", len) &&		// menu files
-			   !FS_IsExt(filename, ".dat", len) &&		// for journal files
-			   !FS_IsDemoExt(filename, len))			// demos
-			{
-				*file = 0;
-				return -1;
-			}
+			*file = 0;
+			return -1;
 		}
 
 		dir = search->dir;
@@ -2724,9 +2711,6 @@ CONVENIENCE FUNCTIONS FOR ENTIRE FILES
 
 int FS_FileIsInPAK( const char *filename, int *pChecksum ) {
 	searchpath_t    *search;
-	pack_t          *pak;
-	fileInPack_t    *pakFile;
-	long hash = 0;
 
 	if ( !fs_searchpaths ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
@@ -2753,30 +2737,12 @@ int FS_FileIsInPAK( const char *filename, int *pChecksum ) {
 	//
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
-		//
-		if ( search->pack ) {
-			hash = FS_HashFileName( filename, search->pack->hashSize );
-		}
-		// is the element a pak file?
-		if ( search->pack && search->pack->hashTable[hash] ) {
-			// disregard if it doesn't match one of the allowed pure pak files
-			if ( !FS_PakIsPure( search->pack ) ) {
-				continue;
+		// disregard if it doesn't match one of the allowed pure pak files
+		if ( search->pack && FS_FindInPack( search->pack, filename ) && FS_PakIsPure( search->pack ) ) {
+			if ( pChecksum ) {
+				*pChecksum = search->pack->pure_checksum;
 			}
-
-			// look through all the pak file elements
-			pak = search->pack;
-			pakFile = pak->hashTable[hash];
-			do {
-				// case and separator insensitive comparisons
-				if ( !FS_FilenameCompare( pakFile->name, filename ) ) {
-					if ( pChecksum ) {
-						*pChecksum = pak->pure_checksum;
-					}
-					return 1;
-				}
-				pakFile = pakFile->next;
-			} while ( pakFile != NULL );
+			return 1;
 		}
 	}
 	return -1;
@@ -2786,14 +2752,13 @@ int FS_FileIsInPAK( const char *filename, int *pChecksum ) {
 ============
 FS_FileSource
 
-WolfOSP: where FS_ReadFile would read FILENAME from, found as
-FS_FOpenFileRead finds it, without opening it: 1 = a pk3, with the file's
-size and the zip's CRC-32 of its contents set in LEN and CRC, the pk3's
-checksum (of all its files' CRC-32s) in PAK, and the pk3 marked as used as
-reading the file would mark it; 0 = a folder; -1 = nowhere. The renderers'
-texture cache keys an image by it, so a cached image's file isn't read. (A
-zip's CRC-32s aren't checked against what is read: PAK ties a cached image
-to the whole pk3, so one forged file with another's name, size and CRC
+WolfOSP: where FS_ReadFile would read the image FILENAME from, without opening
+it: 1 = a pk3, with the file's size and the zip's CRC-32 of its contents set in
+LEN and CRC, the pk3's checksum (of all its files' CRC-32s) in PAK, and the pk3
+marked as used as reading the file would mark it; 0 = a folder; -1 = nowhere.
+The renderers' texture cache keys an image by it, so a cached image's file isn't
+read. (A zip's CRC-32s aren't checked against what is read: PAK ties a cached
+image to the whole pk3, so one forged file with another's name, size and CRC
 doesn't take that file's place in the cache, as a pure server's check is
 of the same checksums.)
 ============
@@ -2802,58 +2767,30 @@ int FS_FileSource( const char *filename, int *len, unsigned *crc, int *pak ) {
 	searchpath_t    *search;
 	fileInPack_t    *pakFile;
 	FILE            *filep;
-	long hash;
-	int length;
 
 	if ( !fs_searchpaths ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
-	}
-
-	if ( !filename ) {
-		return -1;
 	}
 
 	if ( filename[0] == '/' || filename[0] == '\\' ) {
 		filename++;
 	}
 
-	if ( strstr( filename, ".." ) || strstr( filename, "::" ) ||
-		 ( com_fullyInitialized && strstr( filename, "rtcwkey" ) ) ) {
+	if ( FS_RefusedName( filename ) ) {
 		return -1;
 	}
 
-	length = strlen( filename );
-
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
 		if ( search->pack ) {
-			if ( search->pack->unused || ( fs_filter_flag & FS_EXCLUDE_PK3 ) ) {
-				continue;
+			pakFile = search->pack->unused ? NULL : FS_FindInPack( search->pack, filename );
+			if ( pakFile && FS_PakIsPure( search->pack ) ) {
+				FS_MarkPakReferenced( search->pack, filename );
+				*len = pakFile->len;
+				*crc = pakFile->crc;
+				*pak = search->pack->checksum;
+				return 1;
 			}
-			hash = FS_HashFileName( filename, search->pack->hashSize );
-			for ( pakFile = search->pack->hashTable[hash] ; pakFile ; pakFile = pakFile->next ) {
-				if ( !FS_FilenameCompare( pakFile->name, filename ) ) {
-					break;
-				}
-			}
-			// a pk3 a pure server doesn't have is passed over, as there
-			if ( !pakFile || !FS_PakIsPure( search->pack ) ) {
-				continue;
-			}
-			FS_MarkPakReferenced( search->pack, filename );
-			*len = pakFile->len;
-			*crc = pakFile->crc;
-			*pak = search->pack->checksum;
-			return 1;
-		} else if ( search->dir && !( fs_filter_flag & FS_EXCLUDE_DIR ) ) {
-			// on a pure server, only these are read from folders
-			if ( fs_numServerPaks &&
-				 !FS_IsExt( filename, ".cfg", length ) &&
-				 !FS_IsExt( filename, ".menu", length ) &&
-				 !FS_IsExt( filename, ".game", length ) &&
-				 !FS_IsExt( filename, ".dat", length ) &&
-				 !FS_IsDemoExt( filename, length ) ) {
-				continue;
-			}
+		} else if ( search->dir && ( !fs_numServerPaks || FS_PureReadsFolder( filename ) ) ) {
 			filep = Sys_FOpen( FS_BuildOSPath( search->dir->path, search->dir->gamedir, filename ), "rb" );
 			if ( filep ) {
 				fclose( filep );
