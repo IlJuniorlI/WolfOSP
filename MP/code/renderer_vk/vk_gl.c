@@ -233,7 +233,6 @@ static struct {
 	char			extensions[512];
 	char			renderer[256];
 	char			version[128];
-	qboolean		warned[16];
 } vkgl;
 
 #define S vkgl.s
@@ -244,17 +243,19 @@ static int VKGL_MaxSize( void ) {
 	return vk.props.limits.maxImageDimension2D < VKGL_MAX_SIZE ? (int)vk.props.limits.maxImageDimension2D : VKGL_MAX_SIZE;
 }
 
-static void VKGL_WarnOnce( int which, const char *msg ) {
-	if ( !vkgl.warned[which] ) {
-		vkgl.warned[which] = qtrue;
-		ri.Printf( PRINT_DEVELOPER, "Vulkan: %s\n", msg );
-	}
-}
+// for the developer, the first time only
+#define VKGL_WarnOnce( msg ) do { \
+		static qboolean said; \
+		if ( !said ) { \
+			said = qtrue; \
+			ri.Printf( PRINT_DEVELOPER, "Vulkan: %s\n", msg ); \
+		} \
+	} while ( 0 )
 
 // for the functions qgl.h lists, which need a definition, but the renderer calls
 // only as OpenGL ES or not at all
 static void VKGL_NotThere( const char *name ) {
-	VKGL_WarnOnce( 11, va( "%s isn't there", name ) );
+	VKGL_WarnOnce( va( "%s isn't there", name ) );
 }
 
 /*
@@ -328,7 +329,7 @@ void APIENTRY vkgl_PushMatrix( void ) {
 		default:			return;
 	}
 	if ( *depth + 1 >= max ) {
-		VKGL_WarnOnce( 0, "glPushMatrix: stack overflow" );
+		VKGL_WarnOnce( "glPushMatrix: stack overflow" );
 		return;
 	}
 	Com_Memcpy( stack + ( *depth + 1 ) * 16, stack + *depth * 16, 16 * sizeof( float ) );
@@ -344,7 +345,7 @@ void APIENTRY vkgl_PopMatrix( void ) {
 		default:			return;
 	}
 	if ( *depth == 0 ) {
-		VKGL_WarnOnce( 1, "glPopMatrix: stack underflow" );
+		VKGL_WarnOnce( "glPopMatrix: stack underflow" );
 		return;
 	}
 	( *depth )--;
@@ -384,7 +385,7 @@ void APIENTRY vkgl_ClipPlane( GLenum plane, const GLdouble *eq ) {
 	int i;
 
 	if ( plane != GL_CLIP_PLANE0 ) {
-		VKGL_WarnOnce( 2, "only GL_CLIP_PLANE0 is there" );
+		VKGL_WarnOnce( "only GL_CLIP_PLANE0 is there" );
 		return;
 	}
 	// OpenGL keeps it in eye space: the plane times the inverse modelview, which turns and
@@ -924,7 +925,7 @@ static vkglUpload_t *VKGL_NewUpload( vkglTexture_t *t ) {
 // (its other formats are OpenGL ES's, a build without this renderer)
 static qboolean VKGL_PixelsOk( GLenum format, GLenum type, const GLvoid *pixels ) {
 	if ( format != GL_RGBA || type != GL_UNSIGNED_BYTE || !pixels ) {
-		VKGL_WarnOnce( 3, "glTex(Sub)Image2D: only RGBA unsigned bytes (nothing uploaded)" );
+		VKGL_WarnOnce( "glTex(Sub)Image2D: only RGBA unsigned bytes (nothing uploaded)" );
 		return qfalse;
 	}
 	return qtrue;
@@ -983,7 +984,7 @@ void APIENTRY vkgl_TexImage2D( GLenum target, GLint level, GLint internalFormat,
 	} else {
 		if ( !t->width || !( ( t->width | t->height ) >> level ) ||
 			width != VKGL_LevelSize( t->width, level ) || height != VKGL_LevelSize( t->height, level ) ) {
-			VKGL_WarnOnce( 4, "glTexImage2D: a mip level that doesn't fit level 0" );
+			VKGL_WarnOnce( "glTexImage2D: a mip level that doesn't fit level 0" );
 			return;
 		}
 		if ( level == t->levels ) {
@@ -1089,7 +1090,7 @@ static void VKGL_FinalizeTexture( vkglTexture_t *t ) {
 
 	if ( !t->image || t->imageWidth != t->width || t->imageHeight != t->height || t->imageLevels != t->levels ) {
 		if ( t->image && t->imageLevels < t->levels && t->imageWidth == t->width && t->imageHeight == t->height ) {
-			VKGL_WarnOnce( 5, "mip levels added to a texture already drawn with: the earlier levels are lost" );
+			VKGL_WarnOnce( "mip levels added to a texture already drawn with: the earlier levels are lost" );
 		}
 		VKGL_RetireTexture( t, qtrue, qtrue );
 
@@ -1300,7 +1301,7 @@ void APIENTRY vkgl_CopyTexSubImage2D( GLenum target, GLint level, GLint xoff, GL
 	if ( x < 0 || y < 0 || x + w > vk.width || y + h > vk.height ||
 		xoff < 0 || yoff < 0 || xoff + w > VKGL_LevelSize( t->imageWidth, level ) ||
 		yoff + h > VKGL_LevelSize( t->imageHeight, level ) ) {
-		VKGL_WarnOnce( 8, "glCopyTexSubImage2D: a box outside the screen or the texture" );
+		VKGL_WarnOnce( "glCopyTexSubImage2D: a box outside the screen or the texture" );
 		return;
 	}
 
@@ -1858,7 +1859,7 @@ static void VKGL_DrawIndexed( VkPrimitiveTopology topology, vkChunk_t *ichunk, V
 	int n = maxV - minV + 1, i, u;
 
 	if ( S.polygonMode == GL_LINE && !vk.lineMode ) {
-		VKGL_WarnOnce( 12, "the device draws no outlines (r_showtris, r_debugSurface)" );
+		VKGL_WarnOnce( "the device draws no outlines (r_showtris, r_debugSurface)" );
 		return;
 	}
 	VK_BeginRenderPass();
@@ -1916,7 +1917,7 @@ static void VKGL_ClientArrays( vkglArrays_t *a ) {
 	// the arrays the renderer gives (OpenGL ES builds, which have no Vulkan
 	// renderer, give others)
 	if ( S.vertexArray.type != GL_FLOAT || S.vertexArray.size != 3 ) {
-		VKGL_WarnOnce( 9, "glVertexPointer: only 3 floats a vertex (nothing drawn)" );
+		VKGL_WarnOnce( "glVertexPointer: only 3 floats a vertex (nothing drawn)" );
 		return;
 	}
 	a->pos = S.vertexArray.ptr;
@@ -1926,7 +1927,7 @@ static void VKGL_ClientArrays( vkglArrays_t *a ) {
 			a->color = S.colorArray.ptr;
 			a->colorStride = S.colorArray.stride ? S.colorArray.stride : 4;
 		} else {
-			VKGL_WarnOnce( 10, "glColorPointer: only 4 unsigned bytes a vertex (the current colour drawn)" );
+			VKGL_WarnOnce( "glColorPointer: only 4 unsigned bytes a vertex (the current colour drawn)" );
 		}
 	}
 	for ( u = 0; u < VKGL_UNITS; u++ ) {
@@ -1948,7 +1949,7 @@ void APIENTRY vkgl_DrawElements( GLenum mode, GLsizei count, GLenum type, const 
 
 	// what R_DrawElements draws (OpenGL ES builds, without this renderer, have others)
 	if ( mode != GL_TRIANGLES || type != GL_UNSIGNED_INT ) {
-		VKGL_WarnOnce( 13, "glDrawElements: only triangles from 32-bit indexes (nothing drawn)" );
+		VKGL_WarnOnce( "glDrawElements: only triangles from 32-bit indexes (nothing drawn)" );
 		return;
 	}
 	VKGL_ClientArrays( &a );
@@ -2134,7 +2135,7 @@ static int VKGL_ListIndexes( GLenum mode, int count, uint32_t *dst ) {
 			}
 			break;
 		default:
-			VKGL_WarnOnce( 14, "glBegin: a mode that isn't there (nothing drawn)" );
+			VKGL_WarnOnce( "glBegin: a mode that isn't there (nothing drawn)" );
 			break;
 	}
 	return n;
@@ -2315,7 +2316,7 @@ void APIENTRY vkgl_ReadPixels( GLint x, GLint y, GLsizei w, GLsizei h, GLenum fo
 	// r_measureOverdraw's stencil (its RGBA reads are OpenGL ES's, a build
 	// without this renderer); depth goes through VKGL_DepthTest
 	if ( ( !stencil && format != GL_RGB ) || type != GL_UNSIGNED_BYTE ) {
-		VKGL_WarnOnce( 6, "glReadPixels: a format or type that isn't there" );
+		VKGL_WarnOnce( "glReadPixels: a format or type that isn't there" );
 		return;
 	}
 	rowBytes = w * ( stencil ? 1 : 3 );
@@ -2478,6 +2479,7 @@ threshold, 0 if not, -1 if there is none from the last few frames.
 int VKGL_DepthTest( unsigned tag, int x, int y, float threshold ) {
 	const vkglDepthAnswer_t *a;
 	vkglDepthTest_t *t;
+	static qboolean said;		// (for everyone: the coronas aren't shown)
 	int answer = -1;
 
 	VKGL_CollectDepthTests();
@@ -2496,9 +2498,8 @@ int VKGL_DepthTest( unsigned tag, int x, int y, float threshold ) {
 		if ( !VK_CreateMappedBuffer( VKGL_DEPTH_RING * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, qtrue, &vkgl.depthTexels ) ) {
 			// the address space may be back later (staging goes after VK_IDLE_FRAMES)
 			vkgl.depthRetry = vk.frameCount + VK_RETRY_FRAMES;
-			// (not a developer's message: the coronas aren't shown)
-			if ( !vkgl.warned[7] ) {
-				vkgl.warned[7] = qtrue;
+			if ( !said ) {
+				said = qtrue;
 				ri.Printf( PRINT_WARNING, "Vulkan: no room for the corona depth tests; coronas are hidden until there is\n" );
 			}
 			return answer;
