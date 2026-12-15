@@ -2395,7 +2395,8 @@ static qboolean RawImage_UploadTexture(GLuint texture, byte *data, int x, int y,
 ===============
 Upload32
 
-WolfOSP: qfalse as RawImage_UploadTexture's
+WolfOSP: qfalse as RawImage_UploadTexture's, or when OpenGL had an error (out
+of memory): the texture cache can't keep it then
 ===============
 */
 static qboolean Upload32(byte *data, int x, int y, int width, int height, GLenum picFormat, int numMips, image_t *image, qboolean scaled)
@@ -2470,9 +2471,7 @@ static qboolean Upload32(byte *data, int x, int y, int width, int height, GLenum
 		asKeyed = RawImage_UploadTexture(image->texnum, data, x, y, width, height, GL_TEXTURE_2D, picFormat, numMips, internalFormat, type, flags, part);
 	}
 
-	GL_CheckErrors();
-
-	return asKeyed;
+	return !GL_CheckErrors() && asKeyed;
 }
 
 
@@ -3303,9 +3302,7 @@ static void R_TexCacheStore( const texCacheKey_t *key, const image_t *image ) {
 	if ( !data ) {
 		return;
 	}
-	// what failed (out of memory) left DATA as it was: nothing is stored then.
-	// An error from before isn't this one's
-	qglGetError();
+	// what failed (out of memory) left DATA as it was: nothing is stored then
 	for ( i = 0, p = (byte *)( data + 1 ); i < levels.num; p += levels.sizes[i], i++ ) {
 		// nothing is stored if OpenGL has another size, or doesn't have it
 		size = 0;

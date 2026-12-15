@@ -876,8 +876,9 @@ static qboolean R_UseBptc( void ) {
 ===============
 Upload32
 
-WolfOSP: qfalse when the engine's encoder was to compress it but couldn't, so
-that the driver did
+WolfOSP: qfalse when the texture cache can't keep it: the engine's encoder
+was to compress it but couldn't, so that the driver did, or OpenGL had an
+error (out of memory)
 ===============
 */
 static qboolean Upload32(   unsigned *data,
@@ -1246,7 +1247,8 @@ done:
 
 	R_SetTextureFilter( mipmap );
 
-	GL_CheckErrors();
+	if ( GL_CheckErrors() )
+		encoded = -1;
 
 	if ( scaledBuffer != 0 )
 		ri.Hunk_FreeTempMemory( scaledBuffer );
@@ -1599,9 +1601,7 @@ static void R_TexCacheStore( const texCacheKey_t *key, const image_t *image ) {
 	if ( !data ) {
 		return;
 	}
-	// what failed (out of memory) left DATA as it was: nothing is stored then.
-	// An error from before isn't this one's
-	qglGetError();
+	// what failed (out of memory) left DATA as it was: nothing is stored then
 	for ( i = 0, p = (byte *)( data + 1 ); i < levels.num; p += levels.sizes[i], i++ ) {
 		// nothing is stored if OpenGL has another size, or doesn't have it
 		size = 0;

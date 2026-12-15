@@ -378,16 +378,16 @@ static void InitOpenGL( void ) {
 GL_CheckErrors
 ==================
 */
-void GL_CheckErrs( char *file, int line ) {
+qboolean GL_CheckErrs( char *file, int line ) {
 	int err;
 	char s[64];
 
 	err = qglGetError();
 	if ( err == GL_NO_ERROR ) {
-		return;
+		return qfalse;
 	}
 	if ( r_ignoreGLErrors->integer ) {
-		return;
+		return qtrue;
 	}
 	switch ( err ) {
 	case GL_INVALID_ENUM:
@@ -414,6 +414,7 @@ void GL_CheckErrs( char *file, int line ) {
 	}
 
 	ri.Error( ERR_FATAL, "GL_CheckErrors: %s in %s at line %d", s , file, line);
+	return qtrue;
 }
 
 

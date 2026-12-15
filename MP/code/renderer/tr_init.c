@@ -295,16 +295,16 @@ static void InitOpenGL( void ) {
 GL_CheckErrors
 ==================
 */
-void GL_CheckErrors( void ) {
+qboolean GL_CheckErrors( void ) {
 	int err;
 	char s[64];
 
 	err = qglGetError();
 	if ( err == GL_NO_ERROR ) {
-		return;
+		return qfalse;
 	}
 	if ( r_ignoreGLErrors->integer ) {
-		return;
+		return qtrue;
 	}
 	switch ( err ) {
 	case GL_INVALID_ENUM:
@@ -331,6 +331,7 @@ void GL_CheckErrors( void ) {
 	}
 
 	ri.Error( ERR_FATAL, "GL_CheckErrors: %s", s );
+	return qtrue;
 }
 
 
