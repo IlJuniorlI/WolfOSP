@@ -42,8 +42,7 @@ If you have questions concerning this license or the applicable additional terms
 #define VKGL_PIPELINE_SLOTS	1024		// hash slots at first; doubled when 3/4 full
 #define VKGL_SET_POOL_SIZE	1024
 #define VKGL_DEPTH_RING		1024		// depth tests in flight, a power of two
-#define VKGL_ANSWER_BITS	12			// 4096 slots for corona depth answers
-#define VKGL_ANSWER_PROBES	16			// the slots an answer can be in, from its tag's hash
+#define VKGL_MAX_ANSWERS	512			// the tags with a depth answer not yet too old
 
 typedef enum {
 	VKGL_SWIZZLE_RGBA,
@@ -167,7 +166,6 @@ typedef struct {
 
 // the last answer for a tag
 typedef struct {
-	qboolean		known;
 	unsigned		tag;
 	int64_t			frame;
 	int				nearer;			// 1 if the depth there was nearer than the threshold
@@ -227,7 +225,8 @@ static struct {
 	vkMapped_t		depthTexels;	// a texel for each ring entry
 	vkglDepthTest_t	depthTests[VKGL_DEPTH_RING];
 	unsigned		depthHead, depthCopied, depthStamped, depthTail;
-	vkglDepthAnswer_t depthAnswers[1 << VKGL_ANSWER_BITS];
+	vkglDepthAnswer_t depthAnswers[VKGL_MAX_ANSWERS];
+	int				numDepthAnswers;
 	int64_t			depthCollected;	// vk.frameCount + 1 at the last collect
 	int64_t			depthRetry;		// no room for the ring: vk.frameCount to try again
 
@@ -2460,25 +2459,26 @@ static float VKGL_DepthValue( const byte *texel ) {
 
 // an answer recent enough to use: tests are answered within two frames (one more as a margin)
 static qboolean VKGL_AnswerFresh( const vkglDepthAnswer_t *a ) {
-	return a->known && vk.frameCount - a->frame <= VK_FRAMES_IN_FLIGHT + 1;
+	return vk.frameCount - a->frame <= VK_FRAMES_IN_FLIGHT + 1;
 }
 
-// TAG's answer slot, among a few from its hash; with ADD, when it has none,
-// one free or too old to use (NULL when all are taken: that answer is lost)
+// TAG's answer; with ADD, when it has none, one too old to use or a new one (NULL when all
+// are taken: that answer is lost)
 static vkglDepthAnswer_t *VKGL_DepthAnswer( unsigned tag, qboolean add ) {
-	unsigned h = ( tag * 2654435761u ) >> ( 32 - VKGL_ANSWER_BITS ), i;
-	vkglDepthAnswer_t *spare = NULL;
+	vkglDepthAnswer_t *a, *old = NULL;
 
-	for ( i = 0; i < VKGL_ANSWER_PROBES; i++ ) {
-		vkglDepthAnswer_t *a = &vkgl.depthAnswers[( h + i ) & ( ( 1 << VKGL_ANSWER_BITS ) - 1 )];
-		if ( a->known && a->tag == tag ) {
+	for ( a = vkgl.depthAnswers; a < vkgl.depthAnswers + vkgl.numDepthAnswers; a++ ) {
+		if ( a->tag == tag ) {
 			return a;
 		}
-		if ( !spare && !VKGL_AnswerFresh( a ) ) {
-			spare = a;
+		if ( !old && !VKGL_AnswerFresh( a ) ) {
+			old = a;
 		}
 	}
-	return add ? spare : NULL;
+	if ( add && !old && vkgl.numDepthAnswers < VKGL_MAX_ANSWERS ) {
+		old = &vkgl.depthAnswers[vkgl.numDepthAnswers++];
+	}
+	return add ? old : NULL;
 }
 
 // takes the answers of the tests the card has finished, once a frame
@@ -2504,7 +2504,6 @@ static void VKGL_CollectDepthTests( void ) {
 		}
 		a = VKGL_DepthAnswer( t->tag, qtrue );
 		if ( a ) {
-			a->known = qtrue;
 			a->tag = t->tag;
 			a->frame = t->frame;
 			a->nearer = VKGL_DepthValue( vkgl.depthTexels.mapped + index * 4 ) < t->threshold;
