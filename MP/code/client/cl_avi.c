@@ -327,16 +327,18 @@ qboolean CL_OpenAVIForWriting( const char *fileName ) {
 		return qfalse;
 	}
 
-	if ( ( afd.f = FS_FOpenFileWrite( fileName ) ) <= 0 ) {
+	Q_strncpyz( afd.fileName, fileName, sizeof( afd.fileName ) );
+
+	if ( ( afd.f = FS_FOpenFileWrite( afd.fileName ) ) <= 0 ) {
+		Com_Printf( S_COLOR_YELLOW "Can't write %s\n", afd.fileName );
 		return qfalse;
 	}
 
-	if ( ( afd.idxF = FS_FOpenFileWrite( va( "%s" INDEX_FILE_EXTENSION, fileName ) ) ) <= 0 ) {
+	if ( ( afd.idxF = FS_FOpenFileWrite( va( "%s" INDEX_FILE_EXTENSION, afd.fileName ) ) ) <= 0 ) {
+		Com_Printf( S_COLOR_YELLOW "Can't write %s" INDEX_FILE_EXTENSION "\n", afd.fileName );
 		FS_FCloseFile( afd.f );
 		return qfalse;
 	}
-
-	Q_strncpyz( afd.fileName, fileName, sizeof( afd.fileName ) );
 
 	// WolfOSP: buffered writes don't tell of a full disk
 	FS_ForceFlush( afd.f );
@@ -356,10 +358,22 @@ qboolean CL_OpenAVIForWriting( const char *fileName ) {
 	// Buffers only need to store RGB pixels.
 	// Allocate a bit more space for the capture buffer to account for possible
 	// padding at the end of pixel lines, and padding for alignment
-	afd.cBuffer = Z_Malloc( ( afd.width * 3 + MAX_PACK_LEN - 1 ) * afd.height + MAX_PACK_LEN - 1 );
+	// WolfOSP: with malloc, the zone has no room for those of a 4K screen
+	afd.cBuffer = malloc( ( afd.width * 3 + MAX_PACK_LEN - 1 ) * afd.height + MAX_PACK_LEN - 1 );
 
 	// raw avi files have pixel lines start on 4-byte boundaries
-	afd.eBuffer = Z_Malloc( PAD( afd.width * 3, AVI_LINE_PADDING ) * afd.height );
+	afd.eBuffer = malloc( PAD( afd.width * 3, AVI_LINE_PADDING ) * afd.height );
+
+	if ( !afd.cBuffer || !afd.eBuffer ) {
+		Com_Printf( S_COLOR_YELLOW "Not enough memory to record %s\n", afd.fileName );
+		free( afd.cBuffer );
+		free( afd.eBuffer );
+		FS_FCloseFile( afd.f );
+		FS_FCloseFile( afd.idxF );
+		FS_HomeRemove( afd.fileName );
+		FS_HomeRemove( va( "%s" INDEX_FILE_EXTENSION, afd.fileName ) );
+		return qfalse;
+	}
 
 	afd.a.rate = dma.speed;
 	afd.a.format = WAV_FORMAT_PCM;
@@ -418,32 +432,42 @@ qboolean CL_OpenAVIForWriting( const char *fileName ) {
 
 /*
 ===============
+CL_AVIHasRoom
+
+WolfOSP: whether the file has room for a frame and a piece of sound more, and
+for its index. I assume all the operating systems we target can handle a 2GB file
+===============
+*/
+static qboolean CL_AVIHasRoom( void ) {
+	unsigned int newFileSize =
+		afd.fileSize +			// Current file size
+		2 * ( 8 + 2 ) +			// The chunks' headers and padding
+		PAD( afd.width * 3, AVI_LINE_PADDING ) * afd.height + PCM_BUFFER_SIZE +
+		8 +				// The index's header
+		( ( afd.numIndices + 2 ) * 16 );	// The index
+
+	return newFileSize <= INT_MAX;
+}
+
+/*
+===============
 CL_CheckAVI
 
-WolfOSP: called after every chunk. Ends a recording that can't be written, and
-goes on in a new file when this one might have no room for the next chunk. Not
-when that comes: closing the file frees the buffer its frame is in
+WolfOSP: called after every frame. Ends a recording that can't be written, and
+goes on in a new file when this one might have no room for the next one. Not
+when that comes: closing the file frees the buffer its frame is in. Nor after
+the sound: a frame may be waiting in the renderer then
 ===============
 */
 static void CL_CheckAVI( void ) {
 	char name[ MAX_OSPATH ];
-	unsigned int newFileSize;
 
 	if ( afd.failed ) {
 		CL_CloseAVI();
 		return;
 	}
 
-	newFileSize =
-		afd.fileSize +			// Current file size
-		8 + 2 +				// The next chunk's header and padding
-		MAX( PAD( afd.width * 3, AVI_LINE_PADDING ) * afd.height, PCM_BUFFER_SIZE ) +
-		8 +				// The index's header
-		( ( afd.numIndices + 1 ) * 16 );	// The index
-
-	// I assume all the operating systems
-	// we target can handle a 2GB file
-	if ( newFileSize > INT_MAX ) {
+	if ( !CL_AVIHasRoom() ) {
 		// Close the current file...
 		CL_CloseAVI();
 
@@ -520,7 +544,8 @@ void CL_WriteAVIAudioFrame( const byte *pcmBuffer, int size ) {
 		return;
 	}
 
-	if ( !afd.fileOpen ) {
+	// (WolfOSP: the next frame closes the file then, or begins a new one)
+	if ( !afd.fileOpen || afd.failed || !CL_AVIHasRoom() ) {
 		return;
 	}
 
@@ -549,7 +574,6 @@ void CL_WriteAVIAudioFrame( const byte *pcmBuffer, int size ) {
 
 		if ( afd.failed ) {
 			bytesInBuffer = 0;
-			CL_CheckAVI();
 			return;
 		}
 
@@ -572,8 +596,6 @@ void CL_WriteAVIAudioFrame( const byte *pcmBuffer, int size ) {
 		}
 
 		bytesInBuffer = 0;
-
-		CL_CheckAVI();
 	}
 }
 
@@ -631,16 +653,18 @@ qboolean CL_CloseAVI( void ) {
 	// Append index to end of avi file, or over what there is of a chunk that
 	// couldn't be written
 	FS_Seek( afd.f, afd.fileSize, FS_SEEK_SET );
-	while ( indexRemainder > MAX_AVI_BUFFER )
+	while ( indexRemainder > 0 )
 	{
-		FS_Read( buffer, MAX_AVI_BUFFER, afd.idxF );
-		AVI_Write( buffer, MAX_AVI_BUFFER, afd.f );
-		afd.fileSize += MAX_AVI_BUFFER;
-		indexRemainder -= MAX_AVI_BUFFER;
+		int part = MIN( indexRemainder, MAX_AVI_BUFFER );
+
+		FS_Read( buffer, part, afd.idxF );
+		if ( FS_Write( buffer, part, afd.f ) < part ) {
+			afd.failed = qtrue;
+			break;
+		}
+		afd.fileSize += part;
+		indexRemainder -= part;
 	}
-	FS_Read( buffer, indexRemainder, afd.idxF );
-	AVI_Write( buffer, indexRemainder, afd.f );
-	afd.fileSize += indexRemainder;
 	FS_FCloseFile( afd.idxF );
 
 	// Remove temp index file
@@ -658,8 +682,8 @@ qboolean CL_CloseAVI( void ) {
 
 	AVI_Write( buffer, bufIndex, afd.f );
 
-	Z_Free( afd.cBuffer );
-	Z_Free( afd.eBuffer );
+	free( afd.cBuffer );
+	free( afd.eBuffer );
 	FS_FCloseFile( afd.f );
 
 	Com_Printf( "Wrote %d:%d frames to %s\n", afd.numVideoFrames, afd.numAudioFrames, afd.fileName );
