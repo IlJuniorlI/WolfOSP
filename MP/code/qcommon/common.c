@@ -2471,6 +2471,24 @@ void Com_ExecuteCfg(void)
 
 /*
 ==================
+Com_WriteChangedConfig
+
+WolfOSP: writes the config if an archived cvar or a binding changed since it
+was last written. Returns whether it did
+==================
+*/
+static qboolean Com_WriteChangedConfig( void ) {
+	if ( !( cvar_modifiedFlags & CVAR_ARCHIVE ) ) {
+		return qfalse;
+	}
+	cvar_modifiedFlags &= ~CVAR_ARCHIVE;
+
+	Com_WriteConfigToFile( Q3CONFIG_CFG );
+	return qtrue;
+}
+
+/*
+==================
 Com_GameRestart
 
 Change to a new mod properly with cleaning up cvars before switching.
@@ -2489,13 +2507,10 @@ void Com_GameRestart(int checksumFeed, qboolean disconnect)
 		// command line's commands run after the config files at start
 		Cbuf_Hold();
 
-		// WolfOSP: the settings changed since the last frame go into this
-		// game folder's config, as each frame writes them: they were lost
-		// ("sensitivity 4;game_restart osp" on one line)
-		if ( cvar_modifiedFlags & CVAR_ARCHIVE ) {
-			cvar_modifiedFlags &= ~CVAR_ARCHIVE;
-			Com_WriteConfigToFile( Q3CONFIG_CFG );
-		}
+		// WolfOSP: the settings changed since the last frame go into the
+		// config of the folder we leave. Not with Com_WriteConfiguration:
+		// its CD key goes into fs_game's folder, which is the new one
+		Com_WriteChangedConfig();
 
 		// Kill server if we have one
 		if(com_sv_running->integer)
@@ -3127,12 +3142,9 @@ void Com_WriteConfiguration( void ) {
 		return;
 	}
 
-	if ( !( cvar_modifiedFlags & CVAR_ARCHIVE ) ) {
+	if ( !Com_WriteChangedConfig() ) {
 		return;
 	}
-	cvar_modifiedFlags &= ~CVAR_ARCHIVE;
-
-	Com_WriteConfigToFile( Q3CONFIG_CFG );
 
 	// not needed for dedicated or standalone
 #if !defined(DEDICATED) && !defined(STANDALONE)
