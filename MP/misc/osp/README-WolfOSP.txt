@@ -133,8 +133,8 @@ the 32-bit libraries. On Debian or Ubuntu, for example:
                                                      HTTP; on Ubuntu 24.04
                                                      libcurl4t64:i386)
 
-To upgrade from 1.0, 1.0.1, 1.0.2 or 1.0.3, unzip this zip over the old
-folder. Players keep their settings, which are in the home folder. The zip
+To upgrade from 1.0, 1.0.1, 1.0.2, 1.0.3 or an earlier 1.0.4, unzip this
+zip over the old folder. Players keep their settings, which are in the home folder. The zip
 brings its own osp/wolfosp-server.cfg, OSP sample configs and start scripts:
 if you changed them, save yours first, or keep your configs in the server's
 home folder (4.), where no zip replaces them.
@@ -143,7 +143,8 @@ OSP 0.9.6's osp-bin12.pk3 replaces 0.9.5's osp-bin11.pk3 (and 0.9.4's
 osp-bin10.pk3, 0.9.3's osp-bin09.pk3). WolfOSP uses only the newest OSP
 release's osp-bin, so an older one can stay: a server doesn't ask its
 players for it. The server's console names it when a map starts; it can be
-deleted.
+deleted. The earlier 1.0.4 had another osp-bin12.pk3 of the same name: copy
+the new one to your download site too, if you have one (sv_dlURL).
 
 With its default renderer 1.0 ignored r_ext_compressed_textures, and
 settings taken over from RtCW 1.41 have it on. If dark walls or the menus

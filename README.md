@@ -257,7 +257,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * r_ext_compressed_textures ( 0 ) - compress textures: 1 = S3TC, 2 = BC7, which looks better, if the graphics card has it. It applies after vid_restart
 * r_textureCache ( 1 ) - keep the compressed textures (r_ext_compressed_textures) in the home folder's texcache folder, so later loads take them from there instead of compressing them again; 0 = off
 * r_textureCacheMB ( 2048 ) - the most the texture cache holds, in MB; the files used longest ago go first
-* r_textureEncoder ( 1 ) - compress the textures (r_ext_compressed_textures) on the CPU, in threads, where the graphics driver compressed them on one: first loads take seconds less, and the pictures come closer to the images than NVIDIA's driver made them; 0 = the driver compresses, as before (so does a CPU without SSE2)
+* r_textureEncoder ( 1 ) - compress the textures (r_ext_compressed_textures) on the CPU, in threads, where the graphics driver compressed them on one: first loads take seconds less (with r_ext_compressed_textures 1 and 4 CPU threads or fewer some seconds more), and the pictures come closer to the images than NVIDIA's driver made them; 0 = the driver compresses, as before (so does a CPU without SSE2)
 * r_textureEncoderThreads ( 0 ) - the most threads r_textureEncoder uses, the game's own counted; 0 = one less than the CPU has, at most 16
 * r_terrainLit ( 0 ) - rend2 only: 1 = light the ground of maps with RTCW's blended terrain like the rest of the world. It applies after vid_restart
 * r_vkDevice ( 0 ) - vulkan only: which graphics card to use: 0 = the best, 1, 2, ... as the console lists them when Vulkan starts. It applies after vid_restart
