@@ -107,6 +107,7 @@ Makefile.local:
   * USE_CODEC_OPUS      - enable Ogg Opus support
   * USE_MUMBLE          - enable Mumble support
   * USE_VOIP            - enable built-in VoIP support
+  * USE_PBMD5           - make cl_guid as Punkbuster does (see "cl_guid Support" below)
   * USE_INTERNAL_LIBS   - build internal libraries instead of dynamically linking against system libraries; this just sets the default for USE_INTERNAL_OPUS etc. and USE_LOCAL_HEADERS
   * USE_FREETYPE        - enable FreeType support for rendering fonts
   * USE_INTERNAL_ZLIB   - build and link against internal zlib
@@ -609,9 +610,7 @@ Mods that use a standalone engine obviously do not require dual protocol support
 
 
 ###### cl_guid Support
-cl_guid is a cvar which is part of the client's USERINFO string.  Its value is a 32 character string made up of [A-F] and [0-9] characters. This value is pseudo-unique for every player. Id's RTCW client also sets cl_guid, but only if Punkbuster is enabled on the client. WolfOSP's builds (USE_PBMD5=1, the default) calculate cl_guid as Punkbuster does, from the CD key, so your cl_guid should match what it is in Id's client. A player without a valid CD key gets the same hash of the random bytes of their wkey file in the home folder (of new random bytes for one run when that file can't be read), so players without a key don't all send one cl_guid. It is the same on every server.
-
-Built with USE_PBMD5=0, cl_guid is iortcw's MD5 of the wkey file instead, made of [a-f] and [0-9]; if cl_guidServerUniq is non-zero (the default), then this value is also pseudo-unique for each server a client connects to (based on IP:PORT of the server).
+cl_guid is a cvar which is part of the client's USERINFO string.  Its value is a 32 character string made up of [A-F] and [0-9] characters. This value is pseudo-unique for every player. Id's RTCW client also sets cl_guid, but only if Punkbuster is enabled on the client. WolfOSP's builds (USE_PBMD5=1, the default) calculate cl_guid as Punkbuster does, from the CD key, so your cl_guid should match what it is in Id's client. A player without a valid CD key gets the same hash of the random bytes of their wkey file in the home folder (of new random bytes for one run when that file can't be read), so players without a key don't all send one cl_guid. It is the same on every server. (A build with USE_PBMD5=0 makes iortcw's cl_guid instead, from the wkey file, and another one for each server with cl_guidServerUniq 1, the default.)
 
 The purpose of cl_guid is to add an identifier for each player on
 a server. This value can be reset by the client at any time so it's not useful for blocking access.  However, it can have at least two uses in your mod's game code:
