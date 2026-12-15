@@ -505,10 +505,9 @@ ifeq ($(PLATFORM),darwin)
   RENDERER_LIBS=
   OPTIMIZEVM = -O3
 
-  # the PPC SDL (2.0.1) has no Vulkan
-  ifneq ($(findstring $(ARCH),ppc ppc64),)
-    BUILD_RENDERER_VULKAN = 0
-  endif
+  # macOS has no Vulkan of its own, and make-macosx-app.sh packs opengl1 and
+  # rend2 only
+  BUILD_RENDERER_VULKAN = 0
 
   # Default minimum Mac OS X version
   ifeq ($(MACOSX_VERSION_MIN),)
