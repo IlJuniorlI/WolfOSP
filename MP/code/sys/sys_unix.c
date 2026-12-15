@@ -700,6 +700,11 @@ static int Sys_Exec( void )
 	{
 		// Child
 		signal( SIGPIPE, SIG_DFL );
+		// WolfOSP: a signal during the fork: the parent's SIGTERM (below) came
+		// while this was still the game, with its handler
+		signal( SIGTERM, SIG_DFL );
+		if( sys_quitSignal )
+			_exit( 1 );
 		execvp( execArgv[ 0 ], execArgv );
 
 		// Failed to execute
@@ -1109,6 +1114,7 @@ void Sys_DoStartProcess( char *cmdline ) {
 		// main thread
 		break;
 	case 0:
+		signal( SIGPIPE, SIG_DFL );	// WolfOSP: ignored in the game only
 		if ( strchr( cmdline, ' ' ) )
 		{
 			int ret;
