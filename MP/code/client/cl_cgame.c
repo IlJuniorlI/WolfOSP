@@ -1328,7 +1328,7 @@ WolfOSP: load the heads of the eight multiplayer class skins with the map,
 as the cgame (RtCW's, OSP's) loads their bodies there. The cgame loads a
 head only when a player's info first names it (CG_NewClientInfo), in the
 middle of a frame: with the HD packs on rend2 that held the game up for
-0.67 to 0.84 s the first time on every map (0.12 s without the packs).
+0.1 to 0.2 s at the first of each class on every map.
 This loads what CG_RegisterClientHeadname loads (skin, model,
 accessories); the renderer keeps them by name, so the cgame's own calls
 find them loaded. A missing file is only looked for.
