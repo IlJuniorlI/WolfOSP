@@ -93,7 +93,8 @@ Makefile.local:
   * SERVERBIN           - rename the 'WolfOSPded' server binary
   * CLIENTBIN           - rename the 'WolfOSP' client binary
   * USE_RENDERER_DLOPEN - build and use the renderer in a library
-  * BUILD_RENDERER_REND2  - build the rend2 renderer library (with USE_RENDERER_DLOPEN)
+  * BUILD_RENDERER_REND2  - build the rend2 renderer library (with USE_RENDERER_DLOPEN=0:
+                          a second client, WolfOSP_rend2, with rend2 built in)
   * BUILD_RENDERER_VULKAN - build the Vulkan renderer library (with USE_RENDERER_DLOPEN)
   * USE_YACC            - use yacc to update code/tools/lcc/lburg/gram.c
   * BASEGAME            - rename 'main'

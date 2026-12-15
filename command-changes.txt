@@ -19,6 +19,8 @@ model
 net_restart
 net_stop
 netstats
+ospstats_check
+ospstats_replay
 print
 rehashbans
 stopmusic

@@ -271,6 +271,7 @@ instead. On most AMD and Intel cards on Linux (Mesa's drivers), 2 needs
 WolfOSP's own compressor (r_textureEncoder 1, the default): Mesa's would
 blur small text, so with r_textureEncoder 0 the game uses 1 there (with the
 rend2 renderer, set 1 yourself then).
+
 Maps take some seconds longer to load with the texture packs, the first
 time: WolfOSP keeps the compressed textures in the home folder's texcache
 folder (up to 2 GB, r_textureCacheMB), and later loads take them from
@@ -328,12 +329,12 @@ card, /r_vkDevice chooses one, then /vid_restart: 0, the default, takes the
 best; 1, 2, ... the first, the second, ... (the console lists them as Vulkan
 starts). Texture compression has no effect with it, and the texture packs
 don't need it there: the Vulkan renderer keeps textures on the graphics
-card, not in the game's memory. They take more of the card's memory that
-way (all packs: about 0.8 GB on mp_beach).
-With less card memory than that, the console says so and the rest goes to
-slower memory. /r_vkStats 1 prints a line a second on what the frames cost
-(frame rate, the card's time, card memory; with cheats also what the scene
-holds): useful in a report about its speed.
+card, not in the game's memory. They take more of the card's memory that way
+(all packs: about 0.8 GB on mp_beach). With less card memory than that, the
+console says so and the rest goes to slower memory. /r_vkStats 1 prints a
+line a second on what the frames cost (frame rate, the card's time, card
+memory; with cheats also what the scene holds): useful in a report about its
+speed.
 
 
 4. Running a server
