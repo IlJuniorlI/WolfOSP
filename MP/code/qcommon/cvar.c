@@ -419,6 +419,20 @@ static void Cvar_NewString( char **string, const char *value )
 
 /*
 ============
+Cvar_CleanUserinfo
+
+WolfOSP: VAR has just become CVAR_USERINFO: its value is set anew if it
+isn't one for a server, which says so
+============
+*/
+static void Cvar_CleanUserinfo( cvar_t *var ) {
+	if ( strcmp( var->string, Cvar_ClearForeignCharacters( var->string ) ) ) {
+		Cvar_Set2( var->name, var->string, qfalse );
+	}
+}
+
+/*
+============
 Cvar_Get
 
 If the variable already exists, the value will not be set unless CVAR_ROM
@@ -546,10 +560,7 @@ cvar_t *Cvar_Get( const char *var_name, const char *var_value, int flags ) {
 		// if CVAR_USERINFO was toggled on for an existing cvar, check wether the value needs to be cleaned from foreigh characters
 		// (for instance, seta name "name-with-foreign-chars" in the config file, and toggle to CVAR_USERINFO happens later in CL_Init)
 		if ( flags & CVAR_USERINFO ) {
-			char *cleaned = Cvar_ClearForeignCharacters( var->string ); // NOTE: it is probably harmless to call Cvar_Set2 in all cases, but I don't want to risk it
-			if ( strcmp( var->string, cleaned ) ) {
-				Cvar_Set2( var->name, var->string, qfalse ); // call Cvar_Set2 with the value to be cleaned up for verbosity
-			}
+			Cvar_CleanUserinfo( var );
 		}
 
 		// ZOID--needs to be set so that cvars the game sets as 
@@ -1143,8 +1154,7 @@ void Cvar_Set_f( void ) {
 				v->flags |= CVAR_USERINFO;
 				cvar_modifiedFlags |= CVAR_USERINFO;
 				// WolfOSP: its value wasn't looked at above, without the flag
-				if( strcmp( v->string, Cvar_ClearForeignCharacters( v->string ) ) )
-					Cvar_Set2( v->name, v->string, qfalse );
+				Cvar_CleanUserinfo( v );
 			}
 			break;
 		case 's':
@@ -1542,19 +1552,18 @@ static int Cvar_UserinfoRank( const cvar_t *var ) {
 
 /*
 =====================
-Cvar_InfoString
+Cvar_UserinfoString
 
-WolfOSP: of the player's info, what no longer fits is left out. That is the
-player's own setu cvars now: it was the cvars made first, a name or cl_netcaps,
-without which a server takes them for one whose cvars it can't ask for. And it
-leaves room for all that is put around it: the userinfo command was cut off at
-its end, and a connect's protocol and challenge, or the address a server adds,
-found no place
+WolfOSP: the player's info, in the order of Cvar_UserinfoRank: what no longer
+fits is left out, the player's own setu cvars first
 =====================
 */
+
+// room for what is put around it: the protocol, qport and challenge of a
+// connect (46 characters), and the address the server adds (52)
 #define MAX_USERINFO ( MAX_INFO_STRING - 128 )
 
-char *Cvar_InfoString( int bit ) {
+static char *Cvar_UserinfoString( void ) {
 	static char info[MAX_INFO_STRING];
 	static int saidLeftOut;
 	const char *leftOut = NULL;
@@ -1563,32 +1572,50 @@ char *Cvar_InfoString( int bit ) {
 
 	info[0] = 0;
 
-	for ( rank = 0; rank < ( bit == CVAR_USERINFO ? 3 : 1 ); rank++ ) {
+	for ( rank = 0; rank < 3; rank++ ) {
 		for ( var = cvar_vars; var; var = var->next ) {
-			if ( !var->name || !( var->flags & bit ) ) {
+			if ( !var->name || !( var->flags & CVAR_USERINFO ) || !var->string[0] || Cvar_UserinfoRank( var ) != rank ) {
 				continue;
 			}
-			if ( bit == CVAR_USERINFO ) {
-				if ( Cvar_UserinfoRank( var ) != rank || !var->string[0] ) {
-					continue;
-				}
-				if ( strlen( info ) + strlen( var->name ) + strlen( var->string ) + 2 > MAX_USERINFO ) {
-					leftOut = var->name;
-					numLeftOut++;
-					continue;
-				}
+			if ( strlen( info ) + strlen( var->name ) + strlen( var->string ) + 2 > MAX_USERINFO ) {
+				leftOut = var->name;
+				numLeftOut++;
+				continue;
 			}
 			Info_SetValueForKey( info, var->name, var->string );
 		}
 	}
 
-	if ( bit == CVAR_USERINFO && numLeftOut != saidLeftOut ) {
+	if ( numLeftOut != saidLeftOut ) {
 		saidLeftOut = numLeftOut;
 		if ( numLeftOut ) {
 			Com_Printf( S_COLOR_YELLOW "WARNING: too much to send to a server, left out: %s%s. "
 				"Try removing setu cvars from your config.\n",
 				leftOut, numLeftOut > 1 ? va( " and %i more", numLeftOut - 1 ) : "" );
 		}
+	}
+	return info;
+}
+
+/*
+=====================
+Cvar_InfoString
+=====================
+*/
+char *Cvar_InfoString( int bit ) {
+	static char info[MAX_INFO_STRING];
+	cvar_t  *var;
+
+	if ( bit == CVAR_USERINFO ) {
+		return Cvar_UserinfoString();
+	}
+
+	info[0] = 0;
+
+	for(var = cvar_vars; var; var = var->next)
+	{
+		if(var->name && (var->flags & bit))
+			Info_SetValueForKey( info, var->name, var->string );
 	}
 	return info;
 }
