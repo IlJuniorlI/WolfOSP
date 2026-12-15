@@ -6011,13 +6011,15 @@ void CL_TranslateString( const char *string, char *dest_buffer ) {
 	char *buf;
 
 	buf = dest_buffer;
-	currentLanguage = cl_language->integer - 1;
+	// WolfOSP: before cl_language is there (a message about a name in the
+	// config, as CL_Init registers it) nothing is translated
+	currentLanguage = cl_language ? cl_language->integer - 1 : -1;
 
 	// early bail if we only want english or bad language type
 	if ( !string ) {
 		strcpy( buf, "(null)" );
 		return;
-	} else if ( currentLanguage == -1 || currentLanguage >= MAX_LANGUAGES || !strlen( string ) )   {
+	} else if ( currentLanguage < 0 || currentLanguage >= MAX_LANGUAGES || !strlen( string ) )   {
 		strcpy( buf, string );
 		return;
 	}
