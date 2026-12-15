@@ -3820,7 +3820,8 @@ void R_SetColorMappings( void ) {
 	tr.identityLightByte = 255 * tr.identityLight;
 
 
-	if ( r_intensity->value <= 1 ) {
+	// WolfOSP: not at 1, or a new value that waits for vid_restart is lost
+	if ( r_intensity->value < 1 ) {
 		ri.Cvar_Set( "r_intensity", "1" );
 	}
 
