@@ -331,16 +331,17 @@ static void ResampleTexture( unsigned *in, int inwidth, int inheight, unsigned *
 							 int outwidth, int outheight ) {
 	int i, j;
 	unsigned    *inrow, *inrow2;
-	unsigned frac, fracstep;
+	uint64_t frac, fracstep;
 	unsigned    *p1, *p2;
 	byte        *pix1, *pix2, *pix3, *pix4;
 
-	// WolfOSP: for any width: one image over 2048 wide, its size not a power
-	// of 2, ended the load with "ResampleTexture: max width"
+	// WolfOSP: for any width (over 2048 it ended the load with
+	// "ResampleTexture: max width"); in 32 bits the steps overflow from an
+	// image 32768 wide on
 	p1 = ri.Hunk_AllocateTempMemory( 2 * outwidth * sizeof( *p1 ) );
 	p2 = p1 + outwidth;
 
-	fracstep = inwidth * 0x10000 / outwidth;
+	fracstep = (uint64_t)inwidth * 0x10000 / outwidth;
 
 	frac = fracstep >> 2;
 	for ( i = 0 ; i < outwidth ; i++ ) {
@@ -543,9 +544,9 @@ static void R_MipMap( byte *in, int width, int height ) {
 
 /*
 ================
-R_MipMap
+R_RMSE
 
-Operates in place, quartering the size of the texture
+How much half the size would lose of the picture (see r_rmse)
 ================
 */
 static float R_RMSE( byte *in, int width, int height ) {
