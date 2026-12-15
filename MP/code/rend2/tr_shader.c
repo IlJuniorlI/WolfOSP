@@ -3659,11 +3659,23 @@ typedef struct shaderLabel_s {
 
 static shaderLabel_t *shaderLabels[FILE_HASH_SIZE];
 
+// WolfOSP: of the whole name, as FindShaderInShaderText compares it.
+// generateHashValue stops at the first '.', and a file of a.000001,
+// a.000002, ... put all of them into one list
+static unsigned int LabelHash( const char *name ) {
+	unsigned int hash = 2166136261u;	// FNV-1a
+
+	for ( ; *name; name++ ) {
+		hash = ( hash ^ (byte)tolower( *name ) ) * 16777619u;
+	}
+	return ( hash ^ ( hash >> 16 ) ) & ( FILE_HASH_SIZE - 1 );
+}
+
 static void IndexShaderText( void ) {
 	char *p = s_shaderText;
 	char *token;
 	shaderLabel_t *label;
-	long hash;
+	unsigned int hash;
 
 	while ( 1 ) {
 		token = COM_ParseExt( &p, qtrue );
@@ -3677,7 +3689,7 @@ static void IndexShaderText( void ) {
 			continue;
 		}
 
-		hash = generateHashValue( token );
+		hash = LabelHash( token );
 		for ( label = shaderLabels[hash]; label; label = label->next ) {
 			if ( !Q_stricmp( label->name, token ) ) {
 				break;
@@ -3712,7 +3724,7 @@ If found, it will return a valid shader
 static char *FindShaderInShaderText( const char *shadername ) {
 	shaderLabel_t *label;
 
-	for ( label = shaderLabels[generateHashValue( shadername )]; label; label = label->next ) {
+	for ( label = shaderLabels[LabelHash( shadername )]; label; label = label->next ) {
 		if ( !Q_stricmp( label->name, shadername ) ) {
 			return label->text;
 		}
