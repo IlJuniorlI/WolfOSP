@@ -1179,7 +1179,8 @@ void Cvar_WriteVariables( fileHandle_t f ) {
 
 	for (var = cvar_vars; var; var = var->next)
 	{
-		if(!var->name || Q_stricmp( var->name, "cl_cdkey" ) == 0)
+		// WolfOSP: nor one without a name, which OSP's cgame registers
+		if(!var->name || !var->name[0] || Q_stricmp( var->name, "cl_cdkey" ) == 0)
 			continue;
 
 		if ( var->flags & CVAR_ARCHIVE ) {

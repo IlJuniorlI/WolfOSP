@@ -3033,6 +3033,10 @@ static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename ) {
 	err = unzGetGlobalInfo( uf,&gi );
 
 	if ( err != UNZ_OK ) {
+		// WolfOSP: not for a download's check (FS_CompareZipChecksum)
+		if ( *basename ) {
+			Com_Printf( S_COLOR_YELLOW "%s isn't loaded: it can't be opened, or isn't a whole pk3\n", zipfile );
+		}
 		return NULL;
 	}
 
@@ -3277,7 +3281,8 @@ char **FS_ListFilteredFiles( const char *path, const char *extension, char *filt
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
 	}
 
-	if ( !path ) {
+	// WolfOSP: nor of a path longer than zpath
+	if ( !path || strlen( path ) >= sizeof( zpath ) ) {
 		*numfiles = 0;
 		return NULL;
 	}
@@ -3286,7 +3291,7 @@ char **FS_ListFilteredFiles( const char *path, const char *extension, char *filt
 	}
 
 	pathLength = strlen( path );
-	if ( path[pathLength - 1] == '\\' || path[pathLength - 1] == '/' ) {
+	if ( pathLength && ( path[pathLength - 1] == '\\' || path[pathLength - 1] == '/' ) ) {
 		pathLength--;
 	}
 	extensionLength = strlen( extension );
@@ -3532,7 +3537,7 @@ void FS_GetModDescription( const char *modDir, char *description, int descriptio
 	if ( nDescLen > 0 ) {
 		file = FS_FileForHandle(descHandle);
 		Com_Memset( description, 0, descriptionLen );
-		nDescLen = fread(description, 1, descriptionLen, file);
+		nDescLen = fread(description, 1, descriptionLen - 1, file);
 		if (nDescLen >= 0) {
 			description[nDescLen] = '\0';
 		}
