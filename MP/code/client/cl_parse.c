@@ -556,8 +556,9 @@ static void CL_SetSystemInfoCvars( const char *systemInfo ) {
 			break;
 		}
 
-		// WolfOSP: only at a gamestate (CL_SetServerGameDir)
-		if ( !Q_stricmp( key, "fs_game" ) ) {
+		// WolfOSP: only at a gamestate (CL_SetServerGameDir); and the names of
+		// sv_paks, which servers before 1.0.4 send and no one reads
+		if ( !Q_stricmp( key, "fs_game" ) || !Q_stricmp( key, "sv_pakNames" ) ) {
 			continue;
 		}
 
