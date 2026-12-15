@@ -565,55 +565,41 @@ static void CL_SetSystemInfoCvars( const char *systemInfo ) {
 
 		cvar_flags = Cvar_Flags( key );
 
-		// WolfOSP: for a key no code has registered, no more than a cvar of the
-		// game modules holds. CL_MAX_SERVER_CVARS of them with the some thousand
-		// characters a value can have here filled the small zone, a fatal error
-		if ( ( cvar_flags == CVAR_NONEXISTENT || ( cvar_flags & CVAR_SERVER_CREATED ) ) &&
-			 ( strlen( value ) >= MAX_CVAR_VALUE_STRING || strlen( key ) >= MAX_CVAR_VALUE_STRING ) ) {
-			if ( !tooLong ) {
-				Com_Printf( S_COLOR_YELLOW "WARNING: the server sends settings this game doesn't know that are too long: they are ignored\n" );
-				tooLong = qtrue;
-			}
-			continue;
-		}
-
-		if ( cvar_flags == CVAR_NONEXISTENT )
-		{
-			// WolfOSP: at most CL_MAX_SERVER_CVARS for keys no code has
-			// registered: they stay until the client disconnects, and a
-			// server sending some thousand filled the cvar table, a fatal
-			// error. Never the three movement cvars, which prediction needs
-			// as the server has them (thrown out with the cgame at a game
-			// restart, so created here again)
-			if ( created >= CL_MAX_SERVER_CVARS && !Cvar_ServerMaySet( key, 0 ) ) {
-				if ( !capped ) {
-					Com_Printf( S_COLOR_YELLOW "WARNING: the server sends more than %d settings this game doesn't know: the rest are ignored\n", CL_MAX_SERVER_CVARS );
-					capped = qtrue;
+		if ( cvar_flags == CVAR_NONEXISTENT || ( cvar_flags & CVAR_SERVER_CREATED ) ) {
+			// WolfOSP: no code has registered it. Not too long and not too
+			// many: they fill the small zone and the cvar table, a fatal error
+			if ( strlen( value ) >= MAX_CVAR_VALUE_STRING || strlen( key ) >= MAX_CVAR_VALUE_STRING ) {
+				if ( !tooLong ) {
+					Com_Printf( S_COLOR_YELLOW "WARNING: the server sends settings this game doesn't know that are too long: they are ignored\n" );
+					tooLong = qtrue;
 				}
 				continue;
 			}
-			created++;
-			Cvar_Get(key, value, CVAR_SERVER_CREATED | CVAR_ROM);
-		}
-		else
-		{
-			// If this cvar may not be modified by a server discard the value.
-			// WolfOSP: nor a cvar the player created (CVAR_USER_CREATED: in
-			// their config or set by them, not registered yet: the cgame's
-			// settings before it first loads, the other renderer's,
-			// OpenAL's). It kept the server's value at its registration, or
-			// lost the player's, and went into the config at once: a server
-			// could plant a value in a player's setting for good
-			if ( !( cvar_flags & CVAR_SERVER_CREATED ) && !Cvar_ServerMaySet( key, cvar_flags ) ) {
-				Com_DPrintf( S_COLOR_YELLOW "WARNING: server is not allowed to set %s=%s\n", key, value );
+			if ( cvar_flags == CVAR_NONEXISTENT ) {
+				// the movement cvars in any case: prediction needs them
+				if ( created >= CL_MAX_SERVER_CVARS && !Cvar_ServerMaySet( key, 0 ) ) {
+					if ( !capped ) {
+						Com_Printf( S_COLOR_YELLOW "WARNING: the server sends more than %d settings this game doesn't know: the rest are ignored\n", CL_MAX_SERVER_CVARS );
+						capped = qtrue;
+					}
+					continue;
+				}
+				created++;
+				Cvar_Get( key, value, CVAR_SERVER_CREATED | CVAR_ROM );
 				continue;
 			}
+		} else if ( !Cvar_ServerMaySet( key, cvar_flags ) ) {
+			// WolfOSP: nor one only the player created: it may be of a module
+			// or renderer not loaded yet, and would keep the server's value
+			Com_DPrintf( S_COLOR_YELLOW "WARNING: server is not allowed to set %s=%s\n", key, value );
+			continue;
+		}
 
-			// (the player's own server sets them itself)
-			if(com_sv_running->integer)
-				Cvar_SetSafe(key, value);
-			else
-				Cvar_SetFromServer(key, value);
+		// (the player's own server sets them itself)
+		if ( com_sv_running->integer ) {
+			Cvar_SetSafe( key, value );
+		} else {
+			Cvar_SetFromServer( key, value );
 		}
 	}
 }
