@@ -129,6 +129,9 @@ typedef enum {
 
 #define TEXENC_MAX_LEVELS	32	// more than a texture can have
 
+// WolfOSP: the longest key ri.TexCache_Read and Write take
+#define TEXCACHE_MAX_KEY	4096
+
 typedef struct {
 	// print message on the local console
 	void	(QDECL *Printf)( int printLevel, const char *fmt, ...) __attribute__ ((format (printf, 2, 3)));

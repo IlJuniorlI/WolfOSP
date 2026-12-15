@@ -29,6 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "tr_local.h"
 
 #include "tr_dsa.h"
+#include "../renderer/tr_texcache.h"
 
 // WolfOSP: threads and the CPU's SSE2 for the normal maps (R_MakeNormalMapFast)
 #ifdef USE_LOCAL_HEADERS
@@ -2241,8 +2242,8 @@ static int RawImage_EncodeUpload( GLuint texture, const byte *data, int width, i
 {
 	const byte *pixels[TEXENC_MAX_LEVELS];
 	byte *blocks[TEXENC_MAX_LEVELS];
-	int widths[TEXENC_MAX_LEVELS], heights[TEXENC_MAX_LEVELS], sizes[TEXENC_MAX_LEVELS];
-	int numLevels, blockSize, mipBytes = 0, blockBytes = 0, i;
+	texLevels_t levels;
+	int mipBytes = 0, i;
 	qboolean rgtc2 = internalFormat == GL_COMPRESSED_RG_RGTC2;
 	texEncFormat_t format = TEXENC_BC7;
 	byte *buf, *p;
@@ -2250,16 +2251,13 @@ static int RawImage_EncodeUpload( GLuint texture, const byte *data, int width, i
 	switch ( internalFormat ) {
 	case GL_COMPRESSED_RG_RGTC2:
 	case GL_COMPRESSED_RGBA_BPTC_UNORM_ARB:
-		blockSize = 16;
 		break;
 	case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
 	case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:		// an opaque image's
 		format = TEXENC_DXT1;
-		blockSize = 8;
 		break;
 	case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
 		format = TEXENC_DXT5;
-		blockSize = 16;
 		break;
 	default:
 		return 0;
@@ -2268,51 +2266,39 @@ static int RawImage_EncodeUpload( GLuint texture, const byte *data, int width, i
 		return 0;
 	}
 
-	// the levels, as R_CreateImage2 made their storage
-	for ( numLevels = 0; numLevels < TEXENC_MAX_LEVELS; ) {
-		widths[numLevels] = width;
-		heights[numLevels] = height;
-		sizes[numLevels] = ( ( width + 3 ) / 4 ) * ( ( height + 3 ) / 4 ) * blockSize;
-		blockBytes += sizes[numLevels];
-		if ( numLevels ) {
-			mipBytes += width * height * 4;
-		}
-		numLevels++;
-		if ( !mipmap || ( width == 1 && height == 1 ) ) {
-			break;
-		}
-		width = MAX( 1, width >> 1 );
-		height = MAX( 1, height >> 1 );
+	R_TexLevels( &levels, internalFormat, width, height, mipmap );
+	for ( i = 1; i < levels.num; i++ ) {
+		mipBytes += levels.widths[i] * levels.heights[i] * 4;
 	}
 
 	// the mipmaps and every level's blocks; from the system, not the engine:
 	// the zone is too small for an HD image's, and a full temp hunk would
 	// end the game
-	buf = malloc( mipBytes + blockBytes );
+	buf = malloc( mipBytes + levels.total );
 	if ( !buf ) {
 		return -1;
 	}
 	pixels[0] = data;
-	for ( i = 1, p = buf; i < numLevels; p += widths[i] * heights[i] * 4, i++ ) {
-		R_MipMapBox( pixels[i - 1], widths[i - 1], heights[i - 1], p );
+	for ( i = 1, p = buf; i < levels.num; p += levels.widths[i] * levels.heights[i] * 4, i++ ) {
+		R_MipMapBox( pixels[i - 1], levels.widths[i - 1], levels.heights[i - 1], p );
 		if ( r_colorMipLevels->integer && i < ARRAY_LEN( mipBlendColors ) ) {
-			R_BlendOverTexture( p, widths[i] * heights[i], mipBlendColors[i] );
+			R_BlendOverTexture( p, levels.widths[i] * levels.heights[i], mipBlendColors[i] );
 		}
 		pixels[i] = p;
 	}
-	for ( i = 0, p = buf + mipBytes; i < numLevels; p += sizes[i], i++ ) {
+	for ( i = 0, p = buf + mipBytes; i < levels.num; p += levels.sizes[i], i++ ) {
 		blocks[i] = p;
 		if ( rgtc2 ) {
-			RawImage_PackRgtc2( pixels[i], widths[i], heights[i], p );
+			RawImage_PackRgtc2( pixels[i], levels.widths[i], levels.heights[i], p );
 		}
 	}
 
-	if ( !rgtc2 && !ri.TexEncode( format, numLevels, pixels, widths, heights, blocks ) ) {
+	if ( !rgtc2 && !ri.TexEncode( format, levels.num, pixels, levels.widths, levels.heights, blocks ) ) {
 		free( buf );
 		return -1;
 	}
-	for ( i = 0; i < numLevels; i++ ) {
-		qglCompressedTextureSubImage2DEXT( texture, GL_TEXTURE_2D, i, 0, 0, widths[i], heights[i], internalFormat, sizes[i], blocks[i] );
+	for ( i = 0; i < levels.num; i++ ) {
+		qglCompressedTextureSubImage2DEXT( texture, GL_TEXTURE_2D, i, 0, 0, levels.widths[i], levels.heights[i], internalFormat, levels.sizes[i], blocks[i] );
 	}
 	free( buf );
 	return 1;
@@ -2482,9 +2468,7 @@ static qboolean Upload32(byte *data, int x, int y, int width, int height, GLenum
 }
 
 
-typedef struct texCacheKey_s texCacheKey_t;
-typedef struct texCacheData_s texCacheData_t;
-static void R_TexCacheStore( const texCacheKey_t *key, image_t *image );
+static void R_TexCacheStore( const texCacheKey_t *key, const image_t *image );
 static void R_TexCacheUpload( const texCacheData_t *cached, image_t *image );
 
 /*
@@ -2702,15 +2686,9 @@ void R_UpdateSubImage( image_t *image, byte *pic, int x, int y, int width, int h
 // Prototype for dds loader function which isn't common to both renderers
 void R_LoadDDS(const char *filename, byte **pic, int *width, int *height, GLenum *picFormat, int *numMips, int faces);
 
-typedef struct
-{
-	char *ext;
-	void (*ImageLoader)( const char *, unsigned char **, int *, int * );
-} imageExtToLoaderMap_t;
-
 // Note that the ordering indicates the order of preference used
 // when there are multiple images of different formats available
-static imageExtToLoaderMap_t imageLoaders[ ] =
+const imageExtToLoaderMap_t imageLoaders[ ] =
 {
 	{ "png",  R_LoadPNG },
 	{ "tga",  R_LoadTGA },
@@ -2720,26 +2698,7 @@ static imageExtToLoaderMap_t imageLoaders[ ] =
 	{ "bmp",  R_LoadBMP }
 };
 
-static int numImageLoaders = ARRAY_LEN( imageLoaders );
-
-/*
-=================
-R_ImageLoader
-
-WolfOSP: the place in imageLoaders of the loader for NAME's extension, or -1
-=================
-*/
-static int R_ImageLoader( const char *name ) {
-	const char *ext = COM_GetExtension( name );
-	int i;
-
-	for ( i = 0; i < numImageLoaders; i++ ) {
-		if ( !Q_stricmp( ext, imageLoaders[i].ext ) ) {
-			return i;
-		}
-	}
-	return -1;
-}
+const int numImageLoaders = ARRAY_LEN( imageLoaders );
 
 /*
 =================
@@ -3242,74 +3201,24 @@ pk3's index, and the pk3's checksum, so the file needn't be read to make it.
 
 // what this renderer stores; raise it when a change here, in R_CreateImage2
 // or in what it calls changes the blocks an image gets with the same key
-#define TEXCACHE_KEY_VERSION	3		// 2: the pk3's checksum (and the RGTC2 levels of 901bfb64); 3: a texture brightened by its normal map says so
-#define TEXCACHE_DATA_VERSION	1
-#define TEXCACHE_MAX_LEVELS		16
-
-struct texCacheKey_s {
-	byte data[4096];				// the engine takes keys of up to 4 KiB
-	int len;
-	qboolean full;
-};
-
-typedef struct {
-	int width, height, size;
-} texCacheLevel_t;
-
-// the data stored under a key, in this layout, the levels' blocks after it
-struct texCacheData_s {
-	int version;
-	int width, height;					// the image file's
-	int uploadWidth, uploadHeight;
-	int internalFormat;
-	int numLevels;
-	texCacheLevel_t levels[TEXCACHE_MAX_LEVELS];
-};
-
-static void TCK_Add( texCacheKey_t *key, const void *data, int len ) {
-	if ( key->len + len > sizeof( key->data ) ) {
-		key->full = qtrue;
-		return;
-	}
-	Com_Memcpy( key->data + key->len, data, len );
-	key->len += len;
-}
-
-static void TCK_String( texCacheKey_t *key, const char *s ) {
-	TCK_Add( key, s, strlen( s ) + 1 );
-}
-
-static void TCK_Int( texCacheKey_t *key, int i ) {
-	i = LittleLong( i );
-	TCK_Add( key, &i, sizeof( i ) );
-}
+#define TEXCACHE_KEY_VERSION	3
 
 /*
 ================
 R_TexCacheSource
 
-The file R_LoadImage loads for NAME (with DDSLAST as it gets it), found the
-same way: its name in FILE, and the size and CRC-32 the pk3 gives for it. 1
-for a file in a pk3; 0 for a DDS (they are compressed already) or a file in a
-folder, whose contents are only known by reading it; -1 when there is none,
-and R_LoadImage would find none either.
+R_ImageSource for NAME, with DDSLAST as R_LoadImage gets it: 0 also for a DDS,
+which is compressed already.
 ================
 */
-static int R_TexCacheSource( const char *name, char *file, int *len, unsigned *crc, int *pak, qboolean ddsLast ) {
-	char localName[MAX_QPATH], ddsName[MAX_QPATH];
-	int i, orgLoader, source;
+static int R_TexCacheSource( const char *name, imageSource_t *source, qboolean ddsLast ) {
+	char ddsName[MAX_QPATH];
 	qboolean dds;
-
-	// names cut to MAX_QPATH could name another file than R_LoadImage reads
-	// (the file system takes longer ones): such an image isn't kept
-	if ( strlen( name ) >= MAX_QPATH ) {
-		return 0;
-	}
-	Q_strncpyz( localName, name, MAX_QPATH );
+	int found;
 
 	// as R_LoadImage: a DDS first (compression is on, or nothing is kept),
 	// or with DDSLAST after the other files
-	if ( !Q_stricmp( COM_GetExtension( localName ), "dds" ) ) {
+	if ( !Q_stricmp( COM_GetExtension( name ), "dds" ) ) {
 		return 0;
 	}
 	R_DDSName( name, ddsName, MAX_QPATH );
@@ -3317,68 +3226,23 @@ static int R_TexCacheSource( const char *name, char *file, int *len, unsigned *c
 	if ( dds && !ddsLast ) {
 		return 0;
 	}
-
-	orgLoader = R_ImageLoader( localName );
-	if ( orgLoader >= 0 ) {
-		source = ri.FS_FileSource( localName, len, crc, pak );
-		if ( source >= 0 ) {
-			Q_strncpyz( file, localName, MAX_QPATH );
-			return source;
-		}
-		COM_StripExtension( name, localName, MAX_QPATH );
-	}
-
-	for ( i = 0; i < numImageLoaders; i++ ) {
-		const char *altName;
-
-		if ( i == orgLoader ) {
-			continue;
-		}
-		altName = va( "%s.%s", localName, imageLoaders[i].ext );
-		if ( strlen( altName ) >= MAX_QPATH ) {
-			return 0;
-		}
-		source = ri.FS_FileSource( altName, len, crc, pak );
-		if ( source >= 0 ) {
-			Q_strncpyz( file, altName, MAX_QPATH );
-			return source;
-		}
-	}
-	return dds ? 0 : -1;
+	found = R_ImageSource( name, source );
+	return dds ? MAX( found, 0 ) : found;
 }
 
 /*
 ================
 R_TexCacheKey
 
-The key the image NAME, of TYPE and FLAGS, made from the file FILE (LEN
-bytes, CRC-32 CRC), is kept under; GENERATED for a normal map made from
-that file's image, or for the image brightened by that normal map
-(R_FindImageFile). qfalse when the key doesn't fit.
+The key the image NAME, of TYPE and FLAGS, made from the file SOURCE is kept
+under; GENERATED for a normal map made from that file's image, or for the
+image brightened by that normal map (R_FindImageFile). qfalse when the key
+doesn't fit.
 ================
 */
-static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, const char *file, int len, unsigned crc,
-		int pak, imgType_t type, imgFlags_t flags, qboolean generated ) {
-	const char *encoder = ri.TexEncoder();
-
-	key->len = 0;
-	key->full = qfalse;
-	TCK_String( key, "WolfOSP rend2 image" );
-	TCK_Int( key, TEXCACHE_KEY_VERSION );
-	// the card and driver (GL_VERSION holds the driver's version)
-	TCK_String( key, glConfig.vendor_string );
-	TCK_String( key, glConfig.renderer_string );
-	TCK_String( key, glConfig.version_string );
-	// who compresses it: the engine's encoder, or the driver
-	TCK_String( key, encoder ? encoder : "driver" );
-	// the image and its file
-	TCK_String( key, name );
-	TCK_String( key, file );
-	TCK_Int( key, len );
-	TCK_Int( key, (int)crc );
-	TCK_Int( key, pak );
-	TCK_Int( key, type );
-	TCK_Int( key, flags );
+static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, const imageSource_t *source,
+		imgType_t type, imgFlags_t flags, qboolean generated ) {
+	TCK_Begin( key, "WolfOSP rend2 image", TEXCACHE_KEY_VERSION, name, source, type, flags );
 	TCK_Int( key, generated );
 	// what R_CreateImage2 does with it
 	TCK_Int( key, glConfig.textureCompression );
@@ -3399,7 +3263,7 @@ static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, const char 
 	TCK_Int( key, glConfig.deviceSupportsGamma );
 	TCK_Add( key, s_intensitytable, sizeof( s_intensitytable ) );
 	// (as R_LightScaleTexture: with the card's gamma r_gamma leaves the
-	// pixels alone, and each new value had stored every image again)
+	// pixels alone)
 	if ( !glConfig.deviceSupportsGamma ) {
 		TCK_Add( key, s_gammatable, sizeof( s_gammatable ) );
 	}
@@ -3413,11 +3277,12 @@ R_TexCacheStore
 Stores IMAGE's levels, as they were compressed, under KEY.
 ================
 */
-static void R_TexCacheStore( const texCacheKey_t *key, image_t *image ) {
-	texCacheData_t header;
-	GLint compressed = 0, format = 0, w, h, size;
-	int i, total;
-	byte *data, *p;
+static void R_TexCacheStore( const texCacheKey_t *key, const image_t *image ) {
+	GLint compressed = 0, format = 0, size;
+	texCacheData_t *data;
+	texLevels_t levels;
+	byte *p;
+	int i;
 
 	qglGetTextureLevelParameterivEXT( image->texnum, GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED, &compressed );
 	// and in the format the upload from the cache names
@@ -3425,111 +3290,24 @@ static void R_TexCacheStore( const texCacheKey_t *key, image_t *image ) {
 	if ( !compressed || format != image->internalFormat ) {
 		return;
 	}
-
-	Com_Memset( &header, 0, sizeof( header ) );
-	header.version = TEXCACHE_DATA_VERSION;
-	header.width = image->width;
-	header.height = image->height;
-	header.uploadWidth = image->uploadWidth;
-	header.uploadHeight = image->uploadHeight;
-	header.internalFormat = image->internalFormat;
-
-	total = sizeof( header );
-	for ( i = 0; i < TEXCACHE_MAX_LEVELS; i++ ) {
-		w = h = size = 0;
-		qglGetTextureLevelParameterivEXT( image->texnum, GL_TEXTURE_2D, i, GL_TEXTURE_WIDTH, &w );
-		qglGetTextureLevelParameterivEXT( image->texnum, GL_TEXTURE_2D, i, GL_TEXTURE_HEIGHT, &h );
-		if ( w <= 0 || h <= 0 ) {
-			break;
-		}
-		qglGetTextureLevelParameterivEXT( image->texnum, GL_TEXTURE_2D, i, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &size );
-		if ( size <= 0 ) {
-			return;
-		}
-		header.levels[i].width = w;
-		header.levels[i].height = h;
-		header.levels[i].size = size;
-		total += size;
-		if ( w == 1 && h == 1 ) {
-			i++;
-			break;		// the last (one more is a GL error at the largest size)
-		}
-	}
-	header.numLevels = i;
-	if ( !header.numLevels ) {
-		return;
-	}
-
-	data = ri.Z_TryMalloc( total );
+	data = R_TexCacheNew( &levels, image->width, image->height, image->uploadWidth, image->uploadHeight,
+		format, !!( image->flags & IMGFLAG_MIPMAP ) );
 	if ( !data ) {
 		return;
 	}
-	Com_Memcpy( data, &header, sizeof( header ) );
-	for ( i = 0, p = data + sizeof( header ); i < header.numLevels; p += header.levels[i].size, i++ ) {
+	for ( i = 0, p = (byte *)( data + 1 ); i < levels.num; p += levels.sizes[i], i++ ) {
+		// nothing is stored if OpenGL has another size, or doesn't have it
+		size = 0;
+		qglGetTextureLevelParameterivEXT( image->texnum, GL_TEXTURE_2D, i, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &size );
+		if ( size != levels.sizes[i] ) {
+			break;
+		}
 		qglGetCompressedTextureImageEXT( image->texnum, GL_TEXTURE_2D, i, p );
 	}
-	ri.TexCache_Write( key->data, key->len, data, total );
+	if ( i == levels.num ) {
+		ri.TexCache_Write( key->data, key->len, data, sizeof( *data ) + levels.total );
+	}
 	ri.Free( data );
-}
-
-// the bytes of a 4x4 block of FORMAT, one of those this renderer stores;
-// 0 for any other
-static int R_TexCacheBlockSize( int format ) {
-	switch ( format ) {
-	case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
-	case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
-	case GL_COMPRESSED_SRGB_S3TC_DXT1_EXT:
-	case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT:
-	case GL_COMPRESSED_RED_RGTC1:
-	case GL_COMPRESSED_SIGNED_RED_RGTC1:
-		return 8;
-	case GL_COMPRESSED_RGBA_S3TC_DXT3_EXT:
-	case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT:
-	case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
-	case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT:
-	case GL_COMPRESSED_RGBA_BPTC_UNORM_ARB:
-	case GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM_ARB:
-	case GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT_ARB:
-	case GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT_ARB:
-	case GL_COMPRESSED_RG_RGTC2:
-	case GL_COMPRESSED_SIGNED_RG_RGTC2:
-		return 16;
-	default:
-		return 0;
-	}
-}
-
-/*
-================
-R_TexCacheCheck
-
-Whether DATA, LEN bytes from the cache, holds what R_TexCacheStore stored.
-================
-*/
-static qboolean R_TexCacheCheck( const texCacheData_t *data, int len ) {
-	int i, w, h, block, total = sizeof( *data );
-
-	if ( len < sizeof( *data ) || data->version != TEXCACHE_DATA_VERSION ||
-		 data->numLevels < 1 || data->numLevels > TEXCACHE_MAX_LEVELS ||
-		 data->width < 1 || data->height < 1 ||
-		 data->uploadWidth < 1 || data->uploadHeight < 1 ||
-		 ( block = R_TexCacheBlockSize( data->internalFormat ) ) == 0 ) {
-		return qfalse;
-	}
-	w = data->uploadWidth;
-	h = data->uploadHeight;
-	for ( i = 0; i < data->numLevels; i++ ) {
-		// each level holds its blocks exactly, so the upload reads no more
-		if ( data->levels[i].width != w || data->levels[i].height != h ||
-			 data->levels[i].size != ( ( w + 3 ) / 4 ) * ( ( h + 3 ) / 4 ) * block ||
-			 data->levels[i].size > len - total ) {
-			return qfalse;
-		}
-		total += data->levels[i].size;
-		w = MAX( 1, w >> 1 );
-		h = MAX( 1, h >> 1 );
-	}
-	return total == len;
 }
 
 /*
@@ -3542,35 +3320,17 @@ have made them.
 */
 static void R_TexCacheUpload( const texCacheData_t *cached, image_t *image ) {
 	const byte *p = (const byte *)( cached + 1 );
+	texLevels_t levels;
 	int i;
 
-	for ( i = 0; i < cached->numLevels; p += cached->levels[i].size, i++ ) {
+	R_TexLevels( &levels, cached->internalFormat, cached->uploadWidth, cached->uploadHeight, cached->mipmap );
+	for ( i = 0; i < levels.num; p += levels.sizes[i], i++ ) {
 		qglCompressedTextureImage2DEXT( image->texnum, GL_TEXTURE_2D, i, cached->internalFormat,
-			cached->levels[i].width, cached->levels[i].height, 0, cached->levels[i].size, p );
+			levels.widths[i], levels.heights[i], 0, levels.sizes[i], p );
 	}
 	image->internalFormat = cached->internalFormat;
 	image->uploadWidth = cached->uploadWidth;
 	image->uploadHeight = cached->uploadHeight;
-}
-
-/*
-================
-R_TexCacheLoad
-
-What the cache keeps under KEY, checked, or NULL when it has none: for
-R_TexCacheMake, which frees it.
-================
-*/
-static texCacheData_t *R_TexCacheLoad( const texCacheKey_t *key ) {
-	texCacheData_t *cached;
-	int len;
-
-	cached = ri.TexCache_Read( key->data, key->len, &len );
-	if ( cached && !R_TexCacheCheck( cached, len ) ) {
-		ri.Free( cached );
-		cached = NULL;
-	}
-	return cached;
 }
 
 /*
@@ -3605,12 +3365,11 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	long	hash;
 	imgFlags_t checkFlagsTrue, checkFlagsFalse;
 	// WolfOSP: the normal map, and the texture cache
-	char normalName[MAX_QPATH], file[MAX_QPATH];
+	char normalName[MAX_QPATH];
 	imgFlags_t normalFlags;
 	qboolean genNormal, cacheable, brighten = qfalse;
+	imageSource_t source;
 	texCacheKey_t key, normalKey;
-	int fileLen, filePak;
-	unsigned fileCrc;
 	qboolean ddsLast;
 
 	if (!name) {
@@ -3655,22 +3414,22 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	if (r_ext_compressed_textures->integer && ri.Cvar_VariableIntegerValue( "r_textureCache" ) &&
 		!(flags & IMGFLAG_CUBEMAP))
 	{
-		int source = R_TexCacheSource(name, file, &fileLen, &fileCrc, &filePak, ddsLast);
+		int found = R_TexCacheSource(name, &source, ddsLast);
 
 		// none R_LoadImage would find either (the normal maps looked for,
 		// mostly): not looked for twice
-		if (source < 0)
+		if (found < 0)
 		{
 			return NULL;
 		}
-		cacheable = source == 1;
+		cacheable = found == 1;
 	}
 	// brightened when it has no normal map of its own (a _n file)
 	if (cacheable && genNormal)
 		brighten = R_FindImageFile(normalName, IMGTYPE_NORMAL, normalFlags) == NULL;
 	if (cacheable)
-		cacheable = R_TexCacheKey(&key, name, file, fileLen, fileCrc, filePak, type, flags, brighten) &&
-			(!brighten || R_TexCacheKey(&normalKey, normalName, file, fileLen, fileCrc, filePak, IMGTYPE_NORMAL, normalFlags, qtrue));
+		cacheable = R_TexCacheKey(&key, name, &source, type, flags, brighten) &&
+			(!brighten || R_TexCacheKey(&normalKey, normalName, &source, IMGTYPE_NORMAL, normalFlags, qtrue));
 	if (cacheable)
 	{
 		// both from the cache, or both made again: the image is brightened
@@ -3698,7 +3457,7 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 		// WolfOSP: the file the key names, and no other: where that one
 		// doesn't load (a damaged file, or one too large for the zone)
 		// R_LoadImage may take another, and the image isn't kept
-		imageLoaders[R_ImageLoader( file )].ImageLoader( file, &pic, &width, &height );
+		imageLoaders[R_ImageLoader( source.file )].ImageLoader( source.file, &pic, &width, &height );
 		cacheable = pic != NULL;
 	}
 	if ( pic == NULL ) {

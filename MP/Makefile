@@ -2047,7 +2047,8 @@ Q3R2OBJ = \
   $(B)/rend2/tr_world.o \
   \
   $(B)/renderer/sdl_gamma.o \
-  $(B)/renderer/sdl_glimp.o
+  $(B)/renderer/sdl_glimp.o \
+  $(B)/renderer/tr_texcache.o
 
 Q3R2STRINGOBJ = \
   $(B)/rend2/glsl/bokeh_fp.o \
@@ -2110,6 +2111,7 @@ Q3ROBJ = \
   $(B)/renderer/tr_shadows.o \
   $(B)/renderer/tr_sky.o \
   $(B)/renderer/tr_surface.o \
+  $(B)/renderer/tr_texcache.o \
   $(B)/renderer/tr_world.o \
 
 ifeq ($(USE_BLOOM),1)
