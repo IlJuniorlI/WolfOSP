@@ -155,13 +155,7 @@ void GLimp_Shutdown( void )
 
 	// Reset the GL attributes, as SDL_Init would: rend2 leaves a 3.2
 	// core context requested, which opengl1 can't draw with.
-#if SDL_VERSION_ATLEAST( 2, 0, 2 )
 	SDL_GL_ResetAttributes();
-#else
-	SDL_GL_SetAttribute( SDL_GL_CONTEXT_PROFILE_MASK, 0 );
-	SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, 2 );
-	SDL_GL_SetAttribute( SDL_GL_CONTEXT_MINOR_VERSION, 1 );
-#endif
 }
 
 /*
