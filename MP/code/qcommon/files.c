@@ -399,7 +399,6 @@ static qboolean fs_reordered;
 // ex: when fs_numServerPaks != 0, FS_FOpenFileRead won't load anything outside of pk3 except .cfg .menu .game .dat
 static int fs_numServerPaks = 0;
 static int fs_serverPaks[MAX_SEARCH_PATHS];                     // checksums
-static char     *fs_serverPakNames[MAX_SEARCH_PATHS];           // pk3 names
 
 // only used for autodownload, to make sure the client has at least
 // all the pk3 files that are referenced at the server side
@@ -5327,8 +5326,8 @@ separated checksums will be checked for files, with the
 exception of .cfg and .dat files.
 =====================
 */
-void FS_PureServerSetLoadedPaks( const char *pakSums, const char *pakNames ) {
-	int i, c, d;
+void FS_PureServerSetLoadedPaks( const char *pakSums ) {
+	int i, c;
 
 	Cmd_TokenizeString( pakSums );
 
@@ -5353,25 +5352,6 @@ void FS_PureServerSetLoadedPaks( const char *pakSums, const char *pakNames ) {
 			Com_DPrintf( "FS search reorder is required\n" );
 			FS_Restart( fs_checksumFeed );
 			return;
-		}
-	}
-
-	for ( i = 0 ; i < c ; i++ ) {
-		if ( fs_serverPakNames[i] ) {
-			Z_Free( fs_serverPakNames[i] );
-		}
-		fs_serverPakNames[i] = NULL;
-	}
-	if ( pakNames && *pakNames ) {
-		Cmd_TokenizeString( pakNames );
-
-		d = Cmd_Argc();
-		if ( d > MAX_SEARCH_PATHS ) {
-			d = MAX_SEARCH_PATHS;
-		}
-
-		for ( i = 0 ; i < d ; i++ ) {
-			fs_serverPakNames[i] = CopyString( Cmd_Argv( i ) );
 		}
 	}
 
@@ -5535,7 +5515,7 @@ void FS_Restart( int checksumFeed ) {
 		// this might happen when connecting to a pure server not using BASEGAME/pak0.pk3
 		// (for instance a TA demo server)
 		if ( lastValidBase[0] ) {
-			FS_PureServerSetLoadedPaks( "", "" );
+			FS_PureServerSetLoadedPaks( "" );
 			Cvar_Set( "fs_basepath", lastValidBase );
 			Cvar_Set( "com_basegame", lastValidComBaseGame );
 			Cvar_Set( "fs_basegame", lastValidFsBaseGame );
