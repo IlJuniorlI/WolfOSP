@@ -41,8 +41,8 @@ image file's name, size and CRC-32, its pk3's checksum, the settings that
 change its pixels, the format, the GL renderer and driver version), and the
 renderer's data, with a CRC-32 of the key and the data. It is written under
 a name of its own and then renamed, so a half-written file is never read; a
-file that doesn't hold its key, or whose CRC doesn't match, is not used and
-is deleted.
+damaged file (by its sizes or CRC) is deleted, one that holds another key is
+not used.
 
 The files are written by a thread of their own, so the load goes on
 meanwhile (the CRC and the write took 0.6 s of a first load with the HD
@@ -326,6 +326,13 @@ void *CL_TexCacheRead( const void *key, int keyLen, int *dataLen ) {
 	*dataLen = 0;
 	if ( !r_textureCache->integer || keyLen <= 0 || keyLen > TEXCACHE_MAX_KEY ) {
 		return NULL;
+	}
+
+	// at the start and after a change: the folder may be over its cap, and
+	// when everything is in it nothing is written
+	if ( r_textureCacheMB->modified ) {
+		r_textureCacheMB->modified = qfalse;
+		TC_MakeRoom( 0 );
 	}
 
 	TC_Name( key, keyLen, name, sizeof( name ) );
