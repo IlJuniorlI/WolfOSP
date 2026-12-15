@@ -3437,7 +3437,8 @@ R_TexCacheKey
 
 The key the image NAME, of TYPE and FLAGS, made from the file FILE (LEN
 bytes, CRC-32 CRC), is kept under; GENERATED for a normal map made from
-that file's image (R_FindImageFile). qfalse when the key doesn't fit.
+that file's image, or for the image brightened by that normal map
+(R_FindImageFile). qfalse when the key doesn't fit.
 ================
 */
 static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, const char *file, int len, unsigned crc,
@@ -3462,7 +3463,8 @@ static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, const char 
 	TCK_Int( key, pak );
 	TCK_Int( key, type );
 	TCK_Int( key, flags );
-	// the normal map R_MakeNormalMapFast makes (SSE2 maths) or the stock one
+	// the normal map R_MakeNormalMapFast makes (SSE2 maths) or the stock one,
+	// or the image brightened by it
 	TCK_Int( key, generated ? 1 + !!SDL_HasSSE2() : 0 );
 	// what R_CreateImage2 does with it
 	TCK_Int( key, glConfig.textureCompression );
@@ -3675,7 +3677,8 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	char normalName[MAX_QPATH], file[MAX_QPATH];
 	image_t *normalImage = NULL;
 	imgFlags_t normalFlags;
-	qboolean genNormal, normalLooked = qfalse, normalCached = qfalse, cacheable;
+	qboolean genNormal, normalLooked = qfalse, cacheable, brighten = qfalse, brightened = qfalse, normalCached = qfalse;
+	image_t *cachedImage = NULL;
 	texCacheKey_t key, normalKey;
 	int fileLen, filePak;
 	unsigned fileCrc;
@@ -3717,7 +3720,11 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 
 	// WolfOSP: from the texture cache, or kept in it after the upload: only
 	// compressed images of one face, from a pk3, and not DDS (so GL_RGBA8);
-	// the normal map made from it too, kept under the same file
+	// the normal map made from it too, kept under the same file. Making it
+	// brightens the image (stock rend2): its key says so, and the image is
+	// kept only brightened as it says (it was kept without saying: with
+	// r_normalMapping 0 the cache's brightened one was shown, and an image
+	// loaded with its normal map from the cache was not brightened)
 	cacheable = qfalse;
 	if (r_ext_compressed_textures->integer && ri.Cvar_VariableIntegerValue( "r_textureCache" ) &&
 		!(flags & IMGFLAG_CUBEMAP) && qglGetCompressedTexImage)
@@ -3730,24 +3737,29 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 		{
 			return NULL;
 		}
-		cacheable = source == 1 && R_TexCacheKey(&key, name, file, fileLen, fileCrc, filePak, type, flags, qfalse);
+		cacheable = source == 1;
 	}
 	if (cacheable && genNormal)
 	{
+		// its own normal map (a _n file), or else one made from it
 		normalImage = R_FindImageFile(normalName, IMGTYPE_NORMAL, normalFlags);
 		normalLooked = qtrue;
-		if (normalImage == NULL)
-		{
-			if (R_TexCacheKey(&normalKey, normalName, file, fileLen, fileCrc, filePak, IMGTYPE_NORMAL, normalFlags, qtrue))
-				normalCached = R_TexCacheCreate(&normalKey, normalName, IMGTYPE_NORMAL, normalFlags) != NULL;
-			else
-				cacheable = qfalse;
-		}
+		brighten = normalImage == NULL;
+		if (brighten && !R_TexCacheKey(&normalKey, normalName, file, fileLen, fileCrc, filePak, IMGTYPE_NORMAL, normalFlags, qtrue))
+			cacheable = qfalse;
 	}
-	if (cacheable && (!genNormal || normalImage || normalCached) &&
-		(image = R_TexCacheCreate(&key, name, type, flags)) != NULL)
+	cacheable = cacheable && R_TexCacheKey(&key, name, file, fileLen, fileCrc, filePak, type, flags, brighten);
+	if (cacheable)
 	{
-		return image;
+		// the normal map first, as when both are made from the file
+		if (brighten)
+			normalCached = R_TexCacheCreate(&normalKey, normalName, IMGTYPE_NORMAL, normalFlags) != NULL;
+		cachedImage = R_TexCacheCreate(&key, name, type, flags);
+		if (cachedImage && (!brighten || normalCached))
+			return cachedImage;
+		// what the cache didn't have is made below, from the file: an image
+		// is brightened by its normal map's values, which the cache doesn't
+		// keep, so they are made again for it
 	}
 
 	//
@@ -3755,7 +3767,7 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	//
 	R_LoadImage( name, &pic, &width, &height, &picFormat, &picNumMips, ( flags & IMGFLAG_CUBEMAP ) ? 6 : 1, ddsLast );
 	if ( pic == NULL ) {
-		return NULL;
+		return cachedImage;
 	}
 	// WolfOSP: kept only when read from the file its key names: R_LoadImage
 	// takes another one when that one's loader fails (a damaged file, or
@@ -3774,8 +3786,9 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 			normalImage = R_FindImageFile(normalName, IMGTYPE_NORMAL, normalFlags);
 
 		// if not, generate it (WolfOSP: if the zone has room for it, see
-		// R_ImageMalloc; and not when it came from the texture cache)
-		if (normalImage == NULL && !normalCached && (normalPic = R_ImageMalloc(normalName, width * height * 4)) != NULL)
+		// R_ImageMalloc; one from the cache is made again only to brighten
+		// the image by)
+		if (normalImage == NULL && (normalPic = R_ImageMalloc(normalName, width * height * 4)) != NULL)
 		{
 			qboolean fast;
 
@@ -3784,15 +3797,28 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 			// WolfOSP: with SSE2 maths and threads where it can (see
 			// R_MakeNormalMapFast), else as rend2 did; kept in the cache
 			// only when made the way its key names (not the stock way when
-			// the fast one had no memory)
+			// the fast one had no memory), and so is the image it brightened
 			fast = R_MakeNormalMapFast( pic, normalPic, width, height, flags & IMGFLAG_CLAMPTOEDGE );
 			if ( !fast ) {
 				R_MakeNormalMapStock( pic, normalPic, width, height, flags & IMGFLAG_CLAMPTOEDGE );
 			}
-			R_CreateImage2Cached( normalName, normalPic, normalWidth, normalHeight, GL_RGBA8, 0, IMGTYPE_NORMAL, normalFlags, 0, NULL,
-				cacheable && fast == !!SDL_HasSSE2() ? &normalKey : NULL );
+			brightened = fast == !!SDL_HasSSE2();
+			if ( !normalCached ) {
+				R_CreateImage2Cached( normalName, normalPic, normalWidth, normalHeight, GL_RGBA8, 0, IMGTYPE_NORMAL, normalFlags, 0, NULL,
+					cacheable && brightened ? &normalKey : NULL );
+			}
 			ri.Free( normalPic );	
 		}
+	}
+
+	// WolfOSP: the image came from the cache, only its normal map was made
+	if ( cachedImage ) {
+		ri.Free( pic );
+		return cachedImage;
+	}
+	// and it is kept brightened as its key says, or not at all
+	if ( brighten != brightened ) {
+		cacheable = qfalse;
 	}
 
 	// force mipmaps off if image is compressed but doesn't have enough mips
