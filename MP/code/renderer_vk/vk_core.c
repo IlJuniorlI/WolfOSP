@@ -194,17 +194,16 @@ static qboolean VK_GiveBackRetiredMemory( void ) {
 	return qtrue;
 }
 
-// room in a block of memory type TYPE, or (OWN, or a big one, or no new block to be
-// had) a memory of its own; BLOCKS_ONLY: no new memory from the driver
-static qboolean VK_AllocOfType( const VkMemoryRequirements *req, uint32_t type, qboolean own, qboolean blocksOnly,
-	vkMem_t *mem ) {
+// room in a block of memory type TYPE, or (a big one, or no new block to be had) a
+// memory of its own; BLOCKS_ONLY: no new memory from the driver
+static qboolean VK_AllocOfType( const VkMemoryRequirements *req, uint32_t type, qboolean blocksOnly, vkMem_t *mem ) {
 	VkMemoryAllocateInfo info;
 	VkDeviceMemory memory;		// (a failed vkAllocateMemory leaves its output undefined)
 	int i;
 
 	Com_Memset( mem, 0, sizeof( *mem ) );
 
-	if ( !own && req->size < VK_DEDICATED_SIZE ) {
+	if ( req->size < VK_DEDICATED_SIZE ) {
 		for ( i = 0; i < vkNumBlocks; i++ ) {
 			if ( vkBlocks[i].memory && vkBlocks[i].typeIndex == type &&
 				VK_BlockAlloc( &vkBlocks[i], req->size, req->alignment, &mem->offset ) ) {
@@ -270,9 +269,7 @@ static qboolean VK_AllocOfType( const VkMemoryRequirements *req, uint32_t type, 
 	return qtrue;
 }
 
-// OWN: not in a block; a buffer there could share a bufferImageGranularity
-// page with an image
-static qboolean VK_AllocDeviceMemory( const VkMemoryRequirements *req, qboolean own, vkMem_t *mem ) {
+static qboolean VK_AllocDeviceMemory( const VkMemoryRequirements *req, vkMem_t *mem ) {
 	uint32_t card, other;
 
 	card = VK_FindMemoryType( req->memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT );
@@ -282,12 +279,12 @@ static qboolean VK_AllocDeviceMemory( const VkMemoryRequirements *req, qboolean 
 	if ( card != UINT32_MAX ) {
 		// a card found full gets only room in its blocks for a while (each failed
 		// vkAllocateMemory is a call into the driver), until memory goes back
-		if ( VK_AllocOfType( req, card, own, vk.frameCount - vk.cardFullUntil < 0, mem ) ) {
+		if ( VK_AllocOfType( req, card, vk.frameCount - vk.cardFullUntil < 0, mem ) ) {
 			return qtrue;
 		}
 		// full: retired textures go back first, once the GPU is done with them
 		if ( VK_GiveBackRetiredMemory() &&
-			VK_AllocOfType( req, card, own, vk.frameCount - vk.cardFullUntil < 0, mem ) ) {
+			VK_AllocOfType( req, card, vk.frameCount - vk.cardFullUntil < 0, mem ) ) {
 			return qtrue;
 		}
 		vk.cardFullUntil = vk.frameCount + 100;
@@ -295,7 +292,7 @@ static qboolean VK_AllocDeviceMemory( const VkMemoryRequirements *req, qboolean 
 	// still full: memory the card reaches over the bus, slower but no end to the
 	// game (a card whose memory is all its own has none)
 	other = VK_FindMemoryType( req->memoryTypeBits, 0, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT );
-	if ( other == UINT32_MAX || other == card || !VK_AllocOfType( req, other, own, qfalse, mem ) ) {
+	if ( other == UINT32_MAX || other == card || !VK_AllocOfType( req, other, qfalse, mem ) ) {
 		return qfalse;
 	}
 	if ( !vk.saidCardFull ) {
@@ -309,7 +306,7 @@ qboolean VK_AllocImageMemory( VkImage image, vkMem_t *mem ) {
 	VkMemoryRequirements req;
 
 	qvkGetImageMemoryRequirements( vk.device, image, &req );
-	if ( !VK_AllocDeviceMemory( &req, qfalse, mem ) ) {
+	if ( !VK_AllocDeviceMemory( &req, mem ) ) {
 		return qfalse;
 	}
 	VK_Check( qvkBindImageMemory( vk.device, image, mem->memory, mem->offset ), "vkBindImageMemory" );
@@ -1756,40 +1753,6 @@ static void VK_CreatePipelineObjects( void ) {
 	VK_CheckMade( qvkCreateDescriptorPool( vk.device, &dinfo, NULL, &vk.uboPool ), &vk.uboPool, "vkCreateDescriptorPool" );
 }
 
-static void VK_CreateZeroBuffer( void ) {
-	VkBufferCreateInfo info;
-	VkMemoryRequirements req;
-	VkBufferMemoryBarrier b;
-	VkCommandBuffer cb;
-
-	// unused colour and texture coordinate streams read from here (64K
-	// vertexes and more); a bigger draw gets zeros in its stream
-	vk.zeroSize = 1024 * 1024;
-	Com_Memset( &info, 0, sizeof( info ) );
-	info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-	info.size = vk.zeroSize;
-	info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-	info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-	VK_CheckMade( qvkCreateBuffer( vk.device, &info, NULL, &vk.zeroBuffer ), &vk.zeroBuffer, "vkCreateBuffer" );
-	qvkGetBufferMemoryRequirements( vk.device, vk.zeroBuffer, &req );
-	if ( !VK_AllocDeviceMemory( &req, qtrue, &vk.zeroMem ) ) {
-		ri.Error( ERR_FATAL, "Vulkan: no memory for a vertex buffer" );
-	}
-	VK_Check( qvkBindBufferMemory( vk.device, vk.zeroBuffer, vk.zeroMem.memory, vk.zeroMem.offset ), "vkBindBufferMemory" );
-
-	cb = VK_UploadCmd();
-	qvkCmdFillBuffer( cb, vk.zeroBuffer, 0, VK_WHOLE_SIZE, 0 );
-	Com_Memset( &b, 0, sizeof( b ) );
-	b.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-	b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-	b.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
-	b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	b.buffer = vk.zeroBuffer;
-	b.size = VK_WHOLE_SIZE;
-	qvkCmdPipelineBarrier( cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 0, NULL, 1, &b, 0, NULL );
-}
-
 /*
 ==============================================================================
 
@@ -2063,7 +2026,6 @@ qboolean VK_Init( SDL_Window *window, char *reason, int reasonSize ) {
 	if ( vk.depthFormat == VK_FORMAT_D32_SFLOAT_S8_UINT ) {
 		glConfig.depthBits = 32;
 	}
-	VK_CreateZeroBuffer();
 	if ( !VK_CreateSwapchain() ) {
 		vk.swapchainStale = qtrue;		// minimised already: made at the first present that can
 	}
@@ -2100,10 +2062,6 @@ void VK_Shutdown( void ) {
 		VK_DestroyChunks( &vk.streamChunks );
 		VK_DestroyChunks( &vk.stagingChunks );
 		VK_FreeReadBuffer();
-		if ( vk.zeroBuffer ) {
-			qvkDestroyBuffer( vk.device, vk.zeroBuffer, NULL );
-		}
-		VK_FreeMemory( &vk.zeroMem );
 
 		VK_DestroySwapchain();
 		if ( vk.framebuffer ) {

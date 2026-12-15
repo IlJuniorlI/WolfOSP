@@ -1956,25 +1956,13 @@ static void VKGL_PushConstants( VkCommandBuffer cb, vkPush_t *push ) {
 	}
 }
 
-// a vertex stream for [first, first + n): copied, or the zero buffer
+// a vertex stream for [first, first + n), copied
 static void VKGL_Stream( const void *src, int stride, int elemSize, int destStride, int first, int n,
 	VkBuffer *buffer, VkDeviceSize *offset ) {
 	vkChunk_t *chunk;
-	byte *dst;
+	byte *dst = VK_StreamAlloc( (VkDeviceSize)n * destStride, 16, &chunk, offset );
 	int i;
 
-	if ( !src ) {
-		if ( (VkDeviceSize)n * destStride <= vk.zeroSize ) {
-			*buffer = vk.zeroBuffer;
-			*offset = 0;
-			return;
-		}
-		dst = VK_StreamAlloc( (VkDeviceSize)n * destStride, 16, &chunk, offset );
-		Com_Memset( dst, 0, (size_t)n * destStride );
-		*buffer = chunk->buffer;
-		return;
-	}
-	dst = VK_StreamAlloc( (VkDeviceSize)n * destStride, 16, &chunk, offset );
 	*buffer = chunk->buffer;
 	src = (const byte *)src + (size_t)first * stride;
 	if ( stride == destStride ) {
@@ -2011,7 +1999,7 @@ static void VKGL_DrawIndexed( VkPrimitiveTopology topology, vkChunk_t *ichunk, V
 	VkBuffer buffers[4];
 	VkDeviceSize offsets[4];
 	vkPush_t push;
-	int n = maxV - minV + 1, u;
+	int n = maxV - minV + 1, i, u;
 
 	if ( S.polygonMode == GL_LINE && !vk.lineMode ) {
 		VKGL_WarnOnce( 12, "the device draws no outlines (r_showtris, r_debugSurface)" );
@@ -2032,17 +2020,24 @@ static void VKGL_DrawIndexed( VkPrimitiveTopology topology, vkChunk_t *ichunk, V
 	VKGL_PushConstants( cb, &push );
 
 	VKGL_PositionStream( a, minV, n, &buffers[0], &offsets[0] );
-	VKGL_Stream( a->color, a->colorStride, 4, VK_COLOR_STRIDE, minV, n, &buffers[1], &offsets[1] );
+	// the streams the draw doesn't use need a buffer too: the positions', whose rows are the longest
+	for ( i = 1; i < 4; i++ ) {
+		buffers[i] = buffers[0];
+		offsets[i] = offsets[0];
+	}
+	if ( a->color ) {
+		VKGL_Stream( a->color, a->colorStride, 4, VK_COLOR_STRIDE, minV, n, &buffers[1], &offsets[1] );
+	}
 	for ( u = 0; u < VKGL_UNITS; u++ ) {
 		if ( !S.texture2D[u] ) {
-			VKGL_Stream( NULL, 0, 0, VK_TC_STRIDE, 0, n, &buffers[2 + u], &offsets[2 + u] );
-		} else if ( a->tc[u] ) {
+			continue;
+		}
+		if ( a->tc[u] ) {
 			VKGL_Stream( a->tc[u], a->tcStride[u], VK_TC_STRIDE, VK_TC_STRIDE, minV, n, &buffers[2 + u], &offsets[2 + u] );
 		} else {
 			// no array: the current coordinates for every vertex
 			vkChunk_t *chunk;
 			float *dst = VK_StreamAlloc( (VkDeviceSize)n * VK_TC_STRIDE, 16, &chunk, &offsets[2 + u] );
-			int i;
 			buffers[2 + u] = chunk->buffer;
 			for ( i = 0; i < n; i++ ) {
 				dst[i * 2 + 0] = S.texCoord[u][0];

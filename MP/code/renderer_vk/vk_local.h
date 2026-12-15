@@ -160,7 +160,6 @@ If you have questions concerning this license or the applicable additional terms
 	X( vkCmdCopyBufferToImage ) \
 	X( vkCmdCopyImageToBuffer ) \
 	X( vkCmdBlitImage ) \
-	X( vkCmdFillBuffer ) \
 	X( vkCreateQueryPool ) \
 	X( vkDestroyQueryPool ) \
 	X( vkCmdResetQueryPool ) \
@@ -315,9 +314,6 @@ typedef struct {
 	vkChunk_t		*streamChunks, *stream;
 	vkChunk_t		*stagingChunks, *staging;
 	VkDeviceSize	stagingTotal;
-	VkBuffer		zeroBuffer;		// for vertex streams a draw doesn't use
-	vkMem_t			zeroMem;
-	VkDeviceSize	zeroSize;
 	VkBuffer		readBuffer;		// glReadPixels
 	VkDeviceMemory	readMemory;
 	byte			*readMapped;
