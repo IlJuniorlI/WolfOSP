@@ -346,6 +346,7 @@ void SV_DirectConnect( netadr_t from ) {
 	int qport;
 	int challenge;
 	challenge_t *challengeptr = NULL;
+	challenge_t	savedChallenge;
 	char        *password;
 	int startIndex;
 	intptr_t		denied;
@@ -608,12 +609,23 @@ gotnewcl:
 		return;
 	}
 
+	if ( challengeptr ) {
+		savedChallenge = *challengeptr;
+	}
+
 	SV_UserinfoChanged( newcl );
 
 	// WolfOSP: dropped there (its userinfo too long with the server's
 	// changes): it is gone. The connect went on, answered connectResponse
-	// and set CS_CONNECTED on the emptied slot
+	// and set CS_CONNECTED on the emptied slot. The drop wiped a challenge
+	// of the address: it is put back refused, as for a ping refused, so the
+	// client's next tries are ignored and it keeps showing this line (they
+	// got "No or bad challenge", or a second connect and drop)
 	if ( newcl->state == CS_ZOMBIE ) {
+		if ( challengeptr ) {
+			*challengeptr = savedChallenge;
+			challengeptr->wasrefused = qtrue;
+		}
 		NET_OutOfBandPrint( NS_SERVER, from, "print\nUserinfo string length exceeded.  "
 			"Try removing setu cvars from your config.\n" );
 		return;
