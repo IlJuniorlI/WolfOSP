@@ -255,51 +255,22 @@ field_t *Hist_Next( void )
 
 /*
 ==================
-CON_SigCont
-Reinitialize console input after receiving SIGCONT, as on Linux the terminal seems to lose all
-set attributes if user did CTRL+Z and then does fg again.
+CON_SetMode
+
+Makes stdin reads non-blocking, and a terminal give us each key as it is typed
 ==================
 */
-
-void CON_SigCont(int signum)
-{
-	CON_Init();
-}
-
-/*
-==================
-CON_Init
-
-Initialize the console input (tty mode if possible)
-==================
-*/
-void CON_Init( void )
+static void CON_SetMode( void )
 {
 	struct termios tc;
 
-	// If the process is backgrounded (running non interactively)
-	// then SIGTTIN or SIGTOU is emitted, if not caught, turns into a SIGSTP
-	signal(SIGTTIN, SIG_IGN);
-	signal(SIGTTOU, SIG_IGN);
-
-	// If SIGCONT is received, reinitialize console
-	signal(SIGCONT, CON_SigCont);
-
-	// Make stdin reads non-blocking
 	fcntl(STDIN_FILENO, F_SETFL, fcntl(STDIN_FILENO, F_GETFL, 0) | O_NONBLOCK );
 
 	if (!stdinIsATTY)
 	{
-		Com_Printf("tty console mode disabled\n");
-		ttycon_on = qfalse;
-		stdin_active = qtrue;
 		return;
 	}
 
-	Field_Clear(&TTY_con);
-	tcgetattr (STDIN_FILENO, &TTY_tc);
-	TTY_erase = TTY_tc.c_cc[VERASE];
-	TTY_eof = TTY_tc.c_cc[VEOF];
 	tc = TTY_tc;
 
 	/*
@@ -320,6 +291,57 @@ void CON_Init( void )
 	tc.c_cc[VMIN] = 1;
 	tc.c_cc[VTIME] = 0;
 	tcsetattr (STDIN_FILENO, TCSADRAIN, &tc);
+}
+
+/*
+==================
+CON_SigCont
+Reinitialize console input after receiving SIGCONT, as on Linux the terminal seems to lose all
+set attributes if user did CTRL+Z and then does fg again.
+WolfOSP: CON_Input does it. CON_Init, called here, took the game's own settings
+for the terminal's when nothing had changed them (kill -STOP, kill -CONT), so
+the shell got those back at the end, and it printed, in the middle of whatever
+the game did (systemd sends a SIGCONT with each SIGTERM)
+==================
+*/
+static volatile sig_atomic_t con_continued;
+
+void CON_SigCont(int signum)
+{
+	con_continued = 1;
+}
+
+/*
+==================
+CON_Init
+
+Initialize the console input (tty mode if possible)
+==================
+*/
+void CON_Init( void )
+{
+	// If the process is backgrounded (running non interactively)
+	// then SIGTTIN or SIGTOU is emitted, if not caught, turns into a SIGSTP
+	signal(SIGTTIN, SIG_IGN);
+	signal(SIGTTOU, SIG_IGN);
+
+	// If SIGCONT is received, reinitialize console
+	signal(SIGCONT, CON_SigCont);
+
+	if (!stdinIsATTY)
+	{
+		CON_SetMode();
+		Com_Printf("tty console mode disabled\n");
+		ttycon_on = qfalse;
+		stdin_active = qtrue;
+		return;
+	}
+
+	Field_Clear(&TTY_con);
+	tcgetattr (STDIN_FILENO, &TTY_tc);
+	TTY_erase = TTY_tc.c_cc[VERASE];
+	TTY_eof = TTY_tc.c_cc[VEOF];
+	CON_SetMode();
 	ttycon_on = qtrue;
 	ttycon_hide = 1; // Mark as hidden, so prompt is shown in CON_Show
 	CON_Show();
@@ -339,6 +361,17 @@ char *CON_Input( void )
 	field_t *history;
 	struct termios tc;
 	size_t UNUSED_VAR size;
+
+	if (con_continued)
+	{
+		con_continued = 0;
+		CON_SetMode();
+		if (ttycon_on)
+		{
+			ttycon_hide = 1;	// the prompt and what was typed, again
+			CON_Show();
+		}
+	}
 
 	if(ttycon_on)
 	{
@@ -379,7 +412,11 @@ char *CON_Input( void )
 					{
 						memmove(TTY_con.buffer + 1, TTY_con.buffer, sizeof(TTY_con.buffer) - 1);
 						TTY_con.buffer[0] = '\\';
-						TTY_con.cursor++;
+						// WolfOSP: the longest line has no room for it, and lost
+						// its end
+						TTY_con.buffer[sizeof(TTY_con.buffer) - 1] = '\0';
+						if (TTY_con.cursor < sizeof(TTY_con.buffer) - 1)
+							TTY_con.cursor++;
 					}
 
 					if (TTY_con.buffer[0] == '/' || TTY_con.buffer[0] == '\\') {
