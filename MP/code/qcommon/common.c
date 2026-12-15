@@ -256,7 +256,15 @@ void QDECL Com_Printf( const char *fmt, ... ) {
 			opening_qconsole = qfalse;
 		}
 		if ( logfile && FS_Initialized() ) {
-			FS_Write( msg, strlen( msg ), logfile );
+			static qboolean writing;
+
+			// WolfOSP: what FS_Write itself prints on a full disk doesn't go
+			// into the log: with logfile 2 that never ended
+			if ( !writing ) {
+				writing = qtrue;
+				FS_Write( msg, strlen( msg ), logfile );
+				writing = qfalse;
+			}
 		}
 	}
 }
