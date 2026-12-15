@@ -209,7 +209,6 @@ static struct {
 	VkDeviceSize	lockOffset;
 	const void		*lockPtr;
 	int				lockStride;
-	uint32_t		lockSerial;
 
 	// what the frame's command buffer has bound
 	VkPipeline		boundPipeline;
@@ -219,15 +218,9 @@ static struct {
 	uint32_t		boundStencil[3];
 	float			boundLineWidth;
 	VkDescriptorSet	boundSets[VKGL_UNITS];
-	vkChunk_t		*boundUboChunk;
-	uint32_t		boundUboOffset;
 	vkPush_t		boundPush;
 	qboolean		dynamicKnown;
-
-	// uniforms
-	qboolean		uniformsDirty;
-	vkChunk_t		*uboChunk;
-	uint32_t		uboOffset;
+	qboolean		uniformsDirty;	// what's bound isn't the state's
 
 	// depth tests without waiting (coronas): a ring, oldest first;
 	// copied <= head, stamped <= copied, tail <= stamped
@@ -1719,40 +1712,35 @@ DRAWING
 void VKGL_NewCommandBuffer( void ) {
 	vkgl.boundPipeline = VK_NULL_HANDLE;
 	vkgl.boundSets[0] = vkgl.boundSets[1] = VK_NULL_HANDLE;
-	vkgl.boundUboChunk = NULL;
-	// the last uniforms' chunk belongs to commands already sent: it may be reused
-	vkgl.uboChunk = NULL;
 	vkgl.dynamicKnown = qfalse;
 	Com_Memset( &vkgl.boundPush, 0xff, sizeof( vkgl.boundPush ) );
+	// the last uniforms and the locked arrays are in chunks of the commands already sent,
+	// which may be reused
+	vkgl.uniformsDirty = qtrue;
+	vkgl.locked = qfalse;
 }
 
 static void VKGL_UpdateUniforms( VkCommandBuffer cb ) {
-	if ( vkgl.uniformsDirty || !vkgl.uboChunk ) {
-		VkDeviceSize align = vk.props.limits.minUniformBufferOffsetAlignment;
-		VkDeviceSize offset;
-		vkUniforms_t *u;
+	VkDeviceSize align = vk.props.limits.minUniformBufferOffsetAlignment, offset;
+	uint32_t dynamicOffset;
+	vkChunk_t *chunk;
+	vkUniforms_t *u;
 
-		if ( align < 16 ) {
-			align = 16;
-		}
-		u = VK_StreamAlloc( sizeof( *u ), align, &vkgl.uboChunk, &offset );
-		vkgl.uboOffset = (uint32_t)offset;
-		VKGL_Multiply( S.projection[S.projectionDepth], S.modelView[S.modelViewDepth], u->mvp );
-		Com_Memcpy( u->modelView, S.modelView[S.modelViewDepth], sizeof( u->modelView ) );
-		Com_Memcpy( u->clipPlane, S.clipPlane, sizeof( u->clipPlane ) );
-		Com_Memcpy( u->fogColor, S.fogColor, sizeof( u->fogColor ) );
-		u->fogParams[0] = S.fogDensity;
-		u->fogParams[1] = S.fogStart;
-		u->fogParams[2] = S.fogEnd;
-		u->fogParams[3] = ( S.fogEnd != S.fogStart ) ? 1.0f / ( S.fogEnd - S.fogStart ) : 1.0f;	// Mesa's step when they meet
-		vkgl.uniformsDirty = qfalse;
+	if ( !vkgl.uniformsDirty ) {
+		return;
 	}
-	if ( vkgl.boundUboChunk != vkgl.uboChunk || vkgl.boundUboOffset != vkgl.uboOffset ) {
-		qvkCmdBindDescriptorSets( cb, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipelineLayout, 0, 1,
-			&vkgl.uboChunk->uboSet, 1, &vkgl.uboOffset );
-		vkgl.boundUboChunk = vkgl.uboChunk;
-		vkgl.boundUboOffset = vkgl.uboOffset;
-	}
+	u = VK_StreamAlloc( sizeof( *u ), align < 16 ? 16 : align, &chunk, &offset );
+	VKGL_Multiply( S.projection[S.projectionDepth], S.modelView[S.modelViewDepth], u->mvp );
+	Com_Memcpy( u->modelView, S.modelView[S.modelViewDepth], sizeof( u->modelView ) );
+	Com_Memcpy( u->clipPlane, S.clipPlane, sizeof( u->clipPlane ) );
+	Com_Memcpy( u->fogColor, S.fogColor, sizeof( u->fogColor ) );
+	u->fogParams[0] = S.fogDensity;
+	u->fogParams[1] = S.fogStart;
+	u->fogParams[2] = S.fogEnd;
+	u->fogParams[3] = ( S.fogEnd != S.fogStart ) ? 1.0f / ( S.fogEnd - S.fogStart ) : 1.0f;	// Mesa's step when they meet
+	dynamicOffset = (uint32_t)offset;
+	qvkCmdBindDescriptorSets( cb, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipelineLayout, 0, 1, &chunk->uboSet, 1, &dynamicOffset );
+	vkgl.uniformsDirty = qfalse;
 }
 
 // the scissor box in the target's rows from the top (all of it with the test off), clamped to the
@@ -1929,7 +1917,7 @@ static void VKGL_Stream( const void *src, int stride, int elemSize, int destStri
 
 static void VKGL_PositionStream( const vkglArrays_t *a, int first, int n, VkBuffer *buffer, VkDeviceSize *offset ) {
 	// glLockArraysEXT copied them already
-	if ( vkgl.locked && a->pos == vkgl.lockPtr && a->posStride == vkgl.lockStride && vkgl.lockSerial == vk.cmdSerial &&
+	if ( vkgl.locked && a->pos == vkgl.lockPtr && a->posStride == vkgl.lockStride &&
 		first >= vkgl.lockFirst && first + n <= vkgl.lockFirst + vkgl.lockCount ) {
 		*buffer = vkgl.lockBuffer;
 		*offset = vkgl.lockOffset + (VkDeviceSize)( first - vkgl.lockFirst ) * VK_POS_STRIDE;
@@ -1941,7 +1929,7 @@ static void VKGL_PositionStream( const vkglArrays_t *a, int first, int n, VkBuff
 
 // (a viewport without area draws nothing, and Vulkan has none such)
 static qboolean VKGL_CanDraw( const vkglArrays_t *a ) {
-	return vk.initialized && a->pos && S.viewport[2] > 0 && S.viewport[3] > 0;
+	return a->pos && S.viewport[2] > 0 && S.viewport[3] > 0;
 }
 
 static void VKGL_DrawIndexed( VkPrimitiveTopology topology, vkChunk_t *ichunk, VkDeviceSize ioffset, uint32_t numIndexes,
@@ -2078,14 +2066,13 @@ static void APIENTRY vkgl_LockArraysEXT( GLint first, GLsizei count ) {
 	if ( !a.pos || count <= 0 ) {
 		return;
 	}
+	// the copy is good for the command buffer that's recording: a new one unlocks
+	VK_Cmd();
 	VKGL_PositionStream( &a, first, count, &vkgl.lockBuffer, &vkgl.lockOffset );
 	vkgl.lockFirst = first;
 	vkgl.lockCount = count;
 	vkgl.lockPtr = a.pos;
 	vkgl.lockStride = a.posStride;
-	// the copy is good for the command buffer that's recording
-	VK_Cmd();
-	vkgl.lockSerial = vk.cmdSerial;
 	vkgl.locked = qtrue;
 }
 
@@ -2325,9 +2312,6 @@ void APIENTRY vkgl_Clear( GLbitfield mask ) {
 	VkClearRect rect;
 	uint32_t n = 0;
 
-	if ( !vk.initialized ) {
-		return;
-	}
 	if ( ( mask & GL_COLOR_BUFFER_BIT ) && !( S.colorMask[0] && S.colorMask[1] && S.colorMask[2] && S.colorMask[3] ) ) {
 		if ( S.colorMask[0] || S.colorMask[1] || S.colorMask[2] || S.colorMask[3] ) {
 			VKGL_ClearColorMasked();
@@ -2407,7 +2391,7 @@ void APIENTRY vkgl_ReadPixels( GLint x, GLint y, GLsizei w, GLsizei h, GLenum fo
 	int rowBytes, stride, r, i;
 	byte *out = pixels;
 
-	if ( !vk.initialized || w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > vk.width || y + h > vk.height ) {
+	if ( w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > vk.width || y + h > vk.height ) {
 		return;
 	}
 
@@ -2579,10 +2563,6 @@ int VKGL_DepthTest( unsigned tag, int x, int y, float threshold ) {
 	const vkglDepthAnswer_t *a;
 	vkglDepthTest_t *t;
 	int answer = -1;
-
-	if ( !vk.initialized ) {
-		return -1;
-	}
 
 	VKGL_CollectDepthTests();
 	a = VKGL_DepthAnswer( tag, qfalse );

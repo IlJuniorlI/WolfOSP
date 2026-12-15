@@ -252,7 +252,6 @@ typedef struct {
 #define VKF_TEX1_NOALPHA	0x20000
 
 typedef struct {
-	qboolean		initialized;
 	qboolean		glReady;		// VKGL_Init ran
 	SDL_Window		*window;
 
@@ -303,7 +302,6 @@ typedef struct {
 	int				numCmdBufs;
 	VkCommandBuffer	cmd;			// the frame's commands, recording, or NULL
 	int				cmdIndex;
-	uint32_t		cmdSerial;		// counts the frame's command buffers begun (VK_Cmd)
 	VkCommandBuffer	uploadCmd;		// copies into textures, run before cmd
 	int				uploadCmdIndex;
 	qboolean		inRenderPass;

@@ -757,7 +757,6 @@ VkCommandBuffer VK_Cmd( void ) {
 	if ( !vk.cmd ) {
 		vk.cmdIndex = VK_GetCmdBuf();
 		vk.cmd = vk.cmdBufs[vk.cmdIndex].cb;
-		vk.cmdSerial++;
 		VKGL_NewCommandBuffer();
 
 		// r_vkStats: the GPU's time for the frame starts with its first commands
@@ -2041,7 +2040,6 @@ qboolean VK_Init( SDL_Window *window, char *reason, int reasonSize ) {
 		vk.swapchainStale = qtrue;		// minimised already: made at the first present that can
 	}
 
-	vk.initialized = qtrue;
 	return qtrue;
 
 fail:
@@ -2198,10 +2196,6 @@ void VK_EndFrame( void ) {
 	VkResult res;
 	int slot = VK_FRAME_SLOT( vk.frameCount );
 	uint64_t start;
-
-	if ( !vk.initialized ) {
-		return;
-	}
 
 	// (r_swapInterval is latched: a change comes with a new swapchain at vid_restart)
 	if ( vk.swapchainStale ) {
