@@ -842,19 +842,18 @@ static void SV_BanNum_f( void ) {
 SV_LoadBans
 
 Load saved bans from file.
-WolfOSP: also at the program's first map (SV_SpawnServer), not only by
-rehashbans: SV_Init's "rehashbans" ran before the first map, when
-rehashbans does nothing, so saved bans were never loaded, and the next
-banaddr wrote the file again with only its own ban
+WolfOSP: by the program's first map (SV_SpawnServer) and by rehashbans, which
+does nothing before it. banaddr and the others write the file anew from what
+is read here, so a line that holds no ban is said
 ==================
 */
 void SV_LoadBans(void)
 {
-	int index, filelen, line;
+	int index, filelen, line, subnet;
 	fileHandle_t readfrom;
-	char *textbuf, *curpos, *maskpos, *newlinepos, *endpos, *addr, *portpos;
+	char *textbuf, *curpos, *newlinepos, *endpos, *addr, *portpos;
 	char filepath[MAX_QPATH];
-	char shown[64];
+	char kind[4], address[64];
 	
 	serverBansCount = 0;
 	
@@ -883,73 +882,29 @@ void SV_LoadBans(void)
 		endpos = textbuf + filelen;
 		*endpos = '\0';
 
-		// WolfOSP: the byte order mark Notepad puts before a file saved as
-		// "UTF-8 with BOM": its first line held no ban
-		if(filelen >= 3 && (byte)curpos[0] == 0xEF && (byte)curpos[1] == 0xBB && (byte)curpos[2] == 0xBF)
+		// WolfOSP: past a byte order mark (Notepad's "UTF-8 with BOM")
+		if(!strncmp(curpos, "\xef\xbb\xbf", 3))
 			curpos += 3;
-		
-		// WolfOSP: line by line, each read only within itself. The lines ran
-		// into each other: a line with no subnet (written by hand), a blank
-		// line or one of only "0" took the next line's address as its own,
-		// and that ban was lost or read wrong; a last line without a line
-		// break was dropped. A line whose address can't be read takes no
-		// place (index counts only bans read): its place kept what was in
-		// it, zeros at a start (NA_BAD, which SV_WriteBans wrote out as the
-		// last address NET_AdrToString had made, someone else's) or after
-		// rehashbans a ban taken out of the file
+
+		// WolfOSP: line by line: "<0 ban|1 exception> <address> [subnet]"; no
+		// subnet is the whole address
 		for(index = 0, line = 1; index < SERVER_MAXBANS && curpos < endpos; curpos = newlinepos + 1, line++)
 		{
-			// the line: up to its line break or the end of the file, without
-			// a carriage return (a Windows editor's)
-			for(newlinepos = curpos; newlinepos < endpos && *newlinepos != '\n'; newlinepos++);
-
+			newlinepos = memchr(curpos, '\n', endpos - curpos);
+			if(!newlinepos)
+				newlinepos = endpos;
 			*newlinepos = '\0';
 
-			if(newlinepos > curpos && newlinepos[-1] == '\r')
-				newlinepos[-1] = '\0';
+			*address = '\0';
+			subnet = 0;
 
-			// blanks before it, and between its parts tabs as well as spaces
-			// (an editor's): a line written so held no ban without a word,
-			// and the next banaddr or bandel wrote the file without it
-			for(maskpos = curpos; *maskpos; maskpos++)
-				if(*maskpos == '\t')
-					*maskpos = ' ';
-			while(*curpos == ' ')
-				curpos++;
-
-			// a blank line, or one put out of use with a '#' (banaddr, bandel
-			// and flushbans write the file from the bans read: such lines go)
-			if(!*curpos || *curpos == '#')
+			// a blank line, or one put out of use with a '#'
+			if(sscanf(curpos, "%3s %63s %d", kind, address, &subnet) < 1 || *kind == '#')
 				continue;
 
-			Q_strncpyz(shown, curpos, sizeof(shown));
-
-			// "<0 ban|1 exception> <address> [subnet]": a shorter line, or one
-			// starting otherwise, holds no ban (anything but 0 was read as an
-			// exception: a ban put out of use as "# 1.2.3.4" let that address
-			// past every ban)
-			if((curpos[0] != '0' && curpos[0] != '1') || curpos[1] != ' ')
-			{
-				Com_Printf(S_COLOR_YELLOW "WARNING: %s, line %d, holds no ban: %s\n", sv_banFile->string, line, shown);
-				continue;
-			}
-
-			for(addr = curpos + 2; *addr == ' '; addr++);
-
-			// the end of the address: the subnet follows, or none (the whole
-			// address: an empty subnet is read as that below)
-			for(maskpos = addr; *maskpos && *maskpos != ' '; maskpos++);
-
-			if(*maskpos)
-				*maskpos++ = '\0';
-
-			// an internet address in numbers, as the file is written (a port
-			// after it, ":<port>" or "[<IPv6>]:<port>", is let be): "localhost"
-			// was read as a ban of the player on the server's own computer,
-			// which the file then held as "loopback", which it couldn't read
-			// again. A name was looked up at each map; an IPv6 address with
-			// IPv6 off (net_enabled 1) held no ban, and left the file at the
-			// next write
+			// the address in numbers, as the file is written, not a name to look
+			// up; a port after it (":<port>", "[<IPv6>]:<port>") is let be
+			addr = address;
 			if(*addr == '[')
 			{
 				addr++;
@@ -959,14 +914,16 @@ void SV_LoadBans(void)
 			else if((portpos = strchr(addr, ':')) != NULL && !strchr(portpos + 1, ':'))
 				*portpos = '\0';
 
-			if(!*addr || !Sys_StringToNumericAdr(addr, &serverBans[index].ip))
+			// it takes no place: index counts the bans read
+			if((strcmp(kind, "0") && strcmp(kind, "1")) || !*addr ||
+			   !Sys_StringToNumericAdr(addr, &serverBans[index].ip))
 			{
-				Com_Printf(S_COLOR_YELLOW "WARNING: %s, line %d, holds no ban: %s\n", sv_banFile->string, line, shown);
+				Com_Printf(S_COLOR_YELLOW "WARNING: %s, line %d, holds no ban: %.63s\n", sv_banFile->string, line, curpos);
 				continue;
 			}
 
-			serverBans[index].isexception = (curpos[0] == '1');
-			serverBans[index].subnet = atoi(maskpos);
+			serverBans[index].isexception = (*kind == '1');
+			serverBans[index].subnet = subnet;
 
 			if(serverBans[index].ip.type == NA_IP &&
 			   (serverBans[index].subnet < 1 || serverBans[index].subnet > 32))
