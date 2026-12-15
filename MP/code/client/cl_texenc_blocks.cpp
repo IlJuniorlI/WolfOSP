@@ -39,18 +39,7 @@ CPU with SSE2. Uses nothing of the engine's, nor the C++ library.
 #include <string.h>
 #include "../bc7enc_rdo/bc7enc.h"
 #include "../bc7enc_rdo/rgbcx.h"
-
-extern "C" {
-void TexEnc_InitBlocks( void );
-void TexEnc_RowBC7( const unsigned char *rgba, int width, int height, int blockRow, unsigned char *out );
-void TexEnc_RowDXT1( const unsigned char *rgba, int width, int height, int blockRow, unsigned char *out );
-void TexEnc_RowDXT5( const unsigned char *rgba, int width, int height, int blockRow, unsigned char *out );
-}
-
-// rgbcx's levels go from 0 (as fast as stb_dxt) to 18; 10 left 13 % of dark
-// blocks with a visible tint, where stb_dxt's best left 32 % and NVIDIA's
-// driver 54 %
-#define DXT_LEVEL	10
+#include "cl_texenc.h"
 
 static bc7enc_compress_block_params bc7Params;
 

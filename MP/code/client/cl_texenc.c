@@ -59,6 +59,7 @@ Called from the main thread only (the renderers load images there).
 */
 
 #include "client.h"
+#include "cl_texenc.h"
 
 #ifdef USE_LOCAL_HEADERS
 #	include "SDL.h"
@@ -66,24 +67,12 @@ Called from the main thread only (the renderers load images there).
 #	include <SDL.h>
 #endif
 
-// the encoders and what they are, for the texture cache's keys: raise the
-// number when a change here, in cl_texenc_blocks.cpp or in code/bc7enc_rdo
-// changes the blocks
-#define TEXENC_NAME			"WolfOSP texenc 1: bc7enc_rdo b9438627, bc7enc linear modes 5 6, rgbcx 10"
 // at most this many threads: 16 took 2.7 s of encoding where 8 took 4.0 (an
 // opengl1 load with the HD packs in BC7, a 16-core CPU); more weren't measured
 #define TEXENC_MAX_THREADS	16
 // the encoders' stack frames take up to about 1 KB, a few deep
 #define TEXENC_STACK		( 256 * 1024 )
 #define TEXENC_ALONE_PIXELS	( 128 * 128 )
-
-// cl_texenc_blocks.cpp: a row of BLOCKROW's 4x4 blocks of an image of WIDTH x
-// HEIGHT RGBA pixels into OUT, which holds the image's blocks row by row
-typedef void ( *texEncRow_t )( const byte *rgba, int width, int height, int blockRow, byte *out );
-void TexEnc_InitBlocks( void );
-void TexEnc_RowBC7( const byte *rgba, int width, int height, int blockRow, byte *out );
-void TexEnc_RowDXT1( const byte *rgba, int width, int height, int blockRow, byte *out );
-void TexEnc_RowDXT5( const byte *rgba, int width, int height, int blockRow, byte *out );
 
 static cvar_t *r_textureEncoder;
 static cvar_t *r_textureEncoderThreads;
@@ -187,7 +176,7 @@ const char *CL_TexEncoder( void ) {
 		texEncCPU = 1;
 #endif
 	}
-	if ( !texEncCPU || !r_textureEncoder || !r_textureEncoder->integer ) {
+	if ( !texEncCPU || !r_textureEncoder->integer ) {
 		return NULL;
 	}
 	return TEXENC_NAME;
