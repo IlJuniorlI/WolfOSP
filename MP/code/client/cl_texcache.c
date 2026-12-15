@@ -457,6 +457,15 @@ static qboolean TC_WriteJob( const texCacheJob_t *job ) {
 		remove( job->path );
 #endif
 		ok = !rename( job->temp, job->path );
+#ifdef _WIN32
+		// another game on this cache wrote the same file just now, or reads it:
+		// what it holds is the same
+		if ( !ok && ( f = Sys_FOpen( job->path, "rb" ) ) != NULL ) {
+			fclose( f );
+			remove( job->temp );
+			return qtrue;
+		}
+#endif
 	}
 	if ( !ok ) {
 		remove( job->temp );
