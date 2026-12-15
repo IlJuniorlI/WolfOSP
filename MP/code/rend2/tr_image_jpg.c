@@ -80,9 +80,8 @@ static void R_JPGOutputMessage(j_common_ptr cinfo)
 
 /*
  * WolfOSP: a progressive JPEG is decoded scan by scan, each over the whole
- * picture: a small file with thousands of them held the game for minutes.
- * Called by the library all along; cjpeg makes no more than 100 scans, and
- * the usual file has 10.
+ * picture: a small file with thousands of them would hold the game for
+ * minutes. cjpeg makes no more than 100 scans, and the usual file has 10.
  */
 static void R_JPGProgress(j_common_ptr cinfo)
 {

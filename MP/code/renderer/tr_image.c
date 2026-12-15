@@ -336,9 +336,8 @@ static void ResampleTexture( unsigned *in, int inwidth, int inheight, unsigned *
 	unsigned    *p1, *p2;
 	byte        *pix1, *pix2, *pix3, *pix4;
 
-	// WolfOSP: for any width (over 2048 it ended the load with
-	// "ResampleTexture: max width"); in 32 bits the steps overflow from an
-	// image 32768 wide on
+	// WolfOSP: for any width; in 32 bits the steps overflow from an image
+	// 32768 wide on
 	p1 = ri.Hunk_AllocateTempMemory( 2 * outwidth * sizeof( *p1 ) );
 	p2 = p1 + outwidth;
 
@@ -764,8 +763,8 @@ byte * gles_convertLuminanceAlpha(byte * data, int width, int height)
 ===============
 R_SetTextureFilter
 
-The bound texture's filtering. WolfOSP: out of Upload32, for the texture
-cache's uploads too.
+WolfOSP: the bound texture's filtering, for Upload32 and the texture cache's
+uploads
 ===============
 */
 static void R_SetTextureFilter( qboolean mipmap ) {
@@ -1290,7 +1289,7 @@ R_CreateImageCached
 
 R_CreateImage, uploading CACHED (texture cache data) in place of PIC when
 it is set, and storing the upload in the cache under STOREKEY when it is
-set. WolfOSP: R_CreateImage was this with both NULL.
+set.
 ================
 */
 static image_t *R_CreateImageCached( const char *name, byte *pic, int width, int height,

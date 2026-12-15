@@ -31,7 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "tr_types.h"
 
-#define REF_API_VERSION     12	// WolfOSP: 9 with Z_TryMalloc, 10 with the texture cache, 11 with TexEncode, 12 FS_FileSource's pak
+#define REF_API_VERSION     12	// WolfOSP: raised with each change of the structs below (stock: 8)
 
 //
 // these are the functions exported by the refresh module
@@ -117,9 +117,6 @@ typedef struct {
 	void (*TakeVideoFrame)( int h, int w, byte* captureBuffer, byte *encodeBuffer, qboolean motionJpeg );
 } refexport_t;
 
-//
-// these are the functions imported by the refresh module
-//
 // WolfOSP: the formats ri.TexEncode makes
 typedef enum {
 	TEXENC_BC7,			// BPTC
@@ -132,6 +129,9 @@ typedef enum {
 // WolfOSP: the longest key ri.TexCache_Read and Write take
 #define TEXCACHE_MAX_KEY	4096
 
+//
+// these are the functions imported by the refresh module
+//
 typedef struct {
 	// print message on the local console
 	void	(QDECL *Printf)( int printLevel, const char *fmt, ...) __attribute__ ((format (printf, 2, 3)));

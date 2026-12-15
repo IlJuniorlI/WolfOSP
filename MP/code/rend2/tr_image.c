@@ -351,9 +351,8 @@ static void ResampleTexture( byte *in, int inwidth, int inheight, byte *out,
 	unsigned	*p1, *p2;
 	byte	*pix1, *pix2, *pix3, *pix4;
 
-	// WolfOSP: for any width (over 2048 it ended the load with
-	// "ResampleTexture: max width"); in 32 bits the steps overflow from an
-	// image 32768 wide on
+	// WolfOSP: for any width; in 32 bits the steps overflow from an image
+	// 32768 wide on
 	p1 = ri.Hunk_AllocateTempMemory(2*outwidth*sizeof(*p1));
 	p2 = p1 + outwidth;
 
@@ -2477,7 +2476,7 @@ R_CreateImage2Cached
 
 R_CreateImage2, uploading CACHED (texture cache data) in place of PIC when
 it is set, and storing the upload in the cache under STOREKEY when it is
-set. WolfOSP: R_CreateImage2 was this with both NULL.
+set.
 ================
 */
 static image_t *R_CreateImage2Cached( const char *name, byte *pic, int width, int height, GLenum picFormat, int numMips, imgType_t type, imgFlags_t flags, int internalFormat, const texCacheData_t *cached, const texCacheKey_t *storeKey ) {
@@ -2837,7 +2836,7 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 	ext = COM_GetExtension( localName );
 
 	// a name that asks for a .dds has no other file
-	if ( !Q_stricmp( ext, "dds" ) || faces != 1 ) {
+	if ( !Q_stricmp( ext, "dds" ) ) {
 		ddsLast = qfalse;
 	}
 
@@ -3189,7 +3188,7 @@ WolfOSP: THE TEXTURE CACHE
 
 A compressed image's blocks, all its levels as the engine's encoder or the
 driver made them (and the RGTC2 blocks of the normal maps, see
-RawImage_UploadToRgtc2Texture), kept by the engine (client/cl_texcache.c)
+RawImage_PackRgtc2), kept by the engine (client/cl_texcache.c)
 under a key of everything that made them: a later load uploads them as they
 are, without reading the image file, making its normal map or mipmaps, or
 compressing it (the driver takes 115 to 127 ms a megapixel in BC7). Only

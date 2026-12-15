@@ -2478,11 +2478,6 @@ static void IndexShaderText( void ) {
 	shaderLabel_t *label;
 	long hash;
 
-	Com_Memset( shaderLabels, 0, sizeof( shaderLabels ) );
-	if ( !p ) {
-		return;
-	}
-
 	while ( 1 ) {
 		token = COM_ParseExt( &p, qtrue );
 		if ( token[0] == 0 ) {
@@ -2519,8 +2514,8 @@ static void IndexShaderText( void ) {
 ====================
 FindShaderInShaderText
 
-Scans the combined text description of all the shader files for
-the given shader name.
+Looks for the given shader name in the index of all the shader files' text
+(IndexShaderText).
 
 return NULL if not found
 
@@ -2530,7 +2525,6 @@ If found, it will return a valid shader
 static char *FindShaderInShaderText( const char *shadername ) {
 	shaderLabel_t *label;
 
-	// WolfOSP: from the labels IndexShaderText found
 	for ( label = shaderLabels[generateHashValue( shadername )]; label; label = label->next ) {
 		if ( !Q_stricmp( label->name, shadername ) ) {
 			return label->text;
