@@ -2914,9 +2914,11 @@ Loads any of the supported image types into a canonical
 
 WolfOSP: FACES 6 for a cube map, which only a DDS made as one holds;
 DDSLAST to take a DDS only when the image has no other file (see
-R_ImageChangedOnUpload)
+R_ImageChangedOnUpload). The file it read, unless a DDS, in r_imageLoadedFrom.
 =================
 */
+static char r_imageLoadedFrom[MAX_QPATH];
+
 void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum *picFormat, int *numMips, int faces, qboolean ddsLast )
 {
 	qboolean orgNameFailed = qfalse;
@@ -2931,6 +2933,7 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 	*height = 0;
 	*picFormat = GL_RGBA8;
 	*numMips = 0;
+	r_imageLoadedFrom[0] = '\0';
 
 	Q_strncpyz( localName, name, MAX_QPATH );
 
@@ -2985,6 +2988,7 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 			else
 			{
 				// Something loaded
+				Q_strncpyz( r_imageLoadedFrom, localName, sizeof( r_imageLoadedFrom ) );
 				return;
 			}
 		}
@@ -3010,6 +3014,7 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 						name, altName );
 			}
 
+			Q_strncpyz( r_imageLoadedFrom, altName, sizeof( r_imageLoadedFrom ) );
 			break;
 		}
 	}
@@ -3751,6 +3756,12 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	R_LoadImage( name, &pic, &width, &height, &picFormat, &picNumMips, ( flags & IMGFLAG_CUBEMAP ) ? 6 : 1, ddsLast );
 	if ( pic == NULL ) {
 		return NULL;
+	}
+	// WolfOSP: kept only when read from the file its key names: R_LoadImage
+	// takes another one when that one's loader fails (a damaged file, or
+	// one too large for the zone), whose image was kept as that file's
+	if ( cacheable && strcmp( r_imageLoadedFrom, file ) ) {
+		cacheable = qfalse;
 	}
 
 	if (genNormal && (picFormat == GL_RGBA8))

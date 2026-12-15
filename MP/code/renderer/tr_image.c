@@ -1455,8 +1455,11 @@ R_LoadImage
 
 Loads any of the supported image types into a cannonical
 32 bit format.
+WolfOSP: the file it read in r_imageLoadedFrom.
 =================
 */
+static char r_imageLoadedFrom[MAX_QPATH];
+
 void R_LoadImage( const char *name, byte **pic, int *width, int *height )
 {
 	qboolean orgNameFailed = qfalse;
@@ -1469,6 +1472,7 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height )
 	*pic = NULL;
 	*width = 0;
 	*height = 0;
+	r_imageLoadedFrom[0] = '\0';
 
 	Q_strncpyz( localName, name, MAX_QPATH );
 
@@ -1501,6 +1505,7 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height )
 			else
 			{
 				// Something loaded
+				Q_strncpyz( r_imageLoadedFrom, localName, sizeof( r_imageLoadedFrom ) );
 				return;
 			}
 		}
@@ -1526,6 +1531,7 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height )
 						name, altName );
 			}
 
+			Q_strncpyz( r_imageLoadedFrom, altName, sizeof( r_imageLoadedFrom ) );
 			break;
 		}
 	}
@@ -1557,6 +1563,7 @@ struct texCacheKey_s {
 	byte data[4096];				// the engine takes keys of up to 4 KiB
 	int len;
 	qboolean full;
+	char file[MAX_QPATH];			// the image's file (R_TexCacheSource)
 };
 
 typedef struct {
@@ -1666,6 +1673,7 @@ static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, imgType_t t
 	if ( !R_TexCacheSource( name, file, &len, &crc, &pak ) ) {
 		return qfalse;
 	}
+	Q_strncpyz( key->file, file, sizeof( key->file ) );
 
 	key->len = 0;
 	key->full = qfalse;
@@ -1911,6 +1919,12 @@ image_t  *R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	R_LoadImage( name, &pic, &width, &height );
 	if ( pic == NULL ) {
 		return NULL;
+	}
+	// WolfOSP: kept only when read from the file its key names: R_LoadImage
+	// takes another one when that one's loader fails (a damaged file, or
+	// one too large for the zone), whose image was kept as that file's
+	if ( cacheable && strcmp( r_imageLoadedFrom, key.file ) ) {
+		cacheable = qfalse;
 	}
 
 	image = R_CreateImageCached( name, pic, width, height, type, flags, 0, NULL, cacheable ? &key : NULL );
