@@ -685,30 +685,42 @@ Sys_Exec
 */
 static int Sys_Exec( void )
 {
-	pid_t pid = fork( );
+	const int atOnce = sys_quitAtOnce;
+	int status = 0, r;
+	pid_t pid;
 
-	if( pid < 0 )
-		return -1;
-
-	if( pid )
+	// WolfOSP: the main loop waits here, so a signal to quit is done at once.
+	// One that came before needs no dialog any more
+	sys_quitAtOnce = 1;
+	if( sys_quitSignal )
 	{
-		// Parent
-		int exitCode;
-
-		wait( &exitCode );
-
-		return WEXITSTATUS( exitCode );
+		sys_quitAtOnce = atOnce;
+		return 1;
 	}
-	else
+
+	pid = fork( );
+	if( pid == 0 )
 	{
 		// Child
 		execvp( execArgv[ 0 ], execArgv );
 
 		// Failed to execute
-		exit( -1 );
-
-		return -1;
+		// WolfOSP: not exit( -1 ): it closed the game's X connection, and its
+		// 255 counted as an answer, so the next program wasn't tried
+		_exit( 127 );
 	}
+
+	// Parent
+	do {
+		r = pid < 0 ? -1 : waitpid( pid, &status, 0 );
+	} while( r == -1 && pid > 0 && errno == EINTR );
+	sys_quitAtOnce = atOnce;
+
+	if( r == -1 || ( WIFEXITED( status ) && WEXITSTATUS( status ) == 127 ) )
+		return -1;
+
+	// (one that was killed is no "Yes")
+	return WIFEXITED( status ) ? WEXITSTATUS( status ) : 1;
 }
 
 /*
@@ -853,7 +865,7 @@ dialogResult_t Sys_Dialog( dialogType_t type, const char *message, const char *t
 			if( preferredCommandType != NONE )
 			{
 				preferredCommandType = NONE;
-				i = NONE + 1;
+				i = NONE;	// the loop adds one
 			}
 		}
 	}
@@ -904,8 +916,14 @@ void Sys_PlatformInit( void )
 {
 	const char* term = getenv( "TERM" );
 
-	signal( SIGHUP, Sys_QuitSignal );
+	signal( SIGALRM, Sys_HangSignal );
+	// (nohup's wish counts)
+	if( signal( SIGHUP, SIG_IGN ) != SIG_IGN )
+		signal( SIGHUP, Sys_QuitSignal );
 	signal( SIGQUIT, Sys_QuitSignal );
+	// WolfOSP: with "| tee" Ctrl-C ends tee first, and the next line printed
+	// ended the server in the middle of its shutdown
+	signal( SIGPIPE, SIG_IGN );
 	signal( SIGTRAP, Sys_SigHandler );
 	signal( SIGABRT, Sys_SigHandler );
 	signal( SIGBUS, Sys_SigHandler );

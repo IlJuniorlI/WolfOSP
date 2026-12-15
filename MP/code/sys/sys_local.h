@@ -20,6 +20,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 
+#include <signal.h>
+
 #include "../qcommon/q_shared.h"
 #include "../qcommon/qcommon.h"
 
@@ -56,7 +58,13 @@ void Sys_GLimpInit( void );
 void Sys_PlatformInit( void );
 void Sys_PlatformExit( void );
 void Sys_SigHandler( int signal ) __attribute__ ((noreturn));
+#ifndef _WIN32
+// WolfOSP: see Sys_QuitSignal
+extern volatile sig_atomic_t sys_quitSignal;	// the first signal to quit
+extern volatile sig_atomic_t sys_quitAtOnce;	// the main loop isn't running to see it
 void Sys_QuitSignal( int sig );
+void Sys_HangSignal( int sig );
+#endif
 void Sys_ErrorDialog( const char *error );
 void Sys_AnsiColorPrint( const char *msg );
 

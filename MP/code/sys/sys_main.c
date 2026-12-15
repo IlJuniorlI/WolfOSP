@@ -30,7 +30,9 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include <string.h>
 #include <ctype.h>
 #include <errno.h>
-#include <time.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #ifndef DEDICATED
 #ifdef USE_LOCAL_HEADERS
@@ -51,9 +53,14 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 static char binaryPath[ MAX_OSPATH ] = { 0 };
 static char installPath[ MAX_OSPATH ] = { 0 };
 
-// WolfOSP: see Sys_QuitSignal
-static volatile sig_atomic_t quitSignal;
-static volatile sig_atomic_t quitAtOnce = 1;
+// WolfOSP: see Sys_QuitSignal. Windows uses none of it: there the signals go
+// to Sys_SigHandler, and the console's Ctrl-C has CON_CtrlHandler
+volatile sig_atomic_t sys_quitSignal;
+volatile sig_atomic_t sys_quitAtOnce = 1;
+#define SYS_HANG_SECONDS 10
+static volatile qboolean signalcaught = qfalse;
+
+static qboolean isPIDFileWritten = qfalse;
 
 /*
 =================
@@ -244,6 +251,7 @@ static qboolean Sys_WritePIDFile( const char *gamedir )
 
 	if( ( f = fopen( pidFile, "w" ) ) != NULL )
 	{
+		isPIDFileWritten = qtrue;
 		fprintf( f, "%d", Sys_PID( ) );
 		fclose( f );
 	}
@@ -263,7 +271,6 @@ void Sys_InitPIDFile( const char *gamedir ) {
 #ifndef DEDICATED
 		char message[1024];
 		char modName[MAX_OSPATH];
-		int atOnce;
 
 		FS_GetModDescription( gamedir, modName, sizeof ( modName ) );
 		Q_CleanStr( modName );
@@ -272,13 +279,9 @@ void Sys_InitPIDFile( const char *gamedir ) {
 			"it didn't exit properly. This may be due to inappropriate video "
 			"settings. Would you like to start with \"safe\" video settings?", modName );
 
-		// (the main loop waits for the answer)
-		atOnce = quitAtOnce;
-		quitAtOnce = 1;
 		if( Sys_Dialog( DT_YES_NO, message, "Abnormal Exit" ) == DR_YES ) {
 			Cvar_Set( "com_abnormalExit", "1" );
 		}
-		quitAtOnce = atOnce;
 #endif
 	}
 }
@@ -298,7 +301,9 @@ static __attribute__ ((noreturn)) void Sys_Exit( int exitCode )
 	SDL_Quit( );
 #endif
 
-	if( exitCode < 2 && com_fullyInitialized )
+	// WolfOSP: also when a signal ends the start (com_fullyInitialized isn't
+	// set yet): the next start asked about safe video settings
+	if( exitCode < 2 && isPIDFileWritten )
 	{
 		// Normal exit
 		Sys_RemovePIDFile( FS_GetCurrentGameDir() );
@@ -448,8 +453,8 @@ void Sys_Error( const char *error, ... )
 	Q_vsnprintf (string, sizeof(string), error, argptr);
 	va_end (argptr);
 
-	// the main loop doesn't come round any more
-	quitAtOnce = 1;
+	// WolfOSP: the exit is under way, a signal to quit has nothing to add
+	sys_quitAtOnce = 0;
 	Sys_ErrorDialog( string );
 
 	Sys_Exit( 3 );
@@ -669,7 +674,11 @@ Sys_SigHandler
 */
 void Sys_SigHandler( int signal )
 {
-	static qboolean signalcaught = qfalse;
+#ifndef _WIN32
+	// WolfOSP: a crashed game's shutdown hung for good now and then
+	alarm( SYS_HANG_SECONDS );
+	sys_quitAtOnce = 0;
+#endif
 
 	if( signalcaught )
 	{
@@ -697,6 +706,7 @@ void Sys_SigHandler( int signal )
 		Sys_Exit( 2 );
 }
 
+#ifndef _WIN32
 /*
 =================
 Sys_QuitSignal
@@ -704,36 +714,49 @@ Sys_QuitSignal
 WolfOSP: SIGTERM, SIGINT, SIGHUP and SIGQUIT. They may come while the game is
 in the GL driver or in malloc, whose lock Sys_SigHandler's shutdown then
 waited for, for good (half the time at the menu with Mesa's software
-renderer): the main loop does it, between two frames. It is done here, at
-once, while the loop isn't running, and for another signal 5 seconds or more
-after the first: the game hangs. One before that is the same wish said twice
-(Ctrl-C twice, or by a script too), and the shutdown may be running.
+renderer): the main loop does it, between two frames. It is done here only
+while the loop isn't running: at the start, and while a dialog is open
+(Sys_Exec). More of them are the same wish (Ctrl-C twice, a closed terminal
+and a script's SIGTERM), and the shutdown may be running. Should the game
+hang, Sys_HangSignal ends it.
 =================
 */
 void Sys_QuitSignal( int sig )
 {
-	static volatile time_t quitTime;
-	const time_t now = time( NULL );
+	if( sys_quitSignal || signalcaught )
+		return;
 
-#ifdef _WIN32
-	// a handler is good for one signal there
-	signal( sig, Sys_QuitSignal );
-#endif
+	sys_quitSignal = sig;
+	alarm( SYS_HANG_SECONDS );
 
-	if( !quitAtOnce )
-	{
-		if( !quitSignal )
-		{
-			quitTime = now;
-			quitSignal = sig;
-			return;
-		}
-		if( now - quitTime < 5 )
-			return;
-	}
-
-	Sys_SigHandler( sig );
+	if( sys_quitAtOnce )
+		Sys_SigHandler( sig );
 }
+
+/*
+=================
+Sys_HangSignal
+
+WolfOSP: SIGALRM: SYS_HANG_SECONDS after a signal the game still runs. Out,
+and by the system's own hand should this hang too.
+=================
+*/
+void Sys_HangSignal( int sig )
+{
+	const qboolean isQuit = sys_quitSignal != 0;
+	sigset_t set;
+
+	signal( SIGALRM, SIG_DFL );
+	alarm( 3 );
+	sigemptyset( &set );
+	sigaddset( &set, SIGALRM );
+	sigprocmask( SIG_UNBLOCK, &set, NULL );
+
+	if( isQuit && isPIDFileWritten )
+		Sys_RemovePIDFile( FS_GetCurrentGameDir() );
+	Sys_Exit( isQuit ? 1 : 2 );
+}
+#endif
 
 /*
 =================
@@ -810,14 +833,19 @@ int main( int argc, char **argv )
 	signal( SIGILL, Sys_SigHandler );
 	signal( SIGFPE, Sys_SigHandler );
 	signal( SIGSEGV, Sys_SigHandler );
+#ifdef _WIN32
+	signal( SIGTERM, Sys_SigHandler );
+	signal( SIGINT, Sys_SigHandler );
+#else
 	signal( SIGTERM, Sys_QuitSignal );
 	signal( SIGINT, Sys_QuitSignal );
+#endif
 
-	quitAtOnce = 0;
+	sys_quitAtOnce = 0;
 	while( 1 )
 	{
-		if( quitSignal )
-			Sys_SigHandler( quitSignal );
+		if( sys_quitSignal )
+			Sys_SigHandler( sys_quitSignal );
 		Com_Frame( );
 	}
 
