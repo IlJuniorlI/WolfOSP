@@ -817,6 +817,8 @@ long	FS_ReadFile(const char *qpath, void **buffer);
 void    FS_ForceFlush( fileHandle_t f );
 // forces flush on files we're writing to.
 
+qboolean FS_WriteFailed( fileHandle_t f );
+
 void    FS_FreeFile( void *buffer );
 // frees the memory returned by FS_ReadFile
 

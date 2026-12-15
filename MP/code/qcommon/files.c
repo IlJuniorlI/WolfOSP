@@ -538,6 +538,17 @@ void    FS_ForceFlush( fileHandle_t f ) {
 }
 
 /*
+============
+FS_WriteFailed
+
+WolfOSP: whether something written to F so far didn't get on the disk
+============
+*/
+qboolean FS_WriteFailed( fileHandle_t f ) {
+	return ferror( FS_FileForHandle( f ) ) != 0;
+}
+
+/*
 ================
 FS_fplength
 ================

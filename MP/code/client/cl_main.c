@@ -652,6 +652,11 @@ void CL_WriteDemoMessage( msg_t *msg, int headerBytes ) {
 	swlen = LittleLong( len );
 	FS_Write( &swlen, 4, clc.demofile );
 	FS_Write( msg->data + headerBytes, len, clc.demofile );
+
+	if ( FS_WriteFailed( clc.demofile ) ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: the demo ends here, it can't be written. Is the disk full?\n" );
+		CL_StopRecord_f();
+	}
 }
 
 
@@ -774,7 +779,7 @@ void CL_Record_f( void ) {
 	Com_Printf( "recording to %s.\n", name );
 	clc.demofile = FS_FOpenFileWrite( name );
 	if ( !clc.demofile ) {
-		Com_Printf( "ERROR: couldn't open.\n" );
+		Com_Printf( S_COLOR_YELLOW "ERROR: couldn't open.\n" );
 		return;
 	}
 	clc.demorecording = qtrue;
