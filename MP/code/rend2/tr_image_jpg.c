@@ -78,6 +78,21 @@ static void R_JPGOutputMessage(j_common_ptr cinfo)
   ri.Printf(PRINT_ALL, "%s\n", buffer);
 }
 
+/*
+ * WolfOSP: a progressive JPEG is decoded scan by scan, each over the whole
+ * picture: a small file with thousands of them held the game for minutes.
+ * Called by the library all along; cjpeg makes no more than 100 scans, and
+ * the usual file has 10.
+ */
+static void R_JPGProgress(j_common_ptr cinfo)
+{
+  if (((j_decompress_ptr)cinfo)->input_scan_number > 100)
+  {
+    ri.Printf(PRINT_ALL, "Error: more than 100 scans in the JPEG");
+    longjmp(((q_jpeg_error_mgr_t *)cinfo->err)->setjmp_buffer, 1);
+  }
+}
+
 void R_LoadJPG(const char *filename, unsigned char **pic, int *width, int *height)
 {
   /* This struct contains the JPEG decompression parameters and pointers to
@@ -97,6 +112,7 @@ void R_LoadJPG(const char *filename, unsigned char **pic, int *width, int *heigh
    * struct, to avoid dangling-pointer problems.
    */
   q_jpeg_error_mgr_t jerr;
+  struct jpeg_progress_mgr progress = {NULL};
   /* More stuff */
   JSAMPARRAY buffer;		/* Output row buffer */
   unsigned int row_stride;	/* physical row width in output buffer */
@@ -158,6 +174,8 @@ void R_LoadJPG(const char *filename, unsigned char **pic, int *width, int *heigh
 
   /* Now we can initialize the JPEG decompression object. */
   jpeg_create_decompress(&cinfo);
+  progress.progress_monitor = R_JPGProgress;
+  cinfo.progress = &progress;
 
   /* Step 2: specify data source (eg, a file) */
 
@@ -180,20 +198,11 @@ void R_LoadJPG(const char *filename, unsigned char **pic, int *width, int *heigh
    */
   cinfo.out_color_space = JCS_RGB;
 
-  /* Step 5: Start decompressor */
-
-  (void) jpeg_start_decompress(&cinfo);
-  /* We can ignore the return value since suspension is not possible
-   * with the stdio data source.
+  /* WolfOSP: the size is looked at, and the image's memory taken, before
+   * jpeg_start_decompress(): for a progressive JPEG that one takes memory for
+   * the whole picture and decodes it, 2.3 GB for a file of 518 bytes.
    */
-
-  /* We may need to do some setup of our own at this point before reading
-   * the data.  After jpeg_start_decompress() we have the correct scaled
-   * output image dimensions available, as well as the output colormap
-   * if we asked for color quantization.
-   * In this example, we need to make an output work buffer of the right size.
-   */ 
-  /* JSAMPLEs per row in output buffer */
+  jpeg_calc_output_dimensions(&cinfo);
 
   pixelcount = cinfo.output_width * cinfo.output_height;
 
@@ -219,6 +228,13 @@ void R_LoadJPG(const char *filename, unsigned char **pic, int *width, int *heigh
     ri.FS_FreeFile(fbuffer.v);
     return;
   }
+
+  /* Step 5: Start decompressor */
+
+  (void) jpeg_start_decompress(&cinfo);
+  /* We can ignore the return value since suspension is not possible
+   * with the stdio data source.
+   */
 
   /* Step 6: while (scan lines remain to be read) */
   /*           jpeg_read_scanlines(...); */
