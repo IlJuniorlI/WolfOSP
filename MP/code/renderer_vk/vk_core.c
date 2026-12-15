@@ -73,7 +73,6 @@ typedef struct {
 } vkBlock_t;
 
 static vkBlock_t	vkBlocks[VK_MAX_BLOCKS];
-static int			vkNumBlocks;
 
 static cvar_t		*r_vkStats;
 
@@ -177,100 +176,95 @@ static void VK_WaitValue( uint64_t value );
 // retired memory given back, after the GPU's last use of it: qfalse if none was retired
 static qboolean VK_GiveBackRetiredMemory( void ) {
 	uint64_t last = 0;
-	qboolean any = qfalse;
 	int i;
 
 	for ( i = 0; i < vk.numRetired; i++ ) {
 		const vkRetire_t *r = &vk.retired[i];
 		// (0: still in the commands being recorded, so not before the frame's submit)
-		if ( r->mem.memory && r->value ) {
-			any = qtrue;
-			if ( r->value > last ) {
-				last = r->value;
-			}
+		if ( r->mem.memory && r->value > last ) {
+			last = r->value;
 		}
 	}
-	if ( !any ) {
+	if ( !last ) {
 		return qfalse;
 	}
-	VK_UpdateCompleted();
-	if ( last > vk.completed ) {
-		VK_WaitValue( last );
-	}
+	VK_WaitValue( last );
 	VK_CollectRetired( qfalse );
 	return qtrue;
 }
 
-// room in a block of memory type TYPE, or (a big one, or no new block to be had) a
-// memory of its own; BLOCKS_ONLY: no new memory from the driver
-static qboolean VK_AllocOfType( const VkMemoryRequirements *req, uint32_t type, qboolean blocksOnly, vkMem_t *mem ) {
+static VkResult VK_AllocateMemory( VkDeviceSize size, uint32_t type, VkDeviceMemory *memory ) {
 	VkMemoryAllocateInfo info;
+
+	Com_Memset( &info, 0, sizeof( info ) );
+	info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+	info.allocationSize = size;
+	info.memoryTypeIndex = type;
+	return qvkAllocateMemory( vk.device, &info, NULL, memory );
+}
+
+// memory of TYPE for images. What the driver refused isn't asked for again for a while, nor
+// anything bigger (each failed vkAllocateMemory is a call into it, and a full card would
+// fail it for each texture), until memory goes back
+static qboolean VK_NewImageMemory( VkDeviceSize size, uint32_t type, VkDeviceMemory *memory ) {
+	if ( vk.frameCount < vk.refused[type].until && size >= vk.refused[type].size ) {
+		return qfalse;
+	}
+	if ( VK_AllocateMemory( size, type, memory ) != VK_SUCCESS ) {
+		vk.refused[type].size = size;
+		vk.refused[type].until = vk.frameCount + VK_RETRY_FRAMES;
+		return qfalse;
+	}
+	vk.deviceBytes += size;
+	return qtrue;
+}
+
+// room in block INDEX, if it's one of memory type TYPE
+static qboolean VK_AllocInBlock( int index, const VkMemoryRequirements *req, uint32_t type, vkMem_t *mem ) {
+	vkBlock_t *b = &vkBlocks[index];
+
+	if ( !b->memory || b->typeIndex != type || !VK_BlockAlloc( b, req->size, req->alignment, &mem->offset ) ) {
+		return qfalse;
+	}
+	mem->memory = b->memory;
+	mem->size = req->size;
+	mem->block = index;
+	return qtrue;
+}
+
+// room in a block of memory type TYPE, or (a big one, or no new block to be had) a memory of its own
+static qboolean VK_AllocOfType( const VkMemoryRequirements *req, uint32_t type, vkMem_t *mem ) {
 	VkDeviceMemory memory;		// (a failed vkAllocateMemory leaves its output undefined)
-	int i;
+	int i, unused = -1;
 
 	Com_Memset( mem, 0, sizeof( *mem ) );
 
 	if ( req->size < VK_DEDICATED_SIZE ) {
-		for ( i = 0; i < vkNumBlocks; i++ ) {
-			if ( vkBlocks[i].memory && vkBlocks[i].typeIndex == type &&
-				VK_BlockAlloc( &vkBlocks[i], req->size, req->alignment, &mem->offset ) ) {
-				mem->memory = vkBlocks[i].memory;
-				mem->size = req->size;
-				mem->block = i;
+		for ( i = 0; i < VK_MAX_BLOCKS; i++ ) {
+			if ( VK_AllocInBlock( i, req, type, mem ) ) {
+				return qtrue;
+			}
+			if ( unused < 0 && !vkBlocks[i].memory ) {
+				unused = i;
+			}
+		}
+		if ( unused >= 0 && VK_NewImageMemory( VK_BLOCK_SIZE, type, &memory ) ) {
+			vkBlock_t *b = &vkBlocks[unused];
+
+			b->memory = memory;
+			b->typeIndex = type;
+			b->size = VK_BLOCK_SIZE;
+			VK_BlockAddFree( b, 0, VK_BLOCK_SIZE );
+			if ( VK_AllocInBlock( unused, req, type, mem ) ) {
 				return qtrue;
 			}
 		}
-		for ( i = 0; i < VK_MAX_BLOCKS; i++ ) {
-			if ( !vkBlocks[i].memory ) {
-				break;
-			}
-		}
-		// a block that couldn't be had isn't asked for again for a while (each failed
-		// vkAllocateMemory is a call into the driver, and a card with less room left than a
-		// block would fail it for each texture), until memory goes back
-		if ( i < VK_MAX_BLOCKS && !blocksOnly && vk.frameCount - vk.blockFailUntil[type] >= 0 ) {
-			vkBlock_t *b = &vkBlocks[i];
-
-			Com_Memset( &info, 0, sizeof( info ) );
-			info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-			info.allocationSize = VK_BLOCK_SIZE;
-			info.memoryTypeIndex = type;
-			if ( qvkAllocateMemory( vk.device, &info, NULL, &memory ) == VK_SUCCESS ) {
-				b->memory = memory;
-				vk.deviceBytes += VK_BLOCK_SIZE;
-				b->typeIndex = type;
-				b->size = VK_BLOCK_SIZE;
-				b->numFree = 0;
-				VK_BlockAddFree( b, 0, VK_BLOCK_SIZE );
-				if ( i >= vkNumBlocks ) {
-					vkNumBlocks = i + 1;
-				}
-				if ( VK_BlockAlloc( b, req->size, req->alignment, &mem->offset ) ) {
-					mem->memory = b->memory;
-					mem->size = req->size;
-					mem->block = i;
-					return qtrue;
-				}
-			} else {
-				vk.blockFailUntil[type] = vk.frameCount + 100;
-			}
-		}
 	}
 
-	// a memory of its own
-	if ( blocksOnly ) {
-		return qfalse;
-	}
-	Com_Memset( &info, 0, sizeof( info ) );
-	info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-	info.allocationSize = req->size;
-	info.memoryTypeIndex = type;
-	if ( qvkAllocateMemory( vk.device, &info, NULL, &memory ) != VK_SUCCESS ) {
+	if ( !VK_NewImageMemory( req->size, type, &memory ) ) {
 		return qfalse;
 	}
 	mem->memory = memory;
-	vk.deviceBytes += req->size;
-	mem->offset = 0;
 	mem->size = req->size;
 	mem->block = -1;
 	return qtrue;
@@ -283,23 +277,15 @@ static qboolean VK_AllocDeviceMemory( const VkMemoryRequirements *req, vkMem_t *
 	if ( card == UINT32_MAX ) {
 		card = VK_FindMemoryType( req->memoryTypeBits, 0, 0 );
 	}
-	if ( card != UINT32_MAX ) {
-		// a card found full gets only room in its blocks for a while (each failed
-		// vkAllocateMemory is a call into the driver), until memory goes back
-		if ( VK_AllocOfType( req, card, vk.frameCount - vk.cardFullUntil < 0, mem ) ) {
-			return qtrue;
-		}
-		// full: retired textures go back first, once the GPU is done with them
-		if ( VK_GiveBackRetiredMemory() &&
-			VK_AllocOfType( req, card, vk.frameCount - vk.cardFullUntil < 0, mem ) ) {
-			return qtrue;
-		}
-		vk.cardFullUntil = vk.frameCount + 100;
+	// a full card: retired textures go back first, once the GPU is done with them
+	if ( card != UINT32_MAX && ( VK_AllocOfType( req, card, mem ) ||
+		( VK_GiveBackRetiredMemory() && VK_AllocOfType( req, card, mem ) ) ) ) {
+		return qtrue;
 	}
 	// still full: memory the card reaches over the bus, slower but no end to the
 	// game (a card whose memory is all its own has none)
 	other = VK_FindMemoryType( req->memoryTypeBits, 0, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT );
-	if ( other == UINT32_MAX || other == card || !VK_AllocOfType( req, other, qfalse, mem ) ) {
+	if ( other == UINT32_MAX || other == card || !VK_AllocOfType( req, other, mem ) ) {
 		return qfalse;
 	}
 	if ( !vk.saidCardFull ) {
@@ -339,22 +325,18 @@ static void VK_FreeMemory( vkMem_t *mem ) {
 		}
 	}
 	Com_Memset( mem, 0, sizeof( *mem ) );
-	// memory went back: a full card, and a new block, are worth asking for again
-	vk.cardFullUntil = 0;
-	Com_Memset( vk.blockFailUntil, 0, sizeof( vk.blockFailUntil ) );
+	// what was refused is worth asking for again
+	Com_Memset( vk.refused, 0, sizeof( vk.refused ) );
 }
 
 static void VK_FreeAllBlocks( void ) {
 	int i;
 
-	for ( i = 0; i < vkNumBlocks; i++ ) {
-		if ( vkBlocks[i].memory ) {
-			qvkFreeMemory( vk.device, vkBlocks[i].memory, NULL );
-		}
+	for ( i = 0; i < VK_MAX_BLOCKS; i++ ) {
+		qvkFreeMemory( vk.device, vkBlocks[i].memory, NULL );
 		free( vkBlocks[i].free );
 	}
 	Com_Memset( vkBlocks, 0, sizeof( vkBlocks ) );
-	vkNumBlocks = 0;
 	vk.deviceBytes = 0;
 }
 
@@ -372,7 +354,6 @@ static void VK_SubmitInternal( qboolean frame, VkSemaphore wait, VkSemaphore sig
 static qboolean VK_TryMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage, qboolean readback, vkMapped_t *m ) {
 	VkBufferCreateInfo binfo;
 	VkMemoryRequirements req;
-	VkMemoryAllocateInfo minfo;
 	VkBuffer buffer;			// (a failed call leaves its output undefined)
 	VkDeviceMemory memory;
 	uint32_t type;
@@ -403,11 +384,7 @@ static qboolean VK_TryMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage,
 		return qfalse;
 	}
 
-	Com_Memset( &minfo, 0, sizeof( minfo ) );
-	minfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-	minfo.allocationSize = req.size;
-	minfo.memoryTypeIndex = type;
-	if ( qvkAllocateMemory( vk.device, &minfo, NULL, &memory ) != VK_SUCCESS ) {
+	if ( VK_AllocateMemory( req.size, type, &memory ) != VK_SUCCESS ) {
 		qvkDestroyBuffer( vk.device, buffer, NULL );
 		return qfalse;
 	}
@@ -656,14 +633,14 @@ qboolean VK_EnsureReadBuffer( VkDeviceSize size ) {
 		return qtrue;
 	}
 	size = ( size + 0xFFFF ) & ~(VkDeviceSize)0xFFFF;
-	// no room for this size lately: not tried again for 100 frames (cl_avi
+	// no room for this size lately: not tried again for a while (cl_avi
 	// reads every frame), and the buffer there is kept for smaller reads
-	if ( vk.frameCount - vk.readRetry < 0 && size >= vk.readNoRoomSize ) {
+	if ( vk.frameCount < vk.readRetry && size >= vk.readNoRoomSize ) {
 		return qfalse;
 	}
 	VK_DestroyMappedBuffer( &vk.read );		// (the last read waited for the GPU)
 	if ( !VK_CreateMappedBuffer( size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, qtrue, &vk.read ) ) {
-		vk.readRetry = vk.frameCount + 100;
+		vk.readRetry = vk.frameCount + VK_RETRY_FRAMES;
 		// said once for a size
 		if ( vk.readNoRoomSize != size ) {
 			vk.readNoRoomSize = size;

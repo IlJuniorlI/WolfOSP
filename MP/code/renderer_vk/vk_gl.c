@@ -2535,12 +2535,12 @@ int VKGL_DepthTest( unsigned tag, int x, int y, float threshold ) {
 		return answer;
 	}
 	if ( !vkgl.depthTexels.buffer ) {
-		if ( vk.frameCount - vkgl.depthRetry < 0 || !VK_CreateMappedBuffer( VKGL_DEPTH_RING * 4,
-			VK_BUFFER_USAGE_TRANSFER_DST_BIT, qtrue, &vkgl.depthTexels ) ) {
-			// the address space may be back later (staging goes after 100 idle frames)
-			if ( vk.frameCount - vkgl.depthRetry >= 0 ) {
-				vkgl.depthRetry = vk.frameCount + 100;
-			}
+		if ( vk.frameCount < vkgl.depthRetry ) {
+			return answer;
+		}
+		if ( !VK_CreateMappedBuffer( VKGL_DEPTH_RING * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, qtrue, &vkgl.depthTexels ) ) {
+			// the address space may be back later (staging goes after VK_IDLE_FRAMES)
+			vkgl.depthRetry = vk.frameCount + VK_RETRY_FRAMES;
 			// (not a developer's message: the coronas aren't shown)
 			if ( !vkgl.warned[7] ) {
 				vkgl.warned[7] = qtrue;

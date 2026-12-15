@@ -54,6 +54,7 @@ If you have questions concerning this license or the applicable additional terms
 // vk.frameCount's slot
 #define VK_FRAME_SLOT( n )		( (int)( ( n ) % VK_FRAMES_IN_FLIGHT ) )
 #define VK_MAX_SWAPCHAIN_IMAGES	16
+#define VK_RETRY_FRAMES			100		// how long memory that couldn't be had isn't asked for again
 
 // what the shaders get from the vertex streams; the copies are tight
 #define VK_POS_STRIDE		16		// vec4 rows, as tess.xyz has them
@@ -260,8 +261,10 @@ typedef struct {
 	VkPhysicalDevice physicalDevice;
 	VkPhysicalDeviceProperties props;
 	VkPhysicalDeviceMemoryProperties memProps;
-	int64_t			cardFullUntil;	// vk.frameCount until which a full card gets no new memory, only room in its blocks
-	int64_t			blockFailUntil[VK_MAX_MEMORY_TYPES];	// per memory type, vk.frameCount until which no new block is asked for (none could be had), only memories of their own
+	struct {
+		VkDeviceSize	size;		// the driver had no room for this much
+		int64_t			until;		// vk.frameCount until which that isn't asked again
+	} refused[VK_MAX_MEMORY_TYPES];
 	qboolean		saidCardFull;	// that textures went on in memory over the bus
 	VkDevice		device;
 	VkQueue			queue;
@@ -331,7 +334,7 @@ typedef struct {
 
 	// r_vkStats: what the line it prints each second counts
 	qboolean		memoryBudget;	// VK_EXT_memory_budget: the driver's own count
-	VkDeviceSize	deviceBytes;	// the card memory we hold
+	VkDeviceSize	deviceBytes;	// for images: on the card, or over the bus when it's full
 	VkDeviceSize	hostBytes;		// mapped buffers
 	VkQueryPool		queryPool;		// timestamps at both ends of each frame in flight
 	uint64_t		timestampMask;
