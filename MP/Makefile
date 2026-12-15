@@ -1145,11 +1145,13 @@ endif
 
 # WolfOSP: the texture encoders (client/cl_texenc_blocks.cpp, code/bc7enc_rdo)
 # with SSE2 maths on 32-bit x86, 2.3 times faster than with x87's; the game
-# runs them only on a CPU with SSE2 (client/cl_texenc.c). They use nothing
-# of the C++ library.
+# runs them only on a CPU with SSE2 (client/cl_texenc.c). SSE needs the stack
+# aligned to 16 bytes, and OSP's 32-bit cgame, whose shaders' textures they
+# compress, calls the engine with one aligned to 4. They use nothing of the
+# C++ library.
 TEXENC_CFLAGS = -fno-exceptions -fno-rtti -DNDEBUG
 ifeq ($(ARCH),x86)
-  TEXENC_CFLAGS += -march=i686 -msse2 -mfpmath=sse
+  TEXENC_CFLAGS += -march=i686 -msse2 -mfpmath=sse -mstackrealign
 endif
 
 ifndef HAVE_VM_COMPILED
