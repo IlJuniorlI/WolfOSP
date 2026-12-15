@@ -2208,6 +2208,11 @@ void SV_UserVoip(client_t *cl, msg_t *msg, qboolean ignoreData)
 	if (msg->readcount > msg->cursize)
 		return;   // short/invalid packet, bail.
 
+	// WolfOSP: a size below 0 was an overlarge one to the comparison, and the
+	// loop read 4 billion bytes: each such packet held the server for seconds
+	if (packetsize < 0)
+		return;
+
 	if (packetsize > sizeof (encoded)) {  // overlarge packet?
 		int bytesleft = packetsize;
 		while (bytesleft) {
@@ -2242,7 +2247,7 @@ void SV_UserVoip(client_t *cl, msg_t *msg, qboolean ignoreData)
 			continue;  // client is ignoring everyone.
 		else if (client->ignoreVoipFromClient[sender])
 			continue;  // client is ignoring this talker.
-		else if (*cl->downloadName)   // !!! FIXME: possible to DoS?
+		else if (*client->downloadName)   // WolfOSP: the listener's, not the sender's
 			continue;  // no VoIP allowed if downloading, to save bandwidth.
 
 		if(Com_IsVoipTarget(recips, sizeof(recips), i))
