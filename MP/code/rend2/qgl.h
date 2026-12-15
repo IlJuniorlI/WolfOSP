@@ -233,6 +233,7 @@ extern void (APIENTRYP qglPNTrianglesfATI)(GLenum pname, GLfloat param);
 	GLE(void, ActiveTexture, GLenum texture) \
 	GLE(void, CompressedTexImage2D, GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const void *data) \
 	GLE(void, CompressedTexSubImage2D, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const void *data) \
+	GLE(void, GetCompressedTexImage, GLenum target, GLint level, void *img) /* WolfOSP: for rend2's texture cache */ \
 
 // GL_ARB_occlusion_query, built-in to OpenGL 1.5 but not OpenGL ES 2.0
 #define QGL_ARB_occlusion_query_PROCS \
@@ -428,10 +429,6 @@ QGL_EXT_direct_state_access_PROCS;
 
 extern int qglMajorVersion, qglMinorVersion;
 extern int qglesMajorVersion, qglesMinorVersion;
-
-// WolfOSP: desktop GL's (not GLES), for the texture cache; rend2 loads it
-// itself (tr_extensions.c), as opengl1 runs on GL 1.1 too
-extern void (APIENTRYP qglGetCompressedTexImage) (GLenum target, GLint level, void *img);
 #define QGL_VERSION_ATLEAST( major, minor ) ( qglMajorVersion > major || ( qglMajorVersion == major && qglMinorVersion >= minor ) )
 #define QGLES_VERSION_ATLEAST( major, minor ) ( qglesMajorVersion > major || ( qglesMajorVersion == major && qglesMinorVersion >= minor ) )
 

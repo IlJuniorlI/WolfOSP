@@ -3760,7 +3760,7 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	// loaded with its normal map from the cache was not brightened)
 	cacheable = qfalse;
 	if (r_ext_compressed_textures->integer && ri.Cvar_VariableIntegerValue( "r_textureCache" ) &&
-		!(flags & IMGFLAG_CUBEMAP) && qglGetCompressedTexImage)
+		!(flags & IMGFLAG_CUBEMAP))
 	{
 		int source = R_TexCacheSource(name, file, &fileLen, &fileCrc, &filePak, ddsLast);
 
