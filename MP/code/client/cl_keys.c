@@ -2529,7 +2529,8 @@ void CL_LoadConsoleHistory( void )
 	int						i, numChars, numLines = 0;
 	fileHandle_t	f;
 
-	consoleSaveBufferSize = FS_FOpenFileRead( CONSOLE_HISTORY_FILE, &f, qfalse );
+	// WolfOSP: not from a pk3, which a server may have sent
+	consoleSaveBufferSize = FS_SV_FOpenFileRead( va( "%s/%s", FS_GetCurrentGameDir(), CONSOLE_HISTORY_FILE ), &f );
 	if( !f )
 	{
 		Com_Printf( "Couldn't read %s.\n", CONSOLE_HISTORY_FILE );
@@ -2558,12 +2559,16 @@ void CL_LoadConsoleHistory( void )
 				break;
 
 			numChars = atoi( token );
-			text_p++;
-			if( numChars > ( strlen( consoleSaveBuffer ) -	( text_p - consoleSaveBuffer ) ) )
+			// WolfOSP: a whole line that fits, with the cursor in it
+			if( !*text_p || numChars < 0 || numChars >= MAX_EDIT_LINE || numChars > strlen( ++text_p ) )
 			{
 				Com_DPrintf( S_COLOR_YELLOW "WARNING: probable corrupt history\n" );
 				break;
 			}
+			if( historyEditLines[ i ].cursor < 0 || historyEditLines[ i ].cursor > numChars )
+				historyEditLines[ i ].cursor = numChars;
+			if( historyEditLines[ i ].scroll < 0 || historyEditLines[ i ].scroll > numChars )
+				historyEditLines[ i ].scroll = 0;
 			Com_Memcpy( historyEditLines[ i ].buffer,
 					text_p, numChars );
 			historyEditLines[ i ].buffer[ numChars ] = '\0';
