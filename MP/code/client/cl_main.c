@@ -654,7 +654,6 @@ void CL_WriteDemoMessage( msg_t *msg, int headerBytes ) {
 	FS_Write( msg->data + headerBytes, len, clc.demofile );
 
 	if ( FS_WriteFailed( clc.demofile ) ) {
-		Com_Printf( S_COLOR_YELLOW "WARNING: the demo ends here, it can't be written. Is the disk full?\n" );
 		CL_StopRecord_f();
 	}
 }
@@ -679,6 +678,11 @@ void CL_StopRecord_f( void ) {
 	len = -1;
 	FS_Write( &len, 4, clc.demofile );
 	FS_Write( &len, 4, clc.demofile );
+	FS_Flush( clc.demofile );
+	if ( FS_WriteFailed( clc.demofile ) ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: the demo is cut short, it can't be written. Is the disk full?\n" );
+		cl.demoFailed = qtrue;
+	}
 	FS_FCloseFile( clc.demofile );
 	clc.demofile = 0;
 	clc.demorecording = qfalse;
@@ -780,6 +784,7 @@ void CL_Record_f( void ) {
 	clc.demofile = FS_FOpenFileWrite( name );
 	if ( !clc.demofile ) {
 		Com_Printf( S_COLOR_YELLOW "ERROR: couldn't open.\n" );
+		cl.demoFailed = qtrue;
 		return;
 	}
 	clc.demorecording = qtrue;
@@ -3431,7 +3436,7 @@ void CL_Frame( int msec ) {
 	}
 
 	if( cl_autoRecordDemo->integer ) {
-		if( clc.state == CA_ACTIVE && !clc.demorecording && !clc.demoplaying ) {
+		if( clc.state == CA_ACTIVE && !clc.demorecording && !clc.demoplaying && !cl.demoFailed ) {
 			// If not recording a demo, and we should be, start one
 			qtime_t	now;
 			char		*nowString;
