@@ -3063,7 +3063,6 @@ static void R_MakeNormalMapStock( byte *pic, byte *normalPic, int width, int hei
 #define NORMALMAP_SSE2
 #define NORMALMAP_NEEDS_SSE2 qfalse
 #endif
-#define NORMALMAP_FAST ( !NORMALMAP_NEEDS_SSE2 || SDL_HasSSE2() )
 
 typedef struct {
 	byte *pic;				// the texture: heights read from it, then brightened
@@ -3208,7 +3207,7 @@ static qboolean R_MakeNormalMapFast( byte *pic, byte *normalPic, int width, int 
 	byte *heights;
 	int numJobs, max, i;
 
-	if ( !NORMALMAP_FAST ) {
+	if ( NORMALMAP_NEEDS_SSE2 && !SDL_HasSSE2() ) {
 		return qfalse;
 	}
 	// the image is in the zone already, 4 bytes a pixel, so this can't wrap
@@ -3399,9 +3398,7 @@ static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, const char 
 	TCK_Int( key, pak );
 	TCK_Int( key, type );
 	TCK_Int( key, flags );
-	// the normal map R_MakeNormalMapFast makes (SSE2 maths) or the stock one,
-	// or the image brightened by it
-	TCK_Int( key, generated ? 1 + !!NORMALMAP_FAST : 0 );
+	TCK_Int( key, generated );
 	// what R_CreateImage2 does with it
 	TCK_Int( key, glConfig.textureCompression );
 	TCK_Int( key, glRefConfig.textureCompression );
@@ -3416,8 +3413,6 @@ static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, const char 
 	TCK_String( key, r_imageUpsampleMaxSize->string );
 	TCK_String( key, r_imageUpsampleType->string );
 	TCK_String( key, r_greyscale->string );
-	TCK_String( key, r_rmse->string );
-	TCK_String( key, r_simpleMipMaps->string );
 	TCK_String( key, r_colorMipLevels->string );
 	TCK_String( key, r_parallaxMapping->string );
 	TCK_Int( key, glConfig.deviceSupportsGamma );
@@ -3612,19 +3607,6 @@ static image_t *R_TexCacheMake( texCacheData_t *cached, const char *name, imgTyp
 }
 
 /*
-================
-R_TexCacheCreate
-
-The image NAME from the cache, or NULL when it has none.
-================
-*/
-static image_t *R_TexCacheCreate( const texCacheKey_t *key, const char *name, imgType_t type, imgFlags_t flags ) {
-	texCacheData_t *cached = R_TexCacheLoad( key );
-
-	return cached ? R_TexCacheMake( cached, name, type, flags ) : NULL;
-}
-
-/*
 ===============
 R_FindImageFile
 
@@ -3643,10 +3625,8 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	imgFlags_t checkFlagsTrue, checkFlagsFalse;
 	// WolfOSP: the normal map, and the texture cache
 	char normalName[MAX_QPATH], file[MAX_QPATH];
-	image_t *normalImage = NULL;
 	imgFlags_t normalFlags;
-	qboolean genNormal, normalLooked = qfalse, cacheable, brighten = qfalse, brightened = qfalse, normalCached = qfalse;
-	texCacheData_t *cached = NULL;
+	qboolean genNormal, cacheable, brighten = qfalse;
 	texCacheKey_t key, normalKey;
 	int fileLen, filePak;
 	unsigned fileCrc;
@@ -3689,10 +3669,7 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	// WolfOSP: from the texture cache, or kept in it after the upload: only
 	// compressed images of one face, from a pk3, and not DDS (so GL_RGBA8);
 	// the normal map made from it too, kept under the same file. Making it
-	// brightens the image (stock rend2): its key says so, and the image is
-	// kept only brightened as it says (it was kept without saying: with
-	// r_normalMapping 0 the cache's brightened one was shown, and an image
-	// loaded with its normal map from the cache was not brightened)
+	// brightens the image (stock rend2), so the image's key says whether
 	cacheable = qfalse;
 	if (r_ext_compressed_textures->integer && ri.Cvar_VariableIntegerValue( "r_textureCache" ) &&
 		!(flags & IMGFLAG_CUBEMAP))
@@ -3707,28 +3684,27 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 		}
 		cacheable = source == 1;
 	}
+	// brightened when it has no normal map of its own (a _n file)
 	if (cacheable && genNormal)
-	{
-		// its own normal map (a _n file), or else one made from it
-		normalImage = R_FindImageFile(normalName, IMGTYPE_NORMAL, normalFlags);
-		normalLooked = qtrue;
-		brighten = normalImage == NULL;
-		if (brighten && !R_TexCacheKey(&normalKey, normalName, file, fileLen, fileCrc, filePak, IMGTYPE_NORMAL, normalFlags, qtrue))
-			cacheable = qfalse;
-	}
-	cacheable = cacheable && R_TexCacheKey(&key, name, file, fileLen, fileCrc, filePak, type, flags, brighten);
+		brighten = R_FindImageFile(normalName, IMGTYPE_NORMAL, normalFlags) == NULL;
+	if (cacheable)
+		cacheable = R_TexCacheKey(&key, name, file, fileLen, fileCrc, filePak, type, flags, brighten) &&
+			(!brighten || R_TexCacheKey(&normalKey, normalName, file, fileLen, fileCrc, filePak, IMGTYPE_NORMAL, normalFlags, qtrue));
 	if (cacheable)
 	{
-		// the normal map first, as when both are made from the file
-		if (brighten)
-			normalCached = R_TexCacheCreate(&normalKey, normalName, IMGTYPE_NORMAL, normalFlags) != NULL;
-		cached = R_TexCacheLoad(&key);
-		if (cached && (!brighten || normalCached))
-			return R_TexCacheMake(cached, name, type, flags);
-		// what the cache didn't have is made below, from the file: an image
-		// is brightened by its normal map's values, which the cache doesn't
-		// keep, so they are made again for it. A cached image waits for its
-		// normal map, made from the file, to keep the images' order
+		// both from the cache, or both made again: the image is brightened
+		// by the normal map's pixels, which the cache doesn't keep
+		texCacheData_t *normalData = brighten ? R_TexCacheLoad(&normalKey) : NULL;
+		texCacheData_t *data = !brighten || normalData ? R_TexCacheLoad(&key) : NULL;
+
+		if (data)
+		{
+			if (normalData)
+				R_TexCacheMake(normalData, normalName, IMGTYPE_NORMAL, normalFlags);
+			return R_TexCacheMake(data, name, type, flags);
+		}
+		if (normalData)
+			ri.Free(normalData);
 	}
 
 	//
@@ -3748,52 +3724,27 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 		R_LoadImage( name, &pic, &width, &height, &picFormat, &picNumMips, ( flags & IMGFLAG_CUBEMAP ) ? 6 : 1, ddsLast );
 	}
 	if ( pic == NULL ) {
-		return cached ? R_TexCacheMake( cached, name, type, flags ) : NULL;
+		return NULL;
 	}
 
-	if (genNormal && (picFormat == GL_RGBA8))
+	// a normal map for it, unless it has one
+	if (genNormal && picFormat == GL_RGBA8 &&
+		(brighten || R_FindImageFile(normalName, IMGTYPE_NORMAL, normalFlags) == NULL))
 	{
-		int normalWidth, normalHeight;
-		byte *normalPic;
+		byte *normalPic = R_ImageMalloc(normalName, width * height * 4);
 
-		// find normalmap in case it's there
-		if (!normalLooked)
-			normalImage = R_FindImageFile(normalName, IMGTYPE_NORMAL, normalFlags);
-
-		// if not, generate it (WolfOSP: if the zone has room for it, see
-		// R_ImageMalloc; one from the cache is made again only to brighten
-		// the image by)
-		if (normalImage == NULL && (normalPic = R_ImageMalloc(normalName, width * height * 4)) != NULL)
+		if (normalPic)
 		{
-			qboolean fast;
-
-			normalWidth = width;
-			normalHeight = height;
-			// WolfOSP: with SSE2 maths and threads where it can (see
-			// R_MakeNormalMapFast), else as rend2 did; kept in the cache
-			// only when made the way its key names (not the stock way when
-			// the fast one had no memory), and so is the image it brightened
-			fast = R_MakeNormalMapFast( pic, normalPic, width, height, flags & IMGFLAG_CLAMPTOEDGE );
-			if ( !fast ) {
-				R_MakeNormalMapStock( pic, normalPic, width, height, flags & IMGFLAG_CLAMPTOEDGE );
-			}
-			brightened = fast == !!NORMALMAP_FAST;
-			if ( !normalCached ) {
-				R_CreateImage2Cached( normalName, normalPic, normalWidth, normalHeight, GL_RGBA8, 0, IMGTYPE_NORMAL, normalFlags, 0, NULL,
-					cacheable && brightened ? &normalKey : NULL );
-			}
-			ri.Free( normalPic );	
+			if (!R_MakeNormalMapFast(pic, normalPic, width, height, flags & IMGFLAG_CLAMPTOEDGE))
+				R_MakeNormalMapStock(pic, normalPic, width, height, flags & IMGFLAG_CLAMPTOEDGE);
+			R_CreateImage2Cached(normalName, normalPic, width, height, GL_RGBA8, 0, IMGTYPE_NORMAL, normalFlags, 0, NULL, cacheable ? &normalKey : NULL);
+			ri.Free( normalPic );
 		}
-	}
-
-	// WolfOSP: the image comes from the cache, only its normal map was made
-	if ( cached ) {
-		ri.Free( pic );
-		return R_TexCacheMake( cached, name, type, flags );
-	}
-	// and it is kept brightened as its key says, or not at all
-	if ( brighten != brightened ) {
-		cacheable = qfalse;
+		else
+		{
+			// no room for one: the key says brightened, which it isn't
+			cacheable = qfalse;
+		}
 	}
 
 	// force mipmaps off if image is compressed but doesn't have enough mips
