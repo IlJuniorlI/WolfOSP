@@ -497,18 +497,23 @@ static void R_MipMap2( unsigned *in, int inWidth, int inHeight ) {
 
 /*
 ================
-R_MipMap
+R_MipMapTo
 
-Operates in place, quartering the size of the texture
+WolfOSP: R_MipMap's quartered texture in OUT, with IN left as it is; with
+r_simpleMipMaps OUT may be IN
 ================
 */
-static void R_MipMap( byte *in, int width, int height ) {
+static void R_MipMapTo( const byte *in, int width, int height, byte *out ) {
 	int i, j;
-	byte    *out;
 	int row;
 
 	if ( !r_simpleMipMaps->integer ) {
-		R_MipMap2( (unsigned *)in, width, height );
+		if ( width > 1 && height > 1 ) {
+			R_MipMap2To( (const unsigned *)in, width, height, (unsigned *)out );
+		} else {
+			// as R_MipMap2, which leaves one a pixel wide or high as it is
+			Com_Memcpy( out, in, MAX( 1, width >> 1 ) * MAX( 1, height >> 1 ) * 4 );
+		}
 		return;
 	}
 
@@ -517,7 +522,6 @@ static void R_MipMap( byte *in, int width, int height ) {
 	}
 
 	row = width * 4;
-	out = in;
 	width >>= 1;
 	height >>= 1;
 
@@ -539,6 +543,21 @@ static void R_MipMap( byte *in, int width, int height ) {
 			out[2] = ( in[2] + in[6] + in[row + 2] + in[row + 6] ) >> 2;
 			out[3] = ( in[3] + in[7] + in[row + 3] + in[row + 7] ) >> 2;
 		}
+	}
+}
+
+/*
+================
+R_MipMap
+
+Operates in place, quartering the size of the texture
+================
+*/
+static void R_MipMap( byte *in, int width, int height ) {
+	if ( !r_simpleMipMaps->integer ) {
+		R_MipMap2( (unsigned *)in, width, height );
+	} else {
+		R_MipMapTo( in, width, height, in );
 	}
 }
 
@@ -765,10 +784,6 @@ static void R_SetTextureFilter( qboolean mipmap ) {
 	}
 }
 
-// WolfOSP: the engine's encoder was to compress the image Upload32 just
-// uploaded, but couldn't (no memory), so the driver did
-static qboolean encodeFellBack;
-
 #ifndef USE_OPENGLES
 
 /*
@@ -777,15 +792,13 @@ R_EncodeUpload
 
 WolfOSP: uploads DATA, an image of WIDTH x HEIGHT pixels, and with MIPMAP
 its mipmaps, compressed into INTERNALFORMAT (BC7, DXT1 for an opaque image,
-or DXT5) by the engine's encoder (client/cl_texenc.c), where the driver
-compressed them inside glTexImage2D, on one thread. Level 0 goes first, then
-the mipmaps in one job. They are made in DATA, by R_MipMap as Upload32 makes
-them, so with MIPMAP it is used up. qfalse when nothing was done (no
-encoder, another format, no memory): Upload32 then has the driver compress
-as before.
+or DXT5) by the engine's encoder (client/cl_texenc.c), all levels in one
+job. The mipmaps are made as Upload32 makes them.
+1 when it did; 0 when the driver is to compress it (no encoder, another
+format); -1 when it should have, but couldn't (no memory).
 ================
 */
-static qboolean R_EncodeUpload( byte *data, int width, int height, qboolean mipmap, GLenum internalFormat ) {
+static int R_EncodeUpload( const byte *data, int width, int height, qboolean mipmap, GLenum internalFormat ) {
 	const byte *pixels[TEXENC_MAX_LEVELS];
 	byte *blocks[TEXENC_MAX_LEVELS];
 	int widths[TEXENC_MAX_LEVELS], heights[TEXENC_MAX_LEVELS], sizes[TEXENC_MAX_LEVELS];
@@ -807,14 +820,11 @@ static qboolean R_EncodeUpload( byte *data, int width, int height, qboolean mipm
 		blockSize = 16;
 		break;
 	default:
-		return qfalse;
+		return 0;
 	}
 	if ( !qglCompressedTexImage2DARB || !ri.TexEncoder() ) {
-		return qfalse;
+		return 0;
 	}
-	// from here on a failure leaves the driver to compress it, which the
-	// texture cache's key doesn't name (R_CreateImageCached)
-	encodeFellBack = qtrue;
 
 	// the levels, halved as Upload32 halves them
 	for ( numLevels = 0; numLevels < TEXENC_MAX_LEVELS; ) {
@@ -838,44 +848,29 @@ static qboolean R_EncodeUpload( byte *data, int width, int height, qboolean mipm
 	// end the game
 	buf = malloc( mipBytes + blockBytes );
 	if ( !buf ) {
-		return qfalse;
+		return -1;
+	}
+	pixels[0] = data;
+	for ( i = 1, p = buf; i < numLevels; p += widths[i] * heights[i] * 4, i++ ) {
+		R_MipMapTo( pixels[i - 1], widths[i - 1], heights[i - 1], p );
+		if ( r_colorMipLevels->integer && i < ARRAY_LEN( mipBlendColors ) ) {
+			R_BlendOverTexture( p, widths[i] * heights[i], mipBlendColors[i] );
+		}
+		pixels[i] = p;
 	}
 	for ( i = 0, p = buf + mipBytes; i < numLevels; p += sizes[i], i++ ) {
 		blocks[i] = p;
 	}
 
-	// (TexEncode fails only without an encoder, or with bad sizes: once the
-	// first is done, so is the second, and DATA isn't needed again)
-	pixels[0] = data;
-	if ( !ri.TexEncode( format, 1, pixels, widths, heights, blocks ) ) {
+	if ( !ri.TexEncode( format, numLevels, pixels, widths, heights, blocks ) ) {
 		free( buf );
-		return qfalse;
+		return -1;
 	}
-	for ( i = 1, p = buf; i < numLevels; p += widths[i] * heights[i] * 4, i++ ) {
-		if ( !r_simpleMipMaps->integer ) {
-			// R_MipMap's, by way of the level's room in BUF, not the temp
-			// hunk: a full one would end the load with BUF lost
-			R_MipMap2To( (unsigned *)data, widths[i - 1], heights[i - 1], (unsigned *)p );
-			Com_Memcpy( data, p, ( widths[i - 1] >> 1 ) * ( heights[i - 1] >> 1 ) * 4 );
-		} else {
-			R_MipMap( data, widths[i - 1], heights[i - 1] );
-		}
-		if ( r_colorMipLevels->integer && i < ARRAY_LEN( mipBlendColors ) ) {
-			R_BlendOverTexture( data, widths[i] * heights[i], mipBlendColors[i] );
-		}
-		Com_Memcpy( p, data, widths[i] * heights[i] * 4 );
-		pixels[i] = p;
-	}
-	if ( numLevels > 1 ) {
-		ri.TexEncode( format, numLevels - 1, pixels + 1, widths + 1, heights + 1, blocks + 1 );
-	}
-
 	for ( i = 0; i < numLevels; i++ ) {
 		qglCompressedTexImage2DARB( GL_TEXTURE_2D, i, internalFormat, widths[i], heights[i], 0, sizes[i], blocks[i] );
 	}
 	free( buf );
-	encodeFellBack = qfalse;
-	return qtrue;
+	return 1;
 }
 #endif
 
@@ -896,9 +891,11 @@ static qboolean R_UseBptc( void ) {
 ===============
 Upload32
 
+WolfOSP: qfalse when the engine's encoder was to compress it but couldn't, so
+that the driver did
 ===============
 */
-static void Upload32(   unsigned *data,
+static qboolean Upload32(   unsigned *data,
 						int width, int height,
 						qboolean mipmap,
 						qboolean picmip,
@@ -915,6 +912,7 @@ static void Upload32(   unsigned *data,
 	GLenum internalFormat = GL_RGB;
 	float rMax = 0, gMax = 0, bMax = 0;
 	static int rmse_saved = 0;
+	int encoded = 0;
 
 	// do the root mean square error stuff first
 	if ( r_rmse->value ) {
@@ -1191,7 +1189,8 @@ static void Upload32(   unsigned *data,
 		 ( scaled_height == height ) ) {
 		if ( !mipmap ) {
 			// WolfOSP: compressed by the engine's encoder, or as before
-			if ( !R_EncodeUpload( (byte *)data, scaled_width, scaled_height, qfalse, internalFormat ) ) {
+			encoded = R_EncodeUpload( (byte *)data, scaled_width, scaled_height, qfalse, internalFormat );
+			if ( encoded != 1 ) {
 				qglTexImage2D( GL_TEXTURE_2D, 0, internalFormat, scaled_width, scaled_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data );
 			}
 			*pUploadWidth = scaled_width;
@@ -1226,7 +1225,8 @@ static void Upload32(   unsigned *data,
 	*format = internalFormat;
 
 	// WolfOSP: every level compressed by the engine's encoder, or as before
-	if ( R_EncodeUpload( (byte *)scaledBuffer, scaled_width, scaled_height, mipmap, internalFormat ) ) {
+	encoded = R_EncodeUpload( (byte *)scaledBuffer, scaled_width, scaled_height, mipmap, internalFormat );
+	if ( encoded == 1 ) {
 		goto done;
 	}
 
@@ -1267,6 +1267,8 @@ done:
 		ri.Hunk_FreeTempMemory( scaledBuffer );
 	if ( resampledBuffer != 0 )
 		ri.Hunk_FreeTempMemory( resampledBuffer );
+
+	return encoded != -1;
 }
 
 /*
@@ -1361,8 +1363,7 @@ static image_t *R_CreateImageCached( const char *name, byte *pic, int width, int
 	if ( cached ) {
 		R_TexCacheUpload( cached, image );
 	} else {
-		encodeFellBack = qfalse;
-		Upload32( (unsigned *)pic,
+		qboolean asKeyed = Upload32( (unsigned *)pic,
 				  image->width, image->height,
 				  image->flags & IMGFLAG_MIPMAP,
 				  image->flags & IMGFLAG_PICMIP,
@@ -1374,7 +1375,7 @@ static image_t *R_CreateImageCached( const char *name, byte *pic, int width, int
 
 		// WolfOSP: the blocks made, for the next load, when what made them
 		// is what the key names
-		if ( storeKey && !encodeFellBack ) {
+		if ( storeKey && asKeyed ) {
 			R_TexCacheStore( storeKey, image );
 		}
 	}
