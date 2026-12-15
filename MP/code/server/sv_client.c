@@ -328,6 +328,47 @@ static void SV_RemoveKeyAnyCase( char *s, const char *key );
 
 /*
 ==================
+SV_LastOfTeam
+
+WolfOSP: whether nobody else is in a player's team
+==================
+*/
+static qboolean SV_LastOfTeam( int clientNum ) {
+	int i, team = atoi( Info_ValueForKey( sv.configstrings[CS_PLAYERS + clientNum], "t" ) );
+
+	if ( team != TEAM_RED && team != TEAM_BLUE ) {
+		return qfalse;
+	}
+	for ( i = 0 ; i < sv_maxclients->integer ; i++ ) {
+		if ( i != clientNum && svs.clients[i].state >= CS_CONNECTED &&
+				atoi( Info_ValueForKey( sv.configstrings[CS_PLAYERS + i], "t" ) ) == team ) {
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
+/*
+==================
+SV_HeartbeatIfEmpty
+
+If this was the last client on the server, send a heartbeat to the master so
+it is known the server is empty
+==================
+*/
+static void SV_HeartbeatIfEmpty( void ) {
+	int i;
+
+	for ( i = 0 ; i < sv_maxclients->integer ; i++ ) {
+		if ( svs.clients[i].state >= CS_CONNECTED ) {
+			return;
+		}
+	}
+	SV_Heartbeat_f();
+}
+
+/*
+==================
 SV_DirectConnect
 
 A "connect" OOB command has been received
@@ -351,6 +392,7 @@ void SV_DirectConnect( netadr_t from ) {
 	int startIndex;
 	intptr_t		denied;
 	int count;
+	qboolean	wasPlaying = qfalse, hasLeft = qfalse;
 	char		*ip;
 	char		*guid;
 #ifdef LEGACY_PROTOCOL
@@ -516,13 +558,15 @@ void SV_DirectConnect( netadr_t from ) {
 			// WolfOSP: a player still in the game (theirs crashed, or the
 			// line was cut) leaves it first, as in SV_DropClient: the game
 			// connected a new one over them, and the documents they carried
-			// and their stats line were lost; or it refused the new connect,
-			// and the old one stayed in the player lists, in a slot that
-			// was free here. A zombie gets none of the commands this sends:
-			// with a dead line's unread ones they could be too many, a drop
-			if ( cl->state >= CS_CONNECTED ) {
+			// and their stats line were lost. Not the last one of a team:
+			// OSP ends the round when they leave, and here they are back. A
+			// zombie gets none of the commands this sends: with a dead
+			// line's unread ones they could be too many, a drop
+			wasPlaying = ( cl->state >= CS_CONNECTED );
+			if ( wasPlaying && !SV_LastOfTeam( i ) ) {
 				cl->state = CS_ZOMBIE;
 				VM_Call( gvm, GAME_CLIENT_DISCONNECT, i );
+				hasLeft = qtrue;
 			}
 
 			goto gotnewcl;
@@ -624,6 +668,15 @@ gotnewcl:
 
 		NET_OutOfBandPrint( NS_SERVER, from, "print\n%s\n", str );
 		Com_DPrintf ("Game rejected a connection: %s.\n", str);
+
+		// WolfOSP: the one who was in the slot is gone with it: they stayed
+		// in everyone's player list until another one got the slot
+		if ( wasPlaying ) {
+			if ( !hasLeft ) {
+				VM_Call( gvm, GAME_CLIENT_DISCONNECT, clientNum );
+			}
+			SV_HeartbeatIfEmpty();
+		}
 		return;
 	}
 
@@ -770,18 +823,7 @@ void SV_DropClient( client_t *drop, const char *reason ) {
 	// nuke user info
 	SV_SetUserinfo( drop - svs.clients, "" );
 
-	// if this was the last client on the server, send a heartbeat
-	// to the master so it is known the server is empty
-	// send a heartbeat now so the master will get up to date info
-	// if there is already a slot for this ip, reuse it
-	for ( i = 0 ; i < sv_maxclients->integer ; i++ ) {
-		if ( svs.clients[i].state >= CS_CONNECTED ) {
-			break;
-		}
-	}
-	if ( i == sv_maxclients->integer ) {
-		SV_Heartbeat_f();
-	}
+	SV_HeartbeatIfEmpty();
 }
 
 /*
