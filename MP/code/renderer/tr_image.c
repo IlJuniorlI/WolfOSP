@@ -1716,7 +1716,11 @@ static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, imgType_t t
 	TCK_String( key, r_colorMipLevels->string );
 	TCK_Int( key, glConfig.deviceSupportsGamma );
 	TCK_Add( key, s_intensitytable, sizeof( s_intensitytable ) );
-	TCK_Add( key, s_gammatable, sizeof( s_gammatable ) );
+	// (as R_LightScaleTexture: with the card's gamma r_gamma leaves the
+	// pixels alone, and each new value had stored every image again)
+	if ( !glConfig.deviceSupportsGamma ) {
+		TCK_Add( key, s_gammatable, sizeof( s_gammatable ) );
+	}
 	return !key->full;
 }
 
