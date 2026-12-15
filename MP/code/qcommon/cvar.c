@@ -194,15 +194,20 @@ int Cvar_CountServerCreated( void )
 	return n;
 }
 
+cvar_t *Cvar_Unset( cvar_t *cv );
+
 /*
 ============
 Cvar_TakeFromServer
 
-WolfOSP: a player's set (set, seta) of a cvar a server's systeminfo
-created makes it the player's, as if they had created it: it was
-read-only, and a seta from the player's config (of the game folder the
-client follows the server into) marked it archived with the server's
-value, which went into their config for good
+WolfOSP: a player's set (set, seta, sets, setu) of a cvar a server's
+systeminfo created makes it the player's, as if they had created it: it
+was read-only, and a seta from the player's config (of the game folder
+the client follows the server into) marked it archived with the server's
+value, which went into their config for good. The server's cvar goes, and
+the set makes the player's anew, with their value as its default too: a
+"reset" gave back the server's, and wrote it into the config. Such a cvar
+has no handles: any registration takes CVAR_SERVER_CREATED off
 ============
 */
 static void Cvar_TakeFromServer( const char *var_name )
@@ -210,8 +215,7 @@ static void Cvar_TakeFromServer( const char *var_name )
 	cvar_t *var = Cvar_FindVar( var_name );
 
 	if ( var && ( var->flags & CVAR_SERVER_CREATED ) ) {
-		var->flags &= ~( CVAR_SERVER_CREATED | CVAR_ROM );
-		var->flags |= CVAR_USER_CREATED;
+		Cvar_Unset( var );
 	}
 }
 
