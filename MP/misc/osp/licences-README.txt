@@ -17,7 +17,8 @@ zlib 1.4, with its minizip (in the game and the server, for pk3 files):
 zlib.txt
 
 libjpeg-turbo 3.2.1 (in the renderers, for jpg textures and screenshots):
-libjpeg-turbo.txt.
+libjpeg-turbo.txt. Its SIMD code is under the zlib License, which asks for
+no notice with programs.
     This software is based in part on the work of the Independent JPEG
     Group.
 

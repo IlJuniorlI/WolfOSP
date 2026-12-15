@@ -38,5 +38,6 @@ which
 Removed
 -------
 buyNow
+centerview
 singlePlayLink
 streamingsound
