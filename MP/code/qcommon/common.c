@@ -440,7 +440,6 @@ command lines.
 All of these are valid:
 
 quake3 +set test blah +map test
-quake3 set test blah+map test
 quake3 set test blah + map test
 
 ============================================================================

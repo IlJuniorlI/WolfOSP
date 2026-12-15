@@ -754,16 +754,21 @@ void Sys_HangSignal( int sig )
 Sys_AddArgument
 
 Adds an argument to the command line for Com_Init.
-WolfOSP: in quotes (and without any of its own), or a space, a letter outside
-ASCII, a // or a + in a value would end it there. One that starts with a + is
-a command, or several ("+set a 1 +map b"), and goes as it is
+WolfOSP: in quotes (and without any of its own) if it has a space, a letter
+outside ASCII, the start of a comment or a +, which would end a value there.
+No other is: "+connect 1.2.3.4;password x" is two commands. One that starts
+with a + is a command, or several ("+set a 1 +map b"), and goes as it is
 =================
 */
 static void Sys_AddArgument( char *commandLine, int size, const char *arg )
 {
+	const char *c;
 	int len;
 
-	if( arg[ 0 ] == '+' )
+	for( c = arg; *c > ' ' && *c != '"' && *c != '+' && !( c[ 0 ] == '/' && ( c[ 1 ] == '/' || c[ 1 ] == '*' ) ); c++ )
+		;
+
+	if( arg[ 0 ] == '+' || ( *arg && !*c ) )
 		Q_strcat( commandLine, size, arg );
 	else
 	{
