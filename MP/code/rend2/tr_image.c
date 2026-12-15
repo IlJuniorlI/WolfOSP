@@ -3643,25 +3643,49 @@ static void R_TexCacheUpload( const texCacheData_t *cached, image_t *image ) {
 
 /*
 ================
+R_TexCacheLoad
+
+What the cache keeps under KEY, checked, or NULL when it has none: for
+R_TexCacheMake, then ri.Free.
+================
+*/
+static texCacheData_t *R_TexCacheLoad( const texCacheKey_t *key ) {
+	texCacheData_t *cached;
+	int len;
+
+	cached = ri.TexCache_Read( key->data, key->len, &len );
+	if ( cached && !R_TexCacheCheck( cached, len ) ) {
+		ri.Free( cached );
+		cached = NULL;
+	}
+	return cached;
+}
+
+/*
+================
+R_TexCacheMake
+
+The image NAME made from CACHED (R_TexCacheLoad), which it frees.
+================
+*/
+static image_t *R_TexCacheMake( texCacheData_t *cached, const char *name, imgType_t type, imgFlags_t flags ) {
+	image_t *image = R_CreateImage2Cached( name, NULL, cached->width, cached->height, GL_RGBA8, 0, type, flags, 0, cached, NULL );
+
+	ri.Free( cached );
+	return image;
+}
+
+/*
+================
 R_TexCacheCreate
 
 The image NAME from the cache, or NULL when it has none.
 ================
 */
 static image_t *R_TexCacheCreate( const texCacheKey_t *key, const char *name, imgType_t type, imgFlags_t flags ) {
-	texCacheData_t *cached;
-	image_t *image = NULL;
-	int len;
+	texCacheData_t *cached = R_TexCacheLoad( key );
 
-	cached = ri.TexCache_Read( key->data, key->len, &len );
-	if ( !cached ) {
-		return NULL;
-	}
-	if ( R_TexCacheCheck( cached, len ) ) {
-		image = R_CreateImage2Cached( name, NULL, cached->width, cached->height, GL_RGBA8, 0, type, flags, 0, cached, NULL );
-	}
-	ri.Free( cached );
-	return image;
+	return cached ? R_TexCacheMake( cached, name, type, flags ) : NULL;
 }
 
 /*
@@ -3686,7 +3710,7 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	image_t *normalImage = NULL;
 	imgFlags_t normalFlags;
 	qboolean genNormal, normalLooked = qfalse, cacheable, brighten = qfalse, brightened = qfalse, normalCached = qfalse;
-	image_t *cachedImage = NULL;
+	texCacheData_t *cached = NULL;
 	texCacheKey_t key, normalKey;
 	int fileLen, filePak;
 	unsigned fileCrc;
@@ -3762,12 +3786,13 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 		// the normal map first, as when both are made from the file
 		if (brighten)
 			normalCached = R_TexCacheCreate(&normalKey, normalName, IMGTYPE_NORMAL, normalFlags) != NULL;
-		cachedImage = R_TexCacheCreate(&key, name, type, flags);
-		if (cachedImage && (!brighten || normalCached))
-			return cachedImage;
+		cached = R_TexCacheLoad(&key);
+		if (cached && (!brighten || normalCached))
+			return R_TexCacheMake(cached, name, type, flags);
 		// what the cache didn't have is made below, from the file: an image
 		// is brightened by its normal map's values, which the cache doesn't
-		// keep, so they are made again for it
+		// keep, so they are made again for it. A cached image waits for its
+		// normal map, made from the file, to keep the images' order
 	}
 
 	//
@@ -3775,7 +3800,7 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 	//
 	R_LoadImage( name, &pic, &width, &height, &picFormat, &picNumMips, ( flags & IMGFLAG_CUBEMAP ) ? 6 : 1, ddsLast );
 	if ( pic == NULL ) {
-		return cachedImage;
+		return cached ? R_TexCacheMake( cached, name, type, flags ) : NULL;
 	}
 	// WolfOSP: kept only when read from the file its key names: R_LoadImage
 	// takes another one when that one's loader fails (a damaged file, or
@@ -3819,10 +3844,10 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 		}
 	}
 
-	// WolfOSP: the image came from the cache, only its normal map was made
-	if ( cachedImage ) {
+	// WolfOSP: the image comes from the cache, only its normal map was made
+	if ( cached ) {
 		ri.Free( pic );
-		return cachedImage;
+		return R_TexCacheMake( cached, name, type, flags );
 	}
 	// and it is kept brightened as its key says, or not at all
 	if ( brighten != brightened ) {
