@@ -3119,6 +3119,7 @@ static void R_MakeNormalMapStock( byte *pic, byte *normalPic, int width, int hei
 #define NORMALMAP_SSE2
 #define NORMALMAP_NEEDS_SSE2 qfalse
 #endif
+#define NORMALMAP_FAST ( !NORMALMAP_NEEDS_SSE2 || SDL_HasSSE2() )
 
 typedef struct {
 	byte *pic;				// the texture: heights read from it, then brightened
@@ -3263,7 +3264,7 @@ static qboolean R_MakeNormalMapFast( byte *pic, byte *normalPic, int width, int 
 	byte *heights;
 	int numJobs, max, i;
 
-	if ( NORMALMAP_NEEDS_SSE2 && !SDL_HasSSE2() ) {
+	if ( !NORMALMAP_FAST ) {
 		return qfalse;
 	}
 	// the image is in the zone already, 4 bytes a pixel, so this can't wrap
@@ -3465,7 +3466,7 @@ static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, const char 
 	TCK_Int( key, flags );
 	// the normal map R_MakeNormalMapFast makes (SSE2 maths) or the stock one,
 	// or the image brightened by it
-	TCK_Int( key, generated ? 1 + !!SDL_HasSSE2() : 0 );
+	TCK_Int( key, generated ? 1 + !!NORMALMAP_FAST : 0 );
 	// what R_CreateImage2 does with it
 	TCK_Int( key, glConfig.textureCompression );
 	TCK_Int( key, glRefConfig.textureCompression );
@@ -3835,7 +3836,7 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 			if ( !fast ) {
 				R_MakeNormalMapStock( pic, normalPic, width, height, flags & IMGFLAG_CLAMPTOEDGE );
 			}
-			brightened = fast == !!SDL_HasSSE2();
+			brightened = fast == !!NORMALMAP_FAST;
 			if ( !normalCached ) {
 				R_CreateImage2Cached( normalName, normalPic, normalWidth, normalHeight, GL_RGBA8, 0, IMGTYPE_NORMAL, normalFlags, 0, NULL,
 					cacheable && brightened ? &normalKey : NULL );
