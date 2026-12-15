@@ -4015,13 +4015,22 @@ void FS_Which_f( void ) {
 //===========================================================================
 
 
+// JPW NERVE KLUDGE: "mp_pak*" gets sorted after "pak*", as if it were "zz_pak*"
+// WolfOSP: here only: the names themselves were changed and changed back
+// after the sort, a "zz_" of their own too, and that pk3 wasn't found
 static int QDECL paksort( const void *a, const void *b ) {
-	char    *aa, *bb;
+	const char *name[2] = { *(char **)a, *(char **)b };
+	char as[2][MAX_OSPATH];
+	int i;
 
-	aa = *(char **)a;
-	bb = *(char **)b;
-
-	return FS_PathCmp( aa, bb );
+	for ( i = 0 ; i < 2 ; i++ ) {
+		Q_strncpyz( as[i], name[i], sizeof( as[i] ) );
+		if ( !Q_strncmp( as[i], "mp_", 3 ) ) {
+			memcpy( as[i], "zz", 2 );
+		}
+	}
+	i = FS_PathCmp( as[0], as[1] );
+	return i ? i : FS_PathCmp( name[0], name[1] );
 }
 
 /*
@@ -4075,12 +4084,6 @@ void FS_AddGameDirectory( const char *path, const char *dir, qboolean allowUnzip
 	for ( i = 0 ; i < numfiles ; i++ ) {
 		if ( pakfiles ) {
 			sorted[i] = pakfiles[i];
-
-			// JPW NERVE KLUDGE: sorry, temp mod mp_* to _p_* so "mp_pak*" gets alphabetically sorted before "pak*"
-			if ( !Q_strncmp( sorted[i],"mp_",3 ) ) {
-				memcpy( sorted[i],"zz",2 );
-			}
-			// jpw
 		}
 	}
 
@@ -4094,11 +4097,7 @@ void FS_AddGameDirectory( const char *path, const char *dir, qboolean allowUnzip
 	if ( !Q_stricmp( dir, BASEGAME ) ) {
 		keyfiles = Sys_ListFiles( curpath, ".pakkey", NULL, &numkeys, qfalse );
 		for ( i = 0 ; i < numkeys && numfiles < MAX_PAKFILES ; i++ ) {
-			sorted[numfiles] = keyfiles[i];
-			if ( !Q_strncmp( sorted[numfiles],"mp_",3 ) ) {  // as above
-				memcpy( sorted[numfiles],"zz",2 );
-			}
-			numfiles++;
+			sorted[numfiles++] = keyfiles[i];
 		}
 	}
 #endif
@@ -4107,11 +4106,6 @@ void FS_AddGameDirectory( const char *path, const char *dir, qboolean allowUnzip
 
 	for ( i = 0 ; i < numfiles ; i++ ) {
 		if ( Q_strncmp( sorted[i],"sp_",3 ) ) { // JPW NERVE -- exclude sp_*
-			// JPW NERVE KLUDGE: fix filenames broken in mp/sp/pak sort above
-			if ( !Q_strncmp( sorted[i],"zz_",3 ) ) {
-				memcpy( sorted[i],"mp",2 );
-			}
-			// jpw
 			pakfile = FS_BuildOSPath( path, dir, sorted[i] );
 			if ( ( pak = FS_LoadZipFile( pakfile, sorted[i] ) ) == 0 ) {
 				continue;
