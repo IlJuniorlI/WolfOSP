@@ -4282,8 +4282,9 @@ WolfOSP: puts a server's game folder NAME (SIZE: of its buffer) into the
 letters the folder has here: "OSP", as a Windows server may call it, is the
 player's osp. On Linux the game looked for the mod in a folder that isn't
 there. The folder in use comes first. Of others, in the install and the home
-folder, one with pk3s comes before one without (a visit to such a server left
-an OSP/ with none), then the very name, then the installed one.
+folder, one with pk3s comes before one without, then the installed one before
+the home folder's (a visit to such a server left an OSP/ there), then the very
+name.
 ================
 */
 void FS_LocalGameDir( char *name, int size ) {
@@ -4311,7 +4312,7 @@ void FS_LocalGameDir( char *name, int size ) {
 			numPaks = 0;
 			paks = Sys_ListFiles( FS_BuildOSPath( paths[i], dirs[j], "" ), ".pk3", NULL, &numPaks, qfalse );
 			Sys_FreeFileList( paks );
-			rank = ( numPaks ? 4 : 0 ) + ( strcmp( dirs[j], name ) ? 0 : 2 ) + ( i ? 0 : 1 );
+			rank = ( numPaks ? 4 : 0 ) + ( i ? 0 : 2 ) + ( strcmp( dirs[j], name ) ? 0 : 1 );
 			if ( rank > best ) {
 				best = rank;
 				Q_strncpyz( found, dirs[j], sizeof( found ) );
