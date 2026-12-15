@@ -458,13 +458,19 @@ Break it up into multiple console lines
 ==================
 */
 void Com_ParseCommandLine( char *commandLine ) {
+	qboolean quoted = qfalse;
+
 	com_consoleLines[0] = commandLine;
 	com_numConsoleLines = 1;
 
 	while ( *commandLine ) {
-		// look for a + separating character
+		if ( *commandLine == '"' ) {
+			quoted = !quoted;
+		}
+		// look for a + separating character (WolfOSP: not in a value such as
+		// "C++ server", see Sys_AddArgument)
 		// if commandLine came from a file, we might have real line seperators
-		if ( *commandLine == '+' || *commandLine == '\n' ) {
+		if ( ( *commandLine == '+' && !quoted ) || *commandLine == '\n' ) {
 			if ( com_numConsoleLines == MAX_CONSOLE_LINES ) {
 				return;
 			}

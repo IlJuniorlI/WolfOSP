@@ -751,13 +751,44 @@ void Sys_HangSignal( int sig )
 
 /*
 =================
+Sys_AddArgument
+
+Adds an argument to the command line for Com_Init.
+WolfOSP: in quotes (and without any of its own), or a space, a letter outside
+ASCII, a // or a + in a value would end it there. One that starts with a + is
+a command, or several ("+set a 1 +map b"), and goes as it is
+=================
+*/
+static void Sys_AddArgument( char *commandLine, int size, const char *arg )
+{
+	int len;
+
+	if( arg[ 0 ] == '+' )
+		Q_strcat( commandLine, size, arg );
+	else
+	{
+		Q_strcat( commandLine, size, "\"" );
+		for( len = strlen( commandLine ); *arg && len < size - 1; arg++ )
+		{
+			if( *arg != '"' )
+				commandLine[ len++ ] = *arg;
+		}
+		commandLine[ len ] = '\0';
+		Q_strcat( commandLine, size, "\"" );
+	}
+
+	Q_strcat( commandLine, size, " " );
+}
+
+/*
+=================
 main
 =================
 */
 int main( int argc, char **argv )
 {
 	int   i;
-	char  commandLine[ MAX_STRING_CHARS ] = { 0 };
+	char  commandLine[ BIG_INFO_STRING ] = { 0 };
 
 #ifndef DEDICATED
 	// SDL version check
@@ -804,24 +835,7 @@ int main( int argc, char **argv )
 
 	// Concatenate the command line for passing to Com_Init
 	for( i = 1; i < argc; i++ )
-	{
-		// WolfOSP: and letters outside ASCII, which Cmd_TokenizeString takes for
-		// spaces
-		const char *space = argv[i];
-
-		while( *space > ' ' )
-			space++;
-
-		if (*space)
-			Q_strcat( commandLine, sizeof( commandLine ), "\"" );
-
-		Q_strcat( commandLine, sizeof( commandLine ), argv[ i ] );
-
-		if (*space)
-			Q_strcat( commandLine, sizeof( commandLine ), "\"" );
-
-		Q_strcat( commandLine, sizeof( commandLine ), " " );
-	}
+		Sys_AddArgument( commandLine, sizeof( commandLine ), argv[ i ] );
 
 	CON_Init( );
 	Com_Init( commandLine );
