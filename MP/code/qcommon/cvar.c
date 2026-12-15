@@ -402,6 +402,23 @@ char *Cvar_ClearForeignCharacters( const char *value ) {
 
 /*
 ============
+Cvar_NewString
+
+WolfOSP: puts a copy of VALUE in the place of STRING, which may be NULL
+============
+*/
+static void Cvar_NewString( char **string, const char *value )
+{
+	char *old = *string;
+
+	*string = CopyString( value );
+	if ( old ) {
+		Z_Free( old );
+	}
+}
+
+/*
+============
 Cvar_Get
 
 If the variable already exists, the value will not be set unless CVAR_ROM
@@ -412,6 +429,7 @@ cvar_t *Cvar_Get( const char *var_name, const char *var_value, int flags ) {
 	cvar_t  *var;
 	long hash;
 	int	index;
+	qboolean	newDefault, newValue;
 
 	if ( !var_name || !var_value ) {
 		Com_Error( ERR_FATAL, "Cvar_Get: NULL parameter" );
@@ -446,82 +464,62 @@ cvar_t *Cvar_Get( const char *var_name, const char *var_value, int flags ) {
 				flags &= ~CVAR_VM_CREATED;
 		}
 
+		newDefault = newValue = qfalse;
+
 		// if the C code is now specifying a variable that the user already
 		// set a value for, take the new value as the reset value
 		if(var->flags & CVAR_USER_CREATED)
 		{
 			var->flags &= ~CVAR_USER_CREATED;
-			Z_Free( var->resetString );
-			var->resetString = CopyString( var_value );
+			newDefault = qtrue;
 
+			// this variable was set by the user,
+			// so force it to value given by the engine.
 			if(flags & CVAR_ROM)
-			{
-				// this variable was set by the user,
-				// so force it to value given by the engine.
- 
-				if(var->latchedString)
-					Z_Free(var->latchedString);
-				
-				var->latchedString = CopyString(var_value);
-			}
+				newValue = qtrue;
 		}
 
 		// Make sure servers cannot mark engine-added variables as SERVER_CREATED
-		if(var->flags & CVAR_SERVER_CREATED)
+		if(!(var->flags & CVAR_SERVER_CREATED))
+			flags &= ~CVAR_SERVER_CREATED;
+		else if(!(flags & CVAR_SERVER_CREATED))
 		{
-			if(!(flags & CVAR_SERVER_CREATED))
-			{
-				// WolfOSP: the engine or a module takes over a cvar that a
-				// server's systeminfo created (read-only, the server's value
-				// as its default), as it takes over a user-created one: its
-				// own default, not read-only unless it says so, and a
-				// module's (VM-created, above) goes again at game_restart.
-				// pmove_fixed from a server with pmove_fixed 1 stayed
-				// read-only at 1 until the program closed, on the player's
-				// own listen server too.
-				var->flags &= ~( CVAR_SERVER_CREATED | CVAR_ROM );
-				Z_Free( var->resetString );
-				var->resetString = CopyString( var_value );
+			// WolfOSP: one that only a server created is the code's now, as
+			// a user-created one, and no longer read-only. The server's
+			// value stays only where it may set it at any time: it could
+			// plant one in any cvar the client registers later (s_alDriver,
+			// the library to load for OpenAL)
+			var->flags &= ~( CVAR_SERVER_CREATED | CVAR_ROM );
+			newDefault = qtrue;
 
-				// WolfOSP: and the server's value stays only in a cvar it
-				// may set: it could plant one in any the client registers
-				// later (s_alDriver, the library to load for OpenAL)
-				if ( !Cvar_ServerMaySet( var_name, flags ) ) {
-					if ( var->latchedString )
-						Z_Free( var->latchedString );
-					var->latchedString = CopyString( var_value );
-				} else if ( !( flags & ( CVAR_ROM | CVAR_INIT ) ) ) {
-					// the player's, for when the server is gone
-					var->ownString = CopyString( var_value );
-				}
+			if ( !Cvar_ServerMaySet( var_name, flags ) ) {
+				newValue = qtrue;
+			} else if ( !( flags & ( CVAR_ROM | CVAR_INIT ) ) ) {
+				// the player's, for when the server is gone
+				var->ownString = CopyString( var_value );
 			}
 		}
-		else
-		{
-			if(flags & CVAR_SERVER_CREATED)
-				flags &= ~CVAR_SERVER_CREATED;
-		}
 
-		// WolfOSP: a registration that makes it a cheat gives its safe value:
-		// the default, and without cheats its value too. A module's set
-		// (forced) of a cvar not yet registered makes the module's value the
-		// default: a menu could set cg_thirdPerson 1 before the cgame
-		// registered it, or the other renderer's or OpenAL's cheat cvars,
-		// and the cheat check (Cvar_SetCheatState) kept it.
-		// Nor is sv_cheats, read-only from the server, made a cheat itself: a
-		// module that registered it so made its default "1", set at once
-		// and by every cheat check after.
+		// WolfOSP: sv_cheats is never a cheat itself, or every cheat check
+		// would set it to the default a module registers it with
 		if ( var == cvar_cheats ) {
 			flags &= ~CVAR_CHEAT;
 		}
+		// WolfOSP: one that becomes a cheat takes the code's default, and its
+		// value while cheats are off: a module's set before that had made
+		// the module's value the default, which the cheat check keeps
 		if ( ( flags & CVAR_CHEAT ) && !( var->flags & CVAR_CHEAT ) ) {
-			Z_Free( var->resetString );
-			var->resetString = CopyString( var_value );
+			newDefault = qtrue;
 			if ( cvar_cheats && !cvar_cheats->integer ) {
-				if ( var->latchedString )
-					Z_Free( var->latchedString );
-				var->latchedString = CopyString( var_value );     // set below
+				newValue = qtrue;
 			}
+		}
+
+		if ( newDefault ) {
+			Cvar_NewString( &var->resetString, var_value );
+		}
+		if ( newValue ) {
+			Cvar_NewString( &var->latchedString, var_value );     // set below
 		}
 
 		var->flags |= flags;
