@@ -44,7 +44,6 @@ Removed
 buyNow
 centerview
 cropimages
-gamecompletestatus
 loadgame
 midiinfo
 singlePlayLink
