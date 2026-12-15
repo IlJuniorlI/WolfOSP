@@ -55,6 +55,9 @@ If you have questions concerning this license or the applicable additional terms
 // the most characters of a chat line a client shows (MAX_SAY_TEXT, with
 // its end)
 #define CVAR_CHAT_LEN           ( MAX_SAY_TEXT - 1 )
+// why a rule can't be judged yet (SV_CvarViolation)
+#define CVAR_PENDING_RATE       1
+#define CVAR_PENDING_ANSWERS    2
 
 static cvar_t *sv_cvarGrace;            // seconds to fix a broken rule before the kick
 static cvar_t *sv_cvarUnchecked;        // clients that can't answer may play
@@ -839,29 +842,6 @@ static qboolean SV_CvarAnswerOverdue( const client_t *cl ) {
 
 /*
 ==================
-SV_CvarAnswersPending
-
-Whether a client has yet to answer about some cvar, and still has time
-to (a pending of SV_CvarViolation's that isn't its packet rate's)
-==================
-*/
-static qboolean SV_CvarAnswersPending( const client_t *cl ) {
-	const cvarRule_t *rule;
-	int i;
-
-	if ( !( cl->netcaps & NETCAP_CVAR_CHECK ) || SV_CvarAnswerOverdue( cl ) ) {
-		return qfalse;
-	}
-	for ( i = 0, rule = svCvarRules; i < svNumCvarRules; i++, rule++ ) {
-		if ( SV_IsClientCvarRule( rule ) && !cl->cvarCheck.answers[i].text[0] ) {
-			return qtrue;
-		}
-	}
-	return qfalse;
-}
-
-/*
-==================
 SV_AddAnnouncedRule
 
 Add a rule a client broke, in a word or two, to a list of them for
@@ -904,14 +884,15 @@ SV_CvarViolation
 
 How a client breaks the rules, for the messages to it and the kick
 reason, or NULL if it keeps them: the first way, and how many more.
-pending tells whether a rule can't be judged yet: it has yet to answer
-about some cvar, but still has time to, or its packet rate wasn't
-measured in the last netstats window or since it entered the game
-(SV_CvarGuardNetStats). With rules, every way it breaks them is added to
-that list too, in a word or two (SV_AddAnnouncedRule).
+pending tells which rules can't be judged yet, 0 if all can: it has yet
+to answer about some cvar, but still has time to (CVAR_PENDING_ANSWERS),
+or its packet rate wasn't measured in the last netstats window or since
+it entered the game (CVAR_PENDING_RATE, SV_CvarGuardNetStats). With
+rules, every way it breaks them is added to that list too, in a word or
+two (SV_AddAnnouncedRule).
 ==================
 */
-static const char *SV_CvarViolation( const client_t *cl, qboolean *pending, char *rules, int rulesSize ) {
+static const char *SV_CvarViolation( const client_t *cl, int *pending, char *rules, int rulesSize ) {
 	static char why[MAX_STRING_CHARS];
 	const cvarCheck_t *check = &cl->cvarCheck;
 	const cvarRule_t *rule;
@@ -922,10 +903,10 @@ static const char *SV_CvarViolation( const client_t *cl, qboolean *pending, char
 	// client can have its answers judged many times a frame (SV_CvarValues_f)
 	int count = 0;
 
-	*pending = qfalse;
+	*pending = 0;
 
 	if ( svMaxPacketsRule && check->packetsUnmeasured ) {
-		*pending = qtrue;
+		*pending |= CVAR_PENDING_RATE;
 	} else if ( svMaxPacketsRule && check->lowPacketWindows >= 2 ) {
 		count++;
 		Q_strncpyz( why, va( "sending %i packets/s (needs cl_maxpackets %g or more)",
@@ -962,7 +943,7 @@ static const char *SV_CvarViolation( const client_t *cl, qboolean *pending, char
 				if ( SV_CvarAnswerOverdue( cl ) ) {
 					unanswered = qtrue;
 				} else {
-					*pending = qtrue;
+					*pending |= CVAR_PENDING_ANSWERS;
 				}
 			}
 		}
@@ -1140,7 +1121,7 @@ again is the same to them
 */
 static void SV_NoteCvarWarning( client_t *cl ) {
 	cvarCheck_t *check = &cl->cvarCheck;
-	qboolean pending;
+	int pending;
 
 	if ( !sv_cvarAnnounce->integer || check->saidBroken ) {
 		return;
@@ -1177,7 +1158,7 @@ is told by the kick)
 static void SV_KickForCvarRules( client_t *cl, const char *why ) {
 	cvarCheck_t *check = &cl->cvarCheck;
 	char reason[MAX_STRING_CHARS], rules[CVAR_ANNOUNCE_LEN];
-	qboolean pending;
+	int pending;
 
 	// first: why is SV_CvarViolation's, which the list below calls again
 	Com_sprintf( reason, sizeof( reason ), "broke the server's cvar rules: %s", why );
@@ -1205,7 +1186,7 @@ told it breaks them; the console, told then that it breaks them, next
 hears of it when it keeps them.
 ==================
 */
-static void SV_WatchCvarRules( client_t *cl, const char *why, qboolean pending ) {
+static void SV_WatchCvarRules( client_t *cl, const char *why, int pending ) {
 	cvarCheck_t *check = &cl->cvarCheck;
 	const qboolean broken = why != NULL;
 
@@ -1254,7 +1235,7 @@ was turned off. With sv_cvarEnforce 0 only watch (SV_WatchCvarRules).
 */
 static void SV_WarnOrKick( client_t *cl ) {
 	cvarCheck_t *check = &cl->cvarCheck;
-	qboolean pending;
+	int pending;
 	const char *why;
 	int left;
 
@@ -1263,8 +1244,7 @@ static void SV_WarnOrKick( client_t *cl ) {
 	}
 
 	why = SV_CvarViolation( cl, &pending, NULL, 0 );
-	if ( !why && !SV_CvarAnswersPending( cl )
-		 && ( !svMaxPacketsRule || check->lowPacketWindows < 2 ) ) {
+	if ( !why && !( pending & CVAR_PENDING_ANSWERS ) && check->lowPacketWindows < 2 ) {
 		// it keeps every rule: breaking them again is said again
 		// (SV_NoteCvarWarning). Its packet rate as last measured: it is
 		// unmeasured for 5 to 10 s after it enters the game or stalls,
@@ -1629,8 +1609,8 @@ void SV_PlayerViolations_f( client_t *cl ) {
 	const qboolean own = cl->netchan.remoteAddress.type == NA_LOOPBACK;
 	const char *why;
 	char value[CVAR_RULE_VALUE_LEN], note[96];
-	qboolean pending, unreported;
-	int i, state, broken = 0;
+	qboolean unreported;
+	int i, state, pending, broken = 0;
 
 	if ( svs.time < check->nextViolationsTime ) {
 		return;
@@ -1684,7 +1664,7 @@ void SV_PlayerViolations_f( client_t *cl ) {
 						   : va( ": fix %s within %i s or you will be kicked.", broken == 1 ? "it" : "them",
 								 SV_CvarSecondsLeft( cl ) ) );
 	} else if ( pending ) {
-		SV_ViolationsLine( cl, "^3Waiting for %s.", svMaxPacketsRule && check->packetsUnmeasured
+		SV_ViolationsLine( cl, "^3Waiting for %s.", ( pending & CVAR_PENDING_RATE )
 						   ? "your packet rate to be measured" : "your client's answers" );
 	} else {
 		SV_ViolationsLine( cl, "^2You keep all the rules%s.%s", unreported ? " the server checks" : "",
@@ -1707,7 +1687,7 @@ on.
 static void SV_Violations_f( void ) {
 	client_t *cl;
 	char value[CVAR_RULE_VALUE_LEN], note[96];
-	qboolean pending;
+	int pending;
 	int i, j, count = 0, players = 0, unchecked = 0;
 
 	if ( !com_sv_running->integer ) {
