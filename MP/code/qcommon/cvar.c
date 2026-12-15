@@ -219,13 +219,9 @@ cvar_t *Cvar_Unset( cvar_t *cv );
 Cvar_TakeFromServer
 
 WolfOSP: a player's set (set, seta, sets, setu) of a cvar a server's
-systeminfo created makes it the player's, as if they had created it: it
-was read-only, and a seta from the player's config (of the game folder
-the client follows the server into) marked it archived with the server's
-value, which went into their config for good. The server's cvar goes, and
-the set makes the player's anew, with their value as its default too: a
-"reset" gave back the server's, and wrote it into the config. Such a cvar
-has no handles: any registration takes CVAR_SERVER_CREATED off
+systeminfo created makes it theirs, as if they had created it: it goes, and the
+set makes it anew. It has no handles: any registration takes
+CVAR_SERVER_CREATED off
 ============
 */
 static void Cvar_TakeFromServer( const char *var_name )
@@ -379,8 +375,7 @@ static const char *Cvar_Validate( cvar_t *var,
 ============
 Cvar_ClearForeignCharacters
 some cvar values need to be safe from foreign characters
-WolfOSP: and no longer than the buffer: a name of 300 characters in a config
-or a menu wrote past it, into the list of the cvars
+WolfOSP: and no longer than the buffer
 ============
 */
 char *Cvar_ClearForeignCharacters( const char *value ) {
@@ -835,8 +830,7 @@ void Cvar_SetSafe( const char *var_name, const char *value )
 	}
 
 	// WolfOSP: a new frame rate cap applies after a restart, as from the
-	// console, also when a game module sets it (OSP's forcefps command set
-	// it at once)
+	// console (OSP's forcefps command)
 	if ( !Q_stricmp( var_name, "com_maxfps" ) ) {
 		Cvar_Set2( var_name, value, qfalse );
 		return;
@@ -1010,11 +1004,9 @@ qboolean Cvar_Command( void ) {
 		return qfalse;
 	}
 
-	// WolfOSP: nor a cvar only a server's systeminfo created: the line goes
-	// on to the modules and the server, as for a name no cvar has. A server
-	// sending "say" or "weaponbank" hid that command ("say is read only.",
-	// or the value printed for a bind's "weapnext"); the set commands still
-	// make such a cvar the player's (Cvar_Set_f)
+	// WolfOSP: nor one only a server's systeminfo created: it would hide the
+	// command of that name, in the modules or on the server. The set commands
+	// still make it the player's (Cvar_Set_f)
 	if ( v->flags & CVAR_SERVER_CREATED ) {
 		return qfalse;
 	}
@@ -1133,8 +1125,7 @@ void Cvar_Set_f( void ) {
 	if( !v ) {
 		return;
 	}
-	// WolfOSP: in any case, as the command itself is found: "SETA" set the
-	// cvar but never archived it, "SETU" and "SETS" added no flag
+	// WolfOSP: in any case, as the command itself is found
 	switch( tolower( (unsigned char)cmd[3] ) ) {
 		case 'a':
 			if( !( v->flags & CVAR_ARCHIVE ) ) {
@@ -1200,10 +1191,8 @@ void Cvar_WriteVariables( fileHandle_t f ) {
 						"\"%s\" too long to write to file\n", var->name );
 				continue;
 			}
-			// WolfOSP: a '"' or a line's end in the value would end it when
-			// the config is read, and what follows would run as commands: a
-			// server's player name with a '"' in it, which a menu put in an
-			// archived cvar
+			// WolfOSP: without '"' and line ends: the value would end there
+			// when the config is read, and the rest run as commands
 			len = Com_sprintf( buffer, sizeof( buffer ), "seta %s \"", var->name );
 			for ( ; *value; value++ ) {
 				if ( *value != '"' && *value != '\n' && *value != '\r' ) {
@@ -1426,9 +1415,8 @@ cvar_t *Cvar_Unset(cvar_t *cv)
 Cvar_DropServerSettings
 
 WolfOSP: at a disconnect, throws out the cvars the server's systeminfo
-created that no code has registered (they stayed until the program closed,
-and counted toward the next server's CL_MAX_SERVER_CVARS), and gives back
-the player's values of the others it set (Cvar_SetFromServer)
+created, and gives back the player's values of the others it set
+(Cvar_SetFromServer)
 ============
 */
 void Cvar_DropServerSettings( void )
@@ -1687,11 +1675,8 @@ void Cvar_Register( vmCvar_t *vmCvar, const char *varName, const char *defaultVa
 		flags &= ~CVAR_USER_CREATED;
 	}
 	if ( flags & CVAR_SERVER_CREATED ) {
-		// WolfOSP: that bit is CVAR_WOLFINFO in RtCW 1.41's game code (2048,
-		// moved to 0x4000 here), so a 1.41 mod's wolfinfo cvars (OSP's
-		// server_allowCenterview) never reached CS_WOLFINFO: only the three
-		// the server makes itself (SV_Init) did. A module never sets the
-		// engine's own bit, so it is read as the old wolfinfo
+		// WolfOSP: that bit is CVAR_WOLFINFO in RtCW 1.41's game code and so
+		// in OSP's (server_allowCenterview). A module never sets the engine's
 		flags = ( flags & ~CVAR_SERVER_CREATED ) | CVAR_WOLFINFO;
 	}
 	if ( flags & CVAR_PROTECTED ) {

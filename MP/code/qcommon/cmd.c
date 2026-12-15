@@ -90,19 +90,10 @@ void Cbuf_Init( void ) {
 ============
 Cbuf_Hold, Cbuf_Release
 
-WolfOSP: a game restart (game_restart, vid_restart or snd_restart after a
-module set fs_game, or the client following a server into its game folder
-and back) holds the commands waiting in the buffer,
-and the wait, while it reads the config files again, and puts them back
-after, as the command line's commands run after the config files at start.
-Commands queued after game_restart (a map, an exec) ran in the middle of
-the restart: before the config files, before the command line's
-settings came back (which then went over what they had set), and before
-the client and its commands were back. And a wait among them left the
-config files' commands for after the restart.
-A restart that fails (a game folder without default.cfg) ends in
-Com_Error and never puts them back: after a game_restart, they were meant
-for that folder.
+WolfOSP: a game restart holds the commands waiting in the buffer, and the
+wait, until it has read the config files and the command line's settings: they
+were queued to run after it. One that fails ends in Com_Error and drops them:
+they were meant for the other folder.
 ============
 */
 static byte cmd_held_buf[MAX_CMD_BUFFER];

@@ -2538,13 +2538,9 @@ void Com_GameRestart(int checksumFeed, qboolean disconnect)
 		Com_ExecuteCfg();
 
 		// WolfOSP: and the command line's settings again, after the config
-		// files, as Com_Init sets them after its own. Cvar_Restart put them
-		// back to their defaults: a server started with +set net_port 27965
-		// (or net_ip, net_enabled) opened 27960 on every address at
-		// NET_Restart_f below, where another server may be running, and
-		// lost its other command-line settings too. Those Cvar_Restart
-		// leaves alone stay as they are, quietly (fs_game is the new game
-		// folder; read-only ones would only say so)
+		// files, as in Com_Init: Cvar_Restart put them back to their defaults,
+		// net_port and net_ip too, which NET_Restart_f uses below. Not those
+		// that Cvar_Restart leaves alone
 		Com_StartupVariables( NULL, CVAR_ROM | CVAR_INIT | CVAR_NORESTART );
 
 		if(disconnect)
@@ -2583,10 +2579,7 @@ void Com_GameRestart_f(void)
 	if ( SV_OspStatsRefusesGame( Cmd_Argv( 1 ) ) )
 		return;
 
-	// WolfOSP: not into a name the file system refuses (.., a/b): it was
-	// let in, and FS_Startup's error then came with no file system left,
-	// a recursive error that closed the game, or a dedicated server's
-	// "Filesystem call made without initialization" (rcon too)
+	// WolfOSP: Cvar_Set would only refuse the name, and the restart still run
 	if ( FS_InvalidGameDir( Cmd_Argv( 1 ) ) ) {
 		Com_Printf( S_COLOR_YELLOW "game_restart: %s is not a game folder name\n", Cmd_Argv( 1 ) );
 		return;

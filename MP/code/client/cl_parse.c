@@ -508,11 +508,9 @@ void CL_SystemInfoChanged( void ) {
 
 	s = Info_ValueForKey( systemInfo, "sv_cheats" );
 	cl_connectedToCheatServer = atoi( s );
-	// WolfOSP: and the cvar the same, the key or not: the cvar was set from
-	// the key only (below), and a systeminfo too long for it (a pure server
-	// with hundreds of pk3s: sv_cheats is the last key it tries) left the
-	// cvar at 1, its value off a server, while the cheat cvars were reset.
-	// On the player's own server the cvar is that server's
+	// WolfOSP: and the cvar the same, not only when the key is there (a
+	// systeminfo full of pk3 names may have no room for it). On the player's
+	// own server the cvar is that server's
 	if ( !com_sv_running->integer ) {
 		Cvar_Set( "sv_cheats", cl_connectedToCheatServer ? "1" : "0" );
 	}
@@ -827,11 +825,8 @@ void CL_ParseGamestate( msg_t *msg ) {
 
 	if ( FS_ConditionalRestart( clc.checksumFeed, qfalse ) ) {
 		// WolfOSP: the restart put the cvars the server sets back to their
-		// defaults, and threw out the ones the cgame created (pmove_fixed,
-		// pmove_msec once a demo or another server had the cgame register
-		// them): set them to the server's values again. The client played
-		// with its own until the next map: a server forcing pmove_fixed 1
-		// had prediction errors all along
+		// defaults, and threw out those the cgame created (pmove_fixed):
+		// set them to the server's values again
 		if ( !clc.demoplaying ) {
 			CL_SetSystemInfoCvars( cl.gameState.stringData + cl.gameState.stringOffsets[ CS_SYSTEMINFO ] );
 		}

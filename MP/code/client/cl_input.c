@@ -741,8 +741,7 @@ usercmd_t CL_CreateCmd( void ) {
 	CL_MouseMove( &cmd );
 
 	// get basic movement from joystick
-	// WolfOSP: not while a ui menu has the keys and the mouse: its sticks
-	// still moved and aimed, also with the hud a menu hides (cg_draw2D 0)
+	// WolfOSP: not while a ui menu has the keys and the mouse
 	if ( !CL_MenuHasInput() ) {
 		CL_JoystickMove( &cmd );
 	}
