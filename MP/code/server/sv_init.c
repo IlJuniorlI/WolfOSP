@@ -605,7 +605,7 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 	// another folder's list would go into its file. Not again after
 	// killserver in the same folder: the bans in memory stay, as before,
 	// also with no sv_banFile (rehashbans reads the file again)
-	if ( Q_stricmp( bansGame, FS_GetCurrentGameDir() ) ) {
+	if ( strcmp( bansGame, FS_GetCurrentGameDir() ) ) {
 		Q_strncpyz( bansGame, FS_GetCurrentGameDir(), sizeof( bansGame ) );
 		SV_LoadBans();
 	}
