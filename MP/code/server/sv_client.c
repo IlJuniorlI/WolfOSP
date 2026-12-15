@@ -376,6 +376,22 @@ static void SV_HeartbeatIfEmpty( void ) {
 
 /*
 ==================
+SV_CopyUserinfo
+
+WolfOSP: the userinfo a client sent, with the '\' an info string starts with
+put before one without (a client may send its userinfo so): the server and
+the game put their own keys in front of it
+==================
+*/
+static void SV_CopyUserinfo( char *userinfo, int size ) {
+	const char *sent = Cmd_Argv( 1 );
+
+	Q_strncpyz( userinfo, *sent && *sent != '\\' ? "\\" : "", size );
+	Q_strcat( userinfo, size, sent );
+}
+
+/*
+==================
 SV_DirectConnect
 
 A "connect" OOB command has been received
@@ -416,7 +432,7 @@ void SV_DirectConnect( netadr_t from ) {
 		return;
 	}
 
-	Q_strncpyz( userinfo, Cmd_Argv( 1 ), sizeof( userinfo ) );
+	SV_CopyUserinfo( userinfo, sizeof( userinfo ) );
 
 	// Check for GUID
 	guid = Info_ValueForKey( userinfo, "cl_guid" );
@@ -486,13 +502,10 @@ void SV_DirectConnect( netadr_t from ) {
 		ip = "localhost";
 	else
 		ip = (char *)NET_AdrToString( from );
-	// WolfOSP: every "ip" the client sent, whatever its case, out first, and
-	// the '\\' Info_SetValueForKey puts before a userinfo not starting with
-	// one counted: at the exact length both sets of the server's address
-	// were refused, and the game read the client's own "IP" (OSP 0.9:
-	// "localhost", past g_password)
+	// WolfOSP: without the "ip" the client sent: the server's takes its place,
+	// so the game never reads the client's own
 	Info_RemoveKey( userinfo, "ip" );
-	if( ( strlen( ip ) + strlen( userinfo ) + 4 + ( userinfo[0] && userinfo[0] != '\\' ) ) >= MAX_INFO_STRING ) {
+	if( ( strlen( ip ) + strlen( userinfo ) + 4 ) >= MAX_INFO_STRING ) {
 		NET_OutOfBandPrint( NS_SERVER, from,
 			"print\nUserinfo string length exceeded.  "
 			"Try removing setu cvars from your config.\n" );
@@ -1623,7 +1636,6 @@ void SV_UserinfoChanged( client_t *cl ) {
 	char	ipbuf[NET_ADDRSTRMAXLEN];
 	int i;
 	int	len;
-	int	sep;
 
 	// TTimo's ip, below; here for the room the name of sv_forceNameUniq
 	// leaves it
@@ -1706,16 +1718,14 @@ void SV_UserinfoChanged( client_t *cl ) {
 		// fit: in the server's own copy (cl->name, 31 characters: status,
 		// kick by name; the game keeps 35, MAX_NETNAME 36, so a long name
 		// lost its ending), and in the userinfo, with room for the ip put in
-		// below and the '\\' Info_SetValueForKey puts before a userinfo not
-		// starting with one, so the ending gets no one dropped. The client
+		// below, so the ending gets no one dropped. The client
 		// number, shorter, when the userinfo has no room for the name with the
 		// cl_guid's ending; when not even that fits, no name (the game names
 		// the player itself), never the name as sent. The ending in white
 		// after a name with colours: a "^0" at its end hid it on screen
 		Info_RemoveKey( cl->userinfo, "name" );
 		white = strchr( base, Q_COLOR_ESCAPE ) ? S_COLOR_WHITE : "";
-		sep = cl->userinfo[0] && cl->userinfo[0] != '\\';
-		len = MAX_INFO_STRING - 1 - (int)strlen( cl->userinfo ) - ( (int)strlen( ip ) + 4 ) - sep -
+		len = MAX_INFO_STRING - 1 - (int)strlen( cl->userinfo ) - ( (int)strlen( ip ) + 4 ) -
 			(int)strlen( "\\name\\ " ) - (int)strlen( white );	// what the name and its ending can take
 		nameRoom = (int)sizeof( cl->name ) - 2 - (int)strlen( white );
 		if ( len < MIN( (int)strlen( base ), nameRoom - (int)strlen( suffix ) ) + (int)strlen( suffix ) ) {
@@ -1783,10 +1793,8 @@ void SV_UserinfoChanged( client_t *cl ) {
 	// TTimo
 	// maintain the IP information
 	// the banning code relies on this being consistently present
-	// WolfOSP: no "ip" is left (taken out above); and a '\\' before a
-	// userinfo not starting with one
-	sep = cl->userinfo[0] && cl->userinfo[0] != '\\';
-	len = strlen( ip ) + 4 + sep + strlen( cl->userinfo );
+	// WolfOSP: no "ip" is left (taken out above)
+	len = strlen( ip ) + 4 + strlen( cl->userinfo );
 
 	if( len >= MAX_INFO_STRING )
 		SV_DropClient( cl, "userinfo string length exceeded" );
@@ -1802,7 +1810,7 @@ SV_UpdateUserinfo_f
 ==================
 */
 static void SV_UpdateUserinfo_f( client_t *cl ) {
-	Q_strncpyz( cl->userinfo, Cmd_Argv( 1 ), sizeof( cl->userinfo ) );
+	SV_CopyUserinfo( cl->userinfo, sizeof( cl->userinfo ) );
 
 	SV_UserinfoChanged( cl );
 

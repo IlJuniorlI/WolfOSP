@@ -1447,10 +1447,7 @@ void Info_SetValueForKey( char *s, const char *key, const char *value ) {
 		return;
 	}
 
-	// WolfOSP: and a '\' after it when S doesn't start with one (a client
-	// may send its userinfo so): its first key ran into the value, a name
-	// the server put there took the client's own text as its ending
-	Com_sprintf( newi, sizeof( newi ), "\\%s\\%s%s", key, value, ( *s && *s != '\\' ) ? "\\" : "" );
+	Com_sprintf( newi, sizeof( newi ), "\\%s\\%s", key, value );
 
 	if ( strlen( newi ) + strlen( s ) >= MAX_INFO_STRING ) {
 		Com_Printf( "Info string length exceeded\n" );
