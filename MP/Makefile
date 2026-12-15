@@ -3041,6 +3041,19 @@ $(B)/renderer/%.o: $(JPSIMDDIR)/i386/%.asm $(wildcard $(JPSIMDDIR)/nasm/*.inc)
 
 $(JPGSIMDOBJ): $(wildcard $(JPSIMDDIR)/i386/*ext-*.asm)
 
+# WolfOSP: libjpeg-turbo's objects are built with SIMD or without
+# (-DWOLFOSP_JPEG_SIMD, through jconfigint.h): a file holding that choice,
+# written again only when it changes, builds them all again then. A build
+# folder kept its objects of the other choice: the renderers missed the SIMD
+# functions (not loaded, or not linked on Windows), or never called them
+ifneq ($(JPGOBJ),)
+$(JPGOBJ): $(B)/renderer/jpeg-simd.cfg
+endif
+
+$(B)/renderer/jpeg-simd.cfg: jpeg-simd-check
+	@mkdir -p $(dir $@)
+	@echo '$(JPEG_NASMFLAGS)' | cmp -s - $@ || echo '$(JPEG_NASMFLAGS)' > $@
+
 $(B)/renderer/%.o: $(RDIR)/%.c
 	$(DO_REF_CC)
 
@@ -3324,7 +3337,7 @@ ifneq ($(B),)
 endif
 
 .PHONY: all clean clean2 clean-debug clean-release copyfiles \
-	debug default dist distclean makedirs \
+	debug default dist distclean jpeg-simd-check makedirs \
 	release targets \
 	toolsclean toolsclean2 toolsclean-debug toolsclean-release \
 	$(OBJ_D_FILES) $(TOOLSOBJ_D_FILES)
