@@ -62,8 +62,7 @@ cvar_t	*cl_voip;
 #ifdef USE_RENDERER_DLOPEN
 cvar_t	*cl_renderer;
 static qboolean cl_rendererStarting;	// CL_InitRef started a renderer other than the default, which
-										// hasn't finished a frame yet (see CL_Shutdown)
-static qboolean cl_rendererFailed;		// the renderer raised an ERR_FATAL (CL_RefError)
+										// hasn't finished a frame yet (see CL_RefError)
 #endif
 
 cvar_t  *cl_wavefilerecord;
@@ -1447,14 +1446,11 @@ static void CL_UpdateGUID( const char *prefix, int prefix_len )
 		return;
 	}
 
-	// WolfOSP: no valid CD key. That leaves cl_cdkey empty (Com_ReadCDKey),
-	// not the 16 spaces looked for here before, so every player without one
-	// sent the hash of the same empty key: one cl_guid for them all (with
-	// OSP's g_enforcemaxlives, once one of them had joined, the others were
-	// turned away until the next map). Theirs is the hash of the wkey file,
-	// CL_GenerateQKey's random bytes in their home folder, or of new random
-	// bytes for this run when that can't be read. Not NO_GUID: servers turn
-	// that away from the internet unless sv_allowAnonymous is on
+	// WolfOSP: without a valid CD key cl_cdkey is empty (Com_ReadCDKey), and
+	// its hash would be one cl_guid for all such players. Theirs is the hash of
+	// the wkey file, CL_GenerateQKey's random bytes in their home folder, or of
+	// new random bytes for this run when that can't be read. Not NO_GUID:
+	// servers turn that away from the internet unless sv_allowAnonymous is on
 	len = FS_SV_FOpenFileRead( QKEY_FILE, &f );
 	if ( !f || len != QKEY_SIZE || FS_Read( key, QKEY_SIZE, f ) != QKEY_SIZE ) {
 		Com_RandomBytes( (byte *)key, QKEY_SIZE );
@@ -1470,8 +1466,11 @@ static void CL_OldGame(void)
 {
 	if(cl_oldGameSet)
 	{
-		// change back to previous fs_game
 		cl_oldGameSet = qfalse;
+		// WolfOSP: a game restart has chosen the folder itself
+		if(com_gameRestarting)
+			return;
+		// change back to previous fs_game
 		Cvar_Set2("fs_game", cl_oldGame, qtrue);
 		FS_ConditionalRestart(clc.checksumFeed, qfalse);
 	}
@@ -1605,18 +1604,8 @@ void CL_Disconnect( qboolean showMainMenu ) {
 
 	CL_UpdateGUID( NULL, 0 );
 
-	// WolfOSP: not back to the game folder before a server's while a game
-	// restart is changing the folder itself (game_restart after following
-	// a server into its folder): the old name went over the one asked
-	// for, and the restart went there. That restart chose the folder, so
-	// the old one is forgotten.
 	if(!noGameRestart)
-	{
-		if(com_gameRestarting)
-			cl_oldGameSet = qfalse;
-		else
-			CL_OldGame();
-	}
+		CL_OldGame();
 	else
 		noGameRestart = qfalse;
 }
@@ -3654,9 +3643,7 @@ static __attribute__ ((format (printf, 2, 3))) void QDECL CL_RefPrintf( int prin
 
 	if ( print_level == PRINT_ALL ) {
 		Com_Printf( "%s", msg );
-	} else if ( print_level == PRINT_WARNING ) {
-		Com_Printf( S_COLOR_YELLOW "%s", msg );		// yellow
-	} else if ( print_level == PRINT_ERROR ) {
+	} else if ( print_level == PRINT_WARNING || print_level == PRINT_ERROR ) {
 		Com_Printf( S_COLOR_YELLOW "%s", msg );		// yellow
 	} else if ( print_level == PRINT_DEVELOPER ) {
 		Com_DPrintf( S_COLOR_YELLOW "%s", msg );		// yellow - developer only
@@ -3756,8 +3743,11 @@ int CL_ScaledMilliseconds( void ) {
 ============
 CL_RefError
 
-The renderer's errors: CL_Shutdown blames a failed start on the renderer
-only when the fatal error is its own
+The renderer's errors. One that ends the game before a renderer other than the
+default has finished a frame gives the config the default one, or the game
+would end the same way at every start (autoexec.cfg and command line +sets,
+which come after the config, still win). The config is written now, as
+Com_Shutdown doesn't write it before the game is fully started.
 ============
 */
 static void QDECL CL_RefError( int code, const char *fmt, ... ) __attribute__ ((noreturn, format (printf, 2, 3)));
@@ -3768,8 +3758,12 @@ static void QDECL CL_RefError( int code, const char *fmt, ... ) {
 	va_start( argptr, fmt );
 	Q_vsnprintf( msg, sizeof( msg ), fmt, argptr );
 	va_end( argptr );
-	if ( code == ERR_FATAL ) {
-		cl_rendererFailed = qtrue;
+	if ( code == ERR_FATAL && cl_rendererStarting ) {
+		cl_rendererStarting = qfalse;
+		Com_Printf( S_COLOR_YELLOW "The %s renderer couldn't start; %s gets %s for the next start\n",
+			cl_renderer->string, Q3CONFIG_CFG, cl_renderer->resetString );
+		Cvar_ForceReset( "cl_renderer" );
+		Com_WriteConfigToFile( Q3CONFIG_CFG );
 	}
 	Com_Error( code, "%s", msg );
 }
@@ -3812,6 +3806,23 @@ void CL_RefTagFree( void ) {
 #ifdef USE_RENDERER_DLOPEN
 /*
 ============
+CL_DefaultRenderer
+
+Gives cl_renderer up for the default one and says why (PROBLEM). qfalse when it
+is the default already.
+============
+*/
+static qboolean CL_DefaultRenderer( const char *problem ) {
+	if ( !strcmp( cl_renderer->string, cl_renderer->resetString ) ) {
+		return qfalse;
+	}
+	Com_Printf( S_COLOR_YELLOW "The %s renderer %s, using %s\n", cl_renderer->string, problem, cl_renderer->resetString );
+	Cvar_ForceReset( "cl_renderer" );
+	return qtrue;
+}
+
+/*
+============
 CL_LoadRenderer
 
 cl_renderer's library and its GetRefAPI; where that library doesn't load or
@@ -3820,46 +3831,30 @@ is no renderer, the default renderer's. The game ends without one.
 */
 static GetRefAPI_t CL_LoadRenderer( void ) {
 	GetRefAPI_t		GetRefAPI = NULL;
-	char			dllName[MAX_OSPATH];
+	char			dllName[MAX_OSPATH], error[MAX_STRING_CHARS];
 
 	// a file beside the game only: a mod can set cl_renderer (RtCW's menu does)
-	if(strpbrk(cl_renderer->string, "/\\:"))
-	{
-		Com_Printf( S_COLOR_YELLOW "\"%s\" isn't a renderer's name, using %s\n",
-			cl_renderer->string, cl_renderer->resetString );
-		Cvar_ForceReset("cl_renderer");
+	if ( strpbrk( cl_renderer->string, "/\\:" ) ) {
+		CL_DefaultRenderer( "has a path in its name" );
 	}
 
-	Com_sprintf(dllName, sizeof(dllName), "renderer_mp_%s_" ARCH_STRING DLL_EXT, cl_renderer->string);
-
-	if((rendererLib = Sys_LoadDll(dllName, qfalse)) != NULL)
-		GetRefAPI = Sys_LoadFunction(rendererLib, "GetRefAPI");
-
-	if(!GetRefAPI && strcmp(cl_renderer->string, cl_renderer->resetString))
-	{
-		Com_Printf( S_COLOR_YELLOW "The %s renderer couldn't be loaded, using %s: \"%s\"\n",
-			cl_renderer->string, cl_renderer->resetString, Sys_LibraryError() );
-		if(rendererLib)
-			Sys_UnloadLibrary(rendererLib);
-		Cvar_ForceReset("cl_renderer");
-
-		Com_sprintf(dllName, sizeof(dllName), "renderer_mp_opengl1_" ARCH_STRING DLL_EXT);
-		if((rendererLib = Sys_LoadDll(dllName, qfalse)) != NULL)
-			GetRefAPI = Sys_LoadFunction(rendererLib, "GetRefAPI");
+	for ( ;; ) {
+		Com_sprintf( dllName, sizeof( dllName ), "renderer_mp_%s_" ARCH_STRING DLL_EXT, cl_renderer->string );
+		rendererLib = Sys_LoadDll( dllName, qfalse );
+		if ( rendererLib ) {
+			GetRefAPI = Sys_LoadFunction( rendererLib, "GetRefAPI" );
+		}
+		if ( GetRefAPI ) {
+			return GetRefAPI;
+		}
+		Com_sprintf( error, sizeof( error ), "%s", Sys_LibraryError() );
+		if ( !CL_DefaultRenderer( va( "couldn't be loaded (%s)", error ) ) ) {
+			Com_Error( ERR_FATAL, rendererLib ? "Can't load symbol GetRefAPI: '%s'" : "Failed to load renderer: '%s'", error );
+		}
+		if ( rendererLib ) {
+			Sys_UnloadLibrary( rendererLib );
+		}
 	}
-
-	if(!rendererLib)
-	{
-		Com_Printf("failed:\n\"%s\"\n", Sys_LibraryError());
-		Com_Error(ERR_FATAL, "Failed to load renderer");
-	}
-
-	if(!GetRefAPI)
-	{
-		Com_Error(ERR_FATAL, "Can't load symbol GetRefAPI: '%s'",  Sys_LibraryError());
-	}
-
-	return GetRefAPI;
 }
 #endif
 
@@ -3880,15 +3875,12 @@ void CL_InitRef( void ) {
 #ifdef USE_RENDERER_DLOPEN
 	cl_renderer = Cvar_Get("cl_renderer", "opengl1", CVAR_ARCHIVE | CVAR_LATCH);
 
-	// WolfOSP: the player chose "safe" video settings after the game
-	// didn't exit properly (Sys_InitPIDFile): the default renderer too, or
-	// a renderer whose driver crashed the game while starting would crash
-	// it at every start (a crash isn't caught as a failed start is, at
-	// CL_Shutdown). GLimp_Init clears com_abnormalExit after this.
-	if ( Cvar_VariableIntegerValue( "com_abnormalExit" ) && strcmp( cl_renderer->string, cl_renderer->resetString ) ) {
-		Com_Printf( S_COLOR_YELLOW "Safe video settings: the %s renderer gives way to %s\n",
-			cl_renderer->string, cl_renderer->resetString );
-		Cvar_ForceReset( "cl_renderer" );
+	// WolfOSP: "safe" video settings, chosen after the game didn't exit
+	// properly (Sys_InitPIDFile), mean the default renderer too: a driver that
+	// crashes the game raises no error (CL_RefError). GLimp_Init clears
+	// com_abnormalExit after this.
+	if ( Cvar_VariableIntegerValue( "com_abnormalExit" ) ) {
+		CL_DefaultRenderer( "isn't a safe video setting" );
 	}
 
 	GetRefAPI = CL_LoadRenderer();
@@ -3967,11 +3959,8 @@ void CL_InitRef( void ) {
 #ifdef USE_RENDERER_DLOPEN
 	// a renderer that can't run here (Vulkan without a device for it): the
 	// default one, as when its library doesn't load
-	if ( !ret && strcmp( cl_renderer->string, cl_renderer->resetString ) ) {
-		Com_Printf( S_COLOR_YELLOW "The %s renderer can't run here, using %s\n",
-			cl_renderer->string, cl_renderer->resetString );
+	if ( !ret && CL_DefaultRenderer( "can't run here" ) ) {
 		Sys_UnloadLibrary( rendererLib );
-		Cvar_ForceReset( "cl_renderer" );
 		GetRefAPI = CL_LoadRenderer();
 		ret = GetRefAPI( REF_API_VERSION, &ri );
 	}
@@ -3987,10 +3976,9 @@ void CL_InitRef( void ) {
 	// a renderer other than the default can still fail once it has its
 	// window, up to its first frame (Vulkan: the device, the swapchain, card
 	// memory, the first submit; a window minimised from the start gets its
-	// swapchain only once shown, after this); see CL_Shutdown and
+	// swapchain only once shown, after this); see CL_RefError and
 	// CL_RendererFrameDone
 	cl_rendererStarting = strcmp( cl_renderer->string, cl_renderer->resetString ) != 0;
-	cl_rendererFailed = qfalse;
 #endif
 
 	Com_Printf( "---- Renderer Initialization Complete ----\n" );
@@ -4461,23 +4449,6 @@ void CL_Shutdown( char *finalmsg, qboolean disconnect, qboolean quit ) {
 		return;
 
 	Com_Printf( "----- Client Shutdown (%s) -----\n", finalmsg );
-
-#ifdef USE_RENDERER_DLOPEN
-	// the renderer ended the game in an error before it finished a frame,
-	// and it isn't the default: the config gets the default one, or the game
-	// would end the same way at every start (autoexec.cfg and command line
-	// +sets, which come after the config, still win). A quit, a crash or an
-	// error of the UI or the game on the way counts for nothing. The config
-	// is written now: Com_Shutdown doesn't write it before the game is fully
-	// started.
-	if ( cl_rendererStarting && cl_rendererFailed ) {
-		cl_rendererStarting = qfalse;
-		Com_Printf( S_COLOR_YELLOW "The %s renderer couldn't start; %s gets %s for the next start\n",
-			cl_renderer->string, Q3CONFIG_CFG, cl_renderer->resetString );
-		Cvar_ForceReset( "cl_renderer" );
-		Com_WriteConfigToFile( Q3CONFIG_CFG );
-	}
-#endif
 
 	if ( recursive ) {
 		Com_Printf( "WARNING: Recursive shutdown\n" );
