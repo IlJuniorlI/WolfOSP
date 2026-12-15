@@ -285,38 +285,6 @@ static void VKGL_Multiply( const float *a, const float *b, float *out ) {
 	Com_Memcpy( out, t, sizeof( t ) );
 }
 
-static qboolean VKGL_Invert( const float *m, float *out ) {
-	float inv[16], det;
-	int i;
-
-	inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
-	inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
-	inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
-	inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
-	inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
-	inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
-	inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
-	inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
-	inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
-	inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
-	inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
-	inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
-	inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
-	inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
-	inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
-	inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
-
-	det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
-	if ( det == 0.0f ) {
-		return qfalse;
-	}
-	det = 1.0f / det;
-	for ( i = 0; i < 16; i++ ) {
-		out[i] = inv[i] * det;
-	}
-	return qtrue;
-}
-
 static float *VKGL_CurrentMatrix( void ) {
 	static float unused[16];	// GL_TEXTURE: the renderer never selects it
 
@@ -413,25 +381,19 @@ void APIENTRY vkgl_Frustum( GLdouble l, GLdouble r, GLdouble b, GLdouble t, GLdo
 }
 
 void APIENTRY vkgl_ClipPlane( GLenum plane, const GLdouble *eq ) {
-	float inv[16], p[4];
 	const float *mv = S.modelView[S.modelViewDepth];
-	int j;
+	int i;
 
 	if ( plane != GL_CLIP_PLANE0 ) {
 		VKGL_WarnOnce( 2, "only GL_CLIP_PLANE0 is there" );
 		return;
 	}
-	// OpenGL keeps it in eye space: the plane times the inverse modelview
-	p[0] = eq[0];
-	p[1] = eq[1];
-	p[2] = eq[2];
-	p[3] = eq[3];
-	if ( !VKGL_Invert( mv, inv ) ) {
-		VKGL_Identity( inv );
+	// OpenGL keeps it in eye space: the plane times the inverse modelview, which turns and
+	// moves only (RB_BeginDrawingView: s_flipMatrix)
+	for ( i = 0; i < 3; i++ ) {
+		S.clipPlane[i] = mv[i] * eq[0] + mv[4 + i] * eq[1] + mv[8 + i] * eq[2];
 	}
-	for ( j = 0; j < 4; j++ ) {
-		S.clipPlane[j] = p[0] * inv[j * 4 + 0] + p[1] * inv[j * 4 + 1] + p[2] * inv[j * 4 + 2] + p[3] * inv[j * 4 + 3];
-	}
+	S.clipPlane[3] = eq[3] - DotProduct( S.clipPlane, &mv[12] );
 	vkgl.uniformsDirty = qtrue;
 }
 
