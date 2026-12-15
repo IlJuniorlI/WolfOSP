@@ -378,7 +378,8 @@ static void ParseTexMod( char *_text, shaderStage_t *stage )
 	texModInfo_t *tmi;
 
 	if ( stage->bundle[0].numTexMods == TR_MAX_TEXMODS ) {
-		ri.Error( ERR_DROP, "ERROR: too many tcMod stages in shader '%s'", shader.name );
+		// WolfOSP: not an error, which ended the game for a menu's shader
+		ri.Printf( PRINT_WARNING, "WARNING: too many tcMod stages in shader '%s': ignored\n", shader.name );
 		return;
 	}
 

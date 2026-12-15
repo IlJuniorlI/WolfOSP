@@ -42,6 +42,10 @@ typedef struct
 	unsigned char palette[256][4];
 } BMPHeader_t;
 
+// WolfOSP: a file it can't read is left out, with a warning (see LoadTGA_Fail)
+#define LoadBMP_Fail( fmt, ... ) do { ri.Printf( PRINT_WARNING, "WARNING: LoadBMP: " fmt "\n", __VA_ARGS__ ); \
+	ri.FS_FreeFile( buffer.v ); return; } while ( 0 )
+
 void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 {
 	int		columns, rows;
@@ -79,7 +83,7 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 
 	if (length < 54)
 	{
-		ri.Error( ERR_DROP, "LoadBMP: header too short (%s)", name );
+		LoadBMP_Fail( "header too short (%s)", name );
 	}
 
 	buf_p = buffer.b;
@@ -126,7 +130,7 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 		int64_t colors = ( bmpHeader.colors && bmpHeader.colors < 256 ) ? bmpHeader.colors : 256;
 
 		if (start + colors * 4 > length)
-			ri.Error( ERR_DROP, "LoadBMP: header too short (%s)", name );
+			LoadBMP_Fail( "header too short (%s)", name );
 
 		Com_Memset( bmpHeader.palette, 0, sizeof( bmpHeader.palette ) );
 		Com_Memcpy( bmpHeader.palette, buffer.b + start, colors * 4 );
@@ -137,26 +141,26 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 	// outside the file
 	if (bmpHeader.bitmapDataOffset > (unsigned)length)
 	{
-		ri.Error( ERR_DROP, "LoadBMP: invalid offset value in header (%s)", name );
+		LoadBMP_Fail( "invalid offset value in header (%s)", name );
 	}
 
 	buf_p = buffer.b + bmpHeader.bitmapDataOffset;
 
 	if ( bmpHeader.id[0] != 'B' || bmpHeader.id[1] != 'M' )	// WolfOSP: not &&, which let "BX" in
 	{
-		ri.Error( ERR_DROP, "LoadBMP: only Windows-style BMP files supported (%s)", name );
+		LoadBMP_Fail( "only Windows-style BMP files supported (%s)", name );
 	}
 	if ( bmpHeader.fileSize != length )
 	{
-		ri.Error( ERR_DROP, "LoadBMP: header size does not match file size (%u vs. %u) (%s)", bmpHeader.fileSize, length, name );
+		LoadBMP_Fail( "header size does not match file size (%u vs. %u) (%s)", bmpHeader.fileSize, length, name );
 	}
 	if ( bmpHeader.compression != 0 )
 	{
-		ri.Error( ERR_DROP, "LoadBMP: only uncompressed BMP files supported (%s)", name );
+		LoadBMP_Fail( "only uncompressed BMP files supported (%s)", name );
 	}
 	if ( bmpHeader.bitsPerPixel < 8 )
 	{
-		ri.Error( ERR_DROP, "LoadBMP: monochrome and 4-bit BMP files not supported (%s)", name );
+		LoadBMP_Fail( "monochrome and 4-bit BMP files not supported (%s)", name );
 	}
 
 	switch ( bmpHeader.bitsPerPixel )
@@ -167,7 +171,7 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 		case 32:
 			break;
 		default:
-			ri.Error( ERR_DROP, "LoadBMP: illegal pixel_size '%hu' in file '%s'", bmpHeader.bitsPerPixel, name );
+			LoadBMP_Fail( "illegal pixel_size '%hu' in file '%s'", bmpHeader.bitsPerPixel, name );
 			break;
 	}
 
@@ -183,7 +187,7 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 
 		if ( w <= 0 || !h || w * h > 0x1FFFFFFF )	// 4*1FFFFFFF == 0x7FFFFFFC < 0x7FFFFFFF
 		{
-		  ri.Error (ERR_DROP, "LoadBMP: %s has an invalid image size", name);
+		  LoadBMP_Fail( "%s has an invalid image size", name);
 		}
 
 		columns = w;
@@ -194,7 +198,7 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 	// size could wrap round, and numPixels * 32 overflow
 	if((int64_t)numPixels * bmpHeader.bitsPerPixel / 8 > end - buf_p)
 	{
-	  ri.Error (ERR_DROP, "LoadBMP: file truncated (%s)", name);
+	  LoadBMP_Fail( "file truncated (%s)", name);
 	}
 
 	// WolfOSP: a BMP's rows are padded to a multiple of 4 bytes, which the

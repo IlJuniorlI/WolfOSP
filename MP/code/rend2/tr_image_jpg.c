@@ -61,7 +61,7 @@ static void R_JPGErrorExit(j_common_ptr cinfo)
   
   (*cinfo->err->format_message) (cinfo, buffer);
 
-  ri.Printf(PRINT_ALL, "Error: %s", buffer);
+  ri.Printf(PRINT_WARNING, "Error: %s", buffer);
 
   /* Return control to the setjmp point */
   longjmp(jerr->setjmp_buffer, 1);
@@ -75,7 +75,7 @@ static void R_JPGOutputMessage(j_common_ptr cinfo)
   (*cinfo->err->format_message) (cinfo, buffer);
   
   /* Send it to stderr, adding a newline */
-  ri.Printf(PRINT_ALL, "%s\n", buffer);
+  ri.Printf(PRINT_WARNING, "%s\n", buffer);
 }
 
 /*
@@ -87,7 +87,7 @@ static void R_JPGProgress(j_common_ptr cinfo)
 {
   if (((j_decompress_ptr)cinfo)->input_scan_number > 100)
   {
-    ri.Printf(PRINT_ALL, "Error: more than 100 scans in the JPEG");
+    ri.Printf(PRINT_WARNING, "Error: more than 100 scans in the JPEG");
     longjmp(((q_jpeg_error_mgr_t *)cinfo->err)->setjmp_buffer, 1);
   }
 }
@@ -167,7 +167,7 @@ void R_LoadJPG(const char *filename, unsigned char **pic, int *width, int *heigh
     }
 
     /* Append the filename to the error for easier debugging */
-    ri.Printf(PRINT_ALL, ", loading file %s\n", filename);
+    ri.Printf(PRINT_WARNING, ", loading file %s\n", filename);
     return;
   }
 
@@ -210,12 +210,14 @@ void R_LoadJPG(const char *filename, unsigned char **pic, int *width, int *heigh
       || pixelcount > 0x1FFFFFFF || cinfo.output_components != 3
     )
   {
+    // WolfOSP: left out, with a warning (see LoadTGA_Fail)
+    ri.Printf(PRINT_WARNING, "WARNING: LoadJPG: %s has an invalid image format: %dx%d*4=%d, components: %d\n", filename,
+		    cinfo.output_width, cinfo.output_height, pixelcount * 4, cinfo.output_components);
+
     // Free the memory to make sure we don't leak memory
     ri.FS_FreeFile (fbuffer.v);
     jpeg_destroy_decompress(&cinfo);
-  
-    ri.Error(ERR_DROP, "LoadJPG: %s has an invalid image format: %dx%d*4=%d, components: %d", filename,
-		    cinfo.output_width, cinfo.output_height, pixelcount * 4, cinfo.output_components);
+    return;
   }
 
   memcount = pixelcount * 4;
