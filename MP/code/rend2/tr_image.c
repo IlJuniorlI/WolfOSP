@@ -2126,8 +2126,7 @@ static int SDLCALL R_Rgtc2Rows( void *arg )
 	return 0;
 }
 
-// WolfOSP: packs DATA into OUT, RGTC2SIZE( width, height ) bytes
-#define RGTC2SIZE( w, h ) ( ( ( w ) + 3 ) / 4 * ( ( ( h ) + 3 ) / 4 ) * 16 )
+// WolfOSP: packs DATA into OUT, 16 bytes a block
 static void RawImage_PackRgtc2(const byte *data, int width, int height, byte *out)
 {
 	int hBlocks, numJobs, i;
@@ -2155,7 +2154,7 @@ static void RawImage_UploadToRgtc2Texture(GLuint texture, int miplevel, int x, i
 	int size;
 	byte *compressedData;
 
-	size = RGTC2SIZE(width, height);
+	size = ((width + 3) / 4) * ((height + 3) / 4) * 16;
 
 	compressedData = ri.Hunk_AllocateTempMemory(size);
 
@@ -2225,35 +2224,34 @@ static GLenum PixelDataFormatFromInternalFormat(GLenum internalFormat)
 	}
 }
 
-// WolfOSP: the engine's encoder was to compress the image Upload32 just
-// uploaded, but couldn't (no memory), so the driver did
-static qboolean encodeFellBack;
-
 /*
 ================
 RawImage_EncodeUpload
 
-WolfOSP: uploads DATA (WIDTH x HEIGHT RGBA8) to level 0 of TEXTURE, and with
-MIPMAP the levels made from it, compressed into INTERNALFORMAT (BC7, DXT1 for
-an opaque image, or DXT5) by the engine's encoder (client/cl_texenc.c), all
-levels in one job. Before, the driver compressed level 0 inside
-glTexSubImage2D and the others inside glGenerateMipmap, on one thread. The
-mipmaps are made as glGenerateMipmap made them (R_MipMapBox). DATA is kept.
-qfalse when nothing was done (no encoder, another format, no memory).
+WolfOSP: uploads DATA (WIDTH x HEIGHT RGBA8) to TEXTURE, and with MIPMAP the
+levels made from it, as glGenerateMipmap makes them (R_MipMapBox), compressed
+into INTERNALFORMAT: BC7, DXT1 (an opaque image) or DXT5 by the engine's
+encoder (client/cl_texenc.c), all levels in one job, where the driver takes
+one thread; or a normal map's RGTC2, packed here as without the encoder. That
+waits for the encoder only as the driver makes other mipmaps, from level 0's
+blocks, and the texture cache's key says by the encoder's name which they are.
+1 when it did; 0 when the driver is to compress it (no encoder, another
+format); -1 when it should have, but couldn't (no memory).
 ================
 */
-static qboolean RawImage_EncodeUpload( GLuint texture, const byte *data, int width, int height, GLenum target, GLenum internalFormat, qboolean mipmap )
+static int RawImage_EncodeUpload( GLuint texture, const byte *data, int width, int height, GLenum internalFormat, qboolean mipmap )
 {
 	const byte *pixels[TEXENC_MAX_LEVELS];
 	byte *blocks[TEXENC_MAX_LEVELS];
 	int widths[TEXENC_MAX_LEVELS], heights[TEXENC_MAX_LEVELS], sizes[TEXENC_MAX_LEVELS];
 	int numLevels, blockSize, mipBytes = 0, blockBytes = 0, i;
-	texEncFormat_t format;
+	qboolean rgtc2 = internalFormat == GL_COMPRESSED_RG_RGTC2;
+	texEncFormat_t format = TEXENC_BC7;
 	byte *buf, *p;
 
 	switch ( internalFormat ) {
+	case GL_COMPRESSED_RG_RGTC2:
 	case GL_COMPRESSED_RGBA_BPTC_UNORM_ARB:
-		format = TEXENC_BC7;
 		blockSize = 16;
 		break;
 	case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
@@ -2266,14 +2264,11 @@ static qboolean RawImage_EncodeUpload( GLuint texture, const byte *data, int wid
 		blockSize = 16;
 		break;
 	default:
-		return qfalse;
+		return 0;
 	}
 	if ( !ri.TexEncoder() ) {
-		return qfalse;
+		return 0;
 	}
-	// from here on a failure leaves the driver to compress it, which the
-	// texture cache's key doesn't name (R_CreateImage2Cached)
-	encodeFellBack = qtrue;
 
 	// the levels, as R_CreateImage2 made their storage
 	for ( numLevels = 0; numLevels < TEXENC_MAX_LEVELS; ) {
@@ -2297,7 +2292,7 @@ static qboolean RawImage_EncodeUpload( GLuint texture, const byte *data, int wid
 	// end the game
 	buf = malloc( mipBytes + blockBytes );
 	if ( !buf ) {
-		return qfalse;
+		return -1;
 	}
 	pixels[0] = data;
 	for ( i = 1, p = buf; i < numLevels; p += widths[i] * heights[i] * 4, i++ ) {
@@ -2309,87 +2304,25 @@ static qboolean RawImage_EncodeUpload( GLuint texture, const byte *data, int wid
 	}
 	for ( i = 0, p = buf + mipBytes; i < numLevels; p += sizes[i], i++ ) {
 		blocks[i] = p;
+		if ( rgtc2 ) {
+			RawImage_PackRgtc2( pixels[i], widths[i], heights[i], p );
+		}
 	}
 
-	if ( !ri.TexEncode( format, numLevels, pixels, widths, heights, blocks ) ) {
+	if ( !rgtc2 && !ri.TexEncode( format, numLevels, pixels, widths, heights, blocks ) ) {
 		free( buf );
-		return qfalse;
+		return -1;
 	}
 	for ( i = 0; i < numLevels; i++ ) {
-		qglCompressedTextureSubImage2DEXT( texture, target, i, 0, 0, widths[i], heights[i], internalFormat, sizes[i], blocks[i] );
+		qglCompressedTextureSubImage2DEXT( texture, GL_TEXTURE_2D, i, 0, 0, widths[i], heights[i], internalFormat, sizes[i], blocks[i] );
 	}
 	free( buf );
-	encodeFellBack = qfalse;
-	return qtrue;
+	return 1;
 }
 
-/*
-================
-RawImage_UploadRgtc2Levels
-
-WolfOSP: uploads the normal map DATA (WIDTH x HEIGHT RGBA8) to TEXTURE in
-RGTC2, every level packed here (RawImage_UploadToRgtc2Texture) from a
-mipmap made as glGenerateMipmap makes it (R_MipMapBox). Before, level 0
-was packed here and glGenerateMipmap had the driver decode its blocks,
-halve them and pack the levels again, on one thread. With the engine's
-encoder only (r_textureEncoder 0 goes as before). DATA is kept. qfalse
-when nothing was done. The blocks go in BUF too, not the temp hunk: a full
-one would end the load with BUF lost.
-================
-*/
-static qboolean RawImage_UploadRgtc2Levels( GLuint texture, byte *data, int width, int height )
-{
-	byte *levels[TEXENC_MAX_LEVELS];
-	int widths[TEXENC_MAX_LEVELS], heights[TEXENC_MAX_LEVELS];
-	int numLevels, mipBytes = 0, blockBytes, i;
-	byte *buf, *p;
-
-	if ( !ri.TexEncoder() ) {
-		return qfalse;
-	}
-	encodeFellBack = qtrue;		// as in RawImage_EncodeUpload
-
-	for ( numLevels = 0; numLevels < TEXENC_MAX_LEVELS; ) {
-		widths[numLevels] = width;
-		heights[numLevels] = height;
-		if ( numLevels ) {
-			mipBytes += width * height * 4;
-		}
-		numLevels++;
-		if ( width == 1 && height == 1 ) {
-			break;
-		}
-		width = MAX( 1, width >> 1 );
-		height = MAX( 1, height >> 1 );
-	}
-
-	// from the system, as RawImage_EncodeUpload's; the mipmaps, then room
-	// for the biggest level's blocks
-	blockBytes = RGTC2SIZE( widths[0], heights[0] );
-	buf = malloc( mipBytes + blockBytes );
-	if ( !buf ) {
-		return qfalse;
-	}
-	levels[0] = data;
-	for ( i = 1, p = buf; i < numLevels; p += widths[i] * heights[i] * 4, i++ ) {
-		R_MipMapBox( levels[i - 1], widths[i - 1], heights[i - 1], p );
-		if ( r_colorMipLevels->integer && i < ARRAY_LEN( mipBlendColors ) ) {
-			R_BlendOverTexture( p, widths[i] * heights[i], mipBlendColors[i] );
-		}
-		levels[i] = p;
-	}
-	for ( i = 0, p = buf + mipBytes; i < numLevels; i++ ) {
-		RawImage_PackRgtc2( levels[i], widths[i], heights[i], p );
-		qglCompressedTextureSubImage2DEXT( texture, GL_TEXTURE_2D, i, 0, 0, widths[i], heights[i], GL_COMPRESSED_RG_RGTC2,
-			RGTC2SIZE( widths[i], heights[i] ), p );
-	}
-	free( buf );
-	encodeFellBack = qfalse;
-	return qtrue;
-}
-
-// WolfOSP: SUBTEXTURE when DATA is a part of the image, not all of it
-static void RawImage_UploadTexture(GLuint texture, byte *data, int x, int y, int width, int height, GLenum target, GLenum picFormat, int numMips, GLenum internalFormat, imgType_t type, imgFlags_t flags, qboolean subtexture )
+// WolfOSP: SUBTEXTURE when DATA is a part of the image, not all of it. qfalse
+// when the engine's encoder was to compress it but couldn't, so that the driver did
+static qboolean RawImage_UploadTexture(GLuint texture, byte *data, int x, int y, int width, int height, GLenum target, GLenum picFormat, int numMips, GLenum internalFormat, imgType_t type, imgFlags_t flags, qboolean subtexture )
 {
 	GLenum dataFormat, dataType;
 	qboolean rgtc = internalFormat == GL_COMPRESSED_RG_RGTC2;
@@ -2398,6 +2331,7 @@ static void RawImage_UploadTexture(GLuint texture, byte *data, int x, int y, int
 	qboolean mipmap = !!(flags & IMGFLAG_MIPMAP);
 	int size, miplevel;
 	qboolean lastMip = qfalse;
+	int encoded = 0;
 
 	dataFormat = PixelDataFormatFromInternalFormat(internalFormat);
 	dataType = picFormat == GL_RGBA16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_BYTE;
@@ -2405,12 +2339,10 @@ static void RawImage_UploadTexture(GLuint texture, byte *data, int x, int y, int
 	// WolfOSP: compressed by the engine's encoder, every level, where the
 	// driver would compress level 0 and glGenerateMipmap make the others (no
 	// FBOs: CPU mipmaps, as before)
-	if (rgba8 && !subtexture && numMips < 2 && target == GL_TEXTURE_2D && (!mipmap || glRefConfig.framebufferObject) &&
-		RawImage_EncodeUpload(texture, data, width, height, target, internalFormat, mipmap))
-		return;
-	if (rgba8 && rgtc && mipmap && !subtexture && numMips < 2 && target == GL_TEXTURE_2D && glRefConfig.framebufferObject &&
-		RawImage_UploadRgtc2Levels(texture, data, width, height))
-		return;
+	if (rgba8 && !subtexture && numMips < 2 && target == GL_TEXTURE_2D && (!mipmap || glRefConfig.framebufferObject))
+		encoded = RawImage_EncodeUpload(texture, data, width, height, internalFormat, mipmap);
+	if (encoded == 1)
+		return qtrue;
 
 	miplevel = 0;
 	do
@@ -2462,6 +2394,8 @@ static void RawImage_UploadTexture(GLuint texture, byte *data, int x, int y, int
 		}
 	}
 	while (!lastMip);
+
+	return encoded != -1;
 }
 
 
@@ -2469,9 +2403,10 @@ static void RawImage_UploadTexture(GLuint texture, byte *data, int x, int y, int
 ===============
 Upload32
 
+WolfOSP: qfalse as RawImage_UploadTexture's
 ===============
 */
-static void Upload32(byte *data, int x, int y, int width, int height, GLenum picFormat, int numMips, image_t *image, qboolean scaled)
+static qboolean Upload32(byte *data, int x, int y, int width, int height, GLenum picFormat, int numMips, image_t *image, qboolean scaled)
 {
 	int			i, c;
 	byte		*scan;
@@ -2482,6 +2417,7 @@ static void Upload32(byte *data, int x, int y, int width, int height, GLenum pic
 	qboolean rgba8 = picFormat == GL_RGBA8 || picFormat == GL_SRGB8_ALPHA8_EXT;
 	qboolean mipmap = !!(flags & IMGFLAG_MIPMAP) && (rgba8 || numMips > 1);
 	qboolean cubemap = !!(flags & IMGFLAG_CUBEMAP);
+	qboolean asKeyed = qtrue;
 
 	// These operations cannot be performed on non-rgba8 images.
 	if (rgba8 && !cubemap)
@@ -2539,10 +2475,12 @@ static void Upload32(byte *data, int x, int y, int width, int height, GLenum pic
 	{
 		qboolean part = x || y || width != image->uploadWidth || height != image->uploadHeight;
 
-		RawImage_UploadTexture(image->texnum, data, x, y, width, height, GL_TEXTURE_2D, picFormat, numMips, internalFormat, type, flags, part);
+		asKeyed = RawImage_UploadTexture(image->texnum, data, x, y, width, height, GL_TEXTURE_2D, picFormat, numMips, internalFormat, type, flags, part);
 	}
 
 	GL_CheckErrors();
+
+	return asKeyed;
 }
 
 
@@ -2570,7 +2508,7 @@ static image_t *R_CreateImage2Cached( const char *name, byte *pic, int width, in
 	qboolean    mipmap = !!(flags & IMGFLAG_MIPMAP);
 	qboolean    cubemap = !!(flags & IMGFLAG_CUBEMAP);
 	qboolean    picmip = !!(flags & IMGFLAG_PICMIP);
-	qboolean    lastMip;
+	qboolean    lastMip, asKeyed = qfalse;
 	GLenum textureTarget = cubemap ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D;
 	GLenum dataFormat;
 
@@ -2675,13 +2613,12 @@ static image_t *R_CreateImage2Cached( const char *name, byte *pic, int width, in
 	while (!lastMip);
 
 	// Upload data.
-	encodeFellBack = qfalse;
 	if (pic)
-		Upload32(pic, 0, 0, width, height, picFormat, numMips, image, scaled);
+		asKeyed = Upload32(pic, 0, 0, width, height, picFormat, numMips, image, scaled);
 
 	// WolfOSP: the blocks made, for the next load, when what made them is
 	// what the key names
-	if (storeKey && pic && !cubemap && !encodeFellBack)
+	if (storeKey && asKeyed)
 		R_TexCacheStore(storeKey, image);
 
 	if (resampledBuffer != NULL)
