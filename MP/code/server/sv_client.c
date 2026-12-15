@@ -331,20 +331,21 @@ static void SV_RemoveKeyAnyCase( char *s, const char *key );
 SV_LastOfTeam
 
 WolfOSP: whether nobody else is in a player's team, and the game lets them
-into it again: during a round (gamestate 0) OSP with match_latejoin 0 (its
+into it again. Not during a round (gamestate 0): OSP with match_latejoin 0 (its
 competition settings) locks a team it finds empty, and the round went on with
-nobody in it. Not so between the rounds, where leaving first starts the match
-over
+nobody in it. Nor before the first round, which may begin before they chose
+their team again. Once a round was played, leaving first starts the match over
 ==================
 */
 static qboolean SV_LastOfTeam( int clientNum ) {
 	int i, team = atoi( Info_ValueForKey( sv.configstrings[CS_PLAYERS + clientNum], "t" ) );
+	int state = Cvar_VariableIntegerValue( "gamestate" );
 
 	if ( team != TEAM_RED && team != TEAM_BLUE ) {
 		return qfalse;
 	}
 	if ( Cvar_Flags( "match_latejoin" ) != CVAR_NONEXISTENT && !Cvar_VariableIntegerValue( "match_latejoin" )
-		 && !Cvar_VariableIntegerValue( "gamestate" ) ) {
+		 && ( state == GS_PLAYING || ( state == GS_WARMUP_COUNTDOWN && !Cvar_VariableIntegerValue( "g_currentRound" ) ) ) ) {
 		return qfalse;
 	}
 	for ( i = 0 ; i < sv_maxclients->integer ; i++ ) {
