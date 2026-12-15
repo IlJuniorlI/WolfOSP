@@ -205,13 +205,13 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * s_muteWhenMinimized - mute sound when minimized
 * s_muteWhenUnfocused - mute sound when window is unfocused
 
-* sv_cvarAnnounce ( 1 ) - Set to 0 to tell only the player when they are warned for breaking the server's cvar rules; with 1 the server says in the chat when a player is warned for starting to break them (again after keeping them; at most every 5 s a player, the times in between together) or is kicked, with what they broke
+* sv_cvarAnnounce ( 1 ) - Say in everyone's chat when a player is warned or kicked for breaking the server's cvar rules, with the rules they broke (see "Cvar rules" below); 0 = only the player is told of warnings
 * sv_cvarEnforce ( 1 ) - Set to 0 to only watch the server's cvar rules: violations lists who breaks them, but no one is warned or kicked
 * sv_cvarGrace ( 30 ) - Seconds per connection (given back when the rules change) a player may break the server's cvar rules before the kick, up to 86400; 0 kicks at once
 * sv_cvarUnchecked ( 1 ) - Set to 0 to have clients that can't report their cvars (RTCW 1.41, older iortcw) break the rules while a rule names a cvar other than rate and snaps
 * sv_dlRate - bandwidth allotted to PK3 file downloads via UDP, in kbyte/s
 * sv_dlURL - the base of the HTTP or FTP site that holds custom pk3 files for your server
-* sv_ospStats ( 0 ) - Set to 1 to save OSP's rounds as stats files for rtcwPro's stats site and send them there (see "Round stats for rtcwPro's site" below); needs g_log
+* sv_ospStats ( 0 ) - Set to 1 to save OSP's rounds as stats files for rtcwPro's stats site and send them there (see "Round stats for rtcwPro's site" below); needs g_log. OSP 0.9.6 sets it itself: 1 with its comp config and settings, 0 with its pub ones
 * sv_ospStatsServerName, sv_ospStatsServerIp, sv_ospStatsCountry - The server's name ("" uses sv_hostname), address and two-letter country, as the stats files give them
 * sv_ospStatsGametypes ( 5,6,7 ), sv_ospStatsMinPlayers ( 6 ), sv_ospStatsMinRoundSecs ( 60 ) - Which rounds are saved: game types, least players with a player id, shortest round in seconds
 * sv_ospStatsDir ( ospstats ) - The stats data folder, in the home path unless a full path; fixed when the first map loads
@@ -254,11 +254,12 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 
 
 * r_allowResize - make window resizable
+* r_allowSoftwareGL ( 0 ) - vulkan only: 1 = also use a Vulkan driver that draws on the CPU (lavapipe), which is slow. It isn't saved, and applies after vid_restart
 * r_ext_texture_filter_anisotropic - anisotropic texture filtering
 * r_ext_compressed_textures ( 0 ) - compress textures: 1 = S3TC, 2 = BC7, which looks better, if the graphics card has it. It applies after vid_restart
 * r_textureCache ( 1 ) - keep the compressed textures (r_ext_compressed_textures) in the home folder's texcache folder, so later loads take them from there instead of compressing them again; 0 = off
 * r_textureCacheMB ( 2048 ) - the most the texture cache holds, in MB; the files used longest ago go first
-* r_textureEncoder ( 1 ) - compress the textures (r_ext_compressed_textures) on the CPU, in threads, where the graphics driver compressed them on one: first loads take seconds less (with r_ext_compressed_textures 1 and 4 CPU threads or fewer some seconds more), and the pictures come closer to the images than NVIDIA's driver made them; 0 = the driver compresses, as before (so does a CPU without SSE2)
+* r_textureEncoder ( 1 ) - compress the textures (r_ext_compressed_textures) on the CPU, in several threads, instead of leaving it to the graphics driver: they look closer to the originals, and the first load of a map is faster (slower with r_ext_compressed_textures 1 and 4 CPU threads or fewer); 0 = the driver does it, as on a CPU without SSE2
 * r_textureEncoderThreads ( 0 ) - the most threads r_textureEncoder uses, the game's own counted; 0 = one less than the CPU has, at most 16
 * r_terrainLit ( 0 ) - rend2 only: 1 = light the ground of maps with RTCW's blended terrain like the rest of the world. It applies after vid_restart
 * r_vkDevice ( 0 ) - vulkan only: which graphics card to use: 0 = the best, 1, 2, ... as the console lists them when Vulkan starts. It applies after vid_restart
@@ -441,7 +442,7 @@ com_maxfps only changes when the game restarts, so a player who breaks a rule on
 
 The server clamps rate and snaps to their rule itself (only in works for them). For other cvars it asks the player's client when the player enters the game, when the rules change and every 30 s, and the client reports every value a checked cvar takes, even for one frame. A player who breaks a rule is warned on screen, with the time left, and kicked if they don't fix it in time: sv_cvarGrace seconds (default 30) per connection, used up while they break a rule and at least 5 s each time, and given back when the rules change. A cl_maxpackets rule (in or is) is measured too: fewer packets per second than half its lowest number for 10 s breaks it.
 
-With sv_cvarAnnounce 1 (the default) the server also says it in everyone's chat, as its say command does, with what they broke (the cvars, or that the client can't report them or didn't answer): "console: Name was warned for breaking the server's cvar rules: r_picmip" when a player starts breaking them, and "console: Name was kicked for breaking the server's cvar rules: cl_maxpackets, r_picmip" at the kick (to the others: the kick's own line still names the first rule broken, with the player's value and what is allowed). A player who keeps breaking them is said once, not with every warning, nor again after a map change (but again when the rules change); one who keeps the rules and then breaks them again is said again, so a cvar flipped on and off can't hide. That is said at most every 5 s for each player: the times in between are said together when the 5 s are up ("was warned 3 more times"), even if the player keeps the rules by then, or at once if they leave. Cvars that don't fit in a chat line end it with "...". With sv_cvarAnnounce 0 only the player is told of their warnings, and the kick has only its own line, as before; nor is anything said while the rules are only watched.
+With sv_cvarAnnounce 1 (the default) everyone is told in the chat, too, with the rules broken: "console: Name was warned for breaking the server's cvar rules: r_picmip" when a player starts breaking them, and "console: Name was kicked for breaking the server's cvar rules: cl_maxpackets, r_picmip" at the kick. A player who goes on breaking them isn't named again, unless the rules change. One who keeps them and breaks them again is, at most every 5 s ("was warned 3 more times"). With 0 only the player is told of warnings, and a kick has only its own line. Nothing is said while the rules are only watched (sv_cvarEnforce 0).
 
 With sv_cvarEnforce 0 the server only watches the rules: it still clamps rate and snaps, asks clients and measures the packet rate, and violations lists who breaks the rules, but it warns and kicks no one and uses up no grace. The server console says when a player starts and stops breaking the rules, at most once a minute for each player, so that flipping a cvar back and forth can't flood it (a change in between is told when the minute is up, if it still holds), and not again after a map change. Set back to 1 (the default), it warns whoever breaks the rules at once, with the grace they had left, and kicks one with none left. This is for trying rules out on a live server, or stopping the kicks for a while, without clearing them.
 
