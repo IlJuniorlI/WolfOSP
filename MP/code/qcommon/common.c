@@ -1433,6 +1433,77 @@ void Com_Meminfo_f( void ) {
 }
 
 /*
+====================
+Com_ReadHunkUsage
+
+HUNKUSAGE_FILE as a string to Z_Free, or NULL: how much of the hunk each map
+took, for the loading bar.
+WolfOSP: in one place, and a pk3 may hold one, so not one of any size
+====================
+*/
+char *Com_ReadHunkUsage( void ) {
+	fileHandle_t f;
+	char *buf = NULL;
+	int len;
+
+	len = FS_FOpenFileByMode( HUNKUSAGE_FILE, &f, FS_READ );
+	if ( !f ) {
+		return NULL;
+	}
+
+	if ( len > 0x40000 ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: %s is too big (%d bytes): ignored\n", HUNKUSAGE_FILE, len );
+	} else if ( len > 0 ) {
+		buf = Z_Malloc( len + 1 );
+		FS_Read( buf, len, f );
+		buf[len] = 0;
+	}
+	FS_FCloseFile( f );
+
+	return buf;
+}
+
+/*
+====================
+Com_FindHunkUsage
+
+What BUF, from Com_ReadHunkUsage, says MAPNAME took, or ""
+====================
+*/
+const char *Com_FindHunkUsage( char *buf, const char *mapname ) {
+	const char *token;
+	qboolean found;
+
+	while ( *( token = COM_Parse( &buf ) ) ) {
+		found = !Q_stricmp( token, mapname );
+		token = COM_Parse( &buf );	// its size
+		if ( found ) {
+			return token;
+		}
+	}
+	return "";
+}
+
+/*
+====================
+Com_SetExpectedHunkUsage
+
+Sets com_expectedhunkusage, so the client knows how to draw the percentage bar
+====================
+*/
+void Com_SetExpectedHunkUsage( const char *mapname ) {
+	char *buf = Com_ReadHunkUsage();
+	const char *usage = buf ? Com_FindHunkUsage( buf, mapname ) : "";
+
+	// a negative number, so the cgame knows not to draw the percent bar
+	Cvar_Set( "com_expectedhunkusage", *usage ? usage : "-1" );
+
+	if ( buf ) {
+		Z_Free( buf );
+	}
+}
+
+/*
 ===============
 Com_TouchMemory
 

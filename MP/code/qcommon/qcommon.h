@@ -1139,6 +1139,11 @@ void Hunk_Log( void );
 
 void Com_TouchMemory( void );
 
+#define HUNKUSAGE_FILE	"hunkusage.dat"
+char *Com_ReadHunkUsage( void );
+const char *Com_FindHunkUsage( char *buf, const char *mapname );
+void Com_SetExpectedHunkUsage( const char *mapname );
+
 // commandLine should not include the executable name (argv[0])
 void Com_Init( char *commandLine );
 void Com_Frame( void );

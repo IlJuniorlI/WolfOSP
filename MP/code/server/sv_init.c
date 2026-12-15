@@ -405,51 +405,6 @@ void SV_ChangeMaxClients( void ) {
 
 
 /*
-====================
-SV_SetExpectedHunkUsage
-
-  Sets com_expectedhunkusage, so the client knows how to draw the percentage bar
-====================
-*/
-void SV_SetExpectedHunkUsage( char *mapname ) {
-	int handle;
-	char *memlistfile = "hunkusage.dat";
-	char *buf;
-	char *buftrav;
-	char *token;
-	int len;
-
-	len = FS_FOpenFileByMode( memlistfile, &handle, FS_READ );
-	if ( len >= 0 ) { // the file exists, so read it in, strip out the current entry for this map, and save it out, so we can append the new value
-
-		buf = (char *)Z_Malloc( len + 1 );
-		memset( buf, 0, len + 1 );
-
-		FS_Read( (void *)buf, len, handle );
-		FS_FCloseFile( handle );
-
-		// now parse the file, filtering out the current map
-		buftrav = buf;
-		while ( ( token = COM_Parse( &buftrav ) ) && token[0] ) {
-			if ( !Q_strcasecmp( token, mapname ) ) {
-				// found a match
-				token = COM_Parse( &buftrav );  // read the size
-				if ( token && token[0] ) {
-					// this is the usage
-					Cvar_Set( "com_expectedhunkusage", token );
-					Z_Free( buf );
-					return;
-				}
-			}
-		}
-
-		Z_Free( buf );
-	}
-	// just set it to a negative number,so the cgame knows not to draw the percent bar
-	Cvar_Set( "com_expectedhunkusage", "-1" );
-}
-
-/*
 ================
 SV_ClearServer
 ================
@@ -586,7 +541,7 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 	// Ridah
 	// DHM - Nerve :: We want to use the completion bar in multiplayer as well
 	if ( sv_gametype->integer == GT_SINGLE_PLAYER || sv_gametype->integer >= GT_WOLF ) {
-		SV_SetExpectedHunkUsage( va( "maps/%s.bsp", server ) );
+		Com_SetExpectedHunkUsage( va( "maps/%s.bsp", server ) );
 	} else {
 		// just set it to a negative number,so the cgame knows not to draw the percent bar
 		Cvar_Set( "com_expectedhunkusage", "-1" );

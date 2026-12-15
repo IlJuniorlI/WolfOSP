@@ -698,54 +698,6 @@ rescan:
 	return qtrue;
 }
 
-// DHM - Nerve :: Copied from server to here
-/*
-====================
-CL_SetExpectedHunkUsage
-
-  Sets com_expectedhunkusage, so the client knows how to draw the percentage bar
-====================
-*/
-void CL_SetExpectedHunkUsage( const char *mapname ) {
-	int handle;
-	char *memlistfile = "hunkusage.dat";
-	char *buf;
-	char *buftrav;
-	char *token;
-	int len;
-
-	len = FS_FOpenFileByMode( memlistfile, &handle, FS_READ );
-	if ( len >= 0 ) { // the file exists, so read it in, strip out the current entry for this map, and save it out, so we can append the new value
-
-		buf = (char *)Z_Malloc( len + 1 );
-		memset( buf, 0, len + 1 );
-
-		FS_Read( (void *)buf, len, handle );
-		FS_FCloseFile( handle );
-
-		// now parse the file, filtering out the current map
-		buftrav = buf;
-		while ( ( token = COM_Parse( &buftrav ) ) && token[0] ) {
-			if ( !Q_strcasecmp( token, (char *)mapname ) ) {
-				// found a match
-				token = COM_Parse( &buftrav );  // read the size
-				if ( token && token[0] ) {
-					// this is the usage
-					Cvar_Set( "com_expectedhunkusage", token );
-					Z_Free( buf );
-					return;
-				}
-			}
-		}
-
-		Z_Free( buf );
-	}
-	// just set it to a negative number,so the cgame knows not to draw the percent bar
-	Cvar_Set( "com_expectedhunkusage", "-1" );
-}
-
-// dhm - nerve
-
 /*
 ====================
 CL_CM_LoadMap
@@ -758,7 +710,7 @@ void CL_CM_LoadMap( const char *mapname ) {
 
 	// DHM - Nerve :: If we are not running the server, then set expected usage here
 	if ( !com_sv_running->integer ) {
-		CL_SetExpectedHunkUsage( mapname );
+		Com_SetExpectedHunkUsage( mapname );
 	} else
 	{
 		// TTimo
@@ -1210,89 +1162,41 @@ CL_UpdateLevelHunkUsage
 ====================
 */
 void CL_UpdateLevelHunkUsage( void ) {
-	int handle;
-	char *memlistfile = "hunkusage.dat";
-	char *buf, *outbuf;
-	char *buftrav, *outbuftrav;
+	char *buf, *buf_p;
 	char *token;
-	char outstr[256];
-	int len, memusage;
+	char name[MAX_TOKEN_CHARS];
+	fileHandle_t f;
+	int memusage;
 
 	memusage = Cvar_VariableIntegerValue( "com_hunkused" ) + Cvar_VariableIntegerValue( "hunk_soundadjust" );
 
-	len = FS_FOpenFileByMode( memlistfile, &handle, FS_READ );
-	if ( len >= 0 ) { // the file exists, so read it in, strip out the current entry for this map, and save it out, so we can append the new value
+	buf = Com_ReadHunkUsage();
+	if ( buf && atoi( Com_FindHunkUsage( buf, cl.mapname ) ) == memusage ) {
+		Z_Free( buf );
+		return;
+	}
 
-		buf = (char *)Z_Malloc( len + 1 );
-		memset( buf, 0, len + 1 );
-		outbuf = (char *)Z_Malloc( len + 1 );
-		memset( outbuf, 0, len + 1 );
-
-		FS_Read( (void *)buf, len, handle );
-		FS_FCloseFile( handle );
-
-		// now parse the file, filtering out the current map
-		buftrav = buf;
-		outbuftrav = outbuf;
-		outbuftrav[0] = '\0';
-		while ( ( token = COM_Parse( &buftrav ) ) && token[0] ) {
-			if ( !Q_strcasecmp( token, cl.mapname ) ) {
-				// found a match
-				token = COM_Parse( &buftrav );  // read the size
-				if ( token && token[0] ) {
-					if ( atoi( token ) == memusage ) {  // if it is the same, abort this process
-						Z_Free( buf );
-						Z_Free( outbuf );
-						return;
-					}
-				}
-			} else {    // send it to the outbuf
-				Q_strcat( outbuftrav, len + 1, token );
-				Q_strcat( outbuftrav, len + 1, " " );
-				token = COM_Parse( &buftrav );  // read the size
-				if ( token && token[0] ) {
-					Q_strcat( outbuftrav, len + 1, token );
-					Q_strcat( outbuftrav, len + 1, "\n" );
-				} else {
-					Com_Error( ERR_DROP, "hunkusage.dat file is corrupt\n" );
-				}
+	// WolfOSP: a file that can't be written, or one in a pk3 that ends with a
+	// map's name, ended every map here with an error
+	f = FS_FOpenFileWrite( HUNKUSAGE_FILE );
+	if ( !f ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: Can't write %s\n", HUNKUSAGE_FILE );
+	} else {
+		// the other maps', then this one's
+		buf_p = buf;
+		while ( buf && *( token = COM_Parse( &buf_p ) ) ) {
+			Q_strncpyz( name, token, sizeof( name ) );
+			token = COM_Parse( &buf_p );
+			if ( token[0] && Q_stricmp( name, cl.mapname ) ) {
+				FS_Printf( f, "%s %s\n", name, token );
 			}
 		}
+		FS_Printf( f, "%s %i\n", cl.mapname, memusage );
+		FS_FCloseFile( f );
+	}
 
-#ifdef __MACOS__    //DAJ MacOS file typing
-		{
-			extern _MSL_IMP_EXP_C long _fcreator, _ftype;
-			_ftype = 'TEXT';
-			_fcreator = 'WlfS';
-		}
-#endif
-		handle = FS_FOpenFileWrite( memlistfile );
-		if ( handle < 0 ) {
-			Com_Error( ERR_DROP, "cannot create %s\n", memlistfile );
-		}
-		// input file is parsed, now output to the new file
-		len = strlen( outbuf );
-		if ( FS_Write( (void *)outbuf, len, handle ) != len ) {
-			Com_Error( ERR_DROP, "cannot write to %s\n", memlistfile );
-		}
-		FS_FCloseFile( handle );
-
+	if ( buf ) {
 		Z_Free( buf );
-		Z_Free( outbuf );
-	}
-	// now append the current map to the current file
-	FS_FOpenFileByMode( memlistfile, &handle, FS_APPEND );
-	if ( handle < 0 ) {
-		Com_Error( ERR_DROP, "cannot write to hunkusage.dat, check disk full\n" );
-	}
-	Com_sprintf( outstr, sizeof( outstr ), "%s %i\n", cl.mapname, memusage );
-	FS_Write( outstr, strlen( outstr ), handle );
-	FS_FCloseFile( handle );
-
-	// now just open it and close it, so it gets copied to the pak dir
-	len = FS_FOpenFileByMode( memlistfile, &handle, FS_READ );
-	if ( len >= 0 ) {
-		FS_FCloseFile( handle );
 	}
 }
 
