@@ -4457,7 +4457,7 @@ static void OS_LoadState( void ) {
 	if ( !problem ) {
 		ver = OJ_Get( &st, "version" );
 		if ( !ver || !( ( ver->type == OJ_NUM && ver->d == OS_STATE_VERSION ) || ( ver->type == OJ_BOOL && ver->b ) ) ) {
-			Com_Printf( "ospstats: %s is from another version of ospstats: not used\n", path );
+			Com_Printf( S_COLOR_YELLOW "ospstats: %s is from another version of ospstats: not used\n", path );
 			OJ_Free( &st );
 			return;
 		}
@@ -5170,7 +5170,7 @@ static void SV_OspStatsReplay_f( void ) {
 	}
 	len = FS_FOpenFileRead( Cmd_Argv( 1 ), &f, qtrue );
 	if ( !f ) {
-		Com_Printf( "ospstats replay: cannot read %s\n", Cmd_Argv( 1 ) );
+		Com_Printf( S_COLOR_YELLOW "ospstats replay: cannot read %s\n", Cmd_Argv( 1 ) );
 		return;
 	}
 	OS_InitTracker( &tr, "ospstats replay", OS_Path( OS_DataDir(), "replay", NULL ), &s );
