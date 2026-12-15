@@ -192,8 +192,11 @@ void CON_Shutdown( void )
 	if (ttycon_on)
 	{
 		CON_Hide();
-		if (ttycon_front && CON_InFront())
-			tcsetattr (STDIN_FILENO, TCSADRAIN, &TTY_tc);
+		// WolfOSP: in the background both are another program's, which may
+		// be a server that needs its O_NONBLOCK
+		if (!ttycon_front || !CON_InFront())
+			return;
+		tcsetattr (STDIN_FILENO, TCSADRAIN, &TTY_tc);
 	}
 
 	// Restore blocking to stdin reads
