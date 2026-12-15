@@ -326,16 +326,16 @@ static qboolean SV_IsBanned(netadr_t *from, qboolean isexception)
 
 /*
 ==================
-SV_LastOfTeam
+SV_KeepsPlace
 
-WolfOSP: whether nobody else is in a player's team, and the game lets them
-into it again. Not during a round (gamestate 0): OSP with match_latejoin 0 (its
-competition settings) locks a team it finds empty, and the round went on with
-nobody in it. Nor before the first round, which may begin before they chose
-their team again. Once a round was played, leaving first starts the match over
+WolfOSP: whether a player who connects again is connected over their old
+place, not made to leave it first: the last one of a team, as OSP starts the
+match over when a team is empty. Not when that would lock them out: with
+match_latejoin 0 OSP locks a team that is empty during a round, which the first
+countdown may run into before they chose their team again
 ==================
 */
-static qboolean SV_LastOfTeam( int clientNum ) {
+static qboolean SV_KeepsPlace( int clientNum ) {
 	int i, team = atoi( Info_ValueForKey( sv.configstrings[CS_PLAYERS + clientNum], "t" ) );
 	int state = Cvar_VariableIntegerValue( "gamestate" );
 
@@ -414,8 +414,8 @@ void SV_DirectConnect( netadr_t from ) {
 	int startIndex;
 	intptr_t		denied;
 	int count;
-	static client_t	before;
-	qboolean	hasLeft = qfalse, isKept = qfalse;
+	static client_t	before;		// (static for its size)
+	qboolean	isKept = qfalse;
 	char		*ip;
 	char		*guid;
 #ifdef LEGACY_PROTOCOL
@@ -568,29 +568,24 @@ void SV_DirectConnect( netadr_t from ) {
 			Com_Printf( "%s:reconnect\n", NET_AdrToString( from ) );
 			newcl = cl;
 
-			// WolfOSP: the slot is cleared below. Its download's file stayed
-			// open, and after some 60 the server had no file handle left.
-			// Nor were the cvar rules' warnings everyone is yet to be told of
-			// said.
+			// WolfOSP: the slot is cleared below: its download's file is closed,
+			// and the cvar rules' warnings everyone is yet to be told of are said
 			SV_CvarGuardDropped( cl );
 			SV_FreeClient( cl );
 
-			// WolfOSP: a player still in the game (theirs crashed, or the
-			// line was cut) leaves it first, as in SV_DropClient: the game
-			// connected a new one over them, and the documents they carried
-			// and their stats line were lost. A zombie gets none of the
-			// commands this sends: with a dead line's unread ones they could
-			// be too many, a drop. Not the last one of a team, who can join it
-			// again: OSP ends the round when they leave. They are kept for a
-			// refusal, too
+			// WolfOSP: a player still in the game (theirs crashed, or the line
+			// was cut) leaves it first, as in SV_DropClient: the documents they
+			// carry are dropped and their stats line is written. One who keeps
+			// their place loses both. A zombie gets none of the commands this
+			// sends: with a dead line's unread ones they could be too many, a drop
 			if ( cl->state >= CS_CONNECTED ) {
-				if ( SV_LastOfTeam( i ) ) {
+				if ( SV_KeepsPlace( i ) ) {
 					before = *cl;
 					isKept = qtrue;
 				} else {
 					cl->state = CS_ZOMBIE;
 					VM_Call( gvm, GAME_CLIENT_DISCONNECT, i );
-					hasLeft = qtrue;
+					SV_HeartbeatIfEmpty();
 				}
 			}
 
@@ -694,14 +689,11 @@ gotnewcl:
 		NET_OutOfBandPrint( NS_SERVER, from, "print\n%s\n", str );
 		Com_DPrintf ("Game rejected a connection: %s.\n", str);
 
-		// WolfOSP: the last one of a team is put back, for their next try
-		// (the server's password was missing, say) or sv_timeout: their slot
-		// was free, and they stayed in everyone's player list until another
-		// one got it
+		// WolfOSP: one who keeps their place is put back, for their next try
+		// (the server's password was missing, say) or sv_timeout: the game
+		// still has them
 		if ( isKept ) {
 			*newcl = before;
-		} else if ( hasLeft ) {
-			SV_HeartbeatIfEmpty();
 		}
 		return;
 	}
