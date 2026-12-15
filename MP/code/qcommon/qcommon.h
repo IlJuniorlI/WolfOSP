@@ -1312,6 +1312,7 @@ qboolean	Sys_StringToNumericAdr( const char *s, netadr_t *a );
 qboolean    Sys_IsLANAddress( netadr_t adr );
 void        Sys_ShowIP( void );
 
+int Sys_PID( void );
 FILE  *Sys_FOpen( const char *ospath, const char *mode );
 qboolean Sys_Mkdir( const char *path );
 FILE	*Sys_Mkfifo( const char *ospath );
