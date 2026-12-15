@@ -4281,15 +4281,16 @@ FS_LocalGameDir
 WolfOSP: puts a server's game folder NAME (SIZE: of its buffer) into the
 letters the folder has here: "OSP", as a Windows server may call it, is the
 player's osp. On Linux the game looked for the mod in a folder that isn't
-there. The folder in use comes first, then an installed one, then the home
-folder's, where such a server may have left an OSP/.
+there. The folder in use comes first. Of others, in the install and the home
+folder, one with pk3s comes before one without (a visit to such a server left
+an OSP/ with none), then the very name, then the installed one.
 ================
 */
 void FS_LocalGameDir( char *name, int size ) {
 	const char *paths[2];
 	char found[MAX_QPATH];
-	char **dirs;
-	int i, j, numDirs;
+	char **dirs, **paks;
+	int i, j, rank, best = -1, numDirs, numPaks;
 
 	if ( !*name ) {
 		return;
@@ -4301,20 +4302,25 @@ void FS_LocalGameDir( char *name, int size ) {
 	paths[0] = fs_basepath->string;
 	paths[1] = fs_homepath->string;
 	for ( i = 0 ; i < ARRAY_LEN( paths ) ; i++ ) {
-		found[0] = '\0';
 		numDirs = 0;
 		dirs = Sys_ListFiles( paths[i], "/", NULL, &numDirs, qtrue );
-		// (the very name, if it is there)
-		for ( j = 0 ; j < numDirs && strcmp( found, name ) ; j++ ) {
-			if ( !Q_stricmp( dirs[j], name ) ) {
+		for ( j = 0 ; j < numDirs ; j++ ) {
+			if ( Q_stricmp( dirs[j], name ) ) {
+				continue;
+			}
+			numPaks = 0;
+			paks = Sys_ListFiles( FS_BuildOSPath( paths[i], dirs[j], "" ), ".pk3", NULL, &numPaks, qfalse );
+			Sys_FreeFileList( paks );
+			rank = ( numPaks ? 4 : 0 ) + ( strcmp( dirs[j], name ) ? 0 : 2 ) + ( i ? 0 : 1 );
+			if ( rank > best ) {
+				best = rank;
 				Q_strncpyz( found, dirs[j], sizeof( found ) );
 			}
 		}
 		Sys_FreeFileList( dirs );
-		if ( found[0] ) {
-			Q_strncpyz( name, found, size );
-			return;
-		}
+	}
+	if ( best >= 0 ) {
+		Q_strncpyz( name, found, size );
 	}
 }
 
