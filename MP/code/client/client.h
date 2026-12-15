@@ -569,8 +569,8 @@ void CL_StopRecord_f(void);
 void CL_InitDownloads( void );
 void CL_NextDownload( void );
 qboolean CL_DownloadIsGood( const char *localName );
-#ifdef USE_CURL
 void CL_DownloadNotWritten( void );
+#ifdef USE_CURL
 qboolean CL_WebDownloadFailed( const char *reason, qboolean siteDown );
 #endif
 
