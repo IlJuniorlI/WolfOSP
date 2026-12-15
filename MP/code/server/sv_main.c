@@ -342,11 +342,15 @@ void SV_MasterHeartbeat(const char *message)
 
 			if(resolved[0] || resolved[1])
 			{
-				// the name server answers: what it doesn't know is gone
+				// the name server answers: what it doesn't know is gone.
+				// WolfOSP: or that one lookup failed: ask again in an hour
 				for (j = 0; j < 2; j++)
 				{
-					if(!resolved[j])
+					if(!resolved[j] && adr[i][j].type != NA_BAD)
+					{
 						adr[i][j].type = NA_BAD;
+						svs.masterResolveTime[i] = MIN(svs.masterResolveTime[i], svs.time + MASTERRETRY_MSEC);
+					}
 				}
 			}
 			else
