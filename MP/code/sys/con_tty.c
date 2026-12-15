@@ -255,6 +255,20 @@ field_t *Hist_Next( void )
 
 /*
 ==================
+CON_KeepMode
+
+Keeps the terminal's mode, to set it again at the end
+==================
+*/
+static void CON_KeepMode( const struct termios *tc )
+{
+	TTY_tc = *tc;
+	TTY_erase = TTY_tc.c_cc[VERASE];
+	TTY_eof = TTY_tc.c_cc[VEOF];
+}
+
+/*
+==================
 CON_SetMode
 
 Makes stdin reads non-blocking, and a terminal give us each key as it is typed
@@ -298,7 +312,7 @@ static void CON_SetMode( void )
 CON_SigCont
 Reinitialize console input after receiving SIGCONT, as on Linux the terminal seems to lose all
 set attributes if user did CTRL+Z and then does fg again.
-WolfOSP: CON_Input does it. CON_Init, called here, took the game's own settings
+WolfOSP: CON_Input does it. CON_Init, called here, also took the game's own settings
 for the terminal's when nothing had changed them (kill -STOP, kill -CONT), so
 the shell got those back at the end, and it printed, in the middle of whatever
 the game did (systemd sends a SIGCONT with each SIGTERM)
@@ -320,6 +334,8 @@ Initialize the console input (tty mode if possible)
 */
 void CON_Init( void )
 {
+	struct termios tc;
+
 	// If the process is backgrounded (running non interactively)
 	// then SIGTTIN or SIGTOU is emitted, if not caught, turns into a SIGSTP
 	signal(SIGTTIN, SIG_IGN);
@@ -338,9 +354,8 @@ void CON_Init( void )
 	}
 
 	Field_Clear(&TTY_con);
-	tcgetattr (STDIN_FILENO, &TTY_tc);
-	TTY_erase = TTY_tc.c_cc[VERASE];
-	TTY_eof = TTY_tc.c_cc[VEOF];
+	tcgetattr (STDIN_FILENO, &tc);
+	CON_KeepMode(&tc);
 	CON_SetMode();
 	ttycon_on = qtrue;
 	ttycon_hide = 1; // Mark as hidden, so prompt is shown in CON_Show
@@ -365,6 +380,13 @@ char *CON_Input( void )
 	if (con_continued)
 	{
 		con_continued = 0;
+		// a mode that isn't ours is the shell's, put there meanwhile, and the
+		// one to leave behind: one started with & found the shell's line
+		// editor at CON_Init
+		if (ttycon_on && tcgetattr(STDIN_FILENO, &tc) == 0 && (tc.c_lflag & (ECHO | ICANON)))
+		{
+			CON_KeepMode(&tc);
+		}
 		CON_SetMode();
 		if (ttycon_on)
 		{
