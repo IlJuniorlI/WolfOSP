@@ -1701,6 +1701,19 @@ static void SV_KillServer_f( void ) {
 }
 
 
+/*
+=================
+SV_GameCompleteStatus_f
+
+WolfOSP: RtCW told its master servers of a round that ended. OSP and RtCW's
+game still send this command after each, and one the server doesn't know goes
+to the game, which said "server: gameCompleteStatus" to every player
+=================
+*/
+static void SV_GameCompleteStatus_f( void ) {
+}
+
+
 //===========================================================
 
 /*
@@ -1761,6 +1774,7 @@ void SV_AddOperatorCommands( void ) {
 #endif
 //	Cmd_AddCommand( "loadgame", SV_LoadGame_f );
 	Cmd_AddCommand( "killserver", SV_KillServer_f );
+	Cmd_AddCommand( "gameCompleteStatus", SV_GameCompleteStatus_f );
 	if ( com_dedicated->integer ) {
 		Cmd_AddCommand( "say", SV_ConSay_f );
 		Cmd_AddCommand ("tell", SV_ConTell_f);
