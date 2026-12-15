@@ -319,24 +319,31 @@ static void TC_ListFiles( void ) {
 #define TC_CAP()	( (long long)r_textureCacheMB->integer << 20 )
 #define TC_EVICT_TO( cap )	( ( cap ) - ( cap ) / 10 )
 
+static int TC_UsedEarlier( const void *a, const void *b ) {
+	int ta = ( (const texCacheFile_t *)a )->time, tb = ( (const texCacheFile_t *)b )->time;
+
+	return ta < tb ? -1 : ta > tb;
+}
+
 // when the folder would be over its cap with ROOM bytes more, deletes the
-// files used longest ago until it is a tenth under it
+// files used longest ago until it is a tenth under it: the list sorted once
+// by when they were used (a search of the whole list for each file deleted
+// took billions of steps with some hundred thousand files)
 static void TC_Evict( int room ) {
 	long long cap = TC_CAP();
+	int n = 0;
 
 	if ( tcTotal + room <= cap ) {
 		return;
 	}
-	while ( tcNumFiles && tcTotal + room > TC_EVICT_TO( cap ) ) {
-		int i, oldest = 0;
-
-		for ( i = 1; i < tcNumFiles; i++ ) {
-			if ( tcFiles[i].time < tcFiles[oldest].time ) {
-				oldest = i;
-			}
-		}
-		TC_RemoveFile( oldest );
+	qsort( tcFiles, tcNumFiles, sizeof( tcFiles[0] ), TC_UsedEarlier );
+	while ( n < tcNumFiles && tcTotal + room > TC_EVICT_TO( cap ) ) {
+		remove( TC_Path( tcFiles[n].name ) );
+		tcTotal -= tcFiles[n].size;
+		n++;
 	}
+	tcNumFiles -= n;
+	memmove( tcFiles, tcFiles + n, tcNumFiles * sizeof( tcFiles[0] ) );
 }
 
 /*
