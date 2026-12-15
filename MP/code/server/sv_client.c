@@ -621,14 +621,23 @@ gotnewcl:
 
 	// WolfOSP: dropped there (its userinfo too long with the server's
 	// changes): it is gone. The connect went on, answered connectResponse
-	// and set CS_CONNECTED on the emptied slot. The drop wiped a challenge
-	// of the address: it is put back refused, as for a ping refused, so the
-	// client's next tries are ignored and it keeps showing this line (they
-	// got "No or bad challenge", or a second connect and drop)
+	// and set CS_CONNECTED on the emptied slot. The drop wiped the address's
+	// first challenge, this client's or an older one: this client's is put
+	// back, or kept, refused, as for a ping refused, so its next tries are
+	// ignored and it keeps showing this line (they got "No or bad
+	// challenge", or a second connect and drop)
 	if ( newcl->state == CS_ZOMBIE ) {
 		if ( challengeptr ) {
 			*challengeptr = savedChallenge;
 			challengeptr->wasrefused = qtrue;
+		}
+		// the server's own player has no challenge to refuse: its client
+		// connected and was dropped again every 3 s, with the game's
+		// ClientConnect and the broadcast each time. Its server stops, and
+		// the player sees the reason
+		if ( NET_IsLocalAddress( from ) ) {
+			Com_Error( ERR_DROP, "Userinfo string length exceeded.  "
+				"Try removing setu cvars from your config." );
 		}
 		NET_OutOfBandPrint( NS_SERVER, from, "print\nUserinfo string length exceeded.  "
 			"Try removing setu cvars from your config.\n" );
