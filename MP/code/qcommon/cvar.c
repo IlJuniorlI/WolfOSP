@@ -716,7 +716,8 @@ cvar_t *Cvar_Set2( const char *var_name, const char *value, qboolean force ) {
 	// WolfOSP: a set that isn't a server's: from now on the value is the
 	// player's own (Cvar_SetFromServer), unless the set is refused below, and
 	// into the config, also when it is the server's value (below, "return var")
-	if ( var->ownString && ( force || !( var->flags & CVAR_CHEAT ) || cvar_cheats->integer ) ) {
+	if ( var->ownString && ( force || ( !( var->flags & ( CVAR_ROM | CVAR_INIT ) )
+		&& ( !( var->flags & CVAR_CHEAT ) || cvar_cheats->integer ) ) ) ) {
 		Z_Free( var->ownString );
 		var->ownString = NULL;
 		cvar_modifiedFlags |= var->flags & CVAR_ARCHIVE;
@@ -841,28 +842,43 @@ void Cvar_SetSafe( const char *var_name, const char *value )
 
 /*
 ============
-Cvar_SetFromServer
+Cvar_SetKeepOwn
 
-WolfOSP: sets a cvar to the value a server's systeminfo has for it. What the
-player had in it is kept, until Cvar_DropServerSettings gives it back: after
-a server with sv_pure 0 and pmove_fixed 1 the player's own game had both too
+WolfOSP: sets VAR, but leaves the player's value that Cvar_SetFromServer kept,
+which any other set drops
 ============
 */
-void Cvar_SetFromServer( const char *var_name, const char *value )
+static void Cvar_SetKeepOwn( cvar_t *var, const char *var_name, const char *value )
 {
-	cvar_t *var = Cvar_FindVar( var_name );
-	char *own = NULL;
+	char *own = var ? var->ownString : NULL;
 
-	// not the read-only ones, the engine's own business (fs_game, sv_cheats,
-	// the lists of pk3s), or a server's own
-	if ( var && !( var->flags & ( CVAR_ROM | CVAR_INIT | CVAR_SERVER_CREATED ) ) ) {
-		own = var->ownString ? var->ownString : CopyString( var->string );
-		var->ownString = NULL;  // the set below would drop it
+	if ( own ) {
+		var->ownString = NULL;
 	}
 	Cvar_SetSafe( var_name, value );
 	if ( own ) {
 		var->ownString = own;
 	}
+}
+
+/*
+============
+Cvar_SetFromServer
+
+WolfOSP: sets a cvar to the value a server's systeminfo has for it. What the
+player had in it is kept, until Cvar_DropServerSettings gives it back
+============
+*/
+void Cvar_SetFromServer( const char *var_name, const char *value )
+{
+	cvar_t *var = Cvar_FindVar( var_name );
+
+	// not the read-only ones, the engine's own business (fs_game, sv_cheats,
+	// the lists of pk3s), or a server's own
+	if ( var && !var->ownString && !( var->flags & ( CVAR_ROM | CVAR_INIT | CVAR_SERVER_CREATED ) ) ) {
+		var->ownString = CopyString( var->string );
+	}
+	Cvar_SetKeepOwn( var, var_name, value );
 }
 
 /*
@@ -905,8 +921,6 @@ leaves what Cvar_SetFromServer kept
 void Cvar_SetFromModule( const char *var_name, const char *value, qboolean players )
 {
 	cvar_t *var = Cvar_FindVar( var_name );
-	char safe[MAX_STRING_CHARS];
-	char *own = NULL;
 
 	if ( var == cvar_cheats || !Q_stricmp( var_name, "cl_guid" ) || !Q_stricmp( var_name, "cl_netcaps" )
 		 || !Q_stricmp( var_name, "sv_running" ) || !Q_stricmp( var_name, "cl_running" ) ) {
@@ -920,18 +934,14 @@ void Cvar_SetFromModule( const char *var_name, const char *value, qboolean playe
 			Com_Printf( S_COLOR_YELLOW "%s is cheat protected: a mod or menu can't set it.\n", var_name );
 			return;
 		}
-		// as the default itself: "1e-400" is the default 0 to atof,
-		// but 1 to the code that reads the cvar's integer
-		Q_strncpyz( safe, var->resetString, sizeof( safe ) );
-		value = safe;
+		// the default as it is written: "1e-400" is 0 to atof, but 1 to
+		// the code that reads the cvar's integer
+		value = NULL;
 	}
-	if ( var && !players ) {
-		own = var->ownString;
-		var->ownString = NULL;
-	}
-	Cvar_SetSafe( var_name, value );
-	if ( own ) {
-		var->ownString = own;
+	if ( players ) {
+		Cvar_SetSafe( var_name, value );
+	} else {
+		Cvar_SetKeepOwn( var, var_name, value );
 	}
 }
 
