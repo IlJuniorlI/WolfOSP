@@ -38,7 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #define VKGL_MAX_NAMES		( 1 << 20 )	// texture names above this aren't taken
 #define VKGL_MV_DEPTH		32
 #define VKGL_PROJ_DEPTH		4
-#define VKGL_MAX_SAMPLERS	( 6 * 2 * 2 * 2 * 16 )	// every VKGL_SamplerKey: min, mag, wrap s and t, anisotropy
+#define VKGL_SAMPLERS		( 1 << 10 )	// every VKGL_SamplerKey
 #define VKGL_PIPELINE_SLOTS	1024		// hash slots at first; doubled when 3/4 full
 #define VKGL_SET_POOL_SIZE	1024
 #define VKGL_DEPTH_RING		1024		// depth tests in flight, a power of two
@@ -106,11 +106,6 @@ typedef struct {
 	uint64_t		key;
 	VkPipeline		pipeline;
 } vkglPipeline_t;
-
-typedef struct {
-	uint32_t		key;
-	VkSampler		sampler;
-} vkglSampler_t;
 
 typedef struct {
 	// enables
@@ -192,8 +187,7 @@ static struct {
 	VkDescriptorPool *setPools;
 	int				numSetPools;
 
-	vkglSampler_t	samplers[VKGL_MAX_SAMPLERS];
-	int				numSamplers;
+	VkSampler		samplers[VKGL_SAMPLERS];		// made when first used
 
 	vkglPipeline_t	*pipelines;
 	int				numPipelines, maxPipelines;		// maxPipelines: slots, a power of two
@@ -1258,6 +1252,7 @@ void VKGL_FinalizePending( void ) {
 	}
 }
 
+// min filter (3 bits), mag filter, wrap s, wrap t, anisotropy - 1 (4 bits)
 static uint32_t VKGL_SamplerKey( const vkglTexture_t *t ) {
 	uint32_t min, aniso;
 
@@ -1271,22 +1266,16 @@ static uint32_t VKGL_SamplerKey( const vkglTexture_t *t ) {
 	}
 	aniso = vk.samplerAnisotropy ? Com_Clamp( 1, 16, t->anisotropy ) : 1;
 	return min | ( t->magFilter == GL_NEAREST ? 0 : 8 ) | ( t->wrapS == GL_REPEAT ? 0 : 16 ) |
-		( t->wrapT == GL_REPEAT ? 0 : 32 ) | ( aniso << 6 );
+		( t->wrapT == GL_REPEAT ? 0 : 32 ) | ( ( aniso - 1 ) << 6 );
 }
 
 static VkSampler VKGL_GetSampler( uint32_t key ) {
 	VkSamplerCreateInfo info;
-	uint32_t min = key & 7, aniso = key >> 6;
-	VkSampler s;
-	int i;
+	uint32_t min = key & 7, aniso = ( key >> 6 ) + 1;
+	VkSampler *s = &vkgl.samplers[key];
 
-	for ( i = 0; i < vkgl.numSamplers; i++ ) {
-		if ( vkgl.samplers[i].key == key ) {
-			return vkgl.samplers[i].sampler;
-		}
-	}
-	if ( vkgl.numSamplers == VKGL_MAX_SAMPLERS ) {
-		ri.Error( ERR_FATAL, "Vulkan: too many sampler kinds" );
+	if ( *s ) {
+		return *s;
 	}
 
 	Com_Memset( &info, 0, sizeof( info ) );
@@ -1303,12 +1292,8 @@ static VkSampler VKGL_GetSampler( uint32_t key ) {
 	// without mipmaps the minification filter still applies: Vulkan's way
 	info.maxLod = ( min < 2 ) ? 0.25f : VK_LOD_CLAMP_NONE;
 	info.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
-	VK_Check( qvkCreateSampler( vk.device, &info, NULL, &s ), "vkCreateSampler" );
-
-	vkgl.samplers[vkgl.numSamplers].key = key;
-	vkgl.samplers[vkgl.numSamplers].sampler = s;
-	vkgl.numSamplers++;
-	return s;
+	VK_CheckMade( qvkCreateSampler( vk.device, &info, NULL, s ), s, "vkCreateSampler" );
+	return *s;
 }
 
 static VkDescriptorPool VKGL_NewSetPool( void ) {
@@ -1447,40 +1432,31 @@ PIPELINES
 ==============================================================================
 */
 
-static int VKGL_BlendIndex( GLenum f ) {
+static VkBlendFactor VKGL_BlendFactor( GLenum f ) {
 	switch ( f ) {
-		case GL_ZERO:					return 0;
-		case GL_ONE:					return 1;
-		case GL_SRC_COLOR:				return 2;
-		case GL_ONE_MINUS_SRC_COLOR:	return 3;
-		case GL_DST_COLOR:				return 4;
-		case GL_ONE_MINUS_DST_COLOR:	return 5;
-		case GL_SRC_ALPHA:				return 6;
-		case GL_ONE_MINUS_SRC_ALPHA:	return 7;
-		case GL_DST_ALPHA:				return 8;
-		case GL_ONE_MINUS_DST_ALPHA:	return 9;
-		case GL_SRC_ALPHA_SATURATE:		return 10;
-		default:						return 1;
+		case GL_ZERO:					return VK_BLEND_FACTOR_ZERO;
+		case GL_SRC_COLOR:				return VK_BLEND_FACTOR_SRC_COLOR;
+		case GL_ONE_MINUS_SRC_COLOR:	return VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+		case GL_DST_COLOR:				return VK_BLEND_FACTOR_DST_COLOR;
+		case GL_ONE_MINUS_DST_COLOR:	return VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
+		case GL_SRC_ALPHA:				return VK_BLEND_FACTOR_SRC_ALPHA;
+		case GL_ONE_MINUS_SRC_ALPHA:	return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+		case GL_DST_ALPHA:				return VK_BLEND_FACTOR_DST_ALPHA;
+		case GL_ONE_MINUS_DST_ALPHA:	return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+		case GL_SRC_ALPHA_SATURATE:		return VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;
+		default:						return VK_BLEND_FACTOR_ONE;
 	}
 }
 
-static const VkBlendFactor vkglBlendFactors[] = {
-	VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_SRC_COLOR, VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR,
-	VK_BLEND_FACTOR_DST_COLOR, VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR, VK_BLEND_FACTOR_SRC_ALPHA,
-	VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_FACTOR_DST_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA,
-	VK_BLEND_FACTOR_SRC_ALPHA_SATURATE, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE,
-	VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE
-};
-
 // GL_NEVER .. GL_ALWAYS are 0x200 .. 0x207, as VkCompareOp's NEVER .. ALWAYS are 0 .. 7
-static int VKGL_CompareIndex( GLenum f ) {
+static VkCompareOp VKGL_CompareOp( GLenum f ) {
 	if ( f >= GL_NEVER && f <= GL_ALWAYS ) {
-		return f - GL_NEVER;
+		return (VkCompareOp)( f - GL_NEVER );
 	}
 	return VK_COMPARE_OP_ALWAYS;
 }
 
-static int VKGL_StencilOpIndex( GLenum op ) {
+static VkStencilOp VKGL_StencilOp( GLenum op ) {
 	switch ( op ) {
 		case GL_ZERO:		return VK_STENCIL_OP_ZERO;
 		case GL_REPLACE:	return VK_STENCIL_OP_REPLACE;
@@ -1491,37 +1467,54 @@ static int VKGL_StencilOpIndex( GLenum op ) {
 	}
 }
 
-#define PK_TOPOLOGY_SHIFT	36
+// a pipeline's key: the lowest bit of each field, whose values are Vulkan's
+enum {
+	PK_BLEND			= 0,
+	PK_BLEND_SRC		= 1,	// 4 bits
+	PK_BLEND_DST		= 5,	// 4 bits
+	PK_DEPTH_TEST		= 9,
+	PK_DEPTH_FUNC		= 10,	// 3 bits
+	PK_DEPTH_WRITE		= 13,
+	PK_CULL				= 14,	// 2 bits
+	PK_LINES			= 16,
+	PK_OFFSET			= 17,
+	PK_COLOR_MASK		= 18,	// 4 bits
+	PK_STENCIL			= 22,
+	PK_STENCIL_FUNC		= 23,	// 3 bits
+	PK_STENCIL_FAIL		= 26,	// 3 bits
+	PK_STENCIL_ZFAIL	= 29,	// 3 bits
+	PK_STENCIL_ZPASS	= 32,	// 3 bits
+	PK_TOPOLOGY			= 35	// 4 bits
+};
+#define PK_SET( field, value )		( (uint64_t)( value ) << ( field ) )
+#define PK_GET( key, field, bits )	( (int)( ( key ) >> ( field ) ) & ( ( 1 << ( bits ) ) - 1 ) )
 
 static uint64_t VKGL_PipelineKey( VkPrimitiveTopology topology ) {
-	uint64_t k = 0;
+	uint64_t k = PK_SET( PK_TOPOLOGY, topology );
 
 	if ( S.blend ) {
-		k |= 1 | ( VKGL_BlendIndex( S.blendSrc ) << 1 ) | ( VKGL_BlendIndex( S.blendDst ) << 5 );
+		k |= PK_SET( PK_BLEND, 1 ) | PK_SET( PK_BLEND_SRC, VKGL_BlendFactor( S.blendSrc ) ) |
+			PK_SET( PK_BLEND_DST, VKGL_BlendFactor( S.blendDst ) );
 	}
 	if ( S.depthTest ) {
-		k |= ( 1 << 9 ) | ( VKGL_CompareIndex( S.depthFunc ) << 10 );
-		if ( S.depthMask ) {
-			k |= 1 << 13;
-		}
+		k |= PK_SET( PK_DEPTH_TEST, 1 ) | PK_SET( PK_DEPTH_FUNC, VKGL_CompareOp( S.depthFunc ) ) |
+			PK_SET( PK_DEPTH_WRITE, S.depthMask );
 	}
 	if ( S.cullFace ) {
-		k |= ( S.cullFaceMode == GL_FRONT ? 1 : 2 ) << 14;
+		k |= PK_SET( PK_CULL, S.cullFaceMode == GL_FRONT ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT );
 	}
 	if ( S.polygonMode == GL_LINE ) {
-		k |= (uint64_t)1 << 35;
+		k |= PK_SET( PK_LINES, 1 );
 	} else if ( S.polygonOffsetFill ) {
-		k |= 1 << 17;
+		k |= PK_SET( PK_OFFSET, 1 );
 	}
-	k |= ( S.colorMask[0] | ( S.colorMask[1] << 1 ) | ( S.colorMask[2] << 2 ) | ( S.colorMask[3] << 3 ) ) << 18;
+	k |= PK_SET( PK_COLOR_MASK, S.colorMask[0] | ( S.colorMask[1] << 1 ) | ( S.colorMask[2] << 2 ) | ( S.colorMask[3] << 3 ) );
 	if ( S.stencilTest ) {
-		k |= (uint64_t)1 << 22;
-		k |= (uint64_t)VKGL_CompareIndex( S.stencilFunc ) << 23;
-		k |= (uint64_t)VKGL_StencilOpIndex( S.stencilFail ) << 26;
-		k |= (uint64_t)VKGL_StencilOpIndex( S.stencilZFail ) << 29;
-		k |= (uint64_t)VKGL_StencilOpIndex( S.stencilZPass ) << 32;
+		k |= PK_SET( PK_STENCIL, 1 ) | PK_SET( PK_STENCIL_FUNC, VKGL_CompareOp( S.stencilFunc ) ) |
+			PK_SET( PK_STENCIL_FAIL, VKGL_StencilOp( S.stencilFail ) ) |
+			PK_SET( PK_STENCIL_ZFAIL, VKGL_StencilOp( S.stencilZFail ) ) |
+			PK_SET( PK_STENCIL_ZPASS, VKGL_StencilOp( S.stencilZPass ) );
 	}
-	k |= (uint64_t)topology << PK_TOPOLOGY_SHIFT;
 	return k;
 }
 
@@ -1578,7 +1571,7 @@ static VkPipeline VKGL_CreatePipeline( uint64_t key ) {
 
 	Com_Memset( &ia, 0, sizeof( ia ) );
 	ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-	ia.topology = (VkPrimitiveTopology)( ( key >> PK_TOPOLOGY_SHIFT ) & 15 );
+	ia.topology = (VkPrimitiveTopology)PK_GET( key, PK_TOPOLOGY, 4 );
 
 	Com_Memset( &vp, 0, sizeof( vp ) );
 	vp.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
@@ -1587,15 +1580,11 @@ static VkPipeline VKGL_CreatePipeline( uint64_t key ) {
 
 	Com_Memset( &rs, 0, sizeof( rs ) );
 	rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-	rs.polygonMode = ( key & ( (uint64_t)1 << 35 ) ) ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL;
-	switch ( ( key >> 14 ) & 3 ) {
-		case 1:		rs.cullMode = VK_CULL_MODE_FRONT_BIT; break;
-		case 2:		rs.cullMode = VK_CULL_MODE_BACK_BIT; break;
-		default:	rs.cullMode = VK_CULL_MODE_NONE; break;
-	}
+	rs.polygonMode = PK_GET( key, PK_LINES, 1 ) ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL;
+	rs.cullMode = PK_GET( key, PK_CULL, 2 );
 	// the viewport's negative height keeps OpenGL's winding
 	rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-	rs.depthBiasEnable = ( key & ( 1 << 17 ) ) ? VK_TRUE : VK_FALSE;
+	rs.depthBiasEnable = PK_GET( key, PK_OFFSET, 1 );
 	rs.lineWidth = 1.0f;
 
 	Com_Memset( &ms, 0, sizeof( ms ) );
@@ -1604,29 +1593,29 @@ static VkPipeline VKGL_CreatePipeline( uint64_t key ) {
 
 	Com_Memset( &ds, 0, sizeof( ds ) );
 	ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-	ds.depthTestEnable = ( key & ( 1 << 9 ) ) ? VK_TRUE : VK_FALSE;
-	ds.depthWriteEnable = ( key & ( 1 << 13 ) ) ? VK_TRUE : VK_FALSE;
-	ds.depthCompareOp = (VkCompareOp)( ( key >> 10 ) & 7 );
-	ds.stencilTestEnable = ( key & ( (uint64_t)1 << 22 ) ) ? VK_TRUE : VK_FALSE;
+	ds.depthTestEnable = PK_GET( key, PK_DEPTH_TEST, 1 );
+	ds.depthWriteEnable = PK_GET( key, PK_DEPTH_WRITE, 1 );
+	ds.depthCompareOp = (VkCompareOp)PK_GET( key, PK_DEPTH_FUNC, 3 );
+	ds.stencilTestEnable = PK_GET( key, PK_STENCIL, 1 );
 	Com_Memset( &sop, 0, sizeof( sop ) );
-	sop.compareOp = (VkCompareOp)( ( key >> 23 ) & 7 );
-	sop.failOp = (VkStencilOp)( ( key >> 26 ) & 7 );
-	sop.depthFailOp = (VkStencilOp)( ( key >> 29 ) & 7 );
-	sop.passOp = (VkStencilOp)( ( key >> 32 ) & 7 );
+	sop.compareOp = (VkCompareOp)PK_GET( key, PK_STENCIL_FUNC, 3 );
+	sop.failOp = (VkStencilOp)PK_GET( key, PK_STENCIL_FAIL, 3 );
+	sop.depthFailOp = (VkStencilOp)PK_GET( key, PK_STENCIL_ZFAIL, 3 );
+	sop.passOp = (VkStencilOp)PK_GET( key, PK_STENCIL_ZPASS, 3 );
 	ds.front = sop;
 	ds.back = sop;
 	ds.maxDepthBounds = 1.0f;
 
 	Com_Memset( &cba, 0, sizeof( cba ) );
-	cba.blendEnable = ( key & 1 ) ? VK_TRUE : VK_FALSE;
-	cba.srcColorBlendFactor = vkglBlendFactors[( key >> 1 ) & 15];
-	cba.dstColorBlendFactor = vkglBlendFactors[( key >> 5 ) & 15];
+	cba.blendEnable = PK_GET( key, PK_BLEND, 1 );
+	cba.srcColorBlendFactor = (VkBlendFactor)PK_GET( key, PK_BLEND_SRC, 4 );
+	cba.dstColorBlendFactor = (VkBlendFactor)PK_GET( key, PK_BLEND_DST, 4 );
 	cba.colorBlendOp = VK_BLEND_OP_ADD;
 	// alpha blends as colour does (SRC_ALPHA_SATURATE is ONE for alpha, as in OpenGL)
 	cba.srcAlphaBlendFactor = cba.srcColorBlendFactor;
 	cba.dstAlphaBlendFactor = cba.dstColorBlendFactor;
 	cba.alphaBlendOp = VK_BLEND_OP_ADD;
-	cba.colorWriteMask = (VkColorComponentFlags)( ( key >> 18 ) & 15 );
+	cba.colorWriteMask = (VkColorComponentFlags)PK_GET( key, PK_COLOR_MASK, 4 );
 
 	Com_Memset( &cb, 0, sizeof( cb ) );
 	cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
@@ -2745,8 +2734,8 @@ void VKGL_Shutdown( void ) {
 		}
 	}
 	free( vkgl.pipelines );
-	for ( i = 0; i < vkgl.numSamplers; i++ ) {
-		qvkDestroySampler( vk.device, vkgl.samplers[i].sampler, NULL );
+	for ( i = 0; i < VKGL_SAMPLERS; i++ ) {
+		qvkDestroySampler( vk.device, vkgl.samplers[i], NULL );
 	}
 	VK_DestroyMappedBuffer( &vkgl.depthTexels );
 
