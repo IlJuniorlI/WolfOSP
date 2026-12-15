@@ -871,6 +871,7 @@ void FS_PureServerSetLoadedPaks( const char *pakSums );
 // sole exception of .cfg files.
 
 qboolean FS_InvalidGameDir(const char *gamedir);
+void	FS_LocalGameDir( char *name, int size );
 qboolean FS_idPak(char *pak, char *base, int numPaks);
 qboolean FS_ComparePaks( char *neededpaks, int len, qboolean dlstring );
 

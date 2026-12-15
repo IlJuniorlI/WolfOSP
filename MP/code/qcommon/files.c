@@ -4276,12 +4276,55 @@ qboolean FS_InvalidGameDir( const char *gamedir ) {
 
 /*
 ================
+FS_LocalGameDir
+
+WolfOSP: puts a server's game folder NAME (SIZE: of its buffer) into the
+letters the folder has here: "OSP", as a Windows server may call it, is the
+player's osp. On Linux the game looked for the mod in a folder that isn't
+there. The folder in use comes first, then an installed one, then the home
+folder's, where such a server may have left an OSP/.
+================
+*/
+void FS_LocalGameDir( char *name, int size ) {
+	const char *paths[2];
+	char found[MAX_QPATH];
+	char **dirs;
+	int i, j, numDirs;
+
+	if ( !*name ) {
+		return;
+	}
+	if ( !Q_stricmp( name, fs_gamedirvar->string ) ) {
+		Q_strncpyz( name, fs_gamedirvar->string, size );
+		return;
+	}
+	paths[0] = fs_basepath->string;
+	paths[1] = fs_homepath->string;
+	for ( i = 0 ; i < ARRAY_LEN( paths ) ; i++ ) {
+		found[0] = '\0';
+		numDirs = 0;
+		dirs = Sys_ListFiles( paths[i], "/", NULL, &numDirs, qtrue );
+		// (the very name, if it is there)
+		for ( j = 0 ; j < numDirs && strcmp( found, name ) ; j++ ) {
+			if ( !Q_stricmp( dirs[j], name ) ) {
+				Q_strncpyz( found, dirs[j], sizeof( found ) );
+			}
+		}
+		Sys_FreeFileList( dirs );
+		if ( found[0] ) {
+			Q_strncpyz( name, found, size );
+			return;
+		}
+	}
+}
+
+/*
+================
 FS_LocalPakName
 
-WolfOSP: the name a pk3 of the server's gets here: a folder that is ours in
-other letters ("OSP/osp-pak02" from a Windows server, see
-CL_SetSystemInfoCvars) is spelled as ours, or the file went to a folder the
-game doesn't look in.
+WolfOSP: the name a pk3 of the server's gets here: its folder in the letters
+of ours (FS_LocalGameDir), or the file went to a folder the game doesn't look
+in.
 ================
 */
 static const char *FS_LocalPakName( const char *name ) {
