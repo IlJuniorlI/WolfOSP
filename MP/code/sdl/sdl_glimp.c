@@ -1076,7 +1076,9 @@ static void GLimp_InitExtensions( qboolean fixedFunction )
 	qglGetCompressedTexImageARB = NULL;
 
 	// GL_EXT_texture_compression_s3tc
-	if ( GLimp_ExtensionSupported( "GL_ARB_texture_compression" ) &&
+	// WolfOSP: GL_ARB_texture_compression is part of OpenGL 1.3, and a core
+	// profile (rend2's) need not list it: Mesa's doesn't
+	if ( ( QGL_VERSION_ATLEAST( 1, 3 ) || GLimp_ExtensionSupported( "GL_ARB_texture_compression" ) ) &&
 	     GLimp_ExtensionSupported( "GL_EXT_texture_compression_s3tc" ) )
 	{
 		if ( r_ext_compressed_textures->value )
@@ -1360,7 +1362,7 @@ void GLimp_Init( qboolean fixedFunction )
 				"not the graphics card's: check that the card's driver is installed", glimp_refusedDriver );
 	if( glimp_refusedDriver[0] )
 		ri.Error( ERR_FATAL, "GLimp_Init() - could not load OpenGL subsystem (%s; OpenGL %s is needed)",
-				glimp_refusedDriver, fixedFunction ? "1.3" : "2.0" );
+				glimp_refusedDriver, fixedFunction ? "1.1" : "2.0" );
 	ri.Error( ERR_FATAL, "GLimp_Init() - could not load OpenGL subsystem: %s", glimp_reason );
 #endif
 

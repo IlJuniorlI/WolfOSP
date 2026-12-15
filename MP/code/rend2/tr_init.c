@@ -1601,7 +1601,7 @@ void R_Init( void ) {
 	memset( &tess, 0, sizeof( tess ) );
 
 	if(sizeof(glconfig_t) != 7268)
-		ri.Error( ERR_FATAL, "Mod ABI incompatible: sizeof(glconfig_t) == %u != 11332", (unsigned int) sizeof(glconfig_t));
+		ri.Error( ERR_FATAL, "Mod ABI incompatible: sizeof(glconfig_t) == %u != 7268", (unsigned int) sizeof(glconfig_t));
 
 //	Swap_Init();
 
