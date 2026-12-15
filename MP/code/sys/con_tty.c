@@ -55,7 +55,11 @@ static int ttycon_show_overdue = 0;
 static int TTY_erase;
 static int TTY_eof;
 
+// the mode the terminal had, to leave it with
 static struct termios TTY_tc;
+// the terminal is ours: see CON_TakeTerminal
+static qboolean ttycon_front = qfalse;
+static volatile sig_atomic_t con_continued;
 
 static field_t TTY_con;
 
@@ -163,6 +167,21 @@ static void CON_Show( void )
 
 /*
 ==================
+CON_InFront
+
+WolfOSP: whether we are the terminal's job in front, not one the shell runs in
+the background. A terminal that isn't our session's (su -c) can't say
+==================
+*/
+static qboolean CON_InFront( void )
+{
+	const pid_t front = tcgetpgrp(STDIN_FILENO);
+
+	return front == -1 || front == getpgrp();
+}
+
+/*
+==================
 CON_Shutdown
 
 Never exit without calling this, or your terminal will be left in a pretty bad state
@@ -173,7 +192,8 @@ void CON_Shutdown( void )
 	if (ttycon_on)
 	{
 		CON_Hide();
-		tcsetattr (STDIN_FILENO, TCSADRAIN, &TTY_tc);
+		if (ttycon_front && CON_InFront())
+			tcsetattr (STDIN_FILENO, TCSADRAIN, &TTY_tc);
 	}
 
 	// Restore blocking to stdin reads
@@ -255,35 +275,30 @@ field_t *Hist_Next( void )
 
 /*
 ==================
-CON_KeepMode
+CON_NonBlock
 
-Keeps the terminal's mode, to set it again at the end
+A terminal's input and output share this flag, so it also keeps Ctrl-S or a
+stalled connection from stopping the server at its next line
 ==================
 */
-static void CON_KeepMode( const struct termios *tc )
+static void CON_NonBlock( void )
 {
-	TTY_tc = *tc;
-	TTY_erase = TTY_tc.c_cc[VERASE];
-	TTY_eof = TTY_tc.c_cc[VEOF];
+	fcntl(STDIN_FILENO, F_SETFL, fcntl(STDIN_FILENO, F_GETFL, 0) | O_NONBLOCK );
 }
 
 /*
 ==================
 CON_SetMode
 
-Makes stdin reads non-blocking, and a terminal give us each key as it is typed
+Makes the terminal give us each key as it is typed
 ==================
 */
 static void CON_SetMode( void )
 {
 	struct termios tc;
 
-	fcntl(STDIN_FILENO, F_SETFL, fcntl(STDIN_FILENO, F_GETFL, 0) | O_NONBLOCK );
-
-	if (!stdinIsATTY)
-	{
-		return;
-	}
+	TTY_erase = TTY_tc.c_cc[VERASE];
+	TTY_eof = TTY_tc.c_cc[VEOF];
 
 	tc = TTY_tc;
 
@@ -309,17 +324,41 @@ static void CON_SetMode( void )
 
 /*
 ==================
-CON_SigCont
-Reinitialize console input after receiving SIGCONT, as on Linux the terminal seems to lose all
-set attributes if user did CTRL+Z and then does fg again.
-WolfOSP: CON_Input does it. CON_Init, called here, also took the game's own settings
-for the terminal's when nothing had changed them (kill -STOP, kill -CONT), so
-the shell got those back at the end, and it printed, in the middle of whatever
-the game did (systemd sends a SIGCONT with each SIGTERM)
+CON_TakeTerminal
+
+WolfOSP: sets the terminal's mode and shows the prompt and what was typed, at
+the start, each time the shell's fg brings us to the front, and when we go on
+after a stop. In between the terminal is the shell's, which changes both the
+mode and O_NONBLOCK. bash's fg sends no SIGCONT to a job that runs already
 ==================
 */
-static volatile sig_atomic_t con_continued;
+static void CON_TakeTerminal( void )
+{
+	const qboolean front = CON_InFront();
+	struct termios tc;
 
+	if (front && (!ttycon_front || con_continued) && tcgetattr(STDIN_FILENO, &tc) == 0)
+	{
+		con_continued = 0;
+		// (not our own mode: kill -STOP and -CONT leave it there)
+		if (tc.c_lflag & (ECHO | ICANON))
+			TTY_tc = tc;
+		CON_NonBlock();
+		CON_SetMode();
+		ttycon_hide = 1;
+		ttycon_show_overdue = 0;
+		CON_Show();
+	}
+	ttycon_front = front;
+}
+
+/*
+==================
+CON_SigCont
+
+Only noted, for CON_TakeTerminal: it may come in the middle of a print
+==================
+*/
 void CON_SigCont(int signum)
 {
 	con_continued = 1;
@@ -334,8 +373,6 @@ Initialize the console input (tty mode if possible)
 */
 void CON_Init( void )
 {
-	struct termios tc;
-
 	// If the process is backgrounded (running non interactively)
 	// then SIGTTIN or SIGTOU is emitted, if not caught, turns into a SIGSTP
 	signal(SIGTTIN, SIG_IGN);
@@ -344,9 +381,10 @@ void CON_Init( void )
 	// If SIGCONT is received, reinitialize console
 	signal(SIGCONT, CON_SigCont);
 
+	CON_NonBlock();
+
 	if (!stdinIsATTY)
 	{
-		CON_SetMode();
 		Com_Printf("tty console mode disabled\n");
 		ttycon_on = qfalse;
 		stdin_active = qtrue;
@@ -354,12 +392,10 @@ void CON_Init( void )
 	}
 
 	Field_Clear(&TTY_con);
-	tcgetattr (STDIN_FILENO, &tc);
-	CON_KeepMode(&tc);
-	CON_SetMode();
+	tcgetattr (STDIN_FILENO, &TTY_tc);
 	ttycon_on = qtrue;
 	ttycon_hide = 1; // Mark as hidden, so prompt is shown in CON_Show
-	CON_Show();
+	CON_TakeTerminal();
 }
 
 /*
@@ -400,26 +436,9 @@ char *CON_Input( void )
 	struct termios tc;
 	size_t UNUSED_VAR size;
 
-	if (con_continued)
-	{
-		con_continued = 0;
-		// a mode that isn't ours is the shell's, put there meanwhile, and the
-		// one to leave behind: one started with & found the shell's line
-		// editor at CON_Init
-		if (ttycon_on && tcgetattr(STDIN_FILENO, &tc) == 0 && (tc.c_lflag & (ECHO | ICANON)))
-		{
-			CON_KeepMode(&tc);
-		}
-		CON_SetMode();
-		if (ttycon_on)
-		{
-			ttycon_hide = 1;	// the prompt and what was typed, again
-			CON_Show();
-		}
-	}
-
 	if(ttycon_on)
 	{
+		CON_TakeTerminal();
 		avail = CON_ReadKey(&key);
 		if (avail == 0 && tcgetattr(STDIN_FILENO, &tc) == -1)
 		{
