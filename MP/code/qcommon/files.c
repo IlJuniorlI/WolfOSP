@@ -4176,37 +4176,27 @@ qboolean FS_idPak(char *pak, char *base, int numPaks) {
 
 /*
 ================
-FS_CheckDirTraversal
-
-Check whether the string contains stuff like "../" to prevent directory traversal bugs
-and return qtrue if it does.
-================
-*/
-
-qboolean FS_CheckDirTraversal(const char *checkdir)
-{
-	if(strstr(checkdir, "../") || strstr(checkdir, "..\\"))
-		return qtrue;
-	
-	return qfalse;
-}
-
-/*
-================
 FS_InvalidPakName
 
 WolfOSP: a server names the pk3 files a client gets from it, and the client
-saves them under these names. True for a name that leaves the home folder,
-that has the @ between the names in the list of downloads, or that is too
-long: cut off, it would lose its .pk3 and become any file the server likes,
-such as a config or a game module.
+saves them under these names. True for any but "folder/file", for one that
+has the @ between the names in the list of downloads, or that is too long:
+cut off, it would lose its .pk3 and become any file the server likes, such
+as a config or a game module. "main/./pak0" and, on Windows, "main./pak0"
+were no names of RtCW's own pk3s to FS_idPak, but were saved as one, and
+the game then didn't start any more.
 ================
 */
 static qboolean FS_InvalidPakName( const char *name ) {
 	// the most a name gets added (FS_ComparePaks, CL_BeginDownload)
 	int len = strlen( name ) + strlen( ".12345678.pk3.tmp" );
+	const char *file = strchr( name, '/' );
 
-	return FS_CheckDirTraversal( name ) || strpbrk( name, "@:" ) || len >= MAX_ZPATH
+	// (Windows leaves out the dots and spaces at the end of a folder's name)
+	if ( !file || file == name || file[-1] == '.' || file[-1] == ' ' || !file[1] || strchr( file + 1, '/' ) ) {
+		return qtrue;
+	}
+	return strpbrk( name, "\\@:" ) || len >= MAX_ZPATH
 		|| strlen( fs_homepath->string ) + 1 + len >= MAX_OSPATH;
 }
 
@@ -4293,7 +4283,7 @@ qboolean FS_ComparePaks( char *neededpaks, int len, qboolean dlstring ) {
 		// Make sure the server cannot make us write to non-quake3 directories.
 		if(FS_InvalidPakName(fs_serverReferencedPakNames[i]))
 		{
-			Com_Printf("WARNING: Invalid download name %s\n", fs_serverReferencedPakNames[i]);
+			Com_Printf(S_COLOR_YELLOW "WARNING: Invalid download name %s\n", fs_serverReferencedPakNames[i]);
 			continue;
 		}
 
