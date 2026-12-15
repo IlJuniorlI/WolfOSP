@@ -3106,6 +3106,14 @@ static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename ) {
 		unzGoToNextFile( uf );
 	}
 
+	// WolfOSP: a list that would fill the zone (no real pk3's is near this)
+	// ended the game at every start
+	if ( numfiles * sizeof( fileInPack_t ) + len > 0x800000 ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: %s is not loaded: it has too many files (%d)\n", zipfile, numfiles );
+		unzClose( uf );
+		return NULL;
+	}
+
 	buildBuffer = Z_Malloc( ( numfiles * sizeof( fileInPack_t ) ) + len );
 	namePtr = ( (char *) buildBuffer ) + numfiles * sizeof( fileInPack_t );
 	fs_headerLongs = Z_Malloc( ( numfiles + 1 ) * sizeof(int) );
