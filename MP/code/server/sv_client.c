@@ -698,10 +698,10 @@ gotnewcl:
 
 	SV_UserinfoChanged( newcl );
 
-	// WolfOSP: dropped there: its userinfo fitted above, but the game may have
-	// put more into it (a name for a player without one)
+	// WolfOSP: dropped there, as its userinfo got too long, or by the game, which
+	// doesn't take it (RtCW's, one with a ';')
 	if ( newcl->state == CS_ZOMBIE ) {
-		NET_OutOfBandPrint( NS_SERVER, from, "print\nUserinfo string length exceeded.\n" );
+		NET_OutOfBandPrint( NS_SERVER, from, "print\nInvalid or too long userinfo.\n" );
 		return;
 	}
 
@@ -772,6 +772,7 @@ void SV_DropClient( client_t *drop, const char *reason ) {
 	if ( drop->state == CS_ZOMBIE ) {
 		return;     // already dropped
 	}
+	drop->dropping = qtrue;
 
 	if ( !isBot ) {
 		// see if we already have a challenge for this ip
@@ -797,11 +798,6 @@ void SV_DropClient( client_t *drop, const char *reason ) {
 	// tell everyone why they got dropped
 	SV_SendServerCommand( NULL, "print \"[lof]%s" S_COLOR_WHITE " [lon]%s\n\"", drop->name, reason );
 
-	// WolfOSP: that was one command too many for it, which dropped it
-	if ( drop->state == CS_ZOMBIE || drop->state == CS_FREE ) {
-		return;
-	}
-
 	// call the prog function for removing a client
 	// this will remove the body, among other things
 	VM_Call( gvm, GAME_CLIENT_DISCONNECT, drop - svs.clients );
@@ -818,6 +814,8 @@ void SV_DropClient( client_t *drop, const char *reason ) {
 		Com_DPrintf( "Going to CS_ZOMBIE for %s\n", drop->name );
 		drop->state = CS_ZOMBIE;		// become free in a few seconds
 	}
+
+	drop->dropping = qfalse;
 
 	// nuke user info
 	SV_SetUserinfo( drop - svs.clients, "" );

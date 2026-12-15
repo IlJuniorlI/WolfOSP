@@ -227,6 +227,7 @@ typedef struct {
 
 typedef struct client_s {
 	clientState_t state;
+	qboolean dropping;      // WolfOSP: SV_DropClient is at work on it
 	char userinfo[MAX_INFO_STRING];                 // name, etc
 
 	char reliableCommands[MAX_RELIABLE_COMMANDS][MAX_STRING_CHARS];
