@@ -364,6 +364,29 @@ void CON_Init( void )
 
 /*
 ==================
+CON_ReadKey
+
+WolfOSP: one key, or -1 when there is none. It looks first: O_NONBLOCK may be
+off, as the terminal is the shell's, too, which turns it off as it starts a
+program, and the game stood still until a key came
+==================
+*/
+static int CON_ReadKey( char *key )
+{
+	fd_set fdset;
+	struct timeval timeout;
+
+	FD_ZERO(&fdset);
+	FD_SET(STDIN_FILENO, &fdset);
+	timeout.tv_sec = 0;
+	timeout.tv_usec = 0;
+	if (select(STDIN_FILENO + 1, &fdset, NULL, NULL, &timeout) <= 0)
+		return -1;
+	return read(STDIN_FILENO, key, 1);
+}
+
+/*
+==================
 CON_Input
 ==================
 */
@@ -397,7 +420,7 @@ char *CON_Input( void )
 
 	if(ttycon_on)
 	{
-		avail = read(STDIN_FILENO, &key, 1);
+		avail = CON_ReadKey(&key);
 		if (avail == 0 && tcgetattr(STDIN_FILENO, &tc) == -1)
 		{
 			// WolfOSP: the terminal was closed. key kept the last one typed,
@@ -477,13 +500,13 @@ char *CON_Input( void )
 					CON_Show();
 					return NULL;
 				}
-				avail = read(STDIN_FILENO, &key, 1);
+				avail = CON_ReadKey(&key);
 				if (avail > 0)
 				{
 					// VT 100 keys
 					if (key == '[' || key == 'O')
 					{
-						avail = read(STDIN_FILENO, &key, 1);
+						avail = CON_ReadKey(&key);
 						if (avail > 0)
 						{
 							switch (key)
