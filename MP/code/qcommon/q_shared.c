@@ -1491,7 +1491,7 @@ void Info_SetValueForKey_Big( char *s, const char *key, const char *value ) {
 	Com_sprintf( newi, sizeof( newi ), "\\%s\\%s", key, value );
 
 	if ( strlen( newi ) + strlen( s ) >= BIG_INFO_STRING ) {
-		Com_Printf( "BIG Info string length exceeded\n" );
+		Com_Printf( S_COLOR_YELLOW "BIG Info string length exceeded: %s is left out\n", key );
 		return;
 	}
 

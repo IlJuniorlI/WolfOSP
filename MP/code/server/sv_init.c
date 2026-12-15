@@ -713,10 +713,8 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 		p = FS_LoadedPakChecksums();
 		Cvar_Set( "sv_paks", p );
 		if ( strlen( p ) == 0 ) {
-			Com_Printf( "WARNING: sv_pure set but no PK3 files loaded\n" );
+			Com_Printf( S_COLOR_YELLOW "WARNING: sv_pure set but no PK3 files loaded\n" );
 		}
-		p = FS_LoadedPakNames();
-		Cvar_Set( "sv_pakNames", p );
 
 		// we want the server to reference the mp_bin pk3 that the client is expected to load from
 		// we need to touch the cgame and ui because they could be in
@@ -728,7 +726,6 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 		SV_TouchFile( "ui_mp_x86.dll" );
 	} else {
 		Cvar_Set( "sv_paks", "" );
-		Cvar_Set( "sv_pakNames", "" );
 	}
 	// the server sends these to the clients so they can figure
 	// out which pk3s should be auto-downloaded
@@ -745,6 +742,12 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 	Q_strncpyz( systemInfo, Cvar_InfoString_Big( CVAR_SYSTEMINFO ), sizeof( systemInfo ) );
 	cvar_modifiedFlags &= ~CVAR_SYSTEMINFO;
 	SV_SetConfigstring( CS_SYSTEMINFO, systemInfo );
+	if ( strcmp( Info_ValueForKey( systemInfo, "sv_paks" ), Cvar_VariableString( "sv_paks" ) ) ||
+		 strcmp( Info_ValueForKey( systemInfo, "sv_referencedPaks" ), Cvar_VariableString( "sv_referencedPaks" ) ) ||
+		 strcmp( Info_ValueForKey( systemInfo, "sv_referencedPakNames" ), Cvar_VariableString( "sv_referencedPakNames" ) ) ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: too many pk3s to tell the players of: some may be turned away as unpure, "
+			"or not be offered a download. Use fewer, or shorter names.\n" );
+	}
 
 	SV_SetConfigstring( CS_SERVERINFO, Cvar_InfoString( CVAR_SERVERINFO ) );
 	cvar_modifiedFlags &= ~CVAR_SERVERINFO;
@@ -909,7 +912,6 @@ void SV_Init( void ) {
 	sv_voipProtocol = Cvar_Get("sv_voipProtocol", sv_voip->integer ? "opus" : "", CVAR_SYSTEMINFO | CVAR_ROM );
 #endif
 	Cvar_Get( "sv_paks", "", CVAR_SYSTEMINFO | CVAR_ROM );
-	Cvar_Get( "sv_pakNames", "", CVAR_SYSTEMINFO | CVAR_ROM );
 	Cvar_Get( "sv_referencedPaks", "", CVAR_SYSTEMINFO | CVAR_ROM );
 	Cvar_Get( "sv_referencedPakNames", "", CVAR_SYSTEMINFO | CVAR_ROM );
 
