@@ -163,7 +163,9 @@ with open(os.path.join(work, 'uninstall.nsh'), 'w', newline='\r\n') as out:
     out.write('; made by make-installer.sh: the files of the win32 zip, for the\n')
     out.write('; uninstaller: FUNC called with $R0 each one\'s path in the folder\n')
     out.write('!macro WOLFOSP_FILES FUNC\n')
-    for p in files:
+    # and what earlier releases had, which an upgrade leaves there
+    old = ['osp/osp-bin09.pk3', 'osp/osp-bin10.pk3', 'osp/osp-bin11.pk3']
+    for p in files + [p for p in old if p not in files]:
         out.write('  StrCpy $R0 "%s"\n  Call ${FUNC}\n' % win(p))
     out.write('!macroend\n')
     out.write('; and its folders, removed when empty\n')
