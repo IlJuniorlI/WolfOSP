@@ -3026,7 +3026,12 @@ void FS_WriteFile( const char *qpath, const void *buffer, int size ) {
 		return;
 	}
 
-	FS_Write( buffer, size, f );
+	// WolfOSP: a buffered write doesn't tell of a full disk
+	FS_ForceFlush( f );
+
+	if ( FS_Write( buffer, size, f ) < size ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: %s can't be written. Is the disk full?\n", qpath );
+	}
 
 	FS_FCloseFile( f );
 }
