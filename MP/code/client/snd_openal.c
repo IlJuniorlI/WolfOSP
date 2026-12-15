@@ -273,7 +273,7 @@ static void S_AL_BufferUnload(sfxHandle_t sfx)
 	S_AL_ClearError( qfalse );
 	qalDeleteBuffers(1, &knownSfx[sfx].buffer);
 	if(qalGetError() != AL_NO_ERROR)
-		Com_Printf( S_COLOR_RED "ERROR: Can't delete sound buffer for %s\n",
+		Com_Printf( S_COLOR_YELLOW "ERROR: Can't delete sound buffer for %s\n",
 				knownSfx[sfx].filename);
 
 	knownSfx[sfx].inMemory = qfalse;
@@ -331,7 +331,7 @@ static qboolean S_AL_GenBuffers(ALsizei numBuffers, ALuint *buffers, const char 
 	{
 		if( !S_AL_BufferEvict( ) )
 		{
-			Com_Printf( S_COLOR_RED "ERROR: Out of audio buffers\n");
+			Com_Printf( S_COLOR_YELLOW "ERROR: Out of audio buffers\n");
 			return qfalse;
 		}
 
@@ -343,7 +343,7 @@ static qboolean S_AL_GenBuffers(ALsizei numBuffers, ALuint *buffers, const char 
 
 	if( error != AL_NO_ERROR )
 	{
-		Com_Printf( S_COLOR_RED "ERROR: Can't create a sound buffer for %s - %s\n",
+		Com_Printf( S_COLOR_YELLOW "ERROR: Can't create a sound buffer for %s - %s\n",
 				    name, S_AL_ErrorMsg(error));
 		return qfalse;
 	}
@@ -425,7 +425,7 @@ static void S_AL_BufferLoad(sfxHandle_t sfx, qboolean cache)
 			qalDeleteBuffers(1, &curSfx->buffer);
 			S_AL_BufferUseDefault(sfx);
 			Hunk_FreeTempMemory(data);
-			Com_Printf( S_COLOR_RED "ERROR: Out of memory loading %s\n", curSfx->filename);
+			Com_Printf( S_COLOR_YELLOW "ERROR: Out of memory loading %s\n", curSfx->filename);
 			return;
 		}
 
@@ -440,7 +440,7 @@ static void S_AL_BufferLoad(sfxHandle_t sfx, qboolean cache)
 		qalDeleteBuffers(1, &curSfx->buffer);
 		S_AL_BufferUseDefault(sfx);
 		Hunk_FreeTempMemory(data);
-		Com_Printf( S_COLOR_RED "ERROR: Can't fill sound buffer for %s - %s\n",
+		Com_Printf( S_COLOR_YELLOW "ERROR: Can't fill sound buffer for %s - %s\n",
 				curSfx->filename, S_AL_ErrorMsg(error));
 		return;
 	}
@@ -1254,7 +1254,7 @@ static qboolean S_AL_CheckInput(int entityNum, sfxHandle_t sfx)
 
 	if (sfx < 0 || sfx >= numSfx)
 	{
-		Com_Printf(S_COLOR_RED "ERROR: S_AL_CheckInput: handle %i out of range\n", sfx);
+		Com_Printf(S_COLOR_YELLOW "ERROR: S_AL_CheckInput: handle %i out of range\n", sfx);
 		return qtrue;
 	}
 
@@ -1880,7 +1880,7 @@ void S_AL_RawSamples(int stream, int samples, int rate, int width, int channels,
 		// Failed?
 		if(streamSourceHandles[stream] == -1)
 		{
-			Com_Printf( S_COLOR_RED "ERROR: Can't allocate streaming streamSource\n");
+			Com_Printf( S_COLOR_YELLOW "ERROR: Can't allocate streaming streamSource\n");
 			return;
 		}
 	}
@@ -1889,7 +1889,7 @@ void S_AL_RawSamples(int stream, int samples, int rate, int width, int channels,
 
 	if (numBuffers == MAX_STREAM_BUFFERS)
 	{
-		Com_DPrintf(S_COLOR_RED"WARNING: Steam dropping raw samples, reached MAX_STREAM_BUFFERS\n");
+		Com_DPrintf(S_COLOR_YELLOW"WARNING: Steam dropping raw samples, reached MAX_STREAM_BUFFERS\n");
 		return;
 	}
 
@@ -2175,7 +2175,7 @@ void S_AL_MusicProcess(ALuint b)
 	if( ( error = qalGetError( ) ) != AL_NO_ERROR )
 	{
 		S_AL_StopBackgroundTrack( );
-		Com_Printf( S_COLOR_RED "ERROR: while buffering data for music stream - %s\n",
+		Com_Printf( S_COLOR_YELLOW "ERROR: while buffering data for music stream - %s\n",
 				S_AL_ErrorMsg( error ) );
 		return;
 	}

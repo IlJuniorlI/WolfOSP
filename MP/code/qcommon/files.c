@@ -642,7 +642,7 @@ qboolean FS_CreatePath( char *OSPath ) {
 	// make absolutely sure that it can't back up the path
 	// FIXME: is c: allowed???
 	if ( strstr( OSPath, ".." ) || strstr( OSPath, "::" ) ) {
-		Com_Printf( "WARNING: refusing to create relative path \"%s\"\n", OSPath );
+		Com_Printf( S_COLOR_YELLOW "WARNING: refusing to create relative path \"%s\"\n", OSPath );
 		return qtrue;
 	}
 
@@ -2573,13 +2573,13 @@ int FS_Write( const void *buffer, int len, fileHandle_t h ) {
 			if ( !tries ) {
 				tries = 1;
 			} else {
-				Com_Printf( "FS_Write: 0 bytes written\n" );
+				Com_Printf( S_COLOR_YELLOW "FS_Write: 0 bytes written\n" );
 				return 0;
 			}
 		}
 
 		if ( written == -1 ) {
-			Com_Printf( "FS_Write: -1 bytes written\n" );
+			Com_Printf( S_COLOR_YELLOW "FS_Write: -1 bytes written\n" );
 			return 0;
 		}
 
