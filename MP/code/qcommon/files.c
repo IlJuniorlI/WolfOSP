@@ -1602,16 +1602,24 @@ long FS_FOpenFileRead(const char *filename, fileHandle_t *file, qboolean uniqueF
 {
 	searchpath_t *search;
 	long len;
-	qboolean isLocalConfig;
+	qboolean isLocalConfig, isStartConfig;
 
 	if(!fs_searchpaths)
 		Com_Error(ERR_FATAL, "Filesystem call made without initialization");
 
 	isLocalConfig = !strcmp(filename, "autoexec.cfg") || !strcmp(filename, Q3CONFIG_CFG);
+	// WolfOSP: and default.cfg and language.cfg, which the game runs at every
+	// start and game folder change too (Com_ExecuteCfg), only outside of pk3
+	// files or in RtCW's own: any other can be a server's download
+	isStartConfig = !Q_stricmp(com_basegame->string, BASEGAME) &&
+		(!Q_stricmp(filename, "default.cfg") || !Q_stricmp(filename, "language.cfg"));
 	for(search = fs_searchpaths; search; search = search->next)
 	{
 		// autoexec.cfg and wolfconfig_mp.cfg can only be loaded outside of pk3 files.
 		if (isLocalConfig && search->pack)
+			continue;
+		if (isStartConfig && search->pack && !FS_idPak(va("%s/%s", search->pack->pakGamename,
+				search->pack->pakBasename), BASEGAME, NUM_ID_PAKS))
 			continue;
 
 	        len = FS_FOpenFileReadDir(filename, search, file, uniqueFILE, qfalse);
