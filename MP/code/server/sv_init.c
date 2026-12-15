@@ -312,6 +312,11 @@ static void SV_Startup( void ) {
 	}
 
 	Cvar_Set( "sv_running", "1" );
+#ifdef USE_VOIP
+	// WolfOSP: the player's own choice: that of the last server they were on
+	// stayed
+	Cvar_Set( "sv_voipProtocol", sv_voip->integer ? "opus" : "" );
+#endif
 
 	// Join the ipv6 multicast group now that a map is running so clients can scan for us on the local network.
 	NET_JoinMulticast6();
