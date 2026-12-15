@@ -604,9 +604,8 @@ void SV_DirectConnect( netadr_t from ) {
 	// servers so we can play without having to kick people.
 
 	// check for privateClient password
-	// WolfOSP: the server's own player (a listen server's) needs none
 	password = Info_ValueForKey( userinfo, "password" );
-	if ( NET_IsLocalAddress( from ) || ( *password && !strcmp( password, sv_privatePassword->string ) ) ) {
+	if ( *password && !strcmp( password, sv_privatePassword->string ) ) {
 		startIndex = 0;
 	} else {
 		// skip past the reserved slots
@@ -619,6 +618,17 @@ void SV_DirectConnect( netadr_t from ) {
 		if ( cl->state == CS_FREE ) {
 			newcl = cl;
 			break;
+		}
+	}
+
+	// WolfOSP: the server's own player (a listen server's) gets a reserved
+	// slot where no other is free
+	if ( !newcl && startIndex && NET_IsLocalAddress( from ) ) {
+		for ( i = 0; i < sv_maxclients->integer; i++ ) {
+			if ( svs.clients[i].state == CS_FREE ) {
+				newcl = &svs.clients[i];
+				break;
+			}
 		}
 	}
 
