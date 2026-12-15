@@ -49,7 +49,7 @@ The original id software readme that accompanied the RTCW source release is name
   1. Change to the directory containing this readme.
   2. Run 'make'.
 
-The 32-bit x86 builds (Linux, and Windows with MinGW) also need NASM, for libjpeg-turbo's SIMD code; without it the build warns and loads JPEG textures slower (USE_JPEG_SIMD=0 leaves the SIMD code out on purpose).
+The 32-bit x86 builds (Linux, and Windows with MinGW) also need NASM (see HOWTO-Build.txt).
 
 A build folder left from a WolfOSP older than 1.0.3, whose libraries were in other folders, needs 'make clean' once ('./cross-make-mingw.sh clean' for the Windows build): otherwise make stops with "No rule to make target" for a file of an old library folder. So does any later update that moves a library to a new folder.
 

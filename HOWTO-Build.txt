@@ -56,7 +56,7 @@ These are the package names you'll want to search for:
 5.) make
 6.) bison
 7.) git-core
-8.) nasm (libjpeg-turbo's SIMD code; without it JPEGs load slower)
+8.) nasm (For 32bit, see above)
 
 When you search for your packages you'll see category listings. These packages would all be under the 'Devel' category.
 

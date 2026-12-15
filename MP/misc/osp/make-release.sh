@@ -45,8 +45,7 @@ OUT=$(mkdir -p "${2:-$MP/build/wolfosp-release}" && cd "${2:-$MP/build/wolfosp-r
 for p in "$MP" "$OUT"; do
 	case "$p" in *[!A-Za-z0-9._/+-]*) die "$p: the build needs a path of letters, digits and . _ / + - only" ;; esac
 done
-# nasm: without it libjpeg-turbo is built without SIMD (the Makefile only
-# warns), and the release loads JPEGs some 2.4 times slower
+# (without nasm the Makefile only warns)
 for t in make python3 zip unzip git strip nasm; do
 	command -v $t > /dev/null || die "$t is needed"
 done
