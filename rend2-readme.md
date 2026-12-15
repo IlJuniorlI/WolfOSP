@@ -77,8 +77,9 @@ Cvars for HDR and tonemapping:
 
 *  `r_cameraExposure`               - Cheat.  Alter brightness, in powers of two.
                                      -2  - 4x as dark.
-                                     0   - Normal. (default)
+                                     0   - Unchanged.
                                      0.5 - Sqrt(2)x as bright.
+                                     1   - 2x as bright. (default)
                                      2   - 4x as bright.
 
 *  `r_postProcess`                  - Enable post-processing.
@@ -97,23 +98,23 @@ Cvars for HDR and tonemapping:
 *  `r_forceToneMapAvg`              - Cheat.  Map average scene luminance to this
                                    value, in powers of two.  Requires 
                                    r_forceToneMap.
-                                    -2.0 - Dark.
-                                    -1.0 - Kinda dark. (default).
+                                    -2.0 - Dark. (default)
+                                    -1.0 - Kinda dark.
                                      2.0 - Too bright.
 
 *  `r_forceToneMapMin`              - Cheat.  After mapping average, luminance
                                    below this level is mapped to black.
                                    Requires r_forceToneMap.
-                                    -5    - Not noticeable.
-                                    -3.25 - Normal. (default)
+                                    -8.0  - Not noticeable. (default)
+                                    -3.25 - Darker shadows.
                                      0.0  - Too dark.
 
-*  `r_forceToneMapMin`              - Cheat.  After mapping average, luminance
+*  `r_forceToneMapMax`              - Cheat.  After mapping average, luminance
                                    above this level is mapped to white.
                                    Requires r_forceToneMap.
-                                    0.0 - Too bright.
-                                    1.0 - Normal. (default).
-                                    2.0 - Washed out.
+                                    0.0 - Normal. (default)
+                                    1.0 - Darker.
+                                    2.0 - Darker still.
 
 *  `r_autoExposure`                 - Do automatic exposure based on scene
                                    brightness.  Hardcoded to -2 to 2 on maps

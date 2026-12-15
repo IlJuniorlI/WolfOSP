@@ -149,6 +149,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * cl_aviMotionJpeg ( 1 ) - use the mjpeg codec when capturing video
 * cl_guidServerUniq ( 1 ) - makes cl_guid unique for each server (builds with USE_PBMD5=0 only; WolfOSP's own builds make PunkBuster's cl_guid)
 * cl_cURLLib - filename of cURL library to load
+* cl_renderer ( opengl1 ) - the renderer: opengl1, vulkan (the same look, through Vulkan 1.2) or rend2 (for newer graphics cards, with its own settings: rend2-readme.md). It applies after vid_restart
 * cl_consoleKeys - space delimited list of key names or characters that toggle the console
 * cl_mouseAccelStyle ( 0 )- Set to 1 for QuakeLive mouse acceleration behaviour, 0 for standard
 * cl_mouseAccelOffset ( 5 ) - Tuning the acceleration curve, see below
@@ -179,7 +180,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * s_alSources ( 128 ) - the total number of sources to allocate
 * s_alDopplerFactor ( 1.0 ) - the value passed to alDopplerFactor
 * s_alDopplerSpeed ( 9000 ) - the value passed to alDopplerVelocity
-* s_alMinDistance ( 128 ) - the value of AL_REFERENCE_DISTANCE for each source
+* s_alMinDistance ( 120 ) - the value of AL_REFERENCE_DISTANCE for each source
 * s_alMaxDistance ( 1024 )- the maximum distance before sounds starts to become inaudible.
 * s_alRolloff ( 2 ) - the value of AL_ROLLOFF_FACTOR for each source
 * s_alGraceDistance ( 512 ) - after having passed MaxDistance, length until sounds are completely inaudible
@@ -216,6 +217,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * sv_ospStatsKeyFile ( api_key.txt ) - The file that holds the stats site's API key, in the data folder unless a full path; fixed when the first map loads. The key is never a cvar and is never printed
 * sv_ospStatsUrl - The stats site's address (rtcwPro's, filled in): https, or http to this machine only; fixed when the first map loads
 * sv_ospStatsSend ( 1 ), sv_ospStatsTimeout ( 30 ), sv_ospStatsRetryMinutes ( 10 ), sv_ospStatsKeepSentDays ( 30 ) - Set Send to 0 to save rounds and send none; seconds a request may take; minutes to wait after the site didn't take a file; days to keep sent files (0 keeps them)
+* sv_forceNameUniq ( 0 ) - 2 = every player's name ends in the last 8 digits of their cl_guid (the client number without one), so no two are the same and no one can take another's; 1 = only for players with no name of their own: an empty one, WolfPlayer or UnnamedPlayer
 * sv_snapsMin ( 0 ) - Minimum snapshots per second for every client, whatever its snaps asks for; at most sv_fps
 
 * com_ansiColor - enable use of ANSI escape codes in the terminal
@@ -232,13 +234,13 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * com_gamename - Gamename sent to master server in getservers[Ext] query and infoResponse "gamename" infostring value. Also used for filtering local network games.
 * com_protocol - Specify protocol version number for the current protocol, see "Network protocols" section below (startup only)
 
-* sv_banFile - Name of the file that is used for storing the server bans
+* sv_banFile - Name of the file that is used for storing the server bans. Blank lines and ones starting with # are skipped; banaddr, bandel and the others write the file anew from the bans it holds, without them, so keep notes elsewhere
 * sv_netcaps (read only) - What the server supports, published in its serverinfo: 1 = sv_fps above 20, 2 = cvar rules, 4 = WolfOSP, an engine made for OSP
 
 * net_ip6 - IPv6 address to bind to
 * net_port6 - port to bind to using the ipv6 address
 * net_mcast6addr - multicast address to use for scanning for IPv6 servers on the local network
-* net_mcastiface - outgoing interface to use for scan
+* net_mcast6iface - outgoing interface to use for scan
 * net_enabled - enable networking, bitmask. Add up number for option to enable it:
 
 	Enable IPv4 networking:    1
@@ -257,6 +259,9 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * r_textureCacheMB ( 2048 ) - the most the texture cache holds, in MB; the files used longest ago go first
 * r_textureEncoder ( 1 ) - compress the textures (r_ext_compressed_textures) on the CPU, in threads, where the graphics driver compressed them on one: first loads take seconds less, and the pictures come closer to the images than NVIDIA's driver made them; 0 = the driver compresses, as before (so does a CPU without SSE2)
 * r_textureEncoderThreads ( 0 ) - the most threads r_textureEncoder uses, the game's own counted; 0 = one less than the CPU has, at most 16
+* r_terrainLit ( 0 ) - rend2 only: 1 = light the ground of maps with RTCW's blended terrain like the rest of the world. It applies after vid_restart
+* r_vkDevice ( 0 ) - vulkan only: which graphics card to use: 0 = the best, 1, 2, ... as the console lists them when Vulkan starts. It applies after vid_restart
+* r_vkStats ( 0 ) - vulkan only: 1 = print the frame rate, frame times and the card's memory use once a second
 * r_zProj - distance of observer camera to projection plane in quake3 standard units
 * r_greyscale - desaturate textures, useful for anaglyph, supports values in the range of 0 to 1
 * r_stereoEnabled - enable stereo rendering for techniques like shutter glasses (untested)
