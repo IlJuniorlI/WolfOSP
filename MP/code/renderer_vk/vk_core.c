@@ -349,7 +349,7 @@ MAPPED BUFFERS
 */
 
 static void VK_TrimChunks( int idle );
-static void VK_SubmitInternal( qboolean frame, VkSemaphore wait, VkSemaphore signal, int presentCmd );
+static void VK_SendUploads( void );
 
 static qboolean VK_TryMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage, qboolean readback, vkMapped_t *m ) {
 	VkBufferCreateInfo binfo;
@@ -408,15 +408,15 @@ static qboolean VK_TryMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage,
 // one (the 32-bit client short of address space) after the texture copies
 // waiting for the card were sent (but the one being uploaded's) and the staging
 // and stream chunks the card is done with (but the stream being filled) and the
-// read buffer went back: so not between a read's copy and its wait, nor from
-// VK_SubmitInternal
+// read buffer went back: so not between a read's copy and its wait, nor while
+// commands are sent
 qboolean VK_CreateMappedBuffer( VkDeviceSize size, VkBufferUsageFlags usage, qboolean readback, vkMapped_t *m ) {
 	if ( VK_TryMappedBuffer( size, usage, readback, m ) ) {
 		return qtrue;
 	}
 	// staging holding copies not yet sent goes back only once they are
 	VKGL_FinalizePending();
-	VK_SubmitInternal( qfalse, VK_NULL_HANDLE, VK_NULL_HANDLE, -1 );
+	VK_SendUploads();
 	VK_WaitSubmitted();
 	VK_TrimChunks( -1 );
 	return VK_TryMappedBuffer( size, usage, readback, m );
@@ -589,7 +589,7 @@ static vkChunk_t *VK_StagingChunk( void ) {
 		// being uploaded's, whose levels may not all be here yet), sent, and a wait
 		// for the oldest busy chunk, to use it
 		VKGL_FinalizePending();
-		VK_SubmitInternal( qfalse, VK_NULL_HANDLE, VK_NULL_HANDLE, -1 );
+		VK_SendUploads();
 		for ( c = vk.stagingChunks; c; c = c->next ) {
 			if ( !c->toStamp && !c->pendingRefs && ( !oldest || c->busyUntil < oldest ) ) {
 				oldest = c->busyUntil;
@@ -878,56 +878,24 @@ static void VK_CollectRetired( qboolean all ) {
 	vk.numRetired = j;
 }
 
-// send what's recorded: the texture copies, and with FRAME every texture's
-// waiting copies and the frame's commands too (ending its render pass); the
-// next draw begins new ones.
-// PRESENTCMD (a recorded and ended command buffer, or -1) goes last; all of
-// the submit waits for WAIT (the window image), so VK_EndFrame sends the rest
-// first and only the present copy waits
-static void VK_SubmitInternal( qboolean frame, VkSemaphore wait, VkSemaphore signal, int presentCmd ) {
-	VkCommandBuffer cbs[3];
-	int indexes[3];
-	uint32_t numCbs = 0;
-	VkSubmitInfo info;
-	VkTimelineSemaphoreSubmitInfo tinfo;
+// sends the command buffers INDEXES (in vk.cmdBufs) and returns the timeline value they're done
+// at. WAIT, the window image's acquire, and SIGNAL, what presenting waits for, are the present
+// copy's alone
+static uint64_t VK_Submit( const int *indexes, int num, VkSemaphore wait, VkSemaphore signal ) {
+	VkCommandBuffer cbs[2];
 	VkSemaphore signals[2];
-	uint64_t signalValues[2], waitValue = 0, value;
+	uint64_t signalValues[2], waitValue = 0;
 	VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
-	vkChunk_t *c;
-	qboolean frameCmd = qfalse;
+	VkTimelineSemaphoreSubmitInfo tinfo;
+	VkSubmitInfo info;
 	int i;
 
-	// every texture with data waiting gets its copies now
-	if ( frame ) {
-		VKGL_FinalizePending();
+	for ( i = 0; i < num; i++ ) {
+		cbs[i] = vk.cmdBufs[indexes[i]].cb;
+		VK_Check( qvkEndCommandBuffer( cbs[i] ), "vkEndCommandBuffer" );
 	}
-
-	if ( vk.uploadCmd ) {
-		VK_Check( qvkEndCommandBuffer( vk.uploadCmd ), "vkEndCommandBuffer (uploads)" );
-		indexes[numCbs] = vk.uploadCmdIndex;
-		cbs[numCbs++] = vk.uploadCmd;
-		vk.uploadCmd = VK_NULL_HANDLE;
-	}
-	if ( frame && vk.cmd ) {
-		VKGL_CopyDepthTests();
-		VK_EndRenderPass();
-		VK_Check( qvkEndCommandBuffer( vk.cmd ), "vkEndCommandBuffer" );
-		frameCmd = qtrue;
-		indexes[numCbs] = vk.cmdIndex;
-		cbs[numCbs++] = vk.cmd;
-		vk.cmd = VK_NULL_HANDLE;
-	}
-	if ( presentCmd >= 0 ) {
-		indexes[numCbs] = presentCmd;
-		cbs[numCbs++] = vk.cmdBufs[presentCmd].cb;
-	}
-	if ( !numCbs && !wait && !signal ) {
-		return;
-	}
-
-	value = vk.submitted + 1;
 	signals[0] = vk.timeline;
-	signalValues[0] = value;
+	signalValues[0] = vk.submitted + 1;
 	signals[1] = signal;
 	signalValues[1] = 0;
 
@@ -938,46 +906,69 @@ static void VK_SubmitInternal( qboolean frame, VkSemaphore wait, VkSemaphore sig
 	tinfo.signalSemaphoreValueCount = signal ? 2 : 1;
 	tinfo.pSignalSemaphoreValues = signalValues;
 
-	// WAIT: the window image's acquire, for the present copy alone (VK_EndFrame
-	// sends the frame before it); the signals come after everything before
-	// them on the queue
 	Com_Memset( &info, 0, sizeof( info ) );
 	info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 	info.pNext = &tinfo;
 	info.waitSemaphoreCount = wait ? 1 : 0;
 	info.pWaitSemaphores = &wait;
 	info.pWaitDstStageMask = &waitStage;
-	info.commandBufferCount = numCbs;
+	info.commandBufferCount = num;
 	info.pCommandBuffers = cbs;
 	info.signalSemaphoreCount = signal ? 2 : 1;
 	info.pSignalSemaphores = signals;
 	VK_Check( qvkQueueSubmit( vk.queue, 1, &info, VK_NULL_HANDLE ), "vkQueueSubmit" );
-	vk.submitted = value;
+	vk.submitted++;
 	vk.stats.submits++;
+	for ( i = 0; i < num; i++ ) {
+		vk.cmdBufs[indexes[i]].busyUntil = vk.submitted;
+	}
+	return vk.submitted;
+}
 
-	for ( i = 0; i < (int)numCbs; i++ ) {
-		vk.cmdBufs[indexes[i]].busyUntil = value;
-	}
-	if ( frameCmd ) {
-		VKGL_StampDepthTests( value );
-	}
-	for ( c = vk.stagingChunks; c; c = c->next ) {
+static void VK_StampChunks( vkChunk_t *c, uint64_t value ) {
+	for ( ; c; c = c->next ) {
 		if ( c->toStamp ) {
 			c->busyUntil = value;
 			c->toStamp = qfalse;
 		}
 	}
-	if ( frame ) {
-		for ( c = vk.streamChunks; c; c = c->next ) {
-			if ( c->toStamp ) {
-				c->busyUntil = value;
-				c->toStamp = qfalse;
-			}
-		}
-		for ( i = 0; i < vk.numRetired; i++ ) {
-			if ( !vk.retired[i].value ) {
-				vk.retired[i].value = value;
-			}
+}
+
+// sends the texture copies recorded so far
+static void VK_SendUploads( void ) {
+	if ( vk.uploadCmd ) {
+		vk.uploadCmd = VK_NULL_HANDLE;
+		VK_StampChunks( vk.stagingChunks, VK_Submit( &vk.uploadCmdIndex, 1, VK_NULL_HANDLE, VK_NULL_HANDLE ) );
+	}
+}
+
+// sends the frame's commands recorded so far (ending their render pass: the next draw begins
+// new ones), after the copies of every texture that waits for them
+static void VK_SendFrame( void ) {
+	uint64_t value;
+	int indexes[2], num = 0, i;
+
+	VKGL_FinalizePending();
+	if ( vk.uploadCmd ) {
+		indexes[num++] = vk.uploadCmdIndex;
+		vk.uploadCmd = VK_NULL_HANDLE;
+	}
+	if ( vk.cmd ) {
+		VKGL_CopyDepthTests();
+		VK_EndRenderPass();
+		indexes[num++] = vk.cmdIndex;
+		vk.cmd = VK_NULL_HANDLE;
+	}
+	if ( !num ) {
+		return;
+	}
+	value = VK_Submit( indexes, num, VK_NULL_HANDLE, VK_NULL_HANDLE );
+	VKGL_StampDepthTests( value );
+	VK_StampChunks( vk.stagingChunks, value );
+	VK_StampChunks( vk.streamChunks, value );
+	for ( i = 0; i < vk.numRetired; i++ ) {
+		if ( !vk.retired[i].value ) {
+			vk.retired[i].value = value;
 		}
 	}
 }
@@ -985,8 +976,8 @@ static void VK_SubmitInternal( qboolean frame, VkSemaphore wait, VkSemaphore sig
 // for glReadPixels: everything recorded is done when this returns
 void VK_SubmitAndWait( void ) {
 	vk.frameSplit |= vk.frameTimed;
-	VK_SubmitInternal( qtrue, VK_NULL_HANDLE, VK_NULL_HANDLE, -1 );
-	VK_WaitValue( vk.submitted );
+	VK_SendFrame();
+	VK_WaitSubmitted();
 }
 
 /*
@@ -2165,14 +2156,84 @@ static void VK_EndFrameTimestamp( VkCommandBuffer cb, int slot ) {
 	vk.frameSplit = qfalse;
 }
 
+// the frame's picture copied to the window's next image, stretched if it has another size, and
+// shown. Nothing to do while there is no swapchain (a minimised window)
+static void VK_Present( void ) {
+	VkSemaphore acquire = vk.acquireSemaphores[VK_FRAME_SLOT( vk.frameCount )];
+	VkCommandBuffer cb;
+	VkPresentInfoKHR info;
+	VkImageBlit blit;
+	VkImage image;
+	VkResult res;
+	uint32_t index;
+	uint64_t start;
+	int presentCmd;
+
+	if ( !vk.swapchain || vk.swapchainStale ) {
+		return;
+	}
+	start = SDL_GetPerformanceCounter();
+	res = qvkAcquireNextImageKHR( vk.device, vk.swapchain, UINT64_MAX, acquire, VK_NULL_HANDLE, &index );
+	vk.stats.presentMsec += VK_Msec( start );
+	if ( res == VK_ERROR_OUT_OF_DATE_KHR ) {
+		vk.swapchainStale = qtrue;
+		return;
+	}
+	if ( res == VK_SUBOPTIMAL_KHR ) {
+		vk.swapchainStale = qtrue;
+	} else {
+		VK_Check( res, "vkAcquireNextImageKHR" );
+	}
+
+	image = vk.swapchainImages[index];
+	presentCmd = VK_GetCmdBuf();
+	cb = vk.cmdBufs[presentCmd].cb;
+
+	VK_TargetBarrier( cb, vk.colorImage, qtrue );
+	VK_ImageBarrier( cb, image, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_UNDEFINED,
+		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+		VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT );
+
+	Com_Memset( &blit, 0, sizeof( blit ) );
+	blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	blit.srcSubresource.layerCount = 1;
+	blit.srcOffsets[1].x = vk.width;
+	blit.srcOffsets[1].y = vk.height;
+	blit.srcOffsets[1].z = 1;
+	blit.dstSubresource = blit.srcSubresource;
+	blit.dstOffsets[1].x = vk.swapchainExtent.width;
+	blit.dstOffsets[1].y = vk.swapchainExtent.height;
+	blit.dstOffsets[1].z = 1;
+	qvkCmdBlitImage( cb, vk.colorImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+		1, &blit, ( vk.swapchainExtent.width == (uint32_t)vk.width && vk.swapchainExtent.height == (uint32_t)vk.height ) ?
+		VK_FILTER_NEAREST : VK_FILTER_LINEAR );
+
+	VK_ImageBarrier( cb, image, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+		VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+		VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0 );
+	VK_TargetBarrier( cb, vk.colorImage, qfalse );
+	VK_Submit( &presentCmd, 1, acquire, vk.presentSemaphores[index] );
+
+	Com_Memset( &info, 0, sizeof( info ) );
+	info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+	info.waitSemaphoreCount = 1;
+	info.pWaitSemaphores = &vk.presentSemaphores[index];
+	info.swapchainCount = 1;
+	info.pSwapchains = &vk.swapchain;
+	info.pImageIndices = &index;
+	start = SDL_GetPerformanceCounter();
+	res = qvkQueuePresentKHR( vk.queue, &info );
+	vk.stats.presentMsec += VK_Msec( start );
+	if ( res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR ) {
+		vk.swapchainStale = qtrue;
+	} else {
+		VK_Check( res, "vkQueuePresentKHR" );
+	}
+}
+
 void VK_EndFrame( void ) {
 	VkCommandBuffer cb;
-	uint32_t imageIndex = 0;
-	VkSemaphore acquire = vk.acquireSemaphores[VK_FRAME_SLOT( vk.frameCount )];
-	qboolean present = qfalse;
-	VkResult res;
 	int slot = VK_FRAME_SLOT( vk.frameCount );
-	uint64_t start;
 
 	// (r_swapInterval is latched: a change comes with a new swapchain at vid_restart)
 	if ( vk.swapchainStale ) {
@@ -2190,77 +2251,8 @@ void VK_EndFrame( void ) {
 	VK_EndFrameTimestamp( cb, slot );
 	// the frame goes to the card before the wait for a window image (FIFO:
 	// up to a refresh), so the card draws it meanwhile, as with OpenGL
-	VK_SubmitInternal( qtrue, VK_NULL_HANDLE, VK_NULL_HANDLE, -1 );
-
-	start = SDL_GetPerformanceCounter();
-	if ( vk.swapchain && !vk.swapchainStale ) {
-		res = qvkAcquireNextImageKHR( vk.device, vk.swapchain, UINT64_MAX, acquire, VK_NULL_HANDLE, &imageIndex );
-		if ( res == VK_SUCCESS || res == VK_SUBOPTIMAL_KHR ) {
-			present = qtrue;
-			if ( res == VK_SUBOPTIMAL_KHR ) {
-				vk.swapchainStale = qtrue;
-			}
-		} else if ( res == VK_ERROR_OUT_OF_DATE_KHR ) {
-			vk.swapchainStale = qtrue;
-		} else {
-			VK_Check( res, "vkAcquireNextImageKHR" );
-		}
-	}
-	vk.stats.presentMsec += VK_Msec( start );
-
-	if ( present ) {
-		VkImageBlit blit;
-		VkImage image = vk.swapchainImages[imageIndex];
-		int presentCmd = VK_GetCmdBuf();
-
-		cb = vk.cmdBufs[presentCmd].cb;
-
-		VK_TargetBarrier( cb, vk.colorImage, qtrue );
-		VK_ImageBarrier( cb, image, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_UNDEFINED,
-			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
-			VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT );
-
-		Com_Memset( &blit, 0, sizeof( blit ) );
-		blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-		blit.srcSubresource.layerCount = 1;
-		blit.srcOffsets[1].x = vk.width;
-		blit.srcOffsets[1].y = vk.height;
-		blit.srcOffsets[1].z = 1;
-		blit.dstSubresource = blit.srcSubresource;
-		blit.dstOffsets[1].x = vk.swapchainExtent.width;
-		blit.dstOffsets[1].y = vk.swapchainExtent.height;
-		blit.dstOffsets[1].z = 1;
-		qvkCmdBlitImage( cb, vk.colorImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-			1, &blit, ( vk.swapchainExtent.width == (uint32_t)vk.width && vk.swapchainExtent.height == (uint32_t)vk.height ) ?
-			VK_FILTER_NEAREST : VK_FILTER_LINEAR );
-
-		VK_ImageBarrier( cb, image, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-			VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-			VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0 );
-		VK_TargetBarrier( cb, vk.colorImage, qfalse );
-
-		VK_Check( qvkEndCommandBuffer( cb ), "vkEndCommandBuffer (present)" );
-		VK_SubmitInternal( qfalse, acquire, vk.presentSemaphores[imageIndex], presentCmd );
-
-		{
-			VkPresentInfoKHR pinfo;
-			Com_Memset( &pinfo, 0, sizeof( pinfo ) );
-			pinfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
-			pinfo.waitSemaphoreCount = 1;
-			pinfo.pWaitSemaphores = &vk.presentSemaphores[imageIndex];
-			pinfo.swapchainCount = 1;
-			pinfo.pSwapchains = &vk.swapchain;
-			pinfo.pImageIndices = &imageIndex;
-			start = SDL_GetPerformanceCounter();
-			res = qvkQueuePresentKHR( vk.queue, &pinfo );
-			vk.stats.presentMsec += VK_Msec( start );
-			if ( res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR ) {
-				vk.swapchainStale = qtrue;
-			} else if ( res != VK_SUCCESS ) {
-				VK_Check( res, "vkQueuePresentKHR" );
-			}
-		}
-	}
+	VK_SendFrame();
+	VK_Present();
 
 	// no more than VK_FRAMES_IN_FLIGHT frames ahead of the GPU
 	vk.frameValues[slot] = vk.submitted;
