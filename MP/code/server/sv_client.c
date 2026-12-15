@@ -1517,19 +1517,25 @@ the same case: a "NAME" a client sent stayed past a set of "name"
 */
 static void SV_RemoveKeyAnyCase( char *s, const char *key ) {
 	char pkey[MAX_INFO_KEY], value[MAX_INFO_VALUE];
-	const char *p;
-	int len;
+	const char *p, *start;
+	char *out;
+	int n;
 
-	do {
-		len = strlen( s );
-		for ( p = s; *p; ) {
-			Info_NextPair( &p, pkey, value );
-			if ( !Q_stricmp( pkey, key ) ) {
-				Info_RemoveKey( s, pkey );
-				break;
+	// one pass, the pairs kept moved up over those taken out: a pass per
+	// key (Info_RemoveKey) was some 100 times a connect packet's work, before
+	// its challenge is checked, for a userinfo of 126 "ip" keys
+	for ( p = s, out = s; *p; ) {
+		start = p;
+		Info_NextPair( &p, pkey, value );
+		if ( Q_stricmp( pkey, key ) ) {
+			n = p - start;
+			if ( out != start ) {
+				memmove( out, start, n );
 			}
+			out += n;
 		}
-	} while ( (int)strlen( s ) < len );	// until a pass takes none out
+	}
+	*out = '\0';
 }
 
 /*
