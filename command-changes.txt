@@ -8,8 +8,10 @@ cvar_modified
 exceptaddr
 exceptdel
 execq
+exportcubemaps
 flushbans
 game_restart
+gfxmeminfo
 kickall
 kickbots
 kicknum
@@ -27,12 +29,14 @@ stopmusic
 stopvideo
 sv_cvar
 sv_cvarClear
+tell
 texcache_clear
 texcache_info
 togglemenu
 unset
 video
 violations
+voip
 which
 
 Removed
@@ -40,5 +44,8 @@ Removed
 buyNow
 centerview
 cropimages
+gamecompletestatus
+loadgame
+midiinfo
 singlePlayLink
 streamingsound
