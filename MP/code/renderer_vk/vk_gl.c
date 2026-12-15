@@ -104,12 +104,6 @@ typedef struct {
 } vkglArrays_t;
 
 typedef struct {
-	const void		*idx;		// NULL: first, first + 1, ...
-	GLenum			type;
-	int				first;
-} vkglIndexSrc_t;
-
-typedef struct {
 	uint64_t		key;
 	VkPipeline		pipeline;
 } vkglPipeline_t;
@@ -2005,6 +1999,11 @@ static void VKGL_PositionStream( const vkglArrays_t *a, int first, int n, VkBuff
 	VKGL_Stream( a->pos, a->posStride, 12, VK_POS_STRIDE, first, n, buffer, offset );
 }
 
+// (a viewport without area draws nothing, and Vulkan has none such)
+static qboolean VKGL_CanDraw( const vkglArrays_t *a ) {
+	return vk.initialized && a->pos && S.viewport[2] > 0 && S.viewport[3] > 0;
+}
+
 static void VKGL_DrawIndexed( VkPrimitiveTopology topology, vkChunk_t *ichunk, VkDeviceSize ioffset, uint32_t numIndexes,
 	int minV, int maxV, const vkglArrays_t *a ) {
 	VkCommandBuffer cb;
@@ -2014,6 +2013,10 @@ static void VKGL_DrawIndexed( VkPrimitiveTopology topology, vkChunk_t *ichunk, V
 	vkPush_t push;
 	int n = maxV - minV + 1, u;
 
+	if ( S.polygonMode == GL_LINE && !vk.lineMode ) {
+		VKGL_WarnOnce( 12, "the device draws no outlines (r_showtris, r_debugSurface)" );
+		return;
+	}
 	VK_BeginRenderPass();
 	cb = vk.cmd;
 	vk.stats.draws++;
@@ -2052,172 +2055,6 @@ static void VKGL_DrawIndexed( VkPrimitiveTopology topology, vkChunk_t *ichunk, V
 	qvkCmdDrawIndexed( cb, numIndexes, 1, 0, -minV, 0 );
 }
 
-static ID_INLINE uint32_t VKGL_Index( const vkglIndexSrc_t *s, int i ) {
-	if ( !s->idx ) {
-		return s->first + i;
-	}
-	switch ( s->type ) {
-		case GL_UNSIGNED_INT:	return ( (const uint32_t *)s->idx )[i];
-		case GL_UNSIGNED_SHORT:	return ( (const uint16_t *)s->idx )[i];
-		default:				return ( (const byte *)s->idx )[i];
-	}
-}
-
-// the vertices COUNT indexes of S use, which takes in all an expansion keeps;
-// read from S, not from the expansion in mapped memory
-static void VKGL_IndexRange( const vkglIndexSrc_t *s, int count, uint32_t *minV, uint32_t *maxV ) {
-	int i;
-
-	if ( !s->idx ) {
-		*minV = (uint32_t)s->first;
-		*maxV = (uint32_t)( s->first + count - 1 );
-		return;
-	}
-	for ( i = 0; i < count; i++ ) {
-		uint32_t v = VKGL_Index( s, i );
-		if ( v < *minV ) {
-			*minV = v;
-		}
-		if ( v > *maxV ) {
-			*maxV = v;
-		}
-	}
-}
-
-// OpenGL's primitive kinds as lists; returns the number of indexes
-static int VKGL_ExpandIndexes( GLenum mode, const vkglIndexSrc_t *s, int count, uint32_t *dst, VkPrimitiveTopology *topology ) {
-	int i, n = 0;
-
-	switch ( mode ) {
-		case GL_POINTS:
-			*topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
-			for ( i = 0; i < count; i++ ) {
-				dst[n++] = VKGL_Index( s, i );
-			}
-			break;
-		case GL_LINES:
-			*topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
-			for ( i = 0; i + 1 < count; i += 2 ) {
-				dst[n++] = VKGL_Index( s, i );
-				dst[n++] = VKGL_Index( s, i + 1 );
-			}
-			break;
-		case GL_LINE_STRIP:
-		case GL_LINE_LOOP:
-			*topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
-			for ( i = 0; i + 1 < count; i++ ) {
-				dst[n++] = VKGL_Index( s, i );
-				dst[n++] = VKGL_Index( s, i + 1 );
-			}
-			if ( mode == GL_LINE_LOOP && count > 1 ) {
-				dst[n++] = VKGL_Index( s, count - 1 );
-				dst[n++] = VKGL_Index( s, 0 );
-			}
-			break;
-		case GL_TRIANGLES:
-			*topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-			for ( i = 0; i + 2 < count; i += 3 ) {
-				dst[n++] = VKGL_Index( s, i );
-				dst[n++] = VKGL_Index( s, i + 1 );
-				dst[n++] = VKGL_Index( s, i + 2 );
-			}
-			break;
-		case GL_TRIANGLE_STRIP:
-			*topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-			for ( i = 0; i + 2 < count; i++ ) {
-				// every other triangle the other way round, so all face alike
-				dst[n++] = VKGL_Index( s, ( i & 1 ) ? i + 1 : i );
-				dst[n++] = VKGL_Index( s, ( i & 1 ) ? i : i + 1 );
-				dst[n++] = VKGL_Index( s, i + 2 );
-			}
-			break;
-		case GL_TRIANGLE_FAN:
-		case GL_POLYGON:
-			*topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-			for ( i = 1; i + 1 < count; i++ ) {
-				dst[n++] = VKGL_Index( s, 0 );
-				dst[n++] = VKGL_Index( s, i );
-				dst[n++] = VKGL_Index( s, i + 1 );
-			}
-			break;
-		case GL_QUADS:
-			*topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-			for ( i = 0; i + 3 < count; i += 4 ) {
-				dst[n++] = VKGL_Index( s, i );
-				dst[n++] = VKGL_Index( s, i + 1 );
-				dst[n++] = VKGL_Index( s, i + 2 );
-				dst[n++] = VKGL_Index( s, i );
-				dst[n++] = VKGL_Index( s, i + 2 );
-				dst[n++] = VKGL_Index( s, i + 3 );
-			}
-			break;
-		case GL_QUAD_STRIP:
-			*topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-			for ( i = 0; i + 3 < count; i += 2 ) {
-				dst[n++] = VKGL_Index( s, i );
-				dst[n++] = VKGL_Index( s, i + 1 );
-				dst[n++] = VKGL_Index( s, i + 3 );
-				dst[n++] = VKGL_Index( s, i );
-				dst[n++] = VKGL_Index( s, i + 3 );
-				dst[n++] = VKGL_Index( s, i + 2 );
-			}
-			break;
-		default:
-			*topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-			break;
-	}
-	return n;
-}
-
-static void VKGL_Draw( GLenum mode, const vkglIndexSrc_t *s, int count, const vkglArrays_t *a ) {
-	VkPrimitiveTopology topology;
-	vkChunk_t *chunk;
-	VkDeviceSize offset, maxIndexes;
-	uint32_t *idx, minV = UINT32_MAX, maxV = 0;
-	qboolean copy;
-	int i, n;
-
-	// (a viewport without area draws nothing, and Vulkan has none such)
-	if ( count <= 0 || !vk.initialized || !a->pos || S.viewport[2] <= 0 || S.viewport[3] <= 0 ) {
-		return;
-	}
-	if ( S.polygonMode == GL_LINE && !vk.lineMode ) {
-		VKGL_WarnOnce( 12, "the device draws no outlines (r_showtris, r_debugSurface)" );
-		return;
-	}
-
-	// GL_TRIANGLES from 32-bit indexes, as R_DrawElements draws, are copied;
-	// the other modes expand
-	copy = mode == GL_TRIANGLES && s->idx && s->type == GL_UNSIGNED_INT;
-	maxIndexes = copy ? (VkDeviceSize)count : (VkDeviceSize)count * 3 + 6;
-	idx = VK_StreamAlloc( maxIndexes * sizeof( uint32_t ), 4, &chunk, &offset );
-	if ( !copy ) {
-		n = VKGL_ExpandIndexes( mode, s, count, idx, &topology );
-		VKGL_IndexRange( s, count, &minV, &maxV );
-	} else {
-		const uint32_t *src = s->idx;
-		n = count - count % 3;
-		for ( i = 0; i < n; i++ ) {
-			uint32_t v = src[i];
-			idx[i] = v;
-			if ( v < minV ) {
-				minV = v;
-			}
-			if ( v > maxV ) {
-				maxV = v;
-			}
-		}
-		topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-	}
-	// give back what the indexes didn't use
-	chunk->used = offset + (VkDeviceSize)n * sizeof( uint32_t );
-	vk.stats.streamBytes -= ( maxIndexes - n ) * sizeof( uint32_t );
-	if ( !n ) {
-		return;
-	}
-	VKGL_DrawIndexed( topology, chunk, offset, n, minV, maxV, a );
-}
-
 static void VKGL_ClientArrays( vkglArrays_t *a ) {
 	int u;
 
@@ -2251,25 +2088,39 @@ static void VKGL_ClientArrays( vkglArrays_t *a ) {
 }
 
 void APIENTRY vkgl_DrawElements( GLenum mode, GLsizei count, GLenum type, const GLvoid *indices ) {
+	const uint32_t *src = indices;
 	vkglArrays_t a;
-	vkglIndexSrc_t s;
+	vkChunk_t *chunk;
+	VkDeviceSize offset;
+	uint32_t *dst, minV = UINT32_MAX, maxV = 0;
+	int i;
 
+	// what R_DrawElements draws (OpenGL ES builds, without this renderer, have others)
+	if ( mode != GL_TRIANGLES || type != GL_UNSIGNED_INT ) {
+		VKGL_WarnOnce( 13, "glDrawElements: only triangles from 32-bit indexes (nothing drawn)" );
+		return;
+	}
 	VKGL_ClientArrays( &a );
-	s.idx = indices;
-	s.type = type;
-	s.first = 0;
-	VKGL_Draw( mode, &s, count, &a );
+	count -= count % 3;
+	if ( count <= 0 || !VKGL_CanDraw( &a ) ) {
+		return;
+	}
+	dst = VK_StreamAlloc( (VkDeviceSize)count * sizeof( *dst ), 4, &chunk, &offset );
+	for ( i = 0; i < count; i++ ) {
+		uint32_t v = src[i];
+		dst[i] = v;
+		if ( v < minV ) {
+			minV = v;
+		}
+		if ( v > maxV ) {
+			maxV = v;
+		}
+	}
+	VKGL_DrawIndexed( VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, chunk, offset, count, minV, maxV, &a );
 }
 
 void APIENTRY vkgl_DrawArrays( GLenum mode, GLint first, GLsizei count ) {
-	vkglArrays_t a;
-	vkglIndexSrc_t s;
-
-	VKGL_ClientArrays( &a );
-	s.idx = NULL;
-	s.type = GL_UNSIGNED_INT;
-	s.first = first;
-	VKGL_Draw( mode, &s, count, &a );
+	VKGL_NotThere( "glDrawArrays" );
 }
 
 static void APIENTRY vkgl_LockArraysEXT( GLint first, GLsizei count ) {
@@ -2397,43 +2248,86 @@ void APIENTRY vkgl_ArrayElement( GLint i ) {
 	VKGL_ImmVertex( p[0], p[1], p[2] );
 }
 
+// the indexes that draw COUNT vertexes of a glBegin mode as lists, three a vertex at most
+static int VKGL_ListIndexes( GLenum mode, int count, uint32_t *dst ) {
+	int i, n = 0;
+
+	switch ( mode ) {
+		case GL_LINES:
+			for ( n = 0; n < ( count & ~1 ); n++ ) {
+				dst[n] = n;
+			}
+			break;
+		case GL_TRIANGLE_STRIP:
+			for ( i = 0; i + 2 < count; i++ ) {
+				// every other triangle the other way round, so all face alike
+				dst[n++] = i + ( i & 1 );
+				dst[n++] = i + 1 - ( i & 1 );
+				dst[n++] = i + 2;
+			}
+			break;
+		case GL_POLYGON:
+			for ( i = 1; i + 1 < count; i++ ) {
+				dst[n++] = 0;
+				dst[n++] = i;
+				dst[n++] = i + 1;
+			}
+			break;
+		case GL_QUADS:
+			for ( i = 0; i + 3 < count; i += 4 ) {
+				dst[n++] = i;
+				dst[n++] = i + 1;
+				dst[n++] = i + 2;
+				dst[n++] = i;
+				dst[n++] = i + 2;
+				dst[n++] = i + 3;
+			}
+			break;
+		default:
+			VKGL_WarnOnce( 14, "glBegin: a mode that isn't there (nothing drawn)" );
+			break;
+	}
+	return n;
+}
+
 void APIENTRY vkgl_End( void ) {
+	int count = vkgl.immCount, n, u;
 	vkglArrays_t a;
-	vkglIndexSrc_t s;
-	int u;
+	vkChunk_t *chunk;
+	VkDeviceSize offset;
+	float current[4];
+	uint32_t *idx;
 
 	if ( !vkgl.inBegin ) {
 		return;
 	}
 	vkgl.inBegin = qfalse;
-	if ( !vkgl.immCount ) {
-		return;
-	}
 	Com_Memset( &a, 0, sizeof( a ) );
 	a.pos = vkgl.immPos;
 	a.posStride = VK_POS_STRIDE;
-	a.color = vkgl.immColor;
+	a.color = vkgl.immOneColor ? NULL : vkgl.immColor;
 	a.colorStride = VK_COLOR_STRIDE;
 	for ( u = 0; u < VKGL_UNITS; u++ ) {
 		a.tc[u] = vkgl.immTc[u];
 		a.tcStride[u] = VK_TC_STRIDE;
 	}
-	s.idx = NULL;
-	s.type = GL_UNSIGNED_INT;
-	s.first = 0;
-	if ( vkgl.immOneColor ) {
-		// one colour: in floats, as OpenGL keeps it (a glColor after the
-		// last vertex isn't it)
-		float saved[4];
-
-		Com_Memcpy( saved, S.color, sizeof( saved ) );
-		Com_Memcpy( S.color, vkgl.immFirstColor, sizeof( saved ) );
-		a.color = NULL;
-		VKGL_Draw( vkgl.beginMode, &s, vkgl.immCount, &a );
-		Com_Memcpy( S.color, saved, sizeof( saved ) );
+	if ( !count || !VKGL_CanDraw( &a ) ) {
 		return;
 	}
-	VKGL_Draw( vkgl.beginMode, &s, vkgl.immCount, &a );
+	idx = VK_StreamAlloc( (VkDeviceSize)count * 3 * sizeof( *idx ), 4, &chunk, &offset );
+	n = VKGL_ListIndexes( vkgl.beginMode, count, idx );
+	if ( !n ) {
+		return;
+	}
+
+	// one colour: in floats, as OpenGL keeps it (a glColor after the last vertex isn't it)
+	Com_Memcpy( current, S.color, sizeof( current ) );
+	if ( vkgl.immOneColor ) {
+		Com_Memcpy( S.color, vkgl.immFirstColor, sizeof( S.color ) );
+	}
+	VKGL_DrawIndexed( vkgl.beginMode == GL_LINES ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+		chunk, offset, n, 0, count - 1, &a );
+	Com_Memcpy( S.color, current, sizeof( current ) );
 }
 
 /*
