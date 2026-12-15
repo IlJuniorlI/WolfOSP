@@ -805,13 +805,19 @@ int main( int argc, char **argv )
 	// Concatenate the command line for passing to Com_Init
 	for( i = 1; i < argc; i++ )
 	{
-		const qboolean containsSpaces = strchr(argv[i], ' ') != NULL;
-		if (containsSpaces)
+		// WolfOSP: and letters outside ASCII, which Cmd_TokenizeString takes for
+		// spaces
+		const char *space = argv[i];
+
+		while( *space > ' ' )
+			space++;
+
+		if (*space)
 			Q_strcat( commandLine, sizeof( commandLine ), "\"" );
 
 		Q_strcat( commandLine, sizeof( commandLine ), argv[ i ] );
 
-		if (containsSpaces)
+		if (*space)
 			Q_strcat( commandLine, sizeof( commandLine ), "\"" );
 
 		Q_strcat( commandLine, sizeof( commandLine ), " " );
