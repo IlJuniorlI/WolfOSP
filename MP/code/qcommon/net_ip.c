@@ -381,6 +381,35 @@ qboolean Sys_StringToAdr( const char *s, netadr_t *a, netadrtype_t family ) {
 }
 
 /*
+=============
+Sys_StringToNumericAdr
+
+WolfOSP: an IPv4 or IPv6 address written in numbers, as NET_AdrToString
+writes it, whatever families net_enabled turns on; never a name, so nothing
+is looked up (getaddrinfo asked the DNS for a name, and waited for it)
+=============
+*/
+qboolean Sys_StringToNumericAdr( const char *s, netadr_t *a ) {
+	struct addrinfo hints;
+	struct addrinfo *res = NULL;
+	qboolean ok = qfalse;
+
+	memset( &hints, '\0', sizeof( hints ) );
+	hints.ai_family = AF_UNSPEC;
+	hints.ai_socktype = SOCK_DGRAM;
+	hints.ai_flags = AI_NUMERICHOST;
+
+	if ( !getaddrinfo( s, NULL, &hints, &res ) && res ) {
+		if ( res->ai_family == AF_INET || res->ai_family == AF_INET6 ) {
+			SockadrToNetadr( res->ai_addr, a );
+			ok = qtrue;
+		}
+		freeaddrinfo( res );
+	}
+	return ok;
+}
+
+/*
 ===================
 NET_CompareBaseAdrMask
 

@@ -845,7 +845,7 @@ void SV_LoadBans(void)
 {
 	int index, filelen, line;
 	fileHandle_t readfrom;
-	char *textbuf, *curpos, *maskpos, *newlinepos, *endpos, *addr;
+	char *textbuf, *curpos, *maskpos, *newlinepos, *endpos, *addr, *portpos;
 	char filepath[MAX_QPATH];
 	char shown[64];
 	
@@ -930,11 +930,23 @@ void SV_LoadBans(void)
 			if(*maskpos)
 				*maskpos++ = '\0';
 
-			// an internet address only, as banaddr takes: "localhost" was
-			// read as a ban of the player on the server's own computer, which
-			// the file then held as "loopback", which it couldn't read again
-			if(!*addr || !NET_StringToAdr(addr, &serverBans[index].ip, NA_UNSPEC) ||
-			   (serverBans[index].ip.type != NA_IP && serverBans[index].ip.type != NA_IP6))
+			// an internet address in numbers, as the file is written (a port
+			// after it, ":<port>" or "[<IPv6>]:<port>", is let be): "localhost"
+			// was read as a ban of the player on the server's own computer,
+			// which the file then held as "loopback", which it couldn't read
+			// again. A name was looked up at each map; an IPv6 address with
+			// IPv6 off (net_enabled 1) held no ban, and left the file at the
+			// next write
+			if(*addr == '[')
+			{
+				addr++;
+				if((portpos = strchr(addr, ']')) != NULL)
+					*portpos = '\0';
+			}
+			else if((portpos = strchr(addr, ':')) != NULL && !strchr(portpos + 1, ':'))
+				*portpos = '\0';
+
+			if(!*addr || !Sys_StringToNumericAdr(addr, &serverBans[index].ip))
 			{
 				Com_Printf(S_COLOR_YELLOW "WARNING: %s, line %d, holds no ban: %s\n", sv_banFile->string, line, shown);
 				continue;
