@@ -1598,6 +1598,70 @@ static qboolean SV_NameEndsIn( const char *name, const char *suffix ) {
 
 /*
 =================
+SV_ForceNameUniq
+
+WolfOSP: puts an ending on the name in a client's userinfo that no other
+player's has (sv_forceNameUniq): the last 8 digits of its cl_guid, or its
+client number
+=================
+*/
+static void SV_ForceNameUniq( client_t *cl ) {
+	const char *guid = Info_ValueForKey( cl->userinfo, "cl_guid" );
+	const char *white;
+	char base[MAX_NAME_LENGTH], name[MAX_NAME_LENGTH];
+	char suffix[16];
+	client_t *other;
+	int i;
+
+	Q_strncpyz( base, Info_ValueForKey( cl->userinfo, "name" ), sizeof( base ) );
+	if ( sv_forceNameUniq->integer != 2 && ( sv_forceNameUniq->integer != 1 ||
+			( base[0] && Q_stricmp( base, "WolfPlayer" ) && Q_stricmp( base, "UnnamedPlayer" ) ) ) ) {
+		return;
+	}
+
+	// a whole cl_guid: 32 hex digits
+	suffix[0] = '\0';
+	if ( strlen( guid ) >= 32 ) {
+		Q_strncpyz( suffix, guid + 24, 9 );
+		if ( strspn( suffix, "0123456789abcdefABCDEF" ) != 8 ) {
+			suffix[0] = '\0';
+		}
+	}
+	// not one another player's ends with too (clients without a CD key may all
+	// send the same), unless this player's name has it already and the other's
+	// not: the first one keeps it
+	for ( i = 0, other = svs.clients; suffix[0] && i < sv_maxclients->integer; i++, other++ ) {
+		if ( other != cl && other->state >= CS_CONNECTED ) {
+			guid = Info_ValueForKey( other->userinfo, "cl_guid" );
+			if ( strlen( guid ) >= 32 && !Q_stricmpn( guid + 24, suffix, 8 ) &&
+					!( SV_NameEndsIn( cl->name, suffix ) && !SV_NameEndsIn( other->name, suffix ) ) ) {
+				suffix[0] = '\0';
+			}
+		}
+	}
+	if ( !suffix[0] ) {
+		Com_sprintf( suffix, sizeof( suffix ), "%d", (int)( cl - svs.clients ) );
+	}
+
+	// what the set below would refuse
+	for ( i = 0; base[i]; i++ ) {
+		if ( base[i] == ';' || base[i] == '"' ) {
+			base[i] = '.';
+		}
+	}
+	// the ending in white after a name with colours, as a "^0" at its end
+	// would hide it; the name cut so that cl->name holds the ending
+	white = strchr( base, Q_COLOR_ESCAPE ) ? S_COLOR_WHITE : "";
+	Com_sprintf( name, sizeof( name ), "%.*s%s %s",
+		(int)( sizeof( name ) - 2 - strlen( white ) - strlen( suffix ) ), base, white, suffix );
+	// a userinfo with no room for it is left without a name, never with the one
+	// sent: the game names the player then
+	Info_RemoveKey( cl->userinfo, "name" );
+	Info_SetValueForKey( cl->userinfo, "name", name );
+}
+
+/*
+=================
 SV_UserinfoChanged
 
 Pull specific info from a newly changed userinfo string
@@ -1607,114 +1671,28 @@ into a more C friendly form.
 void SV_UserinfoChanged( client_t *cl ) {
 	char    *val;
 	char	*ip;
-	char	*guid;
-	char	*name;
-	char	gname[MAX_QPATH];
-	char	ipbuf[NET_ADDRSTRMAXLEN];
 	int i;
-	int	len;
 
-	// TTimo's ip, below; here for the room the name of sv_forceNameUniq
-	// leaves it
+	// TTimo
+	// maintain the IP information
+	// the banning code relies on this being consistently present
+	// WolfOSP: first, so that the name sv_forceNameUniq makes gets only the
+	// room it leaves; without the "ip" the client sent
 	if( NET_IsLocalAddress(cl->netchan.remoteAddress) )
 		ip = "localhost";
 	else
 		ip = (char*)NET_AdrToString( cl->netchan.remoteAddress );
-	Q_strncpyz( ipbuf, ip, sizeof( ipbuf ) );
-	ip = ipbuf;
-	// WolfOSP: what the client sent as its "ip" takes no room from the server's
 	Info_RemoveKey( cl->userinfo, "ip" );
-
-	// WolfOSP: one out of range is taken out, not set to 100, which could make
-	// the userinfo too long: the game reads none as 100
-	val = Info_ValueForKey( cl->userinfo, "handicap" );
-	if ( strlen( val ) ) {
-		i = atoi( val );
-		if ( i <= 0 || i > 100 || strlen( val ) > 4 ) {
-			Info_RemoveKey( cl->userinfo, "handicap" );
-		}
+	if( strlen( ip ) + 4 + strlen( cl->userinfo ) >= MAX_INFO_STRING )
+	{
+		SV_DropClient( cl, "userinfo string length exceeded" );
+		return;
 	}
+	Info_SetValueForKey( cl->userinfo, "ip", ip );
 
 	// name for C code
-	name = Info_ValueForKey( cl->userinfo, "name" );
-	guid = Info_ValueForKey( cl->userinfo, "cl_guid" );
-
-	if ( sv_forceNameUniq->integer == 2 || ( sv_forceNameUniq->integer == 1 &&
-			( !Q_stricmp( name, "" ) || !Q_stricmp( name, "WolfPlayer" ) || !Q_stricmp( name, "UnnamedPlayer" ) ) ) ) {
-		// WolfOSP: the end of a whole cl_guid (32 digits) or else the client
-		// number: guid + 24 of a cl_guid under 24 characters read past its
-		// end, what an earlier value left in Info_ValueForKey's buffer
-		// (another player's cl_guid), or past "" (no cl_guid) the program's
-		// own text. The client number also when another player's cl_guid
-		// ends the same (players without a CD key on WolfOSP 1.0.3 and older
-		// all send one cl_guid), unless this player has that ending already
-		// and the other not: the newcomer takes the number, and the first
-		// keeps theirs at their next userinfo change
-		char suffix[16];
-		char base[MAX_NAME_LENGTH];
-		const char *white;
-		int room, nameRoom, j;
-
-		Q_strncpyz( base, name, sizeof( base ) );	// Info_ValueForKey below reuses its buffers
-		// what an info string can't hold (a client sent it quoted), so the
-		// set below can't be refused, the name kept without its ending
-		for ( j = 0; base[j]; j++ ) {
-			if ( base[j] == '\\' || base[j] == ';' || base[j] == '"' ) {
-				base[j] = '.';
-			}
-		}
-		suffix[0] = '\0';
-		if ( strlen( guid ) >= 32 ) {
-			Q_strncpyz( suffix, guid + 24, 9 );
-			// hex digits, as clients make it: a ';' or '"' a client put
-			// there would make the set below refuse the name
-			for ( j = 0; suffix[j] && isxdigit( (unsigned char)suffix[j] ); j++ ) {
-			}
-			if ( suffix[j] ) {
-				suffix[0] = '\0';
-			}
-			for ( j = 0; suffix[0] && j < sv_maxclients->integer; j++ ) {
-				client_t *other = &svs.clients[j];
-
-				if ( other != cl && other->state >= CS_CONNECTED ) {
-					val = Info_ValueForKey( other->userinfo, "cl_guid" );
-					if ( strlen( val ) >= 32 && !Q_stricmpn( val + 24, suffix, 8 ) &&
-							!( SV_NameEndsIn( cl->name, suffix ) && !SV_NameEndsIn( other->name, suffix ) ) ) {
-						suffix[0] = '\0';
-						break;
-					}
-				}
-			}
-		}
-		if ( !suffix[0] ) {
-			Com_sprintf( suffix, sizeof( suffix ), "%d", (int)( cl - svs.clients ) );
-		}
-		// Every name taken out, whatever its case, and the name made cut to
-		// fit: in the server's own copy (cl->name, 31 characters: status,
-		// kick by name; the game keeps 35, MAX_NETNAME 36, so a long name
-		// lost its ending), and in the userinfo, with room for the ip put in
-		// below, so the ending gets no one dropped. The client
-		// number, shorter, when the userinfo has no room for the name with the
-		// cl_guid's ending; when not even that fits, no name (the game names
-		// the player itself), never the name as sent. The ending in white
-		// after a name with colours: a "^0" at its end hid it on screen
-		Info_RemoveKey( cl->userinfo, "name" );
-		white = strchr( base, Q_COLOR_ESCAPE ) ? S_COLOR_WHITE : "";
-		len = MAX_INFO_STRING - 1 - (int)strlen( cl->userinfo ) - ( (int)strlen( ip ) + 4 ) -
-			(int)strlen( "\\name\\ " ) - (int)strlen( white );	// what the name and its ending can take
-		nameRoom = (int)sizeof( cl->name ) - 2 - (int)strlen( white );
-		if ( len < MIN( (int)strlen( base ), nameRoom - (int)strlen( suffix ) ) + (int)strlen( suffix ) ) {
-			Com_sprintf( suffix, sizeof( suffix ), "%d", (int)( cl - svs.clients ) );
-		}
-		room = MIN( len, nameRoom ) - (int)strlen( suffix );
-		if ( room >= 0 ) {
-			Com_sprintf( gname, sizeof( gname ), "%.*s%s %s", room, base, white, suffix );
-			Info_SetValueForKey( cl->userinfo, "name", gname );
-		}
-		name = Info_ValueForKey( cl->userinfo, "name" );	// for cl->name
-	}
-
-	Q_strncpyz( cl->name, name, sizeof( cl->name ) );
+	SV_ForceNameUniq( cl );
+	Q_strncpyz( cl->name, Info_ValueForKey( cl->userinfo, "name" ), sizeof( cl->name ) );
 
 	cl->netcaps = atoi( Info_ValueForKey( cl->userinfo, "cl_netcaps" ) );
 
@@ -1736,6 +1714,15 @@ void SV_UserinfoChanged( client_t *cl ) {
 			}
 		} else {
 			cl->rate = 5000;
+		}
+	}
+	// WolfOSP: one out of range is taken out, not set to 100, which could make
+	// the userinfo too long: the game reads none as 100
+	val = Info_ValueForKey( cl->userinfo, "handicap" );
+	if ( strlen( val ) ) {
+		i = atoi( val );
+		if ( i <= 0 || i > 100 || strlen( val ) > 4 ) {
+			Info_RemoveKey( cl->userinfo, "handicap" );
 		}
 	}
 
@@ -1764,18 +1751,6 @@ void SV_UserinfoChanged( client_t *cl ) {
 		cl->hasVoip = !Q_stricmp( val, "opus" );
 	}
 #endif
-
-	// TTimo
-	// maintain the IP information
-	// the banning code relies on this being consistently present
-	// WolfOSP: no "ip" is left (taken out above)
-	len = strlen( ip ) + 4 + strlen( cl->userinfo );
-
-	if( len >= MAX_INFO_STRING )
-		SV_DropClient( cl, "userinfo string length exceeded" );
-	else
-		Info_SetValueForKey( cl->userinfo, "ip", ip );
-
 }
 
 
