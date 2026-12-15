@@ -1045,18 +1045,19 @@ static qboolean VK_CreateInstance( SDL_Window *window, char *reason, int reasonS
 		return qfalse;
 	}
 
-#define VK_LOAD_INSTANCE( name ) q##name = (PFN_##name)qvkGetInstanceProcAddr( vk.instance, #name );
+	// an instance without every function goes again (vkDestroyInstance is the first loaded)
+#define VK_LOAD_INSTANCE( name ) q##name = (PFN_##name)qvkGetInstanceProcAddr( vk.instance, #name ); \
+	if ( !q##name ) { Com_sprintf( reason, reasonSize, "the Vulkan instance lacks %s", #name ); goto lacking; }
 	VK_INSTANCE_FUNCS( VK_LOAD_INSTANCE )
 #undef VK_LOAD_INSTANCE
-	if ( !qvkEnumeratePhysicalDevices || !qvkGetPhysicalDeviceFeatures2 || !qvkCreateDevice || !qvkDestroyInstance ) {
-		Com_sprintf( reason, reasonSize, "the Vulkan instance lacks core functions" );
-		if ( qvkDestroyInstance ) {
-			qvkDestroyInstance( vk.instance, NULL );
-		}
-		vk.instance = VK_NULL_HANDLE;
-		return qfalse;
-	}
 	return qtrue;
+
+lacking:
+	if ( qvkDestroyInstance ) {
+		qvkDestroyInstance( vk.instance, NULL );
+	}
+	vk.instance = VK_NULL_HANDLE;
+	return qfalse;
 }
 
 static qboolean VK_HasDeviceExtension( VkPhysicalDevice pd, const char *name ) {
@@ -1137,11 +1138,8 @@ static qboolean VK_DeviceUsable( VkPhysicalDevice pd, VkSurfaceKHR surface, uint
 	return qtrue;
 }
 
-static int VK_DeviceRank( VkPhysicalDevice pd ) {
-	VkPhysicalDeviceProperties props;
-
-	qvkGetPhysicalDeviceProperties( pd, &props );
-	switch ( props.deviceType ) {
+static int VK_DeviceRank( VkPhysicalDeviceType type ) {
+	switch ( type ) {
 		case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:		return 4;
 		case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:	return 3;
 		case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:		return 2;
@@ -1179,22 +1177,21 @@ static qboolean VK_PickDevice( VkSurfaceKHR surface, qboolean list, VkPhysicalDe
 			continue;
 		}
 		usable++;
+		qvkGetPhysicalDeviceProperties( devices[i], &props );
 		if ( list ) {
-			qvkGetPhysicalDeviceProperties( devices[i], &props );
 			ri.Printf( PRINT_ALL, "r_vkDevice %d: %s\n", usable, props.deviceName );
 		}
 		if ( usable == want ) {
 			chosen = i;
 			chosenFamily = f;
 		}
-		if ( VK_DeviceRank( devices[i] ) == 1 && !r_allowSoftwareGL->integer ) {
-			qvkGetPhysicalDeviceProperties( devices[i], &props );
+		if ( props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU && !r_allowSoftwareGL->integer ) {
 			Q_strncpyz( cpu, props.deviceName, sizeof( cpu ) );
 			cpuIndex = usable;		// its r_vkDevice: the probe lists no devices
 			continue;
 		}
-		if ( VK_DeviceRank( devices[i] ) > bestRank ) {
-			bestRank = VK_DeviceRank( devices[i] );
+		if ( VK_DeviceRank( props.deviceType ) > bestRank ) {
+			bestRank = VK_DeviceRank( props.deviceType );
 			best = i;
 			bestFamily = f;
 		}
@@ -1373,9 +1370,6 @@ static qboolean VK_CreateSwapchain( void ) {
 	}
 	if ( w <= 0 || h <= 0 ) {
 		return qfalse;
-	}
-	if ( !( caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT ) ) {
-		ri.Error( ERR_FATAL, "Vulkan: the window's images can't be copied to" );
 	}
 
 	if ( !vk.swapchainFormat ) {
@@ -1893,7 +1887,7 @@ static qboolean VK_MemoryBudget( int *used, int *budget ) {
 static void VK_FrameStats( void ) {
 	uint64_t now = SDL_GetPerformanceCounter();
 	double secs, f;
-	char gpu[32], mem[64];
+	char gpu[32], mem[64], scene[128];
 	int used, budget;
 
 	if ( !r_vkStats->integer ) {
@@ -1925,20 +1919,17 @@ static void VK_FrameStats( void ) {
 	// what the scene holds (draws, data streamed, new pipelines, uploads)
 	// only with cheats, as r_speeds: an enemy behind a wall but in view
 	// adds draws
+	scene[0] = '\0';
 	if ( ri.Cvar_VariableIntegerValue( "sv_cheats" ) ) {
-		ri.Printf( PRINT_ALL, "vk: %.0f fps, a frame %.1f ms: GPU %s, waited %.1f ms, presenting %.1f ms, "
-			"%.0f draws, %.1f submits, %.1f MB streamed; in %.1f s %d new pipelines, %.1f MB uploaded, %d reads; "
-			"card %s (ours %d MB), mapped %d MB\n",
-			f / secs, secs * 1000.0 / f, gpu, vk.stats.waitMsec / f, vk.stats.presentMsec / f,
+		Com_sprintf( scene, sizeof( scene ),
+			", %.0f draws, %.1f submits, %.1f MB streamed; in %.1f s %d new pipelines, %.1f MB uploaded, %d reads",
 			vk.stats.draws / f, vk.stats.submits / f, vk.stats.streamBytes / f / ( 1024.0 * 1024.0 ),
-			secs, vk.stats.pipelines, vk.stats.uploadBytes / ( 1024.0 * 1024.0 ), vk.stats.reads,
-			mem, (int)( vk.deviceBytes >> 20 ), (int)( vk.hostBytes >> 20 ) );
-	} else {
-		ri.Printf( PRINT_ALL, "vk: %.0f fps, a frame %.1f ms: GPU %s, waited %.1f ms, presenting %.1f ms; "
-			"card %s (ours %d MB), mapped %d MB\n",
-			f / secs, secs * 1000.0 / f, gpu, vk.stats.waitMsec / f, vk.stats.presentMsec / f,
-			mem, (int)( vk.deviceBytes >> 20 ), (int)( vk.hostBytes >> 20 ) );
+			secs, vk.stats.pipelines, vk.stats.uploadBytes / ( 1024.0 * 1024.0 ), vk.stats.reads );
 	}
+	ri.Printf( PRINT_ALL, "vk: %.0f fps, a frame %.1f ms: GPU %s, waited %.1f ms, presenting %.1f ms%s; "
+		"card %s (ours %d MB), mapped %d MB\n",
+		f / secs, secs * 1000.0 / f, gpu, vk.stats.waitMsec / f, vk.stats.presentMsec / f, scene,
+		mem, (int)( vk.deviceBytes >> 20 ), (int)( vk.hostBytes >> 20 ) );
 
 	Com_Memset( &vk.stats, 0, sizeof( vk.stats ) );
 	vk.stats.start = now;
