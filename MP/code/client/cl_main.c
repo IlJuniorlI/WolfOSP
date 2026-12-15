@@ -1617,12 +1617,12 @@ void CL_Disconnect( qboolean showMainMenu ) {
 #endif
 
 	// Stop recording any video
-	if( CL_VideoRecording( ) ) {
-		// Finish rendering current frame (WolfOSP: not in an error: it may be
-		// the renderer's, and a second one in it ends the game at once)
-		if ( !com_errorEntered ) {
-			SCR_UpdateScreen( );
-		}
+	// WolfOSP: not in an error: it may be the renderer's, and a second one in
+	// another frame ends the game at once. CL_ShutdownAll closes the file then,
+	// after the renderer, which may still hold a frame for it
+	if( CL_VideoRecording( ) && !com_errorEntered ) {
+		// Finish rendering current frame
+		SCR_UpdateScreen( );
 		CL_CloseAVI( );
 	}
 

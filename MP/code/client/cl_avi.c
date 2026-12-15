@@ -337,6 +337,7 @@ qboolean CL_OpenAVIForWriting( const char *fileName ) {
 	if ( ( afd.idxF = FS_FOpenFileWrite( va( "%s" INDEX_FILE_EXTENSION, afd.fileName ) ) ) <= 0 ) {
 		Com_Printf( S_COLOR_YELLOW "Can't write %s" INDEX_FILE_EXTENSION "\n", afd.fileName );
 		FS_FCloseFile( afd.f );
+		FS_HomeRemove( afd.fileName );
 		return qfalse;
 	}
 
