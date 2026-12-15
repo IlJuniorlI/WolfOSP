@@ -726,15 +726,9 @@ void Sys_Sleep( int msec )
 		return;
 
 #ifdef DEDICATED
-	if( msec < 0 )
-		WaitForSingleObject( GetStdHandle( STD_INPUT_HANDLE ), INFINITE );
-	else
-		WaitForSingleObject( GetStdHandle( STD_INPUT_HANDLE ), msec );
+	WaitForSingleObject( GetStdHandle( STD_INPUT_HANDLE ), msec );
 #else
 	// Client Sys_Sleep doesn't support waiting on stdin
-	if( msec < 0 )
-		return;
-
 	Sleep( msec );
 #endif
 }

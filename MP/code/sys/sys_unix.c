@@ -552,29 +552,17 @@ void Sys_Sleep( int msec )
 	if( stdinIsATTY )
 	{
 		fd_set fdset;
+		struct timeval timeout;
 
 		FD_ZERO(&fdset);
 		FD_SET(STDIN_FILENO, &fdset);
-		if( msec < 0 )
-		{
-			select(STDIN_FILENO + 1, &fdset, NULL, NULL, NULL);
-		}
-		else
-		{
-			struct timeval timeout;
-
-			timeout.tv_sec = msec/1000;
-			timeout.tv_usec = (msec%1000)*1000;
-			select(STDIN_FILENO + 1, &fdset, NULL, NULL, &timeout);
-		}
+		timeout.tv_sec = msec/1000;
+		timeout.tv_usec = (msec%1000)*1000;
+		select(STDIN_FILENO + 1, &fdset, NULL, NULL, &timeout);
 	}
 	else
 	{
 		struct timespec req;
-
-		// With nothing to select() on, we can't wait indefinitely
-		if( msec < 0 )
-			msec = 10;
 
 		req.tv_sec = msec/1000;
 		req.tv_nsec = (msec%1000)*1000000;
