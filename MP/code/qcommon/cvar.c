@@ -361,6 +361,8 @@ static const char *Cvar_Validate( cvar_t *var,
 ============
 Cvar_ClearForeignCharacters
 some cvar values need to be safe from foreign characters
+WolfOSP: and no longer than the buffer: a name of 300 characters in a config
+or a menu wrote past it, into the list of the cvars
 ============
 */
 char *Cvar_ClearForeignCharacters( const char *value ) {
@@ -368,7 +370,7 @@ char *Cvar_ClearForeignCharacters( const char *value ) {
 	int i,j;
 
 	j = 0;
-	for ( i = 0; value[i] != '\0'; i++ )
+	for ( i = 0; value[i] != '\0' && j < (int)sizeof( clean ) - 1; i++ )
 	{
 		if ( !( value[i] & 128 ) ) {
 			clean[j] = value[i];
