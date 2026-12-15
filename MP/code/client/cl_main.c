@@ -4095,7 +4095,7 @@ void CL_Video_f( void )
 
 		if( i > 9999 )
 		{
-			Com_Printf( S_COLOR_RED "ERROR: no free file names to create video\n" );
+			Com_Printf( S_COLOR_YELLOW "WARNING: no free file names to create video\n" );
 			return;
 		}
 	}

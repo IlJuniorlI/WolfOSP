@@ -29,6 +29,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #define MAX_PACK_LEN 16
 
+#define PCM_BUFFER_SIZE 44100
+
 typedef struct audioFormat_s
 {
 	int rate;
@@ -43,8 +45,9 @@ typedef struct audioFormat_s
 typedef struct aviFileData_s
 {
 	qboolean fileOpen;
+	qboolean failed;
 	fileHandle_t f;
-	char fileName[ MAX_QPATH ];
+	char fileName[ MAX_OSPATH ];
 	int fileSize;
 	int moviOffset;
 	int moviSize;
@@ -78,12 +81,15 @@ static int bufIndex;
 
 /*
 ===============
-SafeFS_Write
+AVI_Write
+
+WolfOSP: a write that fails (a full disk) ends the recording. It isn't an
+error, which would close the file, so write to it and fail once more
 ===============
 */
-static ID_INLINE void SafeFS_Write( const void *buffer, int len, fileHandle_t f ) {
-	if ( FS_Write( buffer, len, f ) < len ) {
-		Com_Error( ERR_DROP, "Failed to write avi file" );
+static void AVI_Write( const void *data, int len, fileHandle_t f ) {
+	if ( FS_Write( data, len, f ) < len ) {
+		afd.failed = qtrue;
 	}
 }
 
@@ -317,7 +323,7 @@ qboolean CL_OpenAVIForWriting( const char *fileName ) {
 
 	// Don't start if a framerate has not been chosen
 	if ( cl_aviFrameRate->integer <= 0 ) {
-		Com_Printf( S_COLOR_RED "cl_aviFrameRate must be >= 1\n" );
+		Com_Printf( S_COLOR_YELLOW "cl_aviFrameRate must be >= 1\n" );
 		return qfalse;
 	}
 
@@ -330,7 +336,11 @@ qboolean CL_OpenAVIForWriting( const char *fileName ) {
 		return qfalse;
 	}
 
-	Q_strncpyz( afd.fileName, fileName, MAX_QPATH );
+	Q_strncpyz( afd.fileName, fileName, sizeof( afd.fileName ) );
+
+	// WolfOSP: buffered writes don't tell of a full disk
+	FS_ForceFlush( afd.f );
+	FS_ForceFlush( afd.idxF );
 
 	afd.frameRate = cl_aviFrameRate->integer;
 	afd.framePeriod = (int)( 1000000.0f / afd.frameRate );
@@ -374,7 +384,7 @@ qboolean CL_OpenAVIForWriting( const char *fileName ) {
 		afd.audio = qfalse;
 	} else if ( Q_stricmp( Cvar_VariableString( "s_backend" ), "OpenAL" ) ) {
 		if ( afd.a.bits != 16 || afd.a.channels != 2 ) {
-			Com_Printf( S_COLOR_YELLOW "WARNING: Audio format of %d bit/%d channels not supported", afd.a.bits, afd.a.channels );
+			Com_Printf( S_COLOR_YELLOW "WARNING: Audio format of %d bit/%d channels not supported\n", afd.a.bits, afd.a.channels );
 			afd.audio = qfalse;
 		} else {
 			afd.audio = qtrue;
@@ -388,32 +398,48 @@ qboolean CL_OpenAVIForWriting( const char *fileName ) {
 	// correct amount of space at the beginning of the file
 	CL_WriteAVIHeader();
 
-	SafeFS_Write( buffer, bufIndex, afd.f );
+	AVI_Write( buffer, bufIndex, afd.f );
 	afd.fileSize = bufIndex;
 
 	bufIndex = 0;
 	START_CHUNK( "idx1" );
-	SafeFS_Write( buffer, bufIndex, afd.idxF );
+	AVI_Write( buffer, bufIndex, afd.idxF );
 
 	afd.moviSize = 4; // For the "movi"
 	afd.fileOpen = qtrue;
+
+	if ( afd.failed ) {
+		CL_CloseAVI();
+		return qfalse;
+	}
 
 	return qtrue;
 }
 
 /*
 ===============
-CL_CheckFileSize
+CL_CheckAVI
+
+WolfOSP: called after every chunk. Ends a recording that can't be written, and
+goes on in a new file when this one might have no room for the next chunk. Not
+when that comes: closing the file frees the buffer its frame is in
 ===============
 */
-static qboolean CL_CheckFileSize( int bytesToAdd ) {
+static void CL_CheckAVI( void ) {
+	char name[ MAX_OSPATH ];
 	unsigned int newFileSize;
+
+	if ( afd.failed ) {
+		CL_CloseAVI();
+		return;
+	}
 
 	newFileSize =
 		afd.fileSize +			// Current file size
-		bytesToAdd +			// What we want to add
-		( afd.numIndices * 16 ) +	// The index
-		4;				// The index size
+		8 + 2 +				// The next chunk's header and padding
+		MAX( PAD( afd.width * 3, AVI_LINE_PADDING ) * afd.height, PCM_BUFFER_SIZE ) +
+		8 +				// The index's header
+		( ( afd.numIndices + 1 ) * 16 );	// The index
 
 	// I assume all the operating systems
 	// we target can handle a 2GB file
@@ -422,12 +448,11 @@ static qboolean CL_CheckFileSize( int bytesToAdd ) {
 		CL_CloseAVI();
 
 		// ...And open a new one
-		CL_OpenAVIForWriting( va( "%s_", afd.fileName ) );
-
-		return qtrue;
+		if ( !afd.failed ) {
+			COM_StripExtension( afd.fileName, name, sizeof( name ) );
+			CL_OpenAVIForWriting( va( "%s_.avi", name ) );
+		}
 	}
-
-	return qfalse;
 }
 
 /*
@@ -445,18 +470,19 @@ void CL_WriteAVIVideoFrame( const byte *imageBuffer, int size ) {
 		return;
 	}
 
-	// Chunk header + contents + padding
-	if ( CL_CheckFileSize( 8 + size + 2 ) ) {
-		return;
-	}
-
 	bufIndex = 0;
 	WRITE_STRING( "00dc" );
 	WRITE_4BYTES( size );
 
-	SafeFS_Write( buffer, 8, afd.f );
-	SafeFS_Write( imageBuffer, size, afd.f );
-	SafeFS_Write( padding, paddingSize, afd.f );
+	AVI_Write( buffer, 8, afd.f );
+	AVI_Write( imageBuffer, size, afd.f );
+	AVI_Write( padding, paddingSize, afd.f );
+
+	if ( afd.failed ) {
+		CL_CheckAVI();
+		return;
+	}
+
 	afd.fileSize += ( chunkSize + paddingSize );
 
 	afd.numVideoFrames++;
@@ -472,12 +498,14 @@ void CL_WriteAVIVideoFrame( const byte *imageBuffer, int size ) {
 	WRITE_4BYTES( 0x00000010 );	//dwFlags (all frames are KeyFrames)
 	WRITE_4BYTES( chunkOffset );	//dwOffset
 	WRITE_4BYTES( size );		//dwLength
-	SafeFS_Write( buffer, 16, afd.idxF );
+	AVI_Write( buffer, 16, afd.idxF );
 
-	afd.numIndices++;
+	if ( !afd.failed ) {
+		afd.numIndices++;
+	}
+
+	CL_CheckAVI();
 }
-
-#define PCM_BUFFER_SIZE 44100
 
 /*
 ===============
@@ -493,11 +521,6 @@ void CL_WriteAVIAudioFrame( const byte *pcmBuffer, int size ) {
 	}
 
 	if ( !afd.fileOpen ) {
-		return;
-	}
-
-	// Chunk header + contents + padding
-	if ( CL_CheckFileSize( 8 + bytesInBuffer + size + 2 ) ) {
 		return;
 	}
 
@@ -520,9 +543,16 @@ void CL_WriteAVIAudioFrame( const byte *pcmBuffer, int size ) {
 		WRITE_STRING( "01wb" );
 		WRITE_4BYTES( bytesInBuffer );
 
-		SafeFS_Write( buffer, 8, afd.f );
-		SafeFS_Write( pcmCaptureBuffer, bytesInBuffer, afd.f );
-		SafeFS_Write( padding, paddingSize, afd.f );
+		AVI_Write( buffer, 8, afd.f );
+		AVI_Write( pcmCaptureBuffer, bytesInBuffer, afd.f );
+		AVI_Write( padding, paddingSize, afd.f );
+
+		if ( afd.failed ) {
+			bytesInBuffer = 0;
+			CL_CheckAVI();
+			return;
+		}
+
 		afd.fileSize += ( chunkSize + paddingSize );
 
 		afd.numAudioFrames++;
@@ -535,11 +565,15 @@ void CL_WriteAVIAudioFrame( const byte *pcmBuffer, int size ) {
 		WRITE_4BYTES( 0 );		//dwFlags
 		WRITE_4BYTES( chunkOffset );	//dwOffset
 		WRITE_4BYTES( bytesInBuffer );	//dwLength
-		SafeFS_Write( buffer, 16, afd.idxF );
+		AVI_Write( buffer, 16, afd.idxF );
 
-		afd.numIndices++;
+		if ( !afd.failed ) {
+			afd.numIndices++;
+		}
 
 		bytesInBuffer = 0;
+
+		CL_CheckAVI();
 	}
 }
 
@@ -579,29 +613,33 @@ qboolean CL_CloseAVI( void ) {
 	FS_Seek( afd.idxF, 4, FS_SEEK_SET );
 	bufIndex = 0;
 	WRITE_4BYTES( indexSize );
-	SafeFS_Write( buffer, bufIndex, afd.idxF );
+	AVI_Write( buffer, bufIndex, afd.idxF );
 	FS_FCloseFile( afd.idxF );
 
 	// Write index
 
 	// Open the temp index file
-	if ( ( indexSize = FS_FOpenFileRead( idxFileName, &afd.idxF, qtrue ) ) <= 0 ) {
-		FS_FCloseFile( afd.f );
-		return qfalse;
+	if ( FS_FOpenFileRead( idxFileName, &afd.idxF, qtrue ) <= 0 ) {
+		afd.failed = qtrue;
+		indexSize = 0;
+	} else {
+		indexSize += 8;	// its header
 	}
 
 	indexRemainder = indexSize;
 
-	// Append index to end of avi file
+	// Append index to end of avi file, or over what there is of a chunk that
+	// couldn't be written
+	FS_Seek( afd.f, afd.fileSize, FS_SEEK_SET );
 	while ( indexRemainder > MAX_AVI_BUFFER )
 	{
 		FS_Read( buffer, MAX_AVI_BUFFER, afd.idxF );
-		SafeFS_Write( buffer, MAX_AVI_BUFFER, afd.f );
+		AVI_Write( buffer, MAX_AVI_BUFFER, afd.f );
 		afd.fileSize += MAX_AVI_BUFFER;
 		indexRemainder -= MAX_AVI_BUFFER;
 	}
 	FS_Read( buffer, indexRemainder, afd.idxF );
-	SafeFS_Write( buffer, indexRemainder, afd.f );
+	AVI_Write( buffer, indexRemainder, afd.f );
 	afd.fileSize += indexRemainder;
 	FS_FCloseFile( afd.idxF );
 
@@ -618,13 +656,17 @@ qboolean CL_CloseAVI( void ) {
 	bufIndex = afd.moviOffset + 4;  // Skip "LIST"
 	WRITE_4BYTES( afd.moviSize );
 
-	SafeFS_Write( buffer, bufIndex, afd.f );
+	AVI_Write( buffer, bufIndex, afd.f );
 
 	Z_Free( afd.cBuffer );
 	Z_Free( afd.eBuffer );
 	FS_FCloseFile( afd.f );
 
 	Com_Printf( "Wrote %d:%d frames to %s\n", afd.numVideoFrames, afd.numAudioFrames, afd.fileName );
+
+	if ( afd.failed ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: the video ends there, %s can't be written. Is the disk full?\n", afd.fileName );
+	}
 
 	return qtrue;
 }
