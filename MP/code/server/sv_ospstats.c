@@ -3715,7 +3715,7 @@ static qboolean OS_Number( const cvar_t *cv, int min, int max, int *out ) {
 	}
 	if ( !i || i > 9 || s[i] || !OS_ToIntN( s, s + i, &v ) || v < min || v > max ) {
 		// the value isn't shown, as in ospstats
-		Com_Printf( "ospstats: %s must be a whole number from %d to %d\n", cv->name, min, max );
+		Com_Printf( S_COLOR_YELLOW "ospstats: %s must be a whole number from %d to %d\n", cv->name, min, max );
 		return qfalse;
 	}
 	*out = (int)v;
@@ -3749,7 +3749,7 @@ static qboolean OS_ReadSettings( osSettings_t *s ) {
 			Com_Printf( S_COLOR_YELLOW "ospstats: %s was set with seta, so the server keeps it in %s and would use "
 				"it at every start, whoever set it. Set it with set in the server's config, and take its seta line "
 				"out of that file while the server is stopped\n", fixed[i]->name,
-				FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), game[0] ? game : BASEGAME, Q3CONFIG_CFG ) );
+				FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), game[0] ? game : com_basegame->string, Q3CONFIG_CFG ) );
 			return qfalse;
 		}
 	}
@@ -3760,7 +3760,7 @@ static qboolean OS_ReadSettings( osSettings_t *s ) {
 	p = sv_ospStatsCountry->string;
 	if ( p[0] ) {
 		if ( strlen( p ) != 2 || !isalpha( (unsigned char)p[0] ) || !isalpha( (unsigned char)p[1] ) ) {
-			Com_Printf( "ospstats: sv_ospStatsCountry must be a two-letter country code\n" );
+			Com_Printf( S_COLOR_YELLOW "ospstats: sv_ospStatsCountry must be a two-letter country code\n" );
 			return qfalse;
 		}
 		s->country[0] = toupper( (unsigned char)p[0] );
@@ -3777,7 +3777,7 @@ static qboolean OS_ReadSettings( osSettings_t *s ) {
 			break;
 		}
 		if ( s->numGametypes == ARRAY_LEN( s->gametypes ) || !OS_ToIntN( p, e, &s->gametypes[s->numGametypes] ) ) {
-			Com_Printf( "ospstats: sv_ospStatsGametypes must be numbers, e.g. 5,6,7\n" );
+			Com_Printf( S_COLOR_YELLOW "ospstats: sv_ospStatsGametypes must be numbers, e.g. 5,6,7\n" );
 			return qfalse;
 		}
 		for ( i = 0; i < s->numGametypes && s->gametypes[i] != s->gametypes[s->numGametypes]; i++ ) {
@@ -3790,7 +3790,7 @@ static qboolean OS_ReadSettings( osSettings_t *s ) {
 	if ( !Q_stricmp( p, "1" ) || !Q_stricmp( p, "yes" ) || !Q_stricmp( p, "true" ) || !Q_stricmp( p, "on" ) ) {
 		s->send = qtrue;
 	} else if ( Q_stricmp( p, "0" ) && Q_stricmp( p, "no" ) && Q_stricmp( p, "false" ) && Q_stricmp( p, "off" ) ) {
-		Com_Printf( "ospstats: sv_ospStatsSend must be 1 or 0\n" );
+		Com_Printf( S_COLOR_YELLOW "ospstats: sv_ospStatsSend must be 1 or 0\n" );
 		return qfalse;
 	}
 	return OS_Number( sv_ospStatsMinPlayers, 0, 64, &s->minPlayers )
@@ -3934,12 +3934,13 @@ hands out that folder, or a copy of it, would hand out what is in path.
 ==================
 */
 static qboolean OS_InGameFolder( const char *path, char *which, int size ) {
-	const char *games[4];
+	const char *games[5];
 
 	games[0] = BASEGAME;
 	games[1] = "osp";
 	games[2] = Cvar_VariableString( "fs_basegame" );
 	games[3] = Cvar_VariableString( "fs_game" );
+	games[4] = com_basegame->string;
 	return OS_InFolders( path, games, ARRAY_LEN( games ), which, size );
 }
 
@@ -4128,7 +4129,7 @@ qboolean SV_OspStatsRefusesGame( const char *game ) {
 	}
 	if ( OS_InFolders( keyFile, &game, 1, which, sizeof( which ) )
 			|| OS_InFolders( dir, &game, 1, which, sizeof( which ) ) ) {
-		Com_Printf( "game_restart %s: the game folder %s holds the stats uploader's data folder or API key "
+		Com_Printf( S_COLOR_YELLOW "game_restart %s: the game folder %s holds the stats uploader's data folder or API key "
 			"file, which the console could then read: not done\n", game, which );
 		return qtrue;
 	}
