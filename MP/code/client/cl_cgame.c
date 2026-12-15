@@ -1182,16 +1182,17 @@ void CL_UpdateLevelHunkUsage( void ) {
 	if ( !f ) {
 		Com_Printf( S_COLOR_YELLOW "WARNING: Can't write %s\n", HUNKUSAGE_FILE );
 	} else {
-		// the other maps', then this one's
+		// the other maps', then this one's; in quotes, as a map's name may
+		// have a space
 		buf_p = buf;
 		while ( buf && *( token = COM_Parse( &buf_p ) ) ) {
 			Q_strncpyz( name, token, sizeof( name ) );
 			token = COM_Parse( &buf_p );
 			if ( token[0] && Q_stricmp( name, cl.mapname ) ) {
-				FS_Printf( f, "%s %s\n", name, token );
+				FS_Printf( f, "\"%s\" %s\n", name, token );
 			}
 		}
-		FS_Printf( f, "%s %i\n", cl.mapname, memusage );
+		FS_Printf( f, "\"%s\" %i\n", cl.mapname, memusage );
 		FS_FCloseFile( f );
 	}
 
