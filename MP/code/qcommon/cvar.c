@@ -1209,6 +1209,9 @@ void Cvar_Set_f( void ) {
 			if( !( v->flags & CVAR_USERINFO ) ) {
 				v->flags |= CVAR_USERINFO;
 				cvar_modifiedFlags |= CVAR_USERINFO;
+				// WolfOSP: its value wasn't looked at above, without the flag
+				if( strcmp( v->string, Cvar_ClearForeignCharacters( v->string ) ) )
+					Cvar_Set2( v->name, v->string, qfalse );
 			}
 			break;
 		case 's':
