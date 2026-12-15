@@ -609,12 +609,7 @@ static void CL_SetSystemInfoCvars( const char *systemInfo, qboolean gamestate ) 
 			// error. Never the three movement cvars, which prediction needs
 			// as the server has them (thrown out with the cgame at a game
 			// restart, so created here again)
-			if ( created >= CL_MAX_SERVER_CVARS
-#ifndef STANDALONE
-				&& Q_stricmp( key, "g_synchronousClients" ) && Q_stricmp( key, "pmove_fixed" )
-				&& Q_stricmp( key, "pmove_msec" )
-#endif
-				) {
+			if ( created >= CL_MAX_SERVER_CVARS && !Cvar_ServerMaySet( key, 0 ) ) {
 				if ( !capped ) {
 					Com_Printf( S_COLOR_YELLOW "WARNING: the server sends more than %d settings this game doesn't know: the rest are ignored\n", CL_MAX_SERVER_CVARS );
 					capped = qtrue;
@@ -633,16 +628,9 @@ static void CL_SetSystemInfoCvars( const char *systemInfo, qboolean gamestate ) 
 			// OpenAL's). It kept the server's value at its registration, or
 			// lost the player's, and went into the config at once: a server
 			// could plant a value in a player's setting for good
-			if(!(cvar_flags & (CVAR_SYSTEMINFO | CVAR_SERVER_CREATED)))
-			{
-#ifndef STANDALONE
-				if(Q_stricmp(key, "g_synchronousClients") && Q_stricmp(key, "pmove_fixed") &&
-				   Q_stricmp(key, "pmove_msec"))
-#endif
-				{
-					Com_DPrintf(S_COLOR_YELLOW "WARNING: server is not allowed to set %s=%s\n", key, value);
-					continue;
-				}
+			if ( !( cvar_flags & CVAR_SERVER_CREATED ) && !Cvar_ServerMaySet( key, cvar_flags ) ) {
+				Com_DPrintf( S_COLOR_YELLOW "WARNING: server is not allowed to set %s=%s\n", key, value );
+				continue;
 			}
 
 			// (the player's own server sets them itself)
