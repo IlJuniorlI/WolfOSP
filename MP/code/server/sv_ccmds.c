@@ -1581,7 +1581,9 @@ SV_ConSay_f
 */
 static void SV_ConSay_f( void ) {
 	char    *p;
-	char text[1024];
+	// WolfOSP: as much as fits in a server command with its chat "", and no
+	// more put in: a line of 1023 characters in a config ended the server
+	char text[MAX_STRING_CHARS - 8];
 
 	// make sure server is running
 	if ( !com_sv_running->integer ) {
@@ -1601,7 +1603,7 @@ static void SV_ConSay_f( void ) {
 		p[strlen( p ) - 1] = 0;
 	}
 
-	strcat( text, p );
+	Q_strcat( text, sizeof( text ), p );
 
 	Com_Printf("%s\n", text);
 	SV_SendServerCommand( NULL, "chat \"%s\"", text );
@@ -1614,7 +1616,7 @@ SV_ConTell_f
 */
 static void SV_ConTell_f(void) {
 	char	*p;
-	char	text[1024];
+	char	text[MAX_STRING_CHARS - 8];	// as in SV_ConSay_f
 	client_t	*cl;
 
 	// make sure server is running
@@ -1641,7 +1643,7 @@ static void SV_ConTell_f(void) {
 		p[strlen(p)-1] = 0;
 	}
 
-	strcat(text, p);
+	Q_strcat( text, sizeof( text ), p );
 
 	Com_Printf("%s\n", text);
 	SV_SendServerCommand(cl, "chat \"%s\"", text);
