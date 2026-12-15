@@ -80,10 +80,8 @@ static void GLimp_ClearProcAddresses( void );
 static qboolean glimp_defaultVisual = qfalse;
 // the last driver refused for its OpenGL version or functions, "" if none was
 static char glimp_refusedDriver[256];
-#ifdef USE_VULKAN
-static qboolean glimp_vulkanFailed;	// VK_Init failed: GLimp_Init tries no more
-static char glimp_vulkanReason[256];	// why VK_Init, the window or its mode failed
-#endif
+// why the last try failed, for GLimp_Init's error
+static char glimp_reason[256];
 
 cvar_t *r_allowSoftwareGL; // Don't abort out if a hardware visual can't be obtained
 cvar_t *r_allowResize; // make window resizable
@@ -124,17 +122,11 @@ QGL_EXT_direct_state_access_PROCS;
 
 /*
 ===============
-GLimp_Shutdown
+GLimp_DestroyContext
 ===============
 */
-void GLimp_Shutdown( void )
+static void GLimp_DestroyContext( void )
 {
-	ri.IN_Shutdown();
-
-	// Keep the video subsystem, and with it the X display, open: closing
-	// the display makes Mesa unload its driver and load it again at the
-	// next GLimp_Init, which can corrupt the heap. SDL_Quit in Sys_Exit
-	// closes it.
 #ifdef USE_VULKAN
 	VK_Shutdown();
 	GLimp_ClearProcAddresses();
@@ -146,6 +138,22 @@ void GLimp_Shutdown( void )
 		SDL_glContext = NULL;
 	}
 #endif
+}
+
+/*
+===============
+GLimp_Shutdown
+===============
+*/
+void GLimp_Shutdown( void )
+{
+	ri.IN_Shutdown();
+
+	// Keep the video subsystem, and with it the X display, open: closing
+	// the display makes Mesa unload its driver and load it again at the
+	// next GLimp_Init, which can corrupt the heap. SDL_Quit in Sys_Exit
+	// closes it.
+	GLimp_DestroyContext();
 
 	if( SDL_window != NULL )
 	{
@@ -512,6 +520,36 @@ static void GLimp_ClearProcAddresses( void ) {
 
 /*
 ===============
+GLimp_Failed
+
+Prints why a try to get a window to draw in failed, and keeps it in glimp_reason
+===============
+*/
+static __attribute__ ((format (printf, 2, 3))) void QDECL GLimp_Failed( int printLevel, const char *fmt, ... )
+{
+	va_list argptr;
+
+	va_start( argptr, fmt );
+	Q_vsnprintf( glimp_reason, sizeof( glimp_reason ), fmt, argptr );
+	va_end( argptr );
+	ri.Printf( printLevel, "%s\n", glimp_reason );
+}
+
+#ifdef USE_VULKAN
+/*
+===============
+GLimp_NoVulkan
+===============
+*/
+static void GLimp_NoVulkan( void )
+{
+	ri.Error( ERR_FATAL, "GLimp_Init() - could not initialize Vulkan: %s; "
+		"the config gets the default renderer for the next start", glimp_reason );
+}
+#endif
+
+/*
+===============
 GLimp_SetMode
 ===============
 */
@@ -524,19 +562,17 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 	qboolean stereo;
 	int i = 0;
 	SDL_Surface *icon = NULL;
-#ifdef USE_VULKAN
-	Uint32 flags = SDL_WINDOW_SHOWN | SDL_WINDOW_VULKAN;
-#else
-	Uint32 flags = SDL_WINDOW_SHOWN | SDL_WINDOW_OPENGL;
-#endif
+	Uint32 flags = SDL_WINDOW_SHOWN;
 	SDL_DisplayMode desktopMode;
 	int display = 0;
 	int x = SDL_WINDOWPOS_UNDEFINED, y = SDL_WINDOWPOS_UNDEFINED;
 
 #ifdef USE_VULKAN
 	ri.Printf( PRINT_ALL, "Initializing Vulkan display\n");
+	flags |= SDL_WINDOW_VULKAN;
 #else
 	ri.Printf( PRINT_ALL, "Initializing OpenGL display\n");
+	flags |= SDL_WINDOW_OPENGL;
 #endif
 
 	if ( r_allowResize->integer )
@@ -617,17 +653,7 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 	}
 
 	// Destroy existing state if it exists
-#ifdef USE_VULKAN
-	VK_Shutdown();
-	GLimp_ClearProcAddresses();
-#else
-	if( SDL_glContext != NULL )
-	{
-		GLimp_ClearProcAddresses();
-		SDL_GL_DeleteContext( SDL_glContext );
-		SDL_glContext = NULL;
-	}
-#endif
+	GLimp_DestroyContext();
 
 	if( SDL_window != NULL )
 	{
@@ -788,13 +814,11 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 				glConfig.vidWidth, glConfig.vidHeight, flags ) ) == NULL )
 		{
 #ifdef USE_VULKAN
-			// fewer bits change nothing for a Vulkan window: say why, and
-			// GLimp_Init tries the other modes
-			ri.Printf( PRINT_WARNING, "SDL_CreateWindow failed: %s\n", SDL_GetError( ) );
-			Com_sprintf( glimp_vulkanReason, sizeof( glimp_vulkanReason ), "SDL_CreateWindow failed: %s", SDL_GetError( ) );
+			// fewer bits change nothing for a Vulkan window, another mode may
+			GLimp_Failed( PRINT_WARNING, "SDL_CreateWindow failed: %s", SDL_GetError( ) );
 			break;
 #else
-			ri.Printf( PRINT_DEVELOPER, "SDL_CreateWindow failed: %s\n", SDL_GetError( ) );
+			GLimp_Failed( PRINT_DEVELOPER, "SDL_CreateWindow failed: %s", SDL_GetError( ) );
 			continue;
 #endif
 		}
@@ -808,10 +832,7 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 				case 16: mode.format = SDL_PIXELFORMAT_RGB565; break;
 				case 24: mode.format = SDL_PIXELFORMAT_RGB24;  break;
 				default:
-					ri.Printf( PRINT_DEVELOPER, "testColorBits is %d, can't fullscreen\n", testColorBits );
-#ifdef USE_VULKAN
-					Com_sprintf( glimp_vulkanReason, sizeof( glimp_vulkanReason ), "no fullscreen mode at %d colour bits", testColorBits );
-#endif
+					GLimp_Failed( PRINT_DEVELOPER, "no fullscreen mode at %d colour bits", testColorBits );
 					SDL_DestroyWindow( SDL_window );
 					SDL_window = NULL;
 					continue;
@@ -824,10 +845,7 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 
 			if( SDL_SetWindowDisplayMode( SDL_window, &mode ) < 0 )
 			{
-				ri.Printf( PRINT_DEVELOPER, "SDL_SetWindowDisplayMode failed: %s\n", SDL_GetError( ) );
-#ifdef USE_VULKAN
-				Com_sprintf( glimp_vulkanReason, sizeof( glimp_vulkanReason ), "SDL_SetWindowDisplayMode failed: %s", SDL_GetError( ) );
-#endif
+				GLimp_Failed( PRINT_DEVELOPER, "SDL_SetWindowDisplayMode failed: %s", SDL_GetError( ) );
 				SDL_DestroyWindow( SDL_window );
 				SDL_window = NULL;
 				continue;
@@ -853,20 +871,11 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 		SDL_SetWindowIcon( SDL_window, icon );
 
 #ifdef USE_VULKAN
-		// VK_Init sets the colour, depth and stencil bits, and why it fails
-		// depends on neither them nor the mode: no more tries, here or in
-		// GLimp_Init
-		if( !VK_Init( SDL_window, glimp_vulkanReason, sizeof( glimp_vulkanReason ) ) )
-		{
-			SDL_DestroyWindow( SDL_window );
-			SDL_window = NULL;
-			glimp_vulkanFailed = qtrue;
-			break;
-		}
+		// it sets the colour, depth and stencil bits, and why it fails depends on
+		// neither them nor the mode: no more tries
+		if( !VK_Init( SDL_window, glimp_reason, sizeof( glimp_reason ) ) )
+			GLimp_NoVulkan();
 		GLimp_GetProcAddresses( fixedFunction );
-
-		ri.Printf( PRINT_ALL, "Using %d color bits, %d depth, %d stencil display.\n",
-				glConfig.colorBits, glConfig.depthBits, glConfig.stencilBits );
 		break;
 #else
 #ifdef USE_OPENGLES
@@ -935,7 +944,7 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 		{
 			if( ( SDL_glContext = SDL_GL_CreateContext( SDL_window ) ) == NULL )
 			{
-				ri.Printf( PRINT_DEVELOPER, "SDL_GL_CreateContext failed: %s\n", SDL_GetError( ) );
+				GLimp_Failed( PRINT_DEVELOPER, "SDL_GL_CreateContext failed: %s", SDL_GetError( ) );
 				SDL_DestroyWindow( SDL_window );
 				SDL_window = NULL;
 				continue;
@@ -971,9 +980,6 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 		SDL_GL_GetAttribute( SDL_GL_STENCIL_SIZE, &glConfig.stencilBits );
 
 		glConfig.colorBits = realColorBits[0] + realColorBits[1] + realColorBits[2];
-
-		ri.Printf( PRINT_ALL, "Using %d color bits, %d depth, %d stencil display.\n",
-				glConfig.colorBits, glConfig.depthBits, glConfig.stencilBits );
 		break;
 #endif
 	}
@@ -982,13 +988,12 @@ static int GLimp_SetMode(int mode, qboolean fullscreen, qboolean noborder, qbool
 
 	if( !SDL_window )
 	{
-#ifdef USE_VULKAN
-		// (GLimp_Init's error says why VK_Init failed: the display mode isn't it)
-		if( !glimp_vulkanFailed )
-#endif
 		ri.Printf( PRINT_ALL, "Couldn't get a visual\n" );
 		return RSERR_INVALID_MODE;
 	}
+
+	ri.Printf( PRINT_ALL, "Using %d color bits, %d depth, %d stencil display.\n",
+			glConfig.colorBits, glConfig.depthBits, glConfig.stencilBits );
 
 	GLimp_DetectAvailableModes();
 
@@ -1014,10 +1019,7 @@ static qboolean GLimp_StartDriverAndSetMode(int mode, qboolean fullscreen, qbool
 
 		if (SDL_Init(SDL_INIT_VIDEO) != 0)
 		{
-			ri.Printf( PRINT_ALL, "SDL_Init( SDL_INIT_VIDEO ) FAILED (%s)\n", SDL_GetError());
-#ifdef USE_VULKAN
-			Com_sprintf( glimp_vulkanReason, sizeof( glimp_vulkanReason ), "SDL_Init( SDL_INIT_VIDEO ) failed: %s", SDL_GetError( ) );
-#endif
+			GLimp_Failed( PRINT_ALL, "SDL_Init( SDL_INIT_VIDEO ) failed: %s", SDL_GetError( ) );
 			return qfalse;
 		}
 
@@ -1044,9 +1046,6 @@ static qboolean GLimp_StartDriverAndSetMode(int mode, qboolean fullscreen, qbool
 			ri.Printf( PRINT_ALL, "...WARNING: fullscreen unavailable in this mode\n" );
 			return qfalse;
 		case RSERR_INVALID_MODE:
-#ifdef USE_VULKAN
-			if( !glimp_vulkanFailed )
-#endif
 			ri.Printf( PRINT_ALL, "...WARNING: could not set the given mode (%d)\n", mode );
 			return qfalse;
 		default:
@@ -1327,18 +1326,11 @@ void GLimp_Init( qboolean fixedFunction )
 
 	glimp_defaultVisual = qfalse;
 	glimp_refusedDriver[0] = '\0';
-#ifdef USE_VULKAN
-	glimp_vulkanFailed = qfalse;
-	glimp_vulkanReason[0] = '\0';
-#endif
+	glimp_reason[0] = '\0';
 
 	// Create the window and set up the context
 	if(GLimp_StartDriverAndSetMode(r_mode->integer, r_fullscreen->integer, r_noborder->integer, fixedFunction))
 		goto success;
-#ifdef USE_VULKAN
-	if( glimp_vulkanFailed )
-		goto vulkanFailed;
-#endif
 
 	// Try again, this time in a platform specific "safe mode", and with the
 	// default visual: the driver may not have what the cvars ask for
@@ -1348,10 +1340,6 @@ void GLimp_Init( qboolean fixedFunction )
 
 	if(GLimp_StartDriverAndSetMode(r_mode->integer, r_fullscreen->integer, qfalse, fixedFunction))
 		goto success;
-#ifdef USE_VULKAN
-	if( glimp_vulkanFailed )
-		goto vulkanFailed;
-#endif
 
 	// Finally, try the default screen resolution
 	if( r_mode->integer != R_MODE_FALLBACK )
@@ -1365,10 +1353,7 @@ void GLimp_Init( qboolean fixedFunction )
 
 	// Nothing worked, give up
 #ifdef USE_VULKAN
-vulkanFailed:
-	ri.Error( ERR_FATAL, "GLimp_Init() - could not initialize Vulkan: %s; "
-		"the config gets the default renderer for the next start",
-		glimp_vulkanReason[0] ? glimp_vulkanReason : "no window in any mode" );
+	GLimp_NoVulkan();
 #else
 	if( strstr( glimp_refusedDriver, "GDI Generic" ) )
 		ri.Error( ERR_FATAL, "GLimp_Init() - Windows gave its software OpenGL (%s), "
@@ -1376,7 +1361,7 @@ vulkanFailed:
 	if( glimp_refusedDriver[0] )
 		ri.Error( ERR_FATAL, "GLimp_Init() - could not load OpenGL subsystem (%s; OpenGL %s is needed)",
 				glimp_refusedDriver, fixedFunction ? "1.3" : "2.0" );
-	ri.Error( ERR_FATAL, "GLimp_Init() - could not load OpenGL subsystem" );
+	ri.Error( ERR_FATAL, "GLimp_Init() - could not load OpenGL subsystem: %s", glimp_reason );
 #endif
 
 success:
