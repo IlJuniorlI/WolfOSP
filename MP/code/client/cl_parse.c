@@ -1119,7 +1119,9 @@ void CL_ParseVoip ( msg_t *msg, qboolean ignoreData ) {
 		// reset the decoder just in case.
 		opus_decoder_ctl(clc.opusDecoder[sender], OPUS_RESET_STATE);
 		seqdiff = 0;
-	} else if (seqdiff * VOIP_MAX_PACKET_SAMPLES*2 >= sizeof (decoded)) { // dropped more than we can handle?
+	} else if (seqdiff >= ARRAY_LEN (decoded) / VOIP_MAX_PACKET_SAMPLES) { // dropped more than we can handle?
+		// (WolfOSP: no product: one of 33554432 packets and the size of
+		// one was 0 in an int, and the loop below wrote far past decoded)
 		// just start over.
 		Com_DPrintf("VoIP: Dropped way too many (%d) frames from client #%d\n",
 		            seqdiff, sender);
