@@ -291,8 +291,7 @@ void CL_cURL_BeginDownload( const char *localName, const char *remoteURL )
 	}
 	clc.download = FS_SV_FOpenFileWrite(clc.downloadTempName);
 	if(!clc.download) {
-		Com_Error(ERR_DROP, "CL_cURL_BeginDownload: failed to open "
-			"%s for writing", clc.downloadTempName);
+		Com_Error( ERR_DROP, "Can't write %s: is the folder write-protected, or the disk full?", clc.downloadTempName );
 		return;
 	}
 

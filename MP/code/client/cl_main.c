@@ -2405,6 +2405,26 @@ static qboolean CL_WebLacks( const char *remoteName ) {
 
 /*
 =================
+CL_WebAddress
+
+Where the server's download site has a pk3. A '#' in its name would end the
+address.
+=================
+*/
+static const char *CL_WebAddress( const char *remoteName ) {
+	static char address[MAX_OSPATH];
+	int len;
+
+	Com_sprintf( address, sizeof( address ), "%s/", clc.sv_dlURL );
+	for ( ; *remoteName ; remoteName++ ) {
+		len = strlen( address );
+		Com_sprintf( address + len, sizeof( address ) - len, *remoteName == '#' ? "%%23" : "%c", *remoteName );
+	}
+	return address;
+}
+
+/*
+=================
 CL_WebDownloadFailed
 
 Goes on from the game server when the web site can't send a file. False when
@@ -2504,28 +2524,27 @@ void CL_NextDownload( void ) {
 		}
 		else if(!(cl_allowDownload->integer & DLF_NO_REDIRECT)) {
 			if(clc.sv_allowDownload & DLF_NO_REDIRECT) {
-				Com_Printf("WARNING: server does not "
+				Com_Printf(S_COLOR_YELLOW "WARNING: server does not "
 					"allow download redirection "
 					"(sv_allowDownload is %d)\n",
 					clc.sv_allowDownload);
 			}
 			else if(!*clc.sv_dlURL) {
-				Com_Printf("WARNING: server allows "
+				Com_Printf(S_COLOR_YELLOW "WARNING: server allows "
 					"download redirection, but does not "
 					"have sv_dlURL set\n");
 			}
 			else if(!CL_cURL_Init()) {
-				Com_Printf("WARNING: could not load "
+				Com_Printf(S_COLOR_YELLOW "WARNING: could not load "
 					"cURL library\n");
 			}
 			else {
-				CL_cURL_BeginDownload(localName, va("%s/%s",
-					clc.sv_dlURL, remoteName));
+				CL_cURL_BeginDownload(localName, CL_WebAddress(remoteName));
 				useCURL = qtrue;
 			}
 		}
 		else if(!(clc.sv_allowDownload & DLF_NO_REDIRECT)) {
-			Com_Printf("WARNING: server allows download "
+			Com_Printf(S_COLOR_YELLOW "WARNING: server allows download "
 				"redirection, but it disabled by client "
 				"configuration (cl_allowDownload is %d)\n",
 				cl_allowDownload->integer);
@@ -2633,7 +2652,7 @@ void CL_InitDownloads( void ) {
 				"Downloads are off in your game. Type /cl_allowDownload 1 in the console, then join again." :
 				"This server offers no downloads: get the files elsewhere.";
 
-			Com_Printf( "\nWARNING: You are missing some files referenced by the server:\n%s"
+			Com_Printf( "\n" S_COLOR_YELLOW "WARNING: You are missing some files referenced by the server:\n%s"
 						"You might not be able to join the game\n%s\n\n", missingfiles, advice );
 			CL_SetMissingFiles( missingfiles, advice );
 		}

@@ -928,9 +928,7 @@ void CL_ParseDownload( msg_t *msg ) {
 		clc.download = FS_SV_FOpenFileWrite( clc.downloadTempName );
 
 		if ( !clc.download ) {
-			Com_Printf( "Could not create %s\n", clc.downloadTempName );
-			CL_AddReliableCommand("stopdl", qfalse);
-			CL_NextDownload();
+			Com_Error( ERR_DROP, "Can't write %s: is the folder write-protected, or the disk full?", clc.downloadTempName );
 			return;
 		}
 	}
