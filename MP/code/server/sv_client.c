@@ -1577,13 +1577,14 @@ static void SV_ResetPureClient_f( client_t *cl ) {
 =================
 SV_NameEndsIn
 
-WolfOSP: whether NAME ends in a space and SUFFIX (an ending of sv_forceNameUniq)
+WolfOSP: whether NAME is SUFFIX (an ending of sv_forceNameUniq) or ends in a
+space and it
 =================
 */
 static qboolean SV_NameEndsIn( const char *name, const char *suffix ) {
 	int n = strlen( name ), len = strlen( suffix );
 
-	return n > len && name[n - len - 1] == ' ' && !Q_stricmp( name + n - len, suffix );
+	return n >= len && ( n == len || name[n - len - 1] == ' ' ) && !Q_stricmp( name + n - len, suffix );
 }
 
 /*
@@ -1640,10 +1641,11 @@ static void SV_ForceNameUniq( client_t *cl ) {
 		}
 	}
 	// the ending in white after a name with colours, as a "^0" at its end
-	// would hide it; the name cut so that cl->name holds the ending
+	// would hide it; the name cut so that cl->name holds the ending, which is
+	// all of it without a name
 	white = strchr( base, Q_COLOR_ESCAPE ) ? S_COLOR_WHITE : "";
-	Com_sprintf( name, sizeof( name ), "%.*s%s %s",
-		(int)( sizeof( name ) - 2 - strlen( white ) - strlen( suffix ) ), base, white, suffix );
+	Com_sprintf( name, sizeof( name ), "%.*s%s%s%s",
+		(int)( sizeof( name ) - 2 - strlen( white ) - strlen( suffix ) ), base, white, base[0] ? " " : "", suffix );
 	// a userinfo with no room for it is left without a name, never with the one
 	// sent: the game names the player then
 	Info_RemoveKey( cl->userinfo, "name" );
