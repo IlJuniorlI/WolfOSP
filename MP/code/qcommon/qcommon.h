@@ -643,8 +643,12 @@ int	Cvar_Flags(const char *var_name);
 int	Cvar_CountServerCreated( void );
 // WolfOSP: how many cvars servers' systeminfo created that no code has registered
 
-void	Cvar_UnsetServerCreated( void );
-// WolfOSP: throws those out, at a disconnect
+void	Cvar_SetFromServer( const char *var_name, const char *value );
+// WolfOSP: sets a cvar to a server's value and keeps the player's
+
+void	Cvar_DropServerSettings( void );
+// WolfOSP: at a disconnect, throws out the cvars the server created and
+// gives back the player's values of the others
 
 void Cvar_CommandCompletion( void ( *callback )( const char *s ) );
 // callback with each valid string

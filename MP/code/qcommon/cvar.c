@@ -480,6 +480,9 @@ cvar_t *Cvar_Get( const char *var_name, const char *var_value, int flags ) {
 					if ( var->latchedString )
 						Z_Free( var->latchedString );
 					var->latchedString = CopyString( var_value );
+				} else if ( !( flags & ( CVAR_ROM | CVAR_INIT ) ) ) {
+					// the player's, for when the server is gone
+					var->ownString = CopyString( var_value );
 				}
 			}
 		}
@@ -696,6 +699,13 @@ cvar_t *Cvar_Set2( const char *var_name, const char *value, qboolean force ) {
 
 	value = Cvar_Validate(var, value, qtrue);
 
+	// WolfOSP: a set that isn't a server's: from now on the value is the
+	// player's own (Cvar_SetFromServer), unless the set is refused below
+	if ( var->ownString && ( force || !( var->flags & CVAR_CHEAT ) || cvar_cheats->integer ) ) {
+		Z_Free( var->ownString );
+		var->ownString = NULL;
+	}
+
 	if((var->flags & CVAR_LATCH) && var->latchedString)
 	{
 		if(!strcmp(value, var->string))
@@ -811,6 +821,32 @@ void Cvar_SetSafe( const char *var_name, const char *value )
 		return;
 	}
 	Cvar_Set( var_name, value );
+}
+
+/*
+============
+Cvar_SetFromServer
+
+WolfOSP: sets a cvar to the value a server's systeminfo has for it. What the
+player had in it is kept, until Cvar_DropServerSettings gives it back: after
+a server with sv_pure 0 and pmove_fixed 1 the player's own game had both too
+============
+*/
+void Cvar_SetFromServer( const char *var_name, const char *value )
+{
+	cvar_t *var = Cvar_FindVar( var_name );
+	char *own = NULL;
+
+	// not the read-only ones, the engine's own business (fs_game, sv_cheats,
+	// the lists of pk3s), or a server's own
+	if ( var && !( var->flags & ( CVAR_ROM | CVAR_INIT | CVAR_SERVER_CREATED ) ) ) {
+		own = var->ownString ? var->ownString : CopyString( var->string );
+		var->ownString = NULL;  // the set below would drop it
+	}
+	Cvar_SetSafe( var_name, value );
+	if ( own ) {
+		var->ownString = own;
+	}
 }
 
 /*
@@ -1195,7 +1231,8 @@ void Cvar_WriteVariables( fileHandle_t f ) {
 
 		if ( var->flags & CVAR_ARCHIVE ) {
 			// write the latched value, even if it hasn't taken effect yet
-			value = var->latchedString ? var->latchedString : var->string;
+			// WolfOSP: and the player's own, not a server's
+			value = var->ownString ? var->ownString : var->latchedString ? var->latchedString : var->string;
 			if( strlen( var->name ) + strlen( value ) + 10 > sizeof( buffer ) ) {
 				Com_Printf( S_COLOR_YELLOW "WARNING: value of variable "
 						"\"%s\" too long to write to file\n", var->name );
@@ -1400,6 +1437,8 @@ cvar_t *Cvar_Unset(cvar_t *cv)
 		Z_Free(cv->latchedString);
 	if(cv->resetString)
 		Z_Free(cv->resetString);
+	if(cv->ownString)
+		Z_Free(cv->ownString);
 
 	if(cv->prev)
 		cv->prev->next = cv->next;
@@ -1422,23 +1461,31 @@ cvar_t *Cvar_Unset(cvar_t *cv)
 
 /*
 ============
-Cvar_UnsetServerCreated
+Cvar_DropServerSettings
 
-WolfOSP: throws out the cvars a server's systeminfo created that no code
-has registered, at a disconnect: they stayed until the program closed, and
-counted toward the next server's CL_MAX_SERVER_CVARS
+WolfOSP: at a disconnect, throws out the cvars the server's systeminfo
+created that no code has registered (they stayed until the program closed,
+and counted toward the next server's CL_MAX_SERVER_CVARS), and gives back
+the player's values of the others it set (Cvar_SetFromServer)
 ============
 */
-void Cvar_UnsetServerCreated( void )
+void Cvar_DropServerSettings( void )
 {
 	cvar_t *var = cvar_vars;
 
 	while ( var ) {
 		if ( var->flags & CVAR_SERVER_CREATED ) {
 			var = Cvar_Unset( var );
-		} else {
-			var = var->next;
+			continue;
 		}
+		if ( var->ownString ) {
+			char *own = var->ownString;
+
+			var->ownString = NULL;
+			Cvar_Set2( var->name, own, qtrue );
+			Z_Free( own );
+		}
+		var = var->next;
 	}
 }
 

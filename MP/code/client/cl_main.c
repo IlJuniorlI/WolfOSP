@@ -1585,8 +1585,8 @@ void CL_Disconnect( qboolean showMainMenu ) {
 	// allow cheats locally
 	Cvar_Set( "sv_cheats", "1" );
 
-	// WolfOSP: the server's own settings go with it
-	Cvar_UnsetServerCreated();
+	// WolfOSP: the server's own settings go with it, and the player's come back
+	Cvar_DropServerSettings();
 
 	// not connected to a pure server anymore
 	cl_connectedToPureServer = qfalse;

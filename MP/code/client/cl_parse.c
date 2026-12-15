@@ -629,7 +629,11 @@ static void CL_SetSystemInfoCvars( const char *systemInfo, qboolean gamestate ) 
 				}
 			}
 
-			Cvar_SetSafe(key, value);
+			// (the player's own server sets them itself)
+			if(com_sv_running->integer)
+				Cvar_SetSafe(key, value);
+			else
+				Cvar_SetFromServer(key, value);
 		}
 	}
 	// if game folder should not be set and it is set at the client side

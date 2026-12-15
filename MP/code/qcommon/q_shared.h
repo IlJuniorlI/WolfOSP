@@ -1055,6 +1055,7 @@ struct cvar_s {
 	cvar_t *hashNext;
 	cvar_t *hashPrev;
 	int			hashIndex;
+	char        *ownString;         // WolfOSP: the player's value while a server's is set (Cvar_SetFromServer)
 };
 
 #define MAX_CVAR_VALUE_STRING   256
