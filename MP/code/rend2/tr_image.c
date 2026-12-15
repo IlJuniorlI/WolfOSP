@@ -1387,6 +1387,14 @@ static int R_RunRows( rowsFunc_t fn, const void *what, int rows, int numJobs )
 	return highest;
 }
 
+// WolfOSP: (int)X for a pixel's value, 0 or more. A cast has the x87 FPU change
+// its rounding and back, and depending on where the linker put the loop, a
+// Zen 2 CPU took 6 to 14 times as long for a mipmap
+static ID_INLINE int R_Truncate( double x )
+{
+	return llrint( x * ( 1LL << 40 ) ) >> 40;
+}
+
 // WolfOSP: R_MipMapsRGB's work, from IN into OUT: a new buffer for more than
 // one thread (a thread's rows would overwrite what another still reads), else
 // IN itself
@@ -1414,7 +1422,7 @@ static int R_MipMapsRGBRows( const void *what, int y0, int y1 )
 				total = mip->lookup[*(in)]  + mip->lookup[*(in + 4)]
 				      + mip->lookup[*(in2)] + mip->lookup[*(in2 + 4)];
 
-				*out++ = (byte)(powf(total, 1.0f / 2.2f) * 255.0f);
+				*out++ = R_Truncate(powf(total, 1.0f / 2.2f) * 255.0f);
 			}
 
 			*out++ = (*(in) + *(in + 4) + *(in2) + *(in2 + 4)) >> 2; in += 5, in2 += 5;
@@ -1580,9 +1588,10 @@ static void R_MipMapNormalHeight (const byte *in, byte *out, int width, int heig
 			//v[2] = 1.0f - v[0] * v[0] - v[1] * v[1];
 			//v[2] = sqrt(MAX(v[2], 0.0f));
 
-			out[sx] = FloatToOffsetByte(v[0]);
-			out[1 ] = FloatToOffsetByte(v[1]);
-			out[2 ] = FloatToOffsetByte(v[2]);
+			// WolfOSP: as FloatToOffsetByte
+			out[sx] = R_Truncate(v[0] * 127.5f + 128.0f);
+			out[1 ] = R_Truncate(v[1] * 127.5f + 128.0f);
+			out[2 ] = R_Truncate(v[2] * 127.5f + 128.0f);
 			out[sa] = MAX(MAX(in[sa], in[sa+4]), MAX(in[sa+row], in[sa+row+4]));
 		}
 	}
