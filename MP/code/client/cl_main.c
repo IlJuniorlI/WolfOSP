@@ -1276,9 +1276,6 @@ CL_ShutdownAll
 */
 void CL_ShutdownAll(qboolean shutdownRef)
 {
-	if(CL_VideoRecording())
-		CL_CloseAVI();
-
 	if(clc.demorecording)
 		CL_StopRecord_f();
 
@@ -1297,6 +1294,11 @@ void CL_ShutdownAll(qboolean shutdownRef)
 		CL_ShutdownRef();
 	else if(re.Shutdown)
 		re.Shutdown(qfalse);		// don't destroy window or context
+
+	// WolfOSP: after the renderer, which still writes the last frame into
+	// the video's buffers
+	if(CL_VideoRecording())
+		CL_CloseAVI();
 
 	cls.uiStarted = qfalse;
 	cls.cgameStarted = qfalse;
