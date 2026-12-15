@@ -337,12 +337,22 @@ char *CON_Input( void )
 	int avail;
 	char key;
 	field_t *history;
+	struct termios tc;
 	size_t UNUSED_VAR size;
 
 	if(ttycon_on)
 	{
 		avail = read(STDIN_FILENO, &key, 1);
-		if (avail != -1)
+		if (avail == 0 && tcgetattr(STDIN_FILENO, &tc) == -1)
+		{
+			// WolfOSP: the terminal was closed. key kept the last one typed,
+			// and after an Enter that was an Enter without end: the main
+			// loop never came round again
+			ttycon_on = qfalse;
+			stdinIsATTY = qfalse;
+			return NULL;
+		}
+		if (avail > 0)
 		{
 			// we have something
 			// backspace?
@@ -409,13 +419,13 @@ char *CON_Input( void )
 					return NULL;
 				}
 				avail = read(STDIN_FILENO, &key, 1);
-				if (avail != -1)
+				if (avail > 0)
 				{
 					// VT 100 keys
 					if (key == '[' || key == 'O')
 					{
 						avail = read(STDIN_FILENO, &key, 1);
-						if (avail != -1)
+						if (avail > 0)
 						{
 							switch (key)
 							{
