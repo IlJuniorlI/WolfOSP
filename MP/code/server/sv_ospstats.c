@@ -3515,6 +3515,18 @@ static qboolean OS_Rename( const char *from, const char *to ) {
 #endif
 }
 
+// puts suffix after a file's name (errno says why not)
+static qboolean OS_MoveAside( const char *path, const char *suffix ) {
+	char aside[MAX_OSPATH];
+
+	if ( strlen( path ) + strlen( suffix ) >= sizeof( aside ) ) {
+		errno = ENAMETOOLONG;		// (cut short, the name could even be the file's own)
+		return qfalse;
+	}
+	Com_sprintf( aside, sizeof( aside ), "%s%s", path, suffix );
+	return OS_Rename( path, aside );
+}
+
 static int OS_CompareNames( const void *a, const void *b ) {
 	return strcmp( *(char * const *)a, *(char * const *)b );
 }
@@ -3637,17 +3649,11 @@ static void OS_DropLock( void ) {
 // a file that can't be read as it should is moved aside (path.damaged), so
 // nothing in it is lost and a new one can be written
 static void OS_SetAsideDamaged( const char *path, const char *why ) {
-	char aside[MAX_OSPATH];
-	qboolean moved = qfalse;
-
-	if ( strlen( path ) + 8 < sizeof( aside ) ) {	// (cut short, the name could even be the file's own)
-		Com_sprintf( aside, sizeof( aside ), "%s.damaged", path );
-		moved = OS_Rename( path, aside );
-	}
-	if ( moved ) {
-		Com_Printf( S_COLOR_YELLOW "ospstats: %s is damaged; moved aside as %s (%s)\n", path, aside, why );
+	if ( OS_MoveAside( path, ".damaged" ) ) {
+		Com_Printf( S_COLOR_YELLOW "ospstats: %s is damaged; moved aside as %s.damaged (%s)\n", path, path, why );
 	} else {
-		Com_Printf( S_COLOR_YELLOW "ospstats: %s is damaged, and cannot be moved aside (%s)\n", path, why );
+		Com_Printf( S_COLOR_YELLOW "ospstats: %s is damaged (%s), and cannot be moved aside (%s)\n", path, why,
+			strerror( errno ) );
 	}
 }
 
@@ -3915,11 +3921,7 @@ static qboolean OS_InFolders( const char *path, const char **games, int numGames
 				// they are the same folder, and on Linux the base game's
 				// folder is taken in any case (FS_Startup); too much said
 				// or refused is harmless
-#ifdef _WIN32
-				if ( !Q_stricmpn( p, f, len ) && ( p[len] == 0 || p[len] == '\\' || p[len] == '/' ) ) {
-#else
-				if ( !Q_stricmpn( p, f, len ) && ( p[len] == 0 || p[len] == '/' ) ) {
-#endif
+				if ( !Q_stricmpn( p, f, len ) && ( p[len] == 0 || p[len] == PATH_SEP || p[len] == '/' ) ) {
 					Q_strncpyz( which, f, size );
 					return qtrue;
 				}
@@ -4574,23 +4576,15 @@ static void OS_SaveState( void ) {
 
 // moves a file that can't be sent out of the way (name + suffix in the outbox)
 static void OS_SetAside( const char *outbox, const char *name, const char *suffix, const char *why ) {
-	char path[MAX_OSPATH], aside[MAX_OSPATH];
-	qboolean moved = qfalse;
-	int err = ENAMETOOLONG;		// (cut short, the name could even be the file's own)
-
-	Q_strncpyz( path, OS_Path( outbox, name, NULL ), sizeof( path ) );
-	if ( strlen( path ) + strlen( suffix ) < sizeof( aside ) ) {
-		Com_sprintf( aside, sizeof( aside ), "%s%s", path, suffix );
-		moved = OS_Rename( path, aside );
-		err = errno;
-	}
 	os_stateChanged = qtrue;
-	if ( moved ) {
+	if ( OS_MoveAside( OS_Path( outbox, name, NULL ), suffix ) ) {
 		// what was kept about it goes, so it starts anew if it is renamed back
 		OS_NamedDrop( &os_nextTry, name );
 		OS_NamedDrop( &os_unknown, name );
 		OS_Say( NULL, S_COLOR_YELLOW "%s: %s; moved aside as %s%s", name, why, name, suffix );
 	} else {
+		int err = errno;
+
 		// not tried again by this run; a count it has stays (at the limit, or past
 		// it if this failed before), so the next such answer after a restart sets
 		// it aside
@@ -5216,12 +5210,10 @@ static void SV_OspStatsCheck_f( void ) {
 	Q_strncpyz( outbox, OS_Path( os_dir, "outbox", NULL ), sizeof( outbox ) );
 	names = OS_ListDir( outbox, &num );
 	for ( i = 0; i < num; i++ ) {
-		int len = strlen( names[i] );
-
 		if ( OS_IsJsonName( names[i] ) ) {
 			waiting++;
-		} else if ( ( len > 9 && !strcmp( names[i] + len - 9, ".rejected" ) ) || ( len > 9 && !strcmp( names[i] + len - 9, ".toolarge" ) )
-			|| ( len > 4 && !strcmp( names[i] + len - 4, ".bad" ) ) || ( len > 8 && !strcmp( names[i] + len - 8, ".unknown" ) ) ) {
+		} else if ( COM_CompareExtension( names[i], ".rejected" ) || COM_CompareExtension( names[i], ".toolarge" )
+			|| COM_CompareExtension( names[i], ".bad" ) || COM_CompareExtension( names[i], ".unknown" ) ) {
 			aside++;
 		}
 	}
