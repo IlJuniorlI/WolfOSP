@@ -546,6 +546,13 @@ static void CL_SetSystemInfoCvars( const char *systemInfo ) {
 	int	created = Cvar_CountServerCreated();
 	qboolean	capped = qfalse, tooLong = qfalse;
 
+	// WolfOSP: the player's own server has set them, and may have changed them
+	// since: after two quick map_restarts the first one's sv_serverid came back,
+	// and the server took no one's commands any more
+	if ( com_sv_running->integer ) {
+		return;
+	}
+
 	// scan through all the variables in the systeminfo and locally set cvars to match
 	s = systemInfo;
 	while ( s ) {
@@ -594,12 +601,7 @@ static void CL_SetSystemInfoCvars( const char *systemInfo ) {
 			continue;
 		}
 
-		// (the player's own server sets them itself)
-		if ( com_sv_running->integer ) {
-			Cvar_SetSafe( key, value );
-		} else {
-			Cvar_SetFromServer( key, value );
-		}
+		Cvar_SetFromServer( key, value );
 	}
 }
 
