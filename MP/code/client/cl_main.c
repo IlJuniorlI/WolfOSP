@@ -1019,7 +1019,7 @@ CL_WalkDemoExt
 */
 static int CL_WalkDemoExt(char *arg, char *name, int *demofile)
 {
-	int i = 0;
+	int i;
 	*demofile = 0;
 
 #ifdef LEGACY_PROTOCOL
@@ -1050,7 +1050,7 @@ static int CL_WalkDemoExt(char *arg, char *name, int *demofile)
 
 	Com_Printf("Not found: %s\n", name);
 
-	while(demo_protocols[i])
+	for(i = 0; demo_protocols[i]; i++)
 	{
 #ifdef LEGACY_PROTOCOL
 		if(demo_protocols[i] == com_legacyprotocol->integer)
@@ -1069,7 +1069,6 @@ static int CL_WalkDemoExt(char *arg, char *name, int *demofile)
 		}
 		else
 			Com_Printf("Not found: %s\n", name);
-		i++;
 	}
 	
 	return -1;
