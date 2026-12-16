@@ -2113,9 +2113,11 @@ static int FS_CL_WriteIfChanged( const char *fullpath, const byte *data, int len
 	if ( FS_CreatePath( path ) ) {
 		return -1;
 	}
-	// a new file, not new bytes in the old one: on Linux another WolfOSP that
-	// had it loaded crashed
+#ifndef _WIN32
+	// a new file, not new bytes in the old one: another WolfOSP that had it
+	// loaded crashed. Windows doesn't let a loaded one be written
 	remove( fullpath );
+#endif
 	f = Sys_FOpen( fullpath, "wb" );
 	if ( !f ) {
 		Com_Printf( S_COLOR_YELLOW "Failed to open %s\n", fullpath );
