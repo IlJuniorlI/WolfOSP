@@ -455,8 +455,10 @@ static leakyBucket_t *SVC_BucketForAddress( netadr_t address, int burst, int per
 		bucket = &buckets[ i ];
 		interval = now - bucket->lastTime;
 
-		// Reclaim expired buckets
-		if ( bucket->lastTime > 0 && ( interval > ( burst * period ) ||
+		// Reclaim expired buckets. WolfOSP: the type tells the ones in use,
+		// not lastTime > 0: after 24.8 days Sys_Milliseconds is negative, and
+		// once all were taken, new addresses got no answer any more
+		if ( bucket->type != NA_BAD && ( interval > ( burst * period ) ||
 					interval < 0 ) ) {
 			if ( bucket->prev != NULL ) {
 				bucket->prev->next = bucket->next;
