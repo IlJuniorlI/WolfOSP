@@ -1439,7 +1439,7 @@ void SV_Frame( int msec ) {
 	if ( svs.time > 0x70000000 ) {
 		Q_strncpyz( mapname, sv_mapname->string, MAX_QPATH );
 		SV_Shutdown( "Restarting server due to time wrapping" );
-		Cbuf_AddText( va( "map %s\n", Cvar_VariableString( "mapname" ) ) );
+		Cbuf_AddText( va( "map \"%s\"\n", Cvar_VariableString( "mapname" ) ) );
 		return;
 	}
 	// svs.nextSnapshotEntities only grows, fastest with many clients and
