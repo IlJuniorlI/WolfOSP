@@ -144,6 +144,10 @@ Con_MessageMode3_f
 ================
 */
 void Con_MessageMode3_f( void ) {
+	// WolfOSP: at the menu or while connecting, it ended the game
+	if ( !cgvm ) {
+		return;
+	}
 	chat_playerNum = VM_Call( cgvm, CG_CROSSHAIR_PLAYER );
 	if ( chat_playerNum < 0 || chat_playerNum >= MAX_CLIENTS ) {
 		chat_playerNum = -1;
@@ -161,6 +165,9 @@ Con_MessageMode4_f
 ================
 */
 void Con_MessageMode4_f( void ) {
+	if ( !cgvm ) {
+		return;
+	}
 	chat_playerNum = VM_Call( cgvm, CG_LAST_ATTACKER );
 	if ( chat_playerNum < 0 || chat_playerNum >= MAX_CLIENTS ) {
 		chat_playerNum = -1;
