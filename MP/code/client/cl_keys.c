@@ -1403,7 +1403,10 @@ void Field_Paste( field_t *edit ) {
 	// send as if typed, so insert / overstrike works properly
 	pasteLen = strlen( cbd );
 	for ( i = 0 ; i < pasteLen ; i++ ) {
-		Field_CharEvent( edit, cbd[i] );
+		// a ctrl-v in it would paste it again, without an end
+		if ( cbd[i] != 'v' - 'a' + 1 ) {
+			Field_CharEvent( edit, cbd[i] );
+		}
 	}
 
 	Z_Free( cbd );
@@ -1515,7 +1518,10 @@ void Field_CharEvent( field_t *edit, int ch ) {
 
 	if ( ch == 'e' - 'a' + 1 ) {  // ctrl-e is end
 		edit->cursor = len;
-		edit->scroll = edit->cursor - edit->widthInChars;
+		edit->scroll = edit->cursor - edit->widthInChars + 1;
+		if ( edit->scroll < 0 ) {
+			edit->scroll = 0;
+		}
 		return;
 	}
 
@@ -1586,7 +1592,10 @@ void Console_Key( int key ) {
 
 			Q_strncpyz( temp, g_consoleField.buffer, sizeof( temp ) );
 			Com_sprintf( g_consoleField.buffer, sizeof( g_consoleField.buffer ), "\\%s", temp );
-			g_consoleField.cursor++;
+			// a full line lost its last character
+			if ( g_consoleField.cursor < (int)strlen( g_consoleField.buffer ) ) {
+				g_consoleField.cursor++;
+			}
 		}
 
 		Com_Printf( "]%s\n", g_consoleField.buffer );

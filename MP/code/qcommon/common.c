@@ -3744,14 +3744,14 @@ static qboolean Field_Complete( void )
 	Q_strncpyz( &completionField->buffer[ completionOffset ], shortestMatch,
 		sizeof( completionField->buffer ) - completionOffset );
 
+	if( matchCount == 1 )
+		Q_strcat( completionField->buffer, sizeof( completionField->buffer ), " " );
+
+	// after the blank, which doesn't fit in a full line
 	completionField->cursor = strlen( completionField->buffer );
 
 	if( matchCount == 1 )
-	{
-		Q_strcat( completionField->buffer, sizeof( completionField->buffer ), " " );
-		completionField->cursor++;
 		return qtrue;
-	}
 
 	Com_Printf( "]%s\n", completionField->buffer );
 
