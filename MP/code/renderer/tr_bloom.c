@@ -475,7 +475,10 @@ void R_BloomInit( void ) {
 	r_bloom_diamond_size = ri.Cvar_Get( "r_bloom_diamond_size", "8", CVAR_ARCHIVE );
 	r_bloom_intensity = ri.Cvar_Get( "r_bloom_intensity", "1.3", CVAR_ARCHIVE );
 	r_bloom_darken = ri.Cvar_Get( "r_bloom_darken", "4", CVAR_ARCHIVE );
+	// WolfOSP: the loops over these two took forever with huge values
+	ri.Cvar_CheckRange( r_bloom_darken, 0, 64, qtrue );
 	r_bloom_sample_size = ri.Cvar_Get( "r_bloom_sample_size", "128", CVAR_ARCHIVE|CVAR_LATCH );
+	ri.Cvar_CheckRange( r_bloom_sample_size, 1, 8192, qtrue );
 	r_bloom_fast_sample = ri.Cvar_Get( "r_bloom_fast_sample", "0", CVAR_ARCHIVE|CVAR_LATCH );
 }
 
