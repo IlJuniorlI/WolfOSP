@@ -396,6 +396,11 @@ qboolean R_GetModeInfo( int *width, int *height, float *windowAspect, int mode )
 		*width = r_customwidth->integer;
 		*height = r_customheight->integer;
 		pixelAspect = r_customPixelAspect->value;
+
+		// WolfOSP: GLimp_Init takes R_MODE_FALLBACK instead
+		if ( *width < 1 || *height < 1 ) {
+			return qfalse;
+		}
 	} else {
 		vm = &r_vidModes[mode];
 

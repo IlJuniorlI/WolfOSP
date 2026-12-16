@@ -1853,8 +1853,9 @@ static qboolean RawImage_ScaleToPower2( byte **data, int *inout_width, int *inou
 
 	//
 	// rescale texture to new size using existing mipmap functions
+	// (WolfOSP: *data is NULL for an image the renderer draws itself)
 	//
-	if (data)
+	if (data && *data)
 	{
 		while (width > scaled_width || height > scaled_height)
 		{

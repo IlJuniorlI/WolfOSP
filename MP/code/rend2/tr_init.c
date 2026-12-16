@@ -369,6 +369,12 @@ static void InitOpenGL( void ) {
 		ri.Cvar_Set( "r_cubeMapping", "0" );
 	}
 
+	// WolfOSP: a size of 0, or one over the card's limit, ended the game at
+	// every start; 4 shadow maps of 16384, or a map's cubemaps (71 on
+	// mp_beach) of 2048, don't fit into a 32-bit program
+	ri.Cvar_CheckRange( r_shadowMapSize, 1, Com_Clamp( 1, 8192, glConfig.maxTextureSize ), qtrue );
+	ri.Cvar_CheckRange( r_cubemapSize, 1, Com_Clamp( 1, 1024, glConfig.maxTextureSize ), qtrue );
+
 	// set default state
 	GL_SetDefaultState();
 }
@@ -479,6 +485,11 @@ qboolean R_GetModeInfo( int *width, int *height, float *windowAspect, int mode )
 		*width = r_customwidth->integer;
 		*height = r_customheight->integer;
 		pixelAspect = r_customPixelAspect->value;
+
+		// WolfOSP: GLimp_Init takes R_MODE_FALLBACK instead
+		if ( *width < 1 || *height < 1 ) {
+			return qfalse;
+		}
 	} else {
 		vm = &r_vidModes[mode];
 
