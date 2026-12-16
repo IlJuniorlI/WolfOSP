@@ -4891,6 +4891,7 @@ static void OS_SendNext( void ) {
 // every frame, by the server that holds the lock: a file a second at most
 static void OS_SendFrame( void ) {
 	int ms = Sys_Milliseconds();
+	unsigned wait;
 	ospAnswer_t a;
 
 	if ( os_posting ) {
@@ -4900,7 +4901,10 @@ static void OS_SendFrame( void ) {
 		}
 		return;
 	}
-	if ( (int)( (unsigned)ms - (unsigned)os_nextPost ) < 0 ) {
+	// at most the second set below: one from weeks ago, before the sending was
+	// turned off, isn't a time to come
+	wait = (unsigned)os_nextPost - (unsigned)ms;
+	if ( wait > 0 && wait <= 1000 ) {
 		return;
 	}
 	os_nextPost = ms + 1000;
