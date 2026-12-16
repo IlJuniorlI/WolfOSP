@@ -2607,6 +2607,8 @@ Change to a new mod properly with cleaning up cvars before switching.
 
 void Com_GameRestart(int checksumFeed, qboolean disconnect)
 {
+	char rcon[MAX_CVAR_VALUE_STRING];
+
 	// make sure no recursion can be triggered
 	if(!com_gameRestarting && com_fullyInitialized)
 	{
@@ -2650,8 +2652,13 @@ void Com_GameRestart(int checksumFeed, qboolean disconnect)
 		// WolfOSP: and the command line's settings again, after the config
 		// files, as in Com_Init: Cvar_Restart put them back to their defaults,
 		// net_port and net_ip too, which NET_Restart_f uses below. Not those
-		// that Cvar_Restart leaves alone
+		// that Cvar_Restart leaves alone, and in joining a server not the
+		// rconPassword: "rcon" there would give that server one's own
+		Cvar_VariableStringBuffer( "rconPassword", rcon, sizeof( rcon ) );
 		Com_StartupVariables( NULL, CVAR_ROM | CVAR_INIT | CVAR_NORESTART );
+		if ( !disconnect ) {
+			Cvar_Set( "rconPassword", rcon );
+		}
 
 		if(disconnect)
 		{
