@@ -4696,7 +4696,9 @@ void CL_ServerInfoPacket( netadr_t from, msg_t *msg ) {
 				break;
 			}
 			Info_SetValueForKey( cl_pinglist[i].info, "nettype", va( "%d", type ) );
-			CL_SetServerInfoByAddress( from, infoString, cl_pinglist[i].time );
+			// WolfOSP: with that type, not the server's own "nettype": the UI looks
+			// the number up in a table, and crashed on any other
+			CL_SetServerInfoByAddress( from, cl_pinglist[i].info, cl_pinglist[i].time );
 
 			return;
 		}
