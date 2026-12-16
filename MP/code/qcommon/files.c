@@ -2576,7 +2576,12 @@ int FS_Read( void *buffer, int len, fileHandle_t f ) {
 		}
 		return len;
 	} else {
-		return unzReadCurrentFile( fsh[f].handleFiles.file.z, buffer, len );
+		read = unzReadCurrentFile( fsh[f].handleFiles.file.z, buffer, len );
+		// zlib takes part of its memory only now, not when the file is opened
+		if ( read == Z_MEM_ERROR ) {
+			fsh[f].noMemory = qtrue;
+		}
+		return read;
 	}
 }
 
