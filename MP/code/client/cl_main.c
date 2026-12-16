@@ -791,7 +791,6 @@ void CL_Record_f( void ) {
 	clc.demofile = FS_FOpenFileWrite( name );
 	if ( !clc.demofile ) {
 		Com_Printf( S_COLOR_YELLOW "ERROR: couldn't open.\n" );
-		cl.demoFailed = qtrue;
 		return;
 	}
 	clc.demorecording = qtrue;
@@ -2409,10 +2408,24 @@ static const char *CL_DownloadPath( const char *name ) {
 
 /*
 =================
+CL_OpenDownload
+=================
+*/
+void CL_OpenDownload( void ) {
+	clc.download = FS_SV_FOpenFileWrite( clc.downloadTempName );
+	if ( !clc.download ) {
+		Com_Error( ERR_DROP, "Can't write %s: is the folder write-protected, or the disk full?", clc.downloadTempName );
+	}
+	// unbuffered, or FS_Write can't tell that the disk is full
+	FS_ForceFlush( clc.download );
+}
+
+/*
+=================
 CL_DownloadNotWritten
 
 Ends a download that fills the disk. What there is of the file goes, or the
-config would be written onto a full disk
+settings couldn't be saved either (FS_DiskFull)
 =================
 */
 void CL_DownloadNotWritten( void ) {
@@ -2460,7 +2473,8 @@ static qboolean CL_WebLacks( const char *remoteName ) {
 CL_WebAddress
 
 Where the server's download site has a pk3. A '#' in its name would end the
-address.
+address (names with the other letters that would, or a space, are refused:
+FS_InvalidPakName).
 =================
 */
 static const char *CL_WebAddress( const char *remoteName ) {
@@ -5646,9 +5660,8 @@ SetTrans
 
 Puts an entry of ORIGINAL and its translations (NULL: none) at LINK, see
 LookupTrans, in the place of the one there.
-WolfOSP: in as much memory as the strings need. Each entry took 20 KB, so
-the game's own took 23 MB, and a file of a downloaded pk3 could take all
-there is.
+WolfOSP: in as much memory as the strings need, as there may be many of them
+(a file of a downloaded pk3)
 =======================
 */
 static void SetTrans( trans_t **link, const char *original, char translated[MAX_LANGUAGES][MAX_TOKEN_CHARS] ) {
@@ -5796,9 +5809,8 @@ void CL_SaveTransTable( const char *fileName, qboolean newOnly ) {
 CL_CheckTranslationString
 
 NERVE - SMF - compare formatting characters
-WolfOSP: in the strings themselves: gathered in 128 bytes each, 43 or more
-(in a file of a downloaded pk3) ended every start of the game. And the whole
-of each ("%-5s", not "%-"), up to its letter.
+WolfOSP: in the strings themselves, which may have any number of them (a file
+of a downloaded pk3), and the whole of each ("%-5s", not "%-"), up to its letter
 =======================
 */
 static qboolean CL_CheckTranslationString( const char *original, const char *translated ) {

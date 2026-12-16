@@ -144,7 +144,7 @@ Con_MessageMode3_f
 ================
 */
 void Con_MessageMode3_f( void ) {
-	// WolfOSP: at the menu or while connecting, it ended the game
+	// WolfOSP: no cgame at the menu or while connecting
 	if ( !cgvm ) {
 		return;
 	}

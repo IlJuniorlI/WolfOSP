@@ -738,6 +738,11 @@ void CL_ParseGamestate( msg_t *msg ) {
 	clc.connectPacketCount = 0;
 	clc.donedlSequence = 0;
 
+	// stop recording now so the demo won't have an unnecessary level load at the end.
+	if ( cl_autoRecordDemo->integer && clc.demorecording ) {
+		CL_StopRecord_f();
+	}
+
 	// wipe local client state
 	CL_ClearState();
 
@@ -802,13 +807,6 @@ void CL_ParseGamestate( msg_t *msg ) {
 	// list) and so forget that fs_game changed
 	if ( !clc.demoplaying ) {
 		CL_SetServerGameDir( cl.gameState.stringData + cl.gameState.stringOffsets[ CS_SYSTEMINFO ] );
-	}
-
-	// stop recording now so the demo won't have an unnecessary level load at the end.
-	if(cl_autoRecordDemo->integer && clc.demorecording)
-	{
-		CL_StopRecord_f();
-		cl.demoFailed = qfalse;		// (the last map's)
 	}
 
 	// reinitialize the filesystem if the game directory has changed
@@ -931,14 +929,7 @@ void CL_ParseDownload( msg_t *msg ) {
 
 	// open the file if not opened yet
 	if ( !clc.download ) {
-		clc.download = FS_SV_FOpenFileWrite( clc.downloadTempName );
-
-		if ( !clc.download ) {
-			Com_Error( ERR_DROP, "Can't write %s: is the folder write-protected, or the disk full?", clc.downloadTempName );
-			return;
-		}
-		// WolfOSP: unbuffered, or FS_Write can't tell that the disk is full
-		FS_ForceFlush( clc.download );
+		CL_OpenDownload();
 	}
 
 	if ( size && FS_Write( data, size, clc.download ) != size ) {

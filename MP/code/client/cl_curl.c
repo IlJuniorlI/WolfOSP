@@ -289,13 +289,7 @@ void CL_cURL_BeginDownload( const char *localName, const char *remoteURL )
 			"failed");
 		return;
 	}
-	clc.download = FS_SV_FOpenFileWrite(clc.downloadTempName);
-	if(!clc.download) {
-		Com_Error( ERR_DROP, "Can't write %s: is the folder write-protected, or the disk full?", clc.downloadTempName );
-		return;
-	}
-	// WolfOSP: unbuffered, or FS_Write can't tell that the disk is full
-	FS_ForceFlush( clc.download );
+	CL_OpenDownload();
 
 	if(com_developer->integer)
 		qcurl_easy_setopt_warn(clc.downloadCURL, CURLOPT_VERBOSE, 1);

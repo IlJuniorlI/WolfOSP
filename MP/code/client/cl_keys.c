@@ -1403,8 +1403,9 @@ void Field_Paste( field_t *edit ) {
 	// send as if typed, so insert / overstrike works properly
 	pasteLen = strlen( cbd );
 	for ( i = 0 ; i < pasteLen ; i++ ) {
-		// a ctrl-v in it would paste it again, without an end
-		if ( cbd[i] != 'v' - 'a' + 1 ) {
+		// control characters are text here, not keys (a ctrl-v would paste it
+		// again, without an end)
+		if ( cbd[i] >= ' ' ) {
 			Field_CharEvent( edit, cbd[i] );
 		}
 	}
@@ -1517,11 +1518,7 @@ void Field_CharEvent( field_t *edit, int ch ) {
 	}
 
 	if ( ch == 'e' - 'a' + 1 ) {  // ctrl-e is end
-		edit->cursor = len;
-		edit->scroll = edit->cursor - edit->widthInChars + 1;
-		if ( edit->scroll < 0 ) {
-			edit->scroll = 0;
-		}
+		Field_KeyDownEvent( edit, K_END );
 		return;
 	}
 

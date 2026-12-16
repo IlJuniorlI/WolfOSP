@@ -690,7 +690,7 @@ qboolean CL_CloseAVI( void ) {
 	Com_Printf( "Wrote %d:%d frames to %s\n", afd.numVideoFrames, afd.numAudioFrames, afd.fileName );
 
 	if ( afd.failed ) {
-		Com_Printf( S_COLOR_YELLOW "WARNING: the video ends there, %s can't be written. Is the disk full?\n", afd.fileName );
+		Com_Printf( S_COLOR_YELLOW "WARNING: the video ends there, the rest couldn't be written\n" );
 	}
 
 	return qtrue;
