@@ -238,7 +238,7 @@ void Con_Dump_f( void ) {
 
 	f = FS_FOpenFileWrite( filename );
 	if ( !f ) {
-		Com_Printf ("ERROR: couldn't open %s.\n", filename);
+		Com_Printf (S_COLOR_YELLOW "ERROR: couldn't open %s.\n", filename);
 		return;
 	}
 

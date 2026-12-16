@@ -1687,7 +1687,7 @@ void CL_RequestMotd( void ) {
 	}
 	Com_Printf( "Resolving %s\n", UPDATE_SERVER_NAME );
 	if ( !NET_StringToAdr( UPDATE_SERVER_NAME, &cls.updateServer, NA_IP ) ) {
-		Com_Printf( "Couldn't resolve address\n" );
+		Com_Printf( S_COLOR_YELLOW "Couldn't resolve address\n" );
 		return;
 	}
 	cls.updateServer.port = BigShort( PORT_UPDATE );
@@ -1755,7 +1755,7 @@ void CL_RequestAuthorization( void ) {
 	if ( !cls.authorizeServer.port ) {
 		Com_Printf( "Resolving %s\n", AUTHORIZE_SERVER_NAME );
 		if ( !NET_StringToAdr( AUTHORIZE_SERVER_NAME, &cls.authorizeServer, NA_IP ) ) {
-			Com_Printf( "Couldn't resolve address\n" );
+			Com_Printf( S_COLOR_YELLOW "Couldn't resolve address\n" );
 			return;
 		}
 
@@ -1894,7 +1894,7 @@ void CL_Connect_f( void ) {
 		else if(!strcmp(Cmd_Argv(1), "-6"))
 			family = NA_IP6;
 		else
-			Com_Printf( "warning: only -4 or -6 as address type understood.\n");
+			Com_Printf( S_COLOR_YELLOW "warning: only -4 or -6 as address type understood.\n");
 		
 		Q_strncpyz( server, Cmd_Argv(2), sizeof( server ) );
 	}
@@ -1903,7 +1903,7 @@ void CL_Connect_f( void ) {
 	// was. It disconnected first, and the menus of the server's osp-bin
 	// stayed on, over the files of the main menu's (FS_PickOspBins).
 	if ( !NET_StringToAdr( server, &serverAddress, family ) ) {
-		Com_Printf( "Bad server address\n" );
+		Com_Printf( S_COLOR_YELLOW "Bad server address\n" );
 #ifdef USE_CURL
 		// the rejoin after a web download has left the server already: go
 		// back to the menus by the next command (a VM may have run this
@@ -3462,10 +3462,11 @@ void CL_Frame( int msec ) {
 
 			Q_strncpyz( serverName, clc.servername, MAX_OSPATH );
 			// Replace the ":" in the address as it is not a valid
-			// file name character
-			p = strstr( serverName, ":" );
-			if( p ) {
-				*p = '.';
+			// file name character (WolfOSP: all of an IPv6 address)
+			for ( p = serverName; *p; p++ ) {
+				if ( *p == ':' ) {
+					*p = '.';
+				}
 			}
 
 			Q_strncpyz( mapName, COM_SkipPath( cl.mapname ), sizeof( cl.mapname ) );
@@ -4189,7 +4190,7 @@ static void CL_GenerateQKey(void)
 
 		f = FS_SV_FOpenFileWrite( QKEY_FILE );
 		if( !f ) {
-			Com_Printf( "RTCWKEY could not open %s for write\n",
+			Com_Printf( S_COLOR_YELLOW "RTCWKEY could not open %s for write\n",
 				QKEY_FILE );
 			return;
 		}
@@ -4512,7 +4513,7 @@ void CL_Shutdown( char *finalmsg, qboolean disconnect, qboolean quit ) {
 	Com_Printf( "----- Client Shutdown (%s) -----\n", finalmsg );
 
 	if ( recursive ) {
-		Com_Printf( "WARNING: Recursive shutdown\n" );
+		Com_Printf( S_COLOR_YELLOW "WARNING: Recursive shutdown\n" );
 		return;
 	}
 	recursive = qtrue;
@@ -5038,7 +5039,7 @@ void CL_GlobalServers_f( void ) {
 	
 	if(!i)
 	{
-		Com_Printf( "CL_GlobalServers_f: Error: could not resolve address of master %s\n", masteraddress);
+		Com_Printf( S_COLOR_YELLOW "CL_GlobalServers_f: Error: could not resolve address of master %s\n", masteraddress);
 		return;
 	}
 	else if(i == 2)
@@ -5252,7 +5253,7 @@ void CL_Ping_f( void ) {
 		else if(!strcmp(Cmd_Argv(1), "-6"))
 			family = NA_IP6;
 		else
-			Com_Printf( "warning: only -4 or -6 as address type understood.\n");
+			Com_Printf( S_COLOR_YELLOW "warning: only -4 or -6 as address type understood.\n");
 		
 		server = Cmd_Argv(2);
 	}
@@ -5430,7 +5431,7 @@ void CL_ServerStatus_f( void ) {
 			else if(!strcmp(Cmd_Argv(1), "-6"))
 				family = NA_IP6;
 			else
-				Com_Printf( "warning: only -4 or -6 as address type understood.\n");
+				Com_Printf( S_COLOR_YELLOW "warning: only -4 or -6 as address type understood.\n");
 		
 			server = Cmd_Argv(2);
 		}
