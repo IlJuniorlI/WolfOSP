@@ -1403,8 +1403,8 @@ void Field_Paste( field_t *edit ) {
 	// send as if typed, so insert / overstrike works properly
 	pasteLen = strlen( cbd );
 	for ( i = 0 ; i < pasteLen ; i++ ) {
-		// control characters are text here, not keys (a ctrl-v would paste it
-		// again, without an end)
+		// control characters are left out, they would be taken as keys (a ctrl-v
+		// would paste it again, without an end)
 		if ( cbd[i] >= ' ' ) {
 			Field_CharEvent( edit, cbd[i] );
 		}
