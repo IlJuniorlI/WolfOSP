@@ -1698,6 +1698,7 @@ int SV_SendQueuedPackets()
 	int numBlocks;
 	int dlStart, deltaT, delayT;
 	static int dlNextRound = 0;
+	static int dlRoundMsec = 0;		// WolfOSP: the wait that ends at dlNextRound
 	int timeVal = INT_MAX;
 
 	// Send out fragmented packets now that we're idle
@@ -1712,7 +1713,9 @@ int SV_SendQueuedPackets()
 		dlStart = Sys_Milliseconds();
 		deltaT = dlNextRound - dlStart;
 
-		if(deltaT > 0)
+		// WolfOSP: a longer wait is none: 24.8 days after the last round
+		// dlNextRound seems to be ahead again, and no download began
+		if(deltaT > 0 && deltaT <= dlRoundMsec)
 		{
 			if(deltaT < timeVal)
 				timeVal = deltaT + 1;
@@ -1751,6 +1754,8 @@ int SV_SendQueuedPackets()
 					if(delayT < timeVal)
 						timeVal = delayT;
 				}
+
+				dlRoundMsec = dlNextRound - dlStart;
 			}
 		}
 	}
