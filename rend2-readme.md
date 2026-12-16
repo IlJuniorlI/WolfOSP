@@ -296,7 +296,7 @@ Cvars for the sunlight and cascaded shadow maps:
                                      1 - Some. (default)
                                      2 - Much.
 
-*  `r_shadowMapSize`                - Size of each cascaded shadow map (1 to 8192).
+*  `r_shadowMapSize`                - Size of each cascaded shadow map (1 to 4096).
                                      256  - 256x256, ugly, probably shouldn't
                                              go below this.
                                      512  - 512x512, passable.

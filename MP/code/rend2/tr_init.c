@@ -370,9 +370,9 @@ static void InitOpenGL( void ) {
 	}
 
 	// WolfOSP: a size of 0, or one over the card's limit, ended the game at
-	// every start; 4 shadow maps of 16384, or a map's cubemaps (158 on
-	// mp_sub) of 1024, don't fit into a 32-bit program
-	ri.Cvar_CheckRange( r_shadowMapSize, 1, Com_Clamp( 1, 8192, glConfig.maxTextureSize ), qtrue );
+	// every start; 4 shadow maps of 8192 and a map's cubemaps (158 on
+	// mp_sub) of 512, or cubemaps of 1024, don't fit into a 32-bit program
+	ri.Cvar_CheckRange( r_shadowMapSize, 1, Com_Clamp( 1, 4096, glConfig.maxTextureSize ), qtrue );
 	ri.Cvar_CheckRange( r_cubemapSize, 1, Com_Clamp( 1, 512, glConfig.maxTextureSize ), qtrue );
 
 	// set default state
