@@ -383,6 +383,7 @@ typedef struct {
 	qfile_ut handleFiles;
 	qboolean handleSync;
 	qboolean writeFailed;	// WolfOSP: FS_Write said so
+	qboolean noMemory;		// WolfOSP: to unpack the file of a pk3
 	int fileSize;
 	int zipFilePos;
 	int zipFileLen;
@@ -1441,6 +1442,7 @@ long FS_FOpenFileReadDir(const char *filename, searchpath_t *search, fileHandle_
 	char		*netpath;
 	FILE		*filep;
 	int			len;
+	int			err;
 
 	if(filename == NULL)
 		Com_Error(ERR_FATAL, "FS_FOpenFileRead: NULL 'filename' parameter passed");
@@ -1551,7 +1553,8 @@ long FS_FOpenFileReadDir(const char *filename, searchpath_t *search, fileHandle_
 			unzSetOffset(fsh[*file].handleFiles.file.z, pakFile->pos);
 
 			// open the file in the zip
-			unzOpenCurrentFile(fsh[*file].handleFiles.file.z);
+			err = unzOpenCurrentFile(fsh[*file].handleFiles.file.z);
+			fsh[*file].noMemory = err == Z_MEM_ERROR || err == UNZ_INTERNALERROR;
 			fsh[*file].zipFilePos = pakFile->pos;
 			fsh[*file].zipFileLen = pakFile->len;
 
@@ -2997,7 +3000,11 @@ long FS_ReadFileDir(const char *qpath, void *searchPath, qboolean unpure, void *
 	buf[len] = 0;
 	// WolfOSP: unzCloseCurrentFile says whether the contents had their CRC-32
 	if ( fsh[h].zipFile && ( r != len || unzCloseCurrentFile( fsh[h].handleFiles.file.z ) == UNZ_CRCERROR ) ) {
-		FS_NoteDamaged( h );
+		if ( fsh[h].noMemory ) {
+			Com_Printf( S_COLOR_YELLOW "WARNING: not enough memory to read %s\n", qpath );
+		} else {
+			FS_NoteDamaged( h );
+		}
 	}
 	FS_FCloseFile( h );
 
