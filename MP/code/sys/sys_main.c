@@ -842,7 +842,7 @@ int main( int argc, char **argv )
 #ifdef _WIN32
 	// (not argv[ 0 ], which the client has from SDL in UTF-8)
 	arg = Sys_NextArgument( );
-	Sys_SetBinaryPath( Sys_Dirname( arg ? (char *)arg : argv[ 0 ] ) );
+	Sys_SetBinaryPath( Sys_Dirname( arg && *arg ? (char *)arg : argv[ 0 ] ) );
 #else
 	Sys_SetBinaryPath( Sys_Dirname( argv[ 0 ] ) );
 #endif

@@ -112,9 +112,8 @@ const char *Sys_NextArgument( void )
 	int len = 0;
 
 	if( !line )
-		line = GetCommandLineA( );
-
-	while( *line == ' ' || *line == '\t' )
+		line = GetCommandLineA( );	// a blank at its start: the program's name is ""
+	else while( *line == ' ' || *line == '\t' )
 		line++;
 
 	if( !*line )
@@ -471,7 +470,7 @@ const char *Sys_Dirname( char *path )
 	int length;
 
 	Q_strncpyz( dir, path, sizeof( dir ) );
-	length = strlen( dir ) - 1;
+	length = strlen( dir );
 
 	while( length > 0 && dir[ length ] != '\\' )
 		length--;
