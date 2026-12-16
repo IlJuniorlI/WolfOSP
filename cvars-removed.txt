@@ -1,3 +1,6 @@
+cl_autoupdate ""1"""
+cl_updateavailable ""0"""
+cl_updatefiles """""
 com_dropsim ""0"""
 fs_cdpath """""
 fs_copyfiles ""0"""

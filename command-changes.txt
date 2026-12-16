@@ -17,7 +17,6 @@ kickbots
 kicknum
 listbans
 minimize
-model
 net_restart
 net_stop
 netstats
