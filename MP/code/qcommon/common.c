@@ -2580,8 +2580,8 @@ void Com_ExecuteCfg(void)
 Com_WriteChangedConfig
 
 WolfOSP: writes the config if an archived cvar or a binding changed since it
-was last written. Returns whether it did. LAST is the last chance to: it also
-tries again when the last change couldn't be written
+was last written. Returns whether it tried to. LAST is the last chance to: it
+also tries again when the last change couldn't be written
 ==================
 */
 static qboolean Com_WriteChangedConfig( qboolean last ) {
@@ -2593,7 +2593,7 @@ static qboolean Com_WriteChangedConfig( qboolean last ) {
 	cvar_modifiedFlags &= ~CVAR_ARCHIVE;
 
 	unsaved = !Com_WriteConfigToFile( Q3CONFIG_CFG );
-	return !unsaved;
+	return qtrue;
 }
 
 /*
@@ -2790,6 +2790,11 @@ static void Com_WriteCDKey( const char *filename, const char *ikey ) {
 	Q_strncpyz( key, ikey, 17 );
 
 	if ( !CL_CDKeyValidate( key, NULL ) ) {
+		return;
+	}
+
+	// WolfOSP: cut short, the key would be lost (the config said why)
+	if ( FS_DiskFull() ) {
 		return;
 	}
 
