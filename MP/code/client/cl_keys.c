@@ -2635,15 +2635,19 @@ void CL_SaveConsoleHistory( void )
 
 	consoleSaveBufferSize = strlen( consoleSaveBuffer );
 
+	// WolfOSP: cut short, the last history would be lost
+	if( FS_DiskFull() )
+		return;
+
 	f = FS_FOpenFileWrite( CONSOLE_HISTORY_FILE );
 	if( !f )
 	{
-		Com_Printf( "Couldn't write %s.\n", CONSOLE_HISTORY_FILE );
+		Com_Printf( S_COLOR_YELLOW "Couldn't write %s.\n", CONSOLE_HISTORY_FILE );
 		return;
 	}
 
 	if( FS_Write( consoleSaveBuffer, consoleSaveBufferSize, f ) < consoleSaveBufferSize )
-		Com_Printf( "Couldn't write %s.\n", CONSOLE_HISTORY_FILE );
+		Com_Printf( S_COLOR_YELLOW "Couldn't write %s.\n", CONSOLE_HISTORY_FILE );
 
 	FS_FCloseFile( f );
 }
