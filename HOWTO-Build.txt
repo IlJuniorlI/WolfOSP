@@ -93,6 +93,7 @@ Output files will be in the 'build' folder.
 
 
 (OSP's modules are for Linux i386 and Windows x86 only, so WolfOSP on a Mac can't play OSP.)
+(The steps below are iortcw's and untested with WolfOSP, whose code needs macOS 10.12 and its SDK, or newer ones.)
 
 ***Compiling under Mac***: (Universal binary)...Requires XCode3 to build PPC support, ideally under OSX 10.6.
 Use the provided script:

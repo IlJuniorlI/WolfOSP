@@ -58,6 +58,7 @@ A build folder left from a WolfOSP older than 1.0.3, whose libraries were in oth
 
 ##### For Mac OS X, building a Universal Binary
 (OSP's modules are for Linux i386 and Windows x86 only, so WolfOSP on a Mac can't play OSP.)
+(These steps are iortcw's and untested with WolfOSP, whose code needs macOS 10.12 and its SDK, or newer ones.)
 
   1. Install MacOSX SDK packages from XCode.  For maximum compatibility, use XCode 3.2.6 on 10.6 Snow Leopard with MacOSX10.5sdk.
   2. Change to the directory containing the game source you wish to build.
