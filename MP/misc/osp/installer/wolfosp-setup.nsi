@@ -82,6 +82,14 @@ Var CfgIn		; the config checked
 Var CfgUse		; what is installed: CfgMode, or what stands in for a config not used (keep, none)
 Var CfgResult		; the helper's answer for it: 0 unchanged, 1 changed, 2 not used, "" none checked
 Var CfgReportText
+Var CfgReportLabel	; what happens with it, below
+Var RmodeText		; the r_mode the player is asked about, as "6 (1024x768)", "" when there is no question
+Var RmodeWindow		; window when the config plays in one (r_fullscreen 0)
+Var RmodeFor		; the config and the r_mode RmodeAnswer is for
+Var RmodeAnswer		; native (r_mode -2), keep, or "" not answered
+Var RmodeArg		; --native when the check was run with it
+Var RmodeNativeRadio
+Var RmodeKeepRadio
 Var Compress		; --compress when a texture pack is chosen
 Var SoundPack		; --hdsound when the sound pack is chosen
 Var PacksProbed
@@ -946,6 +954,7 @@ Function ReportPage
     StrCpy $SoundPack "--hdsound"
   ${EndIf}
   StrCpy $CfgResult ""
+  StrCpy $RmodeArg ""
   StrCpy $CfgUse $CfgMode
   ${If} $CfgMode == keep
     StrCpy $CfgIn $HomeCfg
@@ -991,6 +1000,21 @@ Function ReportPage
     ${EndIf}
   ${EndIf}
 
+  ; an r_mode WolfOSP has, but not -2 (the display's own): this page asks
+  ; whether to change it. An answer given before (Back, then Next) counts
+  ; for the same config with the same r_mode
+  Call RmodeLoad
+  ${If} $RmodeText != ""
+    ${If} $RmodeFor != "$CfgIn|$RmodeText|$RmodeWindow"
+      StrCpy $RmodeFor "$CfgIn|$RmodeText|$RmodeWindow"
+      StrCpy $RmodeAnswer ""
+    ${EndIf}
+    ${If} $RmodeAnswer == native
+      StrCpy $RmodeArg "--native"
+      Call CfgCheckRun
+    ${EndIf}
+  ${EndIf}
+
   !insertmacro MUI_HEADER_TEXT "Your settings, checked" "What this setup changes in the config for WolfOSP."
   nsDialogs::Create 1018
   Pop $Dialog
@@ -1005,7 +1029,42 @@ Function ReportPage
     ${NSD_CreateLabel} 0 0 100% 20u "$CfgFile"
   ${EndIf}
   Pop $0
-  !insertmacro ReportBox $CfgReportText 0 22u 100% 84u
+  ${If} $RmodeText == ""
+    !insertmacro ReportBox $CfgReportText 0 22u 100% 84u
+    ${NSD_CreateLabel} 0 110u 100% 30u ""
+    Pop $CfgReportLabel
+  ${Else}
+    !insertmacro ReportBox $CfgReportText 0 22u 100% 40u
+    StrCpy $1 "This config has"
+    ${If} $CfgUse == keep
+      StrCpy $1 "Your WolfOSP settings have"
+    ${EndIf}
+    StrCpy $1 "$1 r_mode $RmodeText, which may not behave the same in WolfOSP as in RtCW. Use your display's native resolution instead?"
+    ${If} $RmodeWindow != ""
+      StrCpy $1 "$1 (You play in a window, r_fullscreen 0: at that size it takes up the whole screen.)"
+    ${EndIf}
+    ${NSD_CreateLabel} 0 65u 100% 24u "$1"
+    Pop $0
+    ${NSD_CreateRadioButton} 0 90u 100% 11u "Yes, use my display's native resolution (r_mode -2)"
+    Pop $RmodeNativeRadio
+    ${NSD_OnClick} $RmodeNativeRadio RmodeClicked
+    ${NSD_CreateRadioButton} 0 101u 100% 11u "No, keep r_mode $RmodeText"
+    Pop $RmodeKeepRadio
+    ${NSD_OnClick} $RmodeKeepRadio RmodeClicked
+    ${If} $RmodeAnswer == native
+      ${NSD_Check} $RmodeNativeRadio
+    ${ElseIf} $RmodeAnswer == keep
+      ${NSD_Check} $RmodeKeepRadio
+    ${EndIf}
+    ${NSD_CreateLabel} 0 116u 100% 24u ""
+    Pop $CfgReportLabel
+  ${EndIf}
+  Call ReportShow
+  nsDialogs::Show
+FunctionEnd
+
+; the check's report, and below it what happens with the config
+Function ReportShow
   SendMessage $CfgReportText ${WM_SETTEXT} 0 "STR:"
   ${If} $R3 == 1
     ${If} $R4 == ""
@@ -1035,37 +1094,80 @@ Function ReportPage
     !insertmacro AppendText $CfgReportText "$R2"
   ${EndIf}
   ${If} $CfgResult == 2
-    ${NSD_CreateLabel} 0 110u 100% 30u "No config could be checked: your settings are left as they are."
+    StrCpy $0 "No config could be checked: your settings are left as they are."
   ${ElseIf} $R3 == 1
   ${AndIf} $CfgUse == keep
   ${AndIf} $CfgResult == 0
-    ${NSD_CreateLabel} 0 110u 100% 30u "This file is not used: go Back to choose another, or Next to keep your WolfOSP settings as they are."
+    StrCpy $0 "This file is not used: go Back to choose another, or Next to keep your WolfOSP settings as they are."
   ${ElseIf} $R3 == 1
   ${AndIf} $CfgUse == keep
-    ${NSD_CreateLabel} 0 110u 100% 30u "This file is not used: go Back to choose another, or Next to go on with your WolfOSP settings, changed as shown below the line (the file there now is kept next to it)."
+    StrCpy $0 "This file is not used: go Back to choose another, or Next to go on with your WolfOSP settings, changed as shown below the line (the file there now is kept next to it)."
   ${ElseIf} $R3 == 1
-    ${NSD_CreateLabel} 0 110u 100% 30u "This file is not used: go Back to choose another, or Next to start with WolfOSP's settings for a new player, shown below the line (a config there now is kept next to it)."
+    StrCpy $0 "This file is not used: go Back to choose another, or Next to start with WolfOSP's settings for a new player, shown below the line (a config there now is kept next to it)."
   ${ElseIf} $CfgResult == 0
   ${AndIf} $CfgUse == keep
-    ${NSD_CreateLabel} 0 110u 100% 30u "Your WolfOSP settings stay as they are."
+    StrCpy $0 "Your WolfOSP settings stay as they are."
   ${ElseIf} ${FileExists} "$HomeCfg"
-    ${NSD_CreateLabel} 0 110u 100% 30u "It goes to Documents\WolfOSP\osp\wolfconfig_mp.cfg. The config there now is kept next to it, with the time in its name."
+    StrCpy $0 "It goes to Documents\WolfOSP\osp\wolfconfig_mp.cfg. The config there now is kept next to it, with the time in its name."
   ${Else}
-    ${NSD_CreateLabel} 0 110u 100% 30u "It goes to Documents\WolfOSP\osp\wolfconfig_mp.cfg."
+    StrCpy $0 "It goes to Documents\WolfOSP\osp\wolfconfig_mp.cfg."
   ${EndIf}
-  Pop $0
+  SendMessage $CfgReportLabel ${WM_SETTEXT} 0 "STR:$0"
   SendMessage $CfgReportText ${EM_SETSEL} 0 0
   SendMessage $CfgReportText ${EM_SCROLLCARET} 0 0
-  nsDialogs::Show
+FunctionEnd
+
+; the r_mode to ask about, as the check just run wrote it
+Function RmodeLoad
+  StrCpy $RmodeText ""
+  StrCpy $RmodeWindow ""
+  ClearErrors
+  FileOpen $0 "$PLUGINSDIR\rmode.txt" r
+  ${If} ${Errors}
+    Return	; nothing to ask
+  ${EndIf}
+  FileRead $0 $1
+  ${TrimNewLines} "$1" $RmodeText
+  FileRead $0 $1
+  ${TrimNewLines} "$1" $RmodeWindow
+  FileClose $0
+FunctionEnd
+
+; the answer, from the buttons; the config is checked again when its copy
+; changes by it, so the page shows what is installed
+Function RmodeRead
+  StrCpy $RmodeAnswer ""
+  StrCpy $1 ""
+  ${NSD_GetState} $RmodeNativeRadio $0
+  ${If} $0 = ${BST_CHECKED}
+    StrCpy $RmodeAnswer native
+    StrCpy $1 "--native"
+  ${EndIf}
+  ${NSD_GetState} $RmodeKeepRadio $0
+  ${If} $0 = ${BST_CHECKED}
+    StrCpy $RmodeAnswer keep
+  ${EndIf}
+  ${If} $1 != $RmodeArg
+    StrCpy $RmodeArg $1
+    Call CfgCheckRun
+    Call ReportShow
+  ${EndIf}
+FunctionEnd
+
+Function RmodeClicked
+  Pop $0
+  Call RmodeRead
 FunctionEnd
 
 ; CfgCheckRun: the helper's check of $CfgIn into $PLUGINSDIR\wolfconfig_mp.cfg
 ; and cfgreport.txt: $CfgResult 0, 1 or 2, and $R2 the text shown instead of
-; the report when the helper didn't run ("" when it did)
+; the report when the helper didn't run ("" when it did); rmode.txt is there
+; when there is an r_mode to ask about (RmodeLoad)
 Function CfgCheckRun
   Delete "$PLUGINSDIR\wolfconfig_mp.cfg"
   Delete "$PLUGINSDIR\cfgreport.txt"
-  nsExec::Exec '"$Helper" cfgcheck "$CfgIn" "$PLUGINSDIR\wolfconfig_mp.cfg" "$PLUGINSDIR\cfgreport.txt" $Compress $SoundPack'
+  Delete "$PLUGINSDIR\rmode.txt"
+  nsExec::Exec '"$Helper" cfgcheck "$CfgIn" "$PLUGINSDIR\wolfconfig_mp.cfg" "$PLUGINSDIR\cfgreport.txt" --mode "$PLUGINSDIR\rmode.txt" $RmodeArg $Compress $SoundPack'
   Pop $CfgResult
   StrCpy $R2 ""
   ${If} $CfgResult != 0
@@ -1081,6 +1183,13 @@ Function CfgCheckRun
 FunctionEnd
 
 Function ReportLeave
+  ${If} $RmodeText != ""
+    Call RmodeRead
+    ${If} $RmodeAnswer == ""
+      MessageBox MB_ICONEXCLAMATION|MB_OK "Choose whether to use your display's native resolution or to keep r_mode $RmodeText."
+      Abort
+    ${EndIf}
+  ${EndIf}
   ; (again: it may have been started since the config was read)
   Call WaitNotRunning
   ${If} $0 = 1

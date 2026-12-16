@@ -50,7 +50,7 @@ never installed.
         is never replaced. Exit
         status: 0 all copied or there, 1 some missing or of no use, 2 some
         could not be copied, 3 no RtCW files in DIR (none copied).
-    cfgcheck IN OUT REPORT [--compress] [--hdsound]
+    cfgcheck IN OUT REPORT [--compress] [--hdsound] [--mode FILE] [--native]
         Checks a player's config (wolfconfig_mp.cfg) for WolfOSP, line by
         line, and writes it to OUT: a setting WolfOSP doesn't take is set to
         WolfOSP's own, the network settings become WolfOSP's own (snaps 40,
@@ -59,7 +59,11 @@ never installed.
         REPORT says what was changed and why. --compress also turns texture
         compression on (r_ext_compressed_textures 2, which the HD texture
         packs need); --hdsound sets what the HD sound pack needs without
-        OpenAL. Exit status: 0 nothing changed (OUT is IN with LF line
+        OpenAL. --mode writes OUT's r_mode to FILE when WolfOSP has that
+        mode but it isn't -2, as "6 (1024x768)", with a second line,
+        "window", when r_fullscreen is 0: the installer asks the player
+        about it (FILE is not written otherwise). --native is their Yes:
+        every r_mode becomes -2, the display's own. Exit status: 0 nothing changed (OUT is IN with LF line
         ends, as WolfOSP writes them), 1 changed, 2 not a config (binary,
         empty), or one the changes would make larger than WolfOSP runs (OUT
         not written).
@@ -2081,6 +2085,16 @@ static int iortcw;		// written by iortcw or WolfOSP (it sets cl_renderer)
 // changes itself: looked up once, not for each line that needs them
 static const char *lastCustomWidth, *lastCustomHeight, *lastUseOpenAL;
 
+// tr_init.c r_vidModes
+static const struct { int width, height; } vidModes[] = {
+	{ 320, 240 }, { 400, 300 }, { 512, 384 }, { 640, 480 }, { 800, 600 },
+	{ 960, 720 }, { 1024, 768 }, { 1152, 864 }, { 1280, 1024 }, { 1600, 1200 },
+	{ 2048, 1536 }, { 856, 480 }, { 640, 360 }, { 640, 400 }, { 800, 450 },
+	{ 800, 500 }, { 1024, 640 }, { 1024, 576 }, { 1280, 720 }, { 1280, 768 },
+	{ 1280, 800 }, { 1280, 960 }, { 1440, 900 }, { 1600, 900 }, { 1600, 1000 },
+	{ 1680, 1050 }, { 1920, 1080 }, { 1920, 1200 }, { 1920, 1440 }, { 2560, 1600 }
+};
+
 // a space between words as WolfOSP reads them (cmd.c Cmd_TokenizeString2:
 // any byte up to ' ' of a signed char, so 0x80 to 0xff as well); not a
 // line's end
@@ -2325,7 +2339,7 @@ static const char *Cfg_Last( const char *name ) {
 
 // a setting's value WolfOSP doesn't take: the value to set it to, with
 // *WHY (into BUF); NULL when it is good
-static const char *Cfg_Fix( const ccmd_t *cmd, int compress, int hdsound, char *buf, size_t size, char *why, size_t whySize ) {
+static const char *Cfg_Fix( const ccmd_t *cmd, int compress, int hdsound, int native, char *buf, size_t size, char *why, size_t whySize ) {
 	static const struct { const char *name, *value, *why; } net[] = {
 		{ "snaps", "40", "a WolfOSP server sends 40 updates a second unless it is set otherwise (sv_fps), and snaps 40 takes them all" },
 		{ "cl_maxpackets", "125", "125 packets a second, the most WolfOSP sends (cl_input.c CL_ClampMaxPackets), so your moves reach the server as you make them" },
@@ -2347,12 +2361,16 @@ static const char *Cfg_Fix( const ccmd_t *cmd, int compress, int hdsound, char *
 	if ( StrCaseEq( n, "r_mode" ) ) {
 		const char *w = lastCustomWidth, *h = lastCustomHeight;
 
-		if ( i < -2 || i > 29 ) {
+		if ( i < -2 || i >= (int)ARRAY_LEN( vidModes ) ) {
 			snprintf( why, whySize, "WolfOSP's modes are -2 to 29 (tr_init.c r_vidModes): with another it starts in a 640x480 window every time (sdl_glimp.c). -2 is the desktop's size, as a new install has it." );
 			return "-2";
 		}
 		if ( i == -1 && ( ( w && atoi( w ) <= 0 ) || ( h && atoi( h ) <= 0 ) ) ) {
 			snprintf( why, whySize, "r_mode -1 takes its size from r_customwidth and r_customheight (tr_init.c), and one of them isn't a size: the game would fall back to a 640x480 window. -2 is the desktop's size." );
+			return "-2";
+		}
+		if ( native && i != -2 ) {
+			snprintf( why, whySize, "You chose your display's native resolution: -2 is the desktop's size (sdl_glimp.c)." );
 			return "-2";
 		}
 	} else if ( StrCaseEq( n, "cl_renderer" ) ) {
@@ -2420,7 +2438,7 @@ static const char *Cfg_Fix( const ccmd_t *cmd, int compress, int hdsound, char *
 	return NULL;
 }
 
-static void Cfg_Check( int compress, int hdsound ) {
+static void Cfg_Check( int compress, int hdsound, int native ) {
 	char buf[32], why[2048];
 	const char *v;
 	int i;
@@ -2431,7 +2449,7 @@ static void Cfg_Check( int compress, int hdsound ) {
 	lastUseOpenAL = Cfg_Last( "s_useOpenAL" );
 	for ( i = 0; i < numCmds; i++ ) {
 		ccmd_t *cmd = &cmds[i];
-		const char *to = Cfg_Fix( cmd, compress, hdsound, buf, sizeof( buf ), why, sizeof( why ) );
+		const char *to = Cfg_Fix( cmd, compress, hdsound, native, buf, sizeof( buf ), why, sizeof( why ) );
 
 		if ( to ) {
 			cmd->fixed = Dup( to );
@@ -2447,6 +2465,32 @@ static void Cfg_Check( int compress, int hdsound ) {
 	if ( hdsound && v && atoi( v ) == 0 && !Cfg_Last( "s_khz" ) ) {
 		Entry( LINE_END, "seta s_khz \"44\"", "The HD sound pack needs 44 kHz without OpenAL (s_useOpenAL 0), or its extra treble comes out wrong (README-WolfOSP.txt 3.)." );
 	}
+}
+
+// what the installer asks the player about (cfgcheck --mode): the copy's
+// r_mode, unless it is the display's own already (-2, or none: WolfOSP's
+// default)
+static void Cfg_WriteMode( const char *path ) {
+	const char *v = Cfg_Last( "r_mode" ), *full = Cfg_Last( "r_fullscreen" );
+	int mode = v ? atoi( v ) : -2, width, height;
+	text_t t = { 0 };
+
+	if ( mode == -2 ) {
+		return;
+	}
+	if ( mode == -1 ) {
+		// (a config without them: tr_init.c's own)
+		width = lastCustomWidth ? atoi( lastCustomWidth ) : 1600;
+		height = lastCustomHeight ? atoi( lastCustomHeight ) : 1024;
+	} else {
+		width = vidModes[mode].width;
+		height = vidModes[mode].height;
+	}
+	T_Printf( &t, "%d (%dx%d)\n%s", mode, width, height, full && atoi( full ) == 0 ? "window\n" : "" );
+	if ( WriteAll( path, t.s, t.len ) ) {
+		Die( "could not write %s", path );
+	}
+	T_Free( &t );
 }
 
 // the copy's lines: each setting changed rewritten as VERB NAME "VALUE"
@@ -2569,8 +2613,8 @@ static int LooksUtf16( const unsigned char *d, size_t len, int bigEndian ) {
 }
 
 static int Cmd_CfgCheck( int argc, char **argv ) {
-	const char *in = argv[0], *outPath = argv[1], *reportPath = argv[2];
-	int compress = 0, hdsound = 0, i, binary = 0, ret, read;
+	const char *in = argv[0], *outPath = argv[1], *reportPath = argv[2], *modePath = NULL;
+	int compress = 0, hdsound = 0, native = 0, i, binary = 0, ret, read;
 	unsigned char *data;
 	size_t len;
 	text_t txt = { 0 }, out = { 0 };
@@ -2580,6 +2624,10 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 			compress = 1;
 		} else if ( !strcmp( argv[i], "--hdsound" ) ) {
 			hdsound = 1;
+		} else if ( !strcmp( argv[i], "--native" ) ) {
+			native = 1;
+		} else if ( !strcmp( argv[i], "--mode" ) && i + 1 < argc ) {
+			modePath = argv[++i];
 		} else {
 			return Usage();
 		}
@@ -2685,7 +2733,7 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 		}
 	}
 
-	Cfg_Check( compress, hdsound );
+	Cfg_Check( compress, hdsound, native );
 	Cfg_MakeLines();
 
 	// with WolfOSP's own line ends (cvar.c Cvar_WriteVariables), so that
@@ -2699,6 +2747,9 @@ static int Cmd_CfgCheck( int argc, char **argv ) {
 	}
 	if ( WriteAll( outPath, out.s ? out.s : "", out.len ) ) {
 		Die( "could not write %s", outPath );
+	}
+	if ( modePath ) {
+		Cfg_WriteMode( modePath );
 	}
 
 	Report( "%s: %d lines, %d keys bound.\n", BaseName( in ), numLines, numBinds );
@@ -2725,7 +2776,7 @@ static int Usage( void ) {
 	Say( "usage:\n"
 		"  wolfosp-setup-helper retail REPORT DIR\n"
 		"  wolfosp-setup-helper retail-copy DIR MAIN LIST\n"
-		"  wolfosp-setup-helper cfgcheck IN OUT REPORT [--compress] [--hdsound]\n"
+		"  wolfosp-setup-helper cfgcheck IN OUT REPORT [--compress] [--hdsound] [--mode FILE] [--native]\n"
 		"  wolfosp-setup-helper probe REPORT URL...\n"
 		"  wolfosp-setup-helper fetch URL PAKKEY DEST\n"
 		"  wolfosp-setup-helper verify PK3 PAKKEY\n" );
