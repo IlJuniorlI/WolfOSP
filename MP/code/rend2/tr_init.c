@@ -370,10 +370,10 @@ static void InitOpenGL( void ) {
 	}
 
 	// WolfOSP: a size of 0, or one over the card's limit, ended the game at
-	// every start; 4 shadow maps of 16384, or a map's cubemaps (71 on
-	// mp_beach) of 2048, don't fit into a 32-bit program
+	// every start; 4 shadow maps of 16384, or a map's cubemaps (158 on
+	// mp_sub) of 1024, don't fit into a 32-bit program
 	ri.Cvar_CheckRange( r_shadowMapSize, 1, Com_Clamp( 1, 8192, glConfig.maxTextureSize ), qtrue );
-	ri.Cvar_CheckRange( r_cubemapSize, 1, Com_Clamp( 1, 1024, glConfig.maxTextureSize ), qtrue );
+	ri.Cvar_CheckRange( r_cubemapSize, 1, Com_Clamp( 1, 512, glConfig.maxTextureSize ), qtrue );
 
 	// set default state
 	GL_SetDefaultState();
@@ -486,8 +486,9 @@ qboolean R_GetModeInfo( int *width, int *height, float *windowAspect, int mode )
 		*height = r_customheight->integer;
 		pixelAspect = r_customPixelAspect->value;
 
-		// WolfOSP: GLimp_Init takes R_MODE_FALLBACK instead
-		if ( *width < 1 || *height < 1 ) {
+		// WolfOSP: GLimp_Init takes R_MODE_FALLBACK instead. Not 1 either:
+		// R_CreateBuiltinImages makes images of half the size
+		if ( *width < 2 || *height < 2 ) {
 			return qfalse;
 		}
 	} else {
