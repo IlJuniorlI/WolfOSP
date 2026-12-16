@@ -1426,8 +1426,9 @@ static void SV_VerifyPaks_f( client_t *cl ) {
 		{
 			// show_bug.cgi?id=475
 			// we may get incoming cp sequences from a previous checksumFeed, which we need to ignore
-			// since serverId is a frame count, it always goes up
-			if ( atoi( pArg ) < sv.checksumFeedServerId ) {
+			// since serverId is a frame count, it always goes up (and wraps
+			// to negative after 24.8 days)
+			if ( (int)( (unsigned)atoi( pArg ) - (unsigned)sv.checksumFeedServerId ) < 0 ) {
 				Com_DPrintf( "ignoring outdated cp command from client %s\n", cl->name );
 				return;
 			}
@@ -2261,7 +2262,9 @@ void SV_ExecuteClientMessage( client_t *cl, msg_t *msg ) {
 	// I don't like this hack though, it must have been working fine at some point, suspecting the fix is somewhere else
 	if ( serverId != sv.serverId && !*cl->downloadName && !strstr( cl->lastClientCommandString, "nextdl" ) ) {
 		// TTimo - use a comparison here to catch multiple map_restart
-		qboolean restarted = serverId >= sv.restartedServerId && serverId < sv.serverId;
+		// (the same in a server whose frame count wrapped in between)
+		qboolean restarted = (unsigned)serverId - (unsigned)sv.restartedServerId
+							 < (unsigned)sv.serverId - (unsigned)sv.restartedServerId;
 
 		if ( !restarted || cl->state != CS_ACTIVE ) {
 			// if we can tell that the client has dropped the last
