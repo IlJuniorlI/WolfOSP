@@ -3472,7 +3472,12 @@ void CL_Frame( int msec ) {
 			COM_StripExtension(mapName, mapName, sizeof(mapName));
 
 			Cbuf_ExecuteText( EXEC_NOW,
-					va( "record %s-%s-%s", nowString, serverName, mapName ) );
+					va( "record \"%s-%s-%s\"", nowString, serverName, mapName ) );
+
+			// WolfOSP: whatever "record" said, not again in every frame
+			if ( !clc.demorecording ) {
+				cl.demoFailed = qtrue;
+			}
 		}
 		else if( clc.state != CA_ACTIVE && clc.demorecording ) {
 			// Recording, but not CA_ACTIVE, so stop recording
