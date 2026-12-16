@@ -747,6 +747,13 @@ void CL_Record_f( void ) {
 		return;
 	}
 
+	// WolfOSP: the new file took the place of the one that plays, and
+	// "record" with its name emptied it
+	if ( clc.demoplaying ) {
+		Com_Printf( "You can't record while a demo plays.\n" );
+		return;
+	}
+
 	// sync 0 doesn't prevent recording, so not forcing it off .. everyone does g_sync 1 ; record ; g_sync 0 ..
 	if ( NET_IsLocalAddress( clc.serverAddress ) && !Cvar_VariableValue( "g_synchronousClients" ) ) {
 		Com_Printf (S_COLOR_YELLOW "WARNING: You should set 'g_synchronousClients 1' for smoother demo recording\n");
