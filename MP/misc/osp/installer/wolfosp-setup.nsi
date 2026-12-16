@@ -1000,9 +1000,9 @@ Function ReportPage
     ${EndIf}
   ${EndIf}
 
-  ; an r_mode WolfOSP has, but not -2 (the display's own): this page asks
-  ; whether to change it. An answer given before (Back, then Next) counts
-  ; for the same config with the same r_mode
+  ; an r_mode WolfOSP has, but not -2 (Automatic (Native) in the game's
+  ; menu): this page asks whether to change it. An answer given before
+  ; (Back, then Next) counts for the same config with the same r_mode
   Call RmodeLoad
   ${If} $RmodeText != ""
     ${If} $RmodeFor != "$CfgIn|$RmodeText|$RmodeWindow"
@@ -1039,13 +1039,13 @@ Function ReportPage
     ${If} $CfgUse == keep
       StrCpy $1 "Your WolfOSP settings have"
     ${EndIf}
-    StrCpy $1 "$1 r_mode $RmodeText, which may not behave the same in WolfOSP as in RtCW. Use your display's native resolution instead?"
+    StrCpy $1 "$1 r_mode $RmodeText, which may not behave the same in WolfOSP as in RtCW. Use Automatic (Native), your desktop's resolution, instead?"
     ${If} $RmodeWindow != ""
       StrCpy $1 "$1 (You play in a window, r_fullscreen 0: at that size it takes up the whole screen.)"
     ${EndIf}
     ${NSD_CreateLabel} 0 65u 100% 24u "$1"
     Pop $0
-    ${NSD_CreateRadioButton} 0 90u 100% 11u "Yes, use my display's native resolution (r_mode -2)"
+    ${NSD_CreateRadioButton} 0 90u 100% 11u "Yes, use Automatic (Native): r_mode -2"
     Pop $RmodeNativeRadio
     ${NSD_OnClick} $RmodeNativeRadio RmodeClicked
     ${NSD_CreateRadioButton} 0 101u 100% 11u "No, keep r_mode $RmodeText"
@@ -1186,7 +1186,7 @@ Function ReportLeave
   ${If} $RmodeText != ""
     Call RmodeRead
     ${If} $RmodeAnswer == ""
-      MessageBox MB_ICONEXCLAMATION|MB_OK "Choose whether to use your display's native resolution or to keep r_mode $RmodeText."
+      MessageBox MB_ICONEXCLAMATION|MB_OK "Choose whether to use Automatic (Native) or to keep r_mode $RmodeText."
       Abort
     ${EndIf}
   ${EndIf}

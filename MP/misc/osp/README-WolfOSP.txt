@@ -59,8 +59,9 @@ it:
     rate 90000, cl_timenudge 0) and com_maxfps below 125 becomes 125.
     Everything else, your keys first, stays as it is; it shows you what
     it changed. If the config has an r_mode other than -2, which may not
-    behave the same in WolfOSP as in RtCW, it asks whether to use your
-    display's native resolution (r_mode -2, 3.) instead; No keeps yours.
+    behave the same in WolfOSP as in RtCW, it asks whether to use
+    Automatic (Native), your desktop's resolution (r_mode -2, 3.),
+    instead; No keeps yours.
     The fixed config goes into Documents\WolfOSP\osp\ as
     wolfconfig_mp.cfg, next to wolfconfig_mp-setup-report.txt (what was
     changed) and wolfconfig_mp.cfg.original (the config you chose, which

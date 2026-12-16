@@ -63,10 +63,10 @@ never installed.
         mode but it isn't -2, as "6 (1024x768)", with a second line,
         "window", when r_fullscreen is 0: the installer asks the player
         about it (FILE is not written otherwise). --native is their Yes:
-        every r_mode becomes -2, the display's own. Exit status: 0 nothing changed (OUT is IN with LF line
-        ends, as WolfOSP writes them), 1 changed, 2 not a config (binary,
-        empty), or one the changes would make larger than WolfOSP runs (OUT
-        not written).
+        every r_mode becomes -2, the desktop's size. Exit status: 0 nothing
+        changed (OUT is IN with LF line ends, as WolfOSP writes them), 1
+        changed, 2 not a config (binary, empty), or one the changes would
+        make larger than WolfOSP runs (OUT not written).
     probe REPORT URL...
         Writes the size of the file at each URL (https only) to REPORT, a
         line each, -1 when not known. Exit status: 0, or 1 when a
@@ -2370,7 +2370,7 @@ static const char *Cfg_Fix( const ccmd_t *cmd, int compress, int hdsound, int na
 			return "-2";
 		}
 		if ( native && i != -2 ) {
-			snprintf( why, whySize, "You chose your display's native resolution: -2 is the desktop's size (sdl_glimp.c)." );
+			snprintf( why, whySize, "You chose Automatic (Native), as the game's menu calls it: -2 is the desktop's size (sdl_glimp.c)." );
 			return "-2";
 		}
 	} else if ( StrCaseEq( n, "cl_renderer" ) ) {
@@ -2468,7 +2468,7 @@ static void Cfg_Check( int compress, int hdsound, int native ) {
 }
 
 // what the installer asks the player about (cfgcheck --mode): the copy's
-// r_mode, unless it is the display's own already (-2, or none: WolfOSP's
+// r_mode, unless it is the desktop's size already (-2, or none: WolfOSP's
 // default)
 static void Cfg_WriteMode( const char *path ) {
 	const char *v = Cfg_Last( "r_mode" ), *full = Cfg_Last( "r_fullscreen" );
