@@ -1501,6 +1501,8 @@ static void CL_OldGame(void)
 		// change back to previous fs_game
 		Cvar_Set2("fs_game", cl_oldGame, qtrue);
 		FS_ConditionalRestart(clc.checksumFeed, qfalse);
+		// WolfOSP: Com_GameRestart left the command line's out
+		Com_StartupVariable( "rconPassword" );
 	}
 }
 

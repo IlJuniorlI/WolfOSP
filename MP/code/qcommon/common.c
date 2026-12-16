@@ -2652,8 +2652,9 @@ void Com_GameRestart(int checksumFeed, qboolean disconnect)
 		// WolfOSP: and the command line's settings again, after the config
 		// files, as in Com_Init: Cvar_Restart put them back to their defaults,
 		// net_port and net_ip too, which NET_Restart_f uses below. Not those
-		// that Cvar_Restart leaves alone, and in joining or leaving a server
-		// not the rconPassword: "rcon" there would give that server one's own
+		// that Cvar_Restart leaves alone, and in joining a server not the
+		// rconPassword: "rcon" there would give that server one's own
+		// (CL_OldGame sets it at home)
 		Cvar_VariableStringBuffer( "rconPassword", rcon, sizeof( rcon ) );
 		Com_StartupVariables( NULL, CVAR_ROM | CVAR_INIT | CVAR_NORESTART );
 		if ( !disconnect ) {
