@@ -166,29 +166,26 @@ char *Sys_GogPath( void )
 Sys_Milliseconds
 ================
 */
-/* base time in seconds, that's our origin
-   timeval:tv_sec is an int:
-   assuming this wraps every 0x7fffffff - ~68 years since the Epoch (1970) - we're safe till 2038 */
+/* base time in seconds, that's our origin */
 unsigned long sys_timeBase = 0;
-/* current time in ms, using sys_timeBase as origin
-   NOTE: sys_timeBase*1000 + curtime -> ms since the Epoch
-     0x7fffffff ms - ~24 days
-   although timeval:tv_usec is an int, I'm not sure wether it is actually used as an unsigned int
-     (which would affect the wrap period) */
+/* current time in ms, using sys_timeBase as origin. Wraps to negative after
+   0x7fffffff ms - ~24 days */
 int curtime;
 int Sys_Milliseconds (void)
 {
-	struct timeval tp;
+	struct timespec tp;
 
-	gettimeofday(&tp, NULL);
+	// not the time of day: when the system's clock was set back, the game
+	// stood still until it had caught up
+	clock_gettime( CLOCK_MONOTONIC, &tp );
 
 	if (!sys_timeBase)
 	{
 		sys_timeBase = tp.tv_sec;
-		return tp.tv_usec/1000;
+		return tp.tv_nsec/1000000;
 	}
 
-	curtime = (tp.tv_sec - sys_timeBase)*1000 + tp.tv_usec/1000;
+	curtime = (tp.tv_sec - sys_timeBase)*1000 + tp.tv_nsec/1000000;
 
 	return curtime;
 }
