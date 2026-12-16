@@ -4232,9 +4232,7 @@ void CL_Init( void ) {
 	cl_showSend = Cvar_Get( "cl_showSend", "0", CVAR_TEMP );
 	cl_showTimeDelta = Cvar_Get( "cl_showTimeDelta", "0", CVAR_TEMP );
 	cl_freezeDemo = Cvar_Get( "cl_freezeDemo", "0", CVAR_TEMP );
-	// WolfOSP: this and password stay when the game folder changes, as it does
-	// in joining a server: the game asks for the password at every map
-	rcon_client_password = Cvar_Get( "rconPassword", "", CVAR_TEMP | CVAR_NORESTART );
+	rcon_client_password = Cvar_Get( "rconPassword", "", CVAR_TEMP );
 	cl_activeAction = Cvar_Get( "activeAction", "", CVAR_TEMP );
 
 	cl_timedemo = Cvar_Get( "timedemo", "0", 0 );
@@ -4376,6 +4374,9 @@ void CL_Init( void ) {
 	Cvar_Get( "sex", "male", CVAR_USERINFO | CVAR_ARCHIVE );
 	Cvar_Get( "cl_anonymous", "0", CVAR_USERINFO | CVAR_ARCHIVE );
 
+	// WolfOSP: stays when the game folder changes, as it does in joining a
+	// server: the game asks for it at every map. Not rconPassword: "rcon" there
+	// would give one's own server's to that server
 	Cvar_Get( "password", "", CVAR_USERINFO | CVAR_NORESTART );
 	Cvar_Get( "cg_predictItems", "1", CVAR_USERINFO | CVAR_ARCHIVE );
 
