@@ -3796,8 +3796,9 @@ CL_RefError
 The renderer's errors. One that ends the game before a renderer other than the
 default has finished a frame gives the config the default one, or the game
 would end the same way at every start (autoexec.cfg and command line +sets,
-which come after the config, still win). The config is written now, as
-Com_Shutdown doesn't write it before the game is fully started.
+which come after the config, still win). An error while Com_Error handles one
+(it starts the renderer again) ends the game too. The config is written now,
+as Com_Shutdown doesn't write it before the game is fully started.
 ============
 */
 static void QDECL CL_RefError( int code, const char *fmt, ... ) __attribute__ ((noreturn, format (printf, 2, 3)));
@@ -3808,7 +3809,7 @@ static void QDECL CL_RefError( int code, const char *fmt, ... ) {
 	va_start( argptr, fmt );
 	Q_vsnprintf( msg, sizeof( msg ), fmt, argptr );
 	va_end( argptr );
-	if ( code == ERR_FATAL && cl_rendererStarting ) {
+	if ( ( code == ERR_FATAL || com_errorEntered ) && cl_rendererStarting ) {
 		cl_rendererStarting = qfalse;
 		Com_Printf( S_COLOR_YELLOW "The %s renderer couldn't start; %s gets %s for the next start\n",
 			cl_renderer->string, Q3CONFIG_CFG, cl_renderer->resetString );
