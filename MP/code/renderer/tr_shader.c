@@ -2113,6 +2113,7 @@ static shader_t *GeneratePermanentShader( void ) {
 	for ( i = 0 ; i < newShader->numUnfoggedPasses ; i++ ) {
 		if ( !stages[i].active ) {
 			newShader->stages[i] = NULL;    // Ridah, make sure it's null
+			newShader->numUnfoggedPasses = i;	// (FinishShader counts one without an image)
 			break;
 		}
 		newShader->stages[i] = ri.Hunk_Alloc( sizeof( stages[i] ), h_low );
@@ -3206,8 +3207,7 @@ static void CreateExternalShaders( void ) {
 	{
 		int index;
 		
-		// WolfOSP: up to one without an image, which is NULL
-		for(index = 0; index < tr.flareShader->numUnfoggedPasses && tr.flareShader->stages[index]; index++)
+		for(index = 0; index < tr.flareShader->numUnfoggedPasses; index++)
 		{
 			tr.flareShader->stages[index]->adjustColorsForFog = ACFF_NONE;
 			tr.flareShader->stages[index]->stateBits |= GLS_DEPTHTEST_DISABLE;

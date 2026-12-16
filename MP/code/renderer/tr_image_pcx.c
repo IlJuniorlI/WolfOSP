@@ -81,7 +81,7 @@ void R_LoadPCX ( const char *filename, byte **pic, int *width, int *height)
 
 	if((unsigned)len < sizeof(pcx_t))
 	{
-		ri.Printf (PRINT_ALL, "PCX truncated: %s\n", filename);
+		ri.Printf (PRINT_WARNING, "WARNING: PCX truncated: %s\n", filename);
 		ri.FS_FreeFile (raw.v);
 		return;
 	}
@@ -105,7 +105,7 @@ void R_LoadPCX ( const char *filename, byte **pic, int *width, int *height)
 		|| h >= 1024
 		|| !w || !h)	// WolfOSP: a xmax or ymax of 65535 made 0, and an empty image
 	{
-		ri.Printf (PRINT_ALL, "Bad or unsupported pcx file %s (%dx%d@%d)\n", filename, w, h, pcx->bits_per_pixel);
+		ri.Printf (PRINT_WARNING, "WARNING: Bad or unsupported pcx file %s (%dx%d@%d)\n", filename, w, h, pcx->bits_per_pixel);
 		ri.FS_FreeFile (raw.v);	// WolfOSP: it leaked
 		return;
 	}
@@ -143,7 +143,7 @@ void R_LoadPCX ( const char *filename, byte **pic, int *width, int *height)
 
 	if(pix < pic8+size)
 	{
-		ri.Printf (PRINT_ALL, "PCX file truncated: %s\n", filename);
+		ri.Printf (PRINT_WARNING, "WARNING: PCX file truncated: %s\n", filename);
 		ri.FS_FreeFile (pcx);
 		ri.Free (pic8);
 		return;	// WolfOSP: it read and freed both again, and ended the game
@@ -156,7 +156,7 @@ void R_LoadPCX ( const char *filename, byte **pic, int *width, int *height)
 	// file
 	if ((unsigned)len < sizeof(pcx_t) + 769 || raw.b > end - 769 || end[-769] != 0x0c)
 	{
-		ri.Printf (PRINT_ALL, "PCX missing palette: %s\n", filename);
+		ri.Printf (PRINT_WARNING, "WARNING: PCX missing palette: %s\n", filename);
 		ri.FS_FreeFile (pcx);
 		ri.Free (pic8);
 		return;
