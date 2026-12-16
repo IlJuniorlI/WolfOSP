@@ -627,13 +627,13 @@ void Sys_ErrorDialog( const char *error )
 
 	if(!Sys_Mkdir(homepath))
 	{
-		Com_Printf("ERROR: couldn't create path '%s' for crash log.\n", homepath);
+		Com_Printf(S_COLOR_YELLOW "ERROR: couldn't create path '%s' for crash log.\n", homepath);
 		return;
 	}
 
 	if(!Sys_Mkdir(dirpath))
 	{
-		Com_Printf("ERROR: couldn't create path '%s' for crash log.\n", dirpath);
+		Com_Printf(S_COLOR_YELLOW "ERROR: couldn't create path '%s' for crash log.\n", dirpath);
 		return;
 	}
 
@@ -643,14 +643,14 @@ void Sys_ErrorDialog( const char *error )
 	f = open( ospath, O_CREAT | O_TRUNC | O_WRONLY, 0640 );
 	if( f == -1 )
 	{
-		Com_Printf( "ERROR: couldn't open %s\n", fileName );
+		Com_Printf( S_COLOR_YELLOW "ERROR: couldn't open %s\n", fileName );
 		return;
 	}
 
 	// We're crashing, so we don't care much if write() or close() fails.
 	while( ( size = CON_LogRead( buffer, sizeof( buffer ) ) ) > 0 ) {
 		if( write( f, buffer, size ) != size ) {
-			Com_Printf( "ERROR: couldn't fully write to %s\n", fileName );
+			Com_Printf( S_COLOR_YELLOW "ERROR: couldn't fully write to %s\n", fileName );
 			break;
 		}
 	}

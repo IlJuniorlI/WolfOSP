@@ -336,7 +336,7 @@ void SV_MasterHeartbeat(const char *message)
 			}
 
 			if(adr[i][0].type == NA_BAD && adr[i][1].type == NA_BAD)
-				Com_Printf("Couldn't resolve address: %s\n", sv_master[i]->string);
+				Com_Printf(S_COLOR_YELLOW "Couldn't resolve address: %s\n", sv_master[i]->string);
 
 			svs.masterResolveTime[i] = svs.time +
 				(Sys_Milliseconds() - start < 1000 ? MASTERDNS_MSEC : MASTERDNS_SLOW_MSEC);

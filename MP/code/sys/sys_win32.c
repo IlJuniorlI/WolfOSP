@@ -164,7 +164,7 @@ char *Sys_DefaultHomePath( void )
 
 	if(shfolder == NULL)
 	{
-		Com_Printf("Unable to load SHFolder.dll\n");
+		Com_Printf(S_COLOR_YELLOW "Unable to load SHFolder.dll\n");
 		return NULL;
 	}
 
@@ -173,7 +173,7 @@ char *Sys_DefaultHomePath( void )
 		qSHGetFolderPath = GetProcAddress(shfolder, "SHGetFolderPathA");
 		if(qSHGetFolderPath == NULL)
 		{
-			Com_Printf("Unable to find SHGetFolderPath in SHFolder.dll\n");
+			Com_Printf(S_COLOR_YELLOW "Unable to find SHGetFolderPath in SHFolder.dll\n");
 			FreeLibrary(shfolder);
 			return NULL;
 		}
@@ -182,7 +182,7 @@ char *Sys_DefaultHomePath( void )
 		if( !SUCCEEDED( qSHGetFolderPath( NULL, CSIDL_PERSONAL,
 						NULL, 0, szPath ) ) )
 		{
-			Com_Printf("Unable to detect CSIDL_PERSONAL\n");
+			Com_Printf(S_COLOR_YELLOW "Unable to detect CSIDL_PERSONAL\n");
 			FreeLibrary(shfolder);
 			return NULL;
 		}
@@ -920,7 +920,7 @@ void Sys_PlatformInit( void )
 
 		if(timerResolution > 1)
 		{
-			Com_Printf("Warning: Minimum supported timer resolution is %ums "
+			Com_Printf(S_COLOR_YELLOW "Warning: Minimum supported timer resolution is %ums "
 				"on this system, recommended resolution 1ms\n", timerResolution);
 		}
 		
