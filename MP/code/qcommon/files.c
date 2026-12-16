@@ -382,6 +382,7 @@ typedef struct qfile_us {
 typedef struct {
 	qfile_ut handleFiles;
 	qboolean handleSync;
+	qboolean writeFailed;	// WolfOSP: FS_Write said so
 	int fileSize;
 	int zipFilePos;
 	int zipFileLen;
@@ -2589,7 +2590,6 @@ int FS_Write( const void *buffer, int len, fileHandle_t h ) {
 	byte    *buf;
 	int tries;
 	FILE    *f;
-	static qboolean failed;
 
 	if ( !fs_searchpaths ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
@@ -2611,10 +2611,10 @@ int FS_Write( const void *buffer, int len, fileHandle_t h ) {
 			if ( !tries ) {
 				tries = 1;
 			} else {
-				// WolfOSP: said once, until a write works again: on a full
-				// disk logfile 2 said it after every line
-				if ( !failed ) {
-					failed = qtrue;
+				// WolfOSP: said once for a file, until a write to it works
+				// again: on a full disk logfile 2 said it after every line
+				if ( !fsh[h].writeFailed ) {
+					fsh[h].writeFailed = qtrue;
 					Com_Printf( S_COLOR_YELLOW "FS_Write: 0 bytes written. Is the disk full?\n" );
 				}
 				return 0;
@@ -2629,7 +2629,7 @@ int FS_Write( const void *buffer, int len, fileHandle_t h ) {
 		remaining -= written;
 		buf += written;
 	}
-	failed = qfalse;
+	fsh[h].writeFailed = qfalse;
 	if ( fsh[h].handleSync ) {
 		fflush( f );
 	}
