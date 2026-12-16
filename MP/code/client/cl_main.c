@@ -750,7 +750,7 @@ void CL_Record_f( void ) {
 	// WolfOSP: the new file took the place of the one that plays, and
 	// "record" with its name emptied it
 	if ( clc.demoplaying ) {
-		Com_Printf( "You can't record while a demo plays.\n" );
+		Com_Printf( S_COLOR_YELLOW "You can't record while a demo plays.\n" );
 		return;
 	}
 
