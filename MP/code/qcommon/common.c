@@ -256,15 +256,7 @@ void QDECL Com_Printf( const char *fmt, ... ) {
 			opening_qconsole = qfalse;
 		}
 		if ( logfile && FS_Initialized() ) {
-			static qboolean writing;
-
-			// WolfOSP: what FS_Write itself prints on a full disk doesn't go
-			// into the log: with logfile 2 that never ended
-			if ( !writing ) {
-				writing = qtrue;
-				FS_Write( msg, strlen( msg ), logfile );
-				writing = qfalse;
-			}
+			FS_Write( msg, strlen( msg ), logfile );
 		}
 	}
 }
@@ -1474,10 +1466,10 @@ char *Com_ReadHunkUsage( void ) {
 ====================
 Com_FindHunkUsage
 
-What BUF, from Com_ReadHunkUsage, says MAPNAME took, or ""
+What BUF, from Com_ReadHunkUsage, says MAPNAME took, or -1
 ====================
 */
-const char *Com_FindHunkUsage( char *buf, const char *mapname ) {
+int Com_FindHunkUsage( char *buf, const char *mapname ) {
 	const char *token;
 	qboolean found;
 
@@ -1485,10 +1477,10 @@ const char *Com_FindHunkUsage( char *buf, const char *mapname ) {
 		found = !Q_stricmp( token, mapname );
 		token = COM_Parse( &buf );	// its size
 		if ( found ) {
-			return token;
+			return *token ? atoi( token ) : -1;
 		}
 	}
-	return "";
+	return -1;
 }
 
 /*
@@ -1500,11 +1492,9 @@ Sets com_expectedhunkusage, so the client knows how to draw the percentage bar
 */
 void Com_SetExpectedHunkUsage( const char *mapname ) {
 	char *buf = Com_ReadHunkUsage();
-	const char *usage = buf ? Com_FindHunkUsage( buf, mapname ) : "";
 
-	// a negative number, so the cgame knows not to draw the percent bar
-	// (WolfOSP: a long text there ended the cgame's start, at every join)
-	Cvar_Set( "com_expectedhunkusage", *usage ? va( "%i", atoi( usage ) ) : "-1" );
+	// with a negative number the cgame knows not to draw the percent bar
+	Cvar_Set( "com_expectedhunkusage", va( "%i", buf ? Com_FindHunkUsage( buf, mapname ) : -1 ) );
 
 	if ( buf ) {
 		Z_Free( buf );

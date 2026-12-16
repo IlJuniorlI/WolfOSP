@@ -80,7 +80,9 @@ CL_GetUserCmd
 WolfOSP: false also for a command more than MAX_CMD_AGE before the newest.
 The cgame predicts from the last snapshot through every command it gets, in
 every frame: with a dead line (a full upload, a router that drops the packets)
-that was up to CMD_BACKUP of them, in 8 ms steps, and after some seconds 10 fps
+that was up to CMD_BACKUP of them, in 8 ms steps, and after some seconds 10 fps.
+ucmd is filled in for it all the same: the cgame takes the one before the first
+it runs as the old command, whatever this returns
 ====================
 */
 qboolean CL_GetUserCmd( int cmdNumber, usercmd_t *ucmd ) {
@@ -1180,13 +1182,13 @@ void CL_UpdateLevelHunkUsage( void ) {
 	memusage = Cvar_VariableIntegerValue( "com_hunkused" ) + Cvar_VariableIntegerValue( "hunk_soundadjust" );
 
 	buf = Com_ReadHunkUsage();
-	if ( buf && atoi( Com_FindHunkUsage( buf, cl.mapname ) ) == memusage ) {
+	if ( buf && Com_FindHunkUsage( buf, cl.mapname ) == memusage ) {
 		Z_Free( buf );
 		return;
 	}
 
-	// WolfOSP: a file that can't be written, or one in a pk3 that ends with a
-	// map's name, ended every map here with an error
+	// WolfOSP: without it only the loading bar is missing, no reason to end
+	// the map
 	f = FS_FOpenFileWrite( HUNKUSAGE_FILE );
 	if ( !f ) {
 		Com_Printf( S_COLOR_YELLOW "WARNING: Can't write %s\n", HUNKUSAGE_FILE );

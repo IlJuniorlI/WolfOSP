@@ -2622,10 +2622,10 @@ int FS_Write( const void *buffer, int len, fileHandle_t h ) {
 				tries = 1;
 			} else {
 				// WolfOSP: said once for a file, until a write to it works
-				// again: on a full disk logfile 2 said it after every line
+				// again: this goes into the log file too, which may be the one
 				if ( !fsh[h].writeFailed ) {
 					fsh[h].writeFailed = qtrue;
-					Com_Printf( S_COLOR_YELLOW "FS_Write: 0 bytes written. Is the disk full?\n" );
+					Com_Printf( S_COLOR_YELLOW "WARNING: %s can't be written. Is the disk full?\n", fsh[h].name );
 				}
 				return 0;
 			}
@@ -3087,9 +3087,7 @@ void FS_WriteFile( const char *qpath, const void *buffer, int size ) {
 	// WolfOSP: a buffered write doesn't tell of a full disk
 	FS_ForceFlush( f );
 
-	if ( FS_Write( buffer, size, f ) < size ) {
-		Com_Printf( S_COLOR_YELLOW "WARNING: %s can't be written. Is the disk full?\n", qpath );
-	}
+	FS_Write( buffer, size, f );
 
 	FS_FCloseFile( f );
 }
@@ -4296,8 +4294,8 @@ static qboolean FS_InvalidPakName( const char *name ) {
 			return qtrue;
 		}
 	}
-	// (Windows leaves out the dots and spaces at the end of a folder's name)
-	if ( !file || file == name || file[-1] == '.' || file[-1] == ' ' || !file[1] || strchr( file + 1, '/' ) ) {
+	// (Windows leaves out the dots at the end of a folder's name)
+	if ( !file || file == name || file[-1] == '.' || !file[1] || strchr( file + 1, '/' ) ) {
 		return qtrue;
 	}
 	return strpbrk( name, "\\@" ) || strstr( name, ".." ) || FS_BadWindowsName( name ) || FS_BadWindowsName( file + 1 )
@@ -5066,7 +5064,6 @@ const char *FS_LoadedPakChecksums( void ) {
 FS_LoadedPakNames
 
 Returns a space separated string containing the names of all loaded pk3 files.
-Servers with sv_pure set will get this string and pass it to clients.
 =====================
 */
 const char *FS_LoadedPakNames( void ) {

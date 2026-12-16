@@ -848,9 +848,10 @@ qboolean FS_FilenameCompare( const char *s1, const char *s2 );
 const char *FS_LoadedPakNames( void );
 const char *FS_LoadedPakChecksums( void );
 const char *FS_LoadedPakPureChecksums( void );
-int FS_ParsePakSums( const char *list, int *sums, int max );
 // Returns a space separated string containing the checksums of all loaded pk3 files.
 // Servers with sv_pure set will get this string and pass it to clients.
+
+int FS_ParsePakSums( const char *list, int *sums, int max );
 
 const char *FS_ReferencedPakNames( void );
 void FS_NotePaks( void );
@@ -1148,7 +1149,7 @@ void Com_TouchMemory( void );
 
 #define HUNKUSAGE_FILE	"hunkusage.dat"
 char *Com_ReadHunkUsage( void );
-const char *Com_FindHunkUsage( char *buf, const char *mapname );
+int Com_FindHunkUsage( char *buf, const char *mapname );
 void Com_SetExpectedHunkUsage( const char *mapname );
 
 // commandLine should not include the executable name (argv[0])
