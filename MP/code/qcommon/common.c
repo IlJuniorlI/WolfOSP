@@ -1503,7 +1503,8 @@ void Com_SetExpectedHunkUsage( const char *mapname ) {
 	const char *usage = buf ? Com_FindHunkUsage( buf, mapname ) : "";
 
 	// a negative number, so the cgame knows not to draw the percent bar
-	Cvar_Set( "com_expectedhunkusage", *usage ? usage : "-1" );
+	// (WolfOSP: a long text there ended the cgame's start, at every join)
+	Cvar_Set( "com_expectedhunkusage", *usage ? va( "%i", atoi( usage ) ) : "-1" );
 
 	if ( buf ) {
 		Z_Free( buf );
