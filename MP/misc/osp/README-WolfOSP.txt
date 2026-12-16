@@ -81,7 +81,10 @@ it:
 Installed over an earlier WolfOSP, it replaces that one's files as
 unzipping over it does, osp/wolfosp-server.cfg and OSP's sample configs
 too: if you changed them, save yours first, or keep your configs in the
-home folder (4.). Quit WolfOSP before it installs (it asks you to).
+home folder (4.). Your WolfOSP settings stay unless you choose others,
+and are checked in the same way, r_mode question included; when that
+changes them, the config as it was is kept as a .bak file (above).
+Quit WolfOSP before it installs (it asks you to).
 The uninstaller removes WolfOSP's files and the RtCW files the installer
 copied. Then it asks whether to move Documents\WolfOSP to the Recycle Bin
 too, with your settings, OSP player id (5.5), downloads and HD packs: No,
