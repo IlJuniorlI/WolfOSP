@@ -211,7 +211,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * sv_cvarUnchecked ( 1 ) - Set to 0 to have clients that can't report their cvars (RTCW 1.41, older iortcw) break the rules while a rule names a cvar other than rate and snaps
 * sv_dlRate - bandwidth allotted to PK3 file downloads via UDP, in kbyte/s
 * sv_dlURL - the base of the HTTP or FTP site that holds custom pk3 files for your server
-* sv_ospStats ( 0 ) - Set to 1 to save OSP's rounds as stats files for rtcwPro's stats site and send them there (see "Round stats for rtcwPro's site" below); needs g_log. OSP 0.9.6 sets it itself: 1 with its comp config and settings, 0 with its pub ones
+* sv_ospStats ( 0 ) - Set to 1 to save OSP's rounds as stats files for rtcwPro's stats site and send them there (see "Round stats for rtcwPro's site" below); needs g_log. OSP 0.9.6 sets it itself in stopwatch: 1 with its comp config and settings, 0 with its pub ones
 * sv_ospStatsServerName, sv_ospStatsServerIp, sv_ospStatsCountry - The server's name ("" uses sv_hostname), address and two-letter country, as the stats files give them
 * sv_ospStatsGametypes ( 5,6,7 ), sv_ospStatsMinPlayers ( 6 ), sv_ospStatsMinRoundSecs ( 60 ) - Which rounds are saved: game types, least players with a player id, shortest round in seconds
 * sv_ospStatsDir ( ospstats ) - The stats data folder, in the home path unless a full path; fixed when the first map loads
@@ -261,7 +261,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * r_textureCacheMB ( 2048 ) - the most the texture cache holds, in MB (64 to 65536); the files used longest ago go first. All game folders share the cache, but each has its own setting. It stops filling when the disk has less than 256 MB free
 * r_textureEncoder ( 1 ) - compress the textures (r_ext_compressed_textures) on the CPU, in several threads, instead of leaving it to the graphics driver: they look closer to the originals, and the first load of a map is faster (slower with r_ext_compressed_textures 1 and 4 CPU threads or fewer); 0 = the driver does it, as on a CPU without SSE2
 * r_textureEncoderThreads ( 0 ) - the most threads r_textureEncoder uses, the game's own counted; 0 = one less than the CPU has, at most 16
-* r_terrainLit ( 0 ) - rend2 only: 1 = light the ground of maps with RTCW's blended terrain like the rest of the world. It applies after vid_restart
+* r_terrainLit ( 0 ) - rend2 only: 1 = light the ground of maps with RTCW's blended terrain like the rest of the world. It applies at the next map or vid_restart
 * r_vkDevice ( 0 ) - vulkan only: which graphics card to use: 0 = the best, 1, 2, ... as the console lists them when Vulkan starts. It applies after vid_restart
 * r_vkStats ( 0 ) - vulkan only: 1 = print the frame rate, frame times and the card's memory use once a second
 * r_zProj - distance of observer camera to projection plane in quake3 standard units
