@@ -539,7 +539,7 @@ static void Com_StartupVariables( const char *match, int skipFlags ) {
 		}
 
 		s = Cmd_Argv( 1 );
-		if(!match || !strcmp(s, match))
+		if(!match || !Q_stricmp(s, match))
 		{
 			flags = Cvar_Flags(s);
 			if(flags == CVAR_NONEXISTENT)
