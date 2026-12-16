@@ -3462,11 +3462,10 @@ void CL_Frame( int msec ) {
 
 			Q_strncpyz( serverName, clc.servername, MAX_OSPATH );
 			// Replace the ":" in the address as it is not a valid
-			// file name character (WolfOSP: all of an IPv6 address)
-			for ( p = serverName; *p; p++ ) {
-				if ( *p == ':' ) {
-					*p = '.';
-				}
+			// file name character (WolfOSP: an IPv6 address has more of
+			// them, and FS_CreatePath refuses "..")
+			for ( p = serverName; ( p = strchr( p, ':' ) ) != NULL; p++ ) {
+				*p = strchr( p + 1, ':' ) ? '-' : '.';
 			}
 
 			Q_strncpyz( mapName, COM_SkipPath( cl.mapname ), sizeof( cl.mapname ) );
