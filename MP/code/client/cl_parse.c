@@ -382,7 +382,7 @@ void CL_ParseSnapshot( msg_t *msg ) {
 		old = &cl.snapshots[newSnap.deltaNum & PACKET_MASK];
 		if ( !old->valid ) {
 			// should never happen
-			Com_Printf( "Delta from invalid frame (not supposed to happen!).\n" );
+			Com_Printf( S_COLOR_YELLOW "Delta from invalid frame (not supposed to happen!).\n" );
 		} else if ( old->messageNum != newSnap.deltaNum ) {
 			// The frame that the server did the delta from
 			// is too old, so we can't reconstruct it properly.

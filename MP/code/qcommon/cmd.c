@@ -137,7 +137,7 @@ void Cbuf_AddText( const char *text ) {
 	l = strlen( text );
 
 	if ( cmd_text.cursize + l >= cmd_text.maxsize ) {
-		Com_Printf( "Cbuf_AddText: overflow\n" );
+		Com_Printf( S_COLOR_YELLOW "Cbuf_AddText: overflow\n" );
 		return;
 	}
 	memcpy( &cmd_text.data[cmd_text.cursize], text, l );
@@ -159,7 +159,7 @@ void Cbuf_InsertText( const char *text ) {
 
 	len = strlen( text ) + 1;
 	if ( len + cmd_text.cursize > cmd_text.maxsize ) {
-		Com_Printf( "Cbuf_InsertText overflowed\n" );
+		Com_Printf( S_COLOR_YELLOW "Cbuf_InsertText overflowed\n" );
 		return;
 	}
 

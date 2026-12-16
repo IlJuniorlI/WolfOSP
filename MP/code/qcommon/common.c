@@ -249,7 +249,7 @@ void QDECL Com_Printf( const char *fmt, ... ) {
 			}
 			else
 			{
-				Com_Printf("Opening rtcwconsole.log failed!\n");
+				Com_Printf(S_COLOR_YELLOW "Opening rtcwconsole.log failed!\n");
 				Cvar_SetValue("logfile", 0);
 			}
 

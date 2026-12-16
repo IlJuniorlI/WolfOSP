@@ -445,7 +445,7 @@ cvar_t *Cvar_Get( const char *var_name, const char *var_value, int flags ) {
 	}
 
 	if ( !Cvar_ValidateString( var_name ) ) {
-		Com_Printf( "invalid cvar name string: %s\n", var_name );
+		Com_Printf( S_COLOR_YELLOW "invalid cvar name string: %s\n", var_name );
 		var_name = "BADNAME";
 	}
 
@@ -665,7 +665,7 @@ cvar_t *Cvar_Set2( const char *var_name, const char *value, qboolean force ) {
 //	Com_DPrintf( "Cvar_Set2: %s %s\n", var_name, value );
 
 	if ( !Cvar_ValidateString( var_name ) ) {
-		Com_Printf( "invalid cvar name string: %s\n", var_name );
+		Com_Printf( S_COLOR_YELLOW "invalid cvar name string: %s\n", var_name );
 		var_name = "BADNAME";
 	}
 
