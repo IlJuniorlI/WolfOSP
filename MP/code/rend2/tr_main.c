@@ -1594,7 +1594,7 @@ static ID_INLINE void R_Radix( int byte, int size, drawSurf_t *source, drawSurf_
   unsigned char *sortKey = NULL;
   unsigned char *end = NULL;
 
-  sortKey = ( (unsigned char *)&source[ 0 ].sort ) + byte;
+  sortKey = ( (unsigned char *)source ) + byte;
   end = sortKey + ( size * sizeof( drawSurf_t ) );
   for( ; sortKey < end; sortKey += sizeof( drawSurf_t ) )
     ++count[ *sortKey ];
@@ -1604,7 +1604,7 @@ static ID_INLINE void R_Radix( int byte, int size, drawSurf_t *source, drawSurf_
   for( i = 1; i < 256; ++i )
     index[ i ] = index[ i - 1 ] + count[ i - 1 ];
 
-  sortKey = ( (unsigned char *)&source[ 0 ].sort ) + byte;
+  sortKey = ( (unsigned char *)source ) + byte;
   for( i = 0; i < size; ++i, sortKey += sizeof( drawSurf_t ) )
     dest[ index[ *sortKey ]++ ] = source[ i ];
 }
@@ -1613,22 +1613,35 @@ static ID_INLINE void R_Radix( int byte, int size, drawSurf_t *source, drawSurf_
 ===============
 R_RadixSort
 
-Radix sort with 4 byte size buckets
+Radix sort with byte size buckets, by shader, entity and fog (sort)
+
+WolfOSP: surfaces alike in these are then in the order of their cube maps:
+RB_RenderDrawSurfList starts a new batch wherever the cube map changes
 ===============
 */
-static void R_RadixSort( drawSurf_t *source, int size )
+static void R_RadixSort( drawSurf_t *source, int size, qboolean byCubemap )
 {
   static drawSurf_t scratch[ MAX_DRAWSURFS ];
+  const int sortKey = offsetof( drawSurf_t, sort );
+  const int cubemapKey = offsetof( drawSurf_t, cubemapIndex );
 #ifdef Q3_LITTLE_ENDIAN
-  R_Radix( 0, size, source, scratch );
-  R_Radix( 1, size, scratch, source );
-  R_Radix( 2, size, source, scratch );
-  R_Radix( 3, size, scratch, source );
+  if ( byCubemap ) {
+    R_Radix( cubemapKey + 0, size, source, scratch );
+    R_Radix( cubemapKey + 1, size, scratch, source );
+  }
+  R_Radix( sortKey + 0, size, source, scratch );
+  R_Radix( sortKey + 1, size, scratch, source );
+  R_Radix( sortKey + 2, size, source, scratch );
+  R_Radix( sortKey + 3, size, scratch, source );
 #else
-  R_Radix( 3, size, source, scratch );
-  R_Radix( 2, size, scratch, source );
-  R_Radix( 1, size, source, scratch );
-  R_Radix( 0, size, scratch, source );
+  if ( byCubemap ) {
+    R_Radix( cubemapKey + 3, size, source, scratch );
+    R_Radix( cubemapKey + 2, size, scratch, source );
+  }
+  R_Radix( sortKey + 3, size, source, scratch );
+  R_Radix( sortKey + 2, size, scratch, source );
+  R_Radix( sortKey + 1, size, source, scratch );
+  R_Radix( sortKey + 0, size, scratch, source );
 #endif //Q3_LITTLE_ENDIAN
 }
 
@@ -1702,7 +1715,7 @@ void R_SortDrawSurfs( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	}
 
 	// sort the drawsurfs by sort type, then orientation, then shader
-	R_RadixSort( drawSurfs, numDrawSurfs );
+	R_RadixSort( drawSurfs, numDrawSurfs, r_cubeMapping->integer && tr.numCubemaps );
 
 	// skip pass through drawing if rendering a shadow map
 	if (tr.viewParms.flags & (VPF_SHADOWMAP | VPF_DEPTHSHADOW))
