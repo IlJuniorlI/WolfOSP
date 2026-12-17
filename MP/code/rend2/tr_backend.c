@@ -560,7 +560,9 @@ RB_FogComesFirst
 
 WolfOSP: whether the queued fog of the world's opaque surfaces must be drawn
 before these surfaces: what is blended over the world (an entity that fades out
-is too, whatever its shader) and an entity with a depth range of its own
+is too, whatever its shader), an entity with a depth range of its own, and a
+brush model, which may lie flat on a wall: the wall's fog would be equal in
+depth to it
 ==================
 */
 static qboolean RB_FogComesFirst( const shader_t *shader, int entityNum ) {
@@ -576,7 +578,11 @@ static qboolean RB_FogComesFirst( const shader_t *shader, int entityNum ) {
 	}
 
 	e = &backEnd.refdef.entities[entityNum].e;
-	return e->fadeStartTime || ( e->renderfx & RF_DEPTHHACK );
+	if ( e->fadeStartTime || ( e->renderfx & RF_DEPTHHACK ) ) {
+		return qtrue;
+	}
+
+	return e->reType == RT_MODEL && R_GetModelByHandle( e->hModel )->type == MOD_BRUSH;
 }
 
 /*
