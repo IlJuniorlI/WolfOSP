@@ -556,6 +556,31 @@ static qboolean RB_SameDepth( const shader_t *a, const shader_t *b ) {
 
 /*
 ==================
+RB_FogComesFirst
+
+WolfOSP: whether the queued fog of the world's opaque surfaces must be drawn
+before these surfaces: what is blended over the world (an entity that fades out
+is too, whatever its shader) and an entity with a depth range of its own
+==================
+*/
+static qboolean RB_FogComesFirst( const shader_t *shader, int entityNum ) {
+	const shader_t *state = shader->remappedShader ? shader->remappedShader : shader;
+	const refEntity_t *e;
+
+	if ( shader->sort > SS_OPAQUE || state->sort > SS_OPAQUE ) {
+		return qtrue;
+	}
+
+	if ( entityNum == REFENTITYNUM_WORLD ) {
+		return qfalse;
+	}
+
+	e = &backEnd.refdef.entities[entityNum].e;
+	return e->fadeStartTime || ( e->renderfx & RF_DEPTHHACK );
+}
+
+/*
+==================
 RB_RenderDrawSurfList
 ==================
 */
@@ -624,9 +649,7 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 			if (oldShader != NULL) {
 				RB_EndSurface();
 			}
-			// WolfOSP: the fog of the world's opaque surfaces goes before what is
-			// blended over them, and before an entity with a depth range of its own
-			if ( shader->sort > SS_OPAQUE || ( entityNum != REFENTITYNUM_WORLD && ( backEnd.refdef.entities[entityNum].e.renderfx & RF_DEPTHHACK ) ) ) {
+			if ( RB_FogComesFirst( shader, entityNum ) ) {
 				RB_DrawQueuedFog();
 			}
 			RB_BeginSurface( shader, fogNum, cubemapIndex );
