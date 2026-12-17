@@ -1175,6 +1175,124 @@ static void RB_FogPass( int wolfFog ) {
 }
 
 
+/*
+===================
+RB_SetCull
+===================
+*/
+static void RB_SetCull( cullType_t cullType )
+{
+	if (cullType == CT_TWO_SIDED)
+	{
+		GL_Cull( CT_TWO_SIDED );
+	}
+	else
+	{
+		qboolean cullFront = (cullType == CT_FRONT_SIDED);
+
+		if ( backEnd.viewParms.flags & VPF_DEPTHSHADOW )
+			cullFront = !cullFront;
+
+		if ( backEnd.viewParms.isMirror )
+			cullFront = !cullFront;
+
+		if ( backEnd.currentEntity && backEnd.currentEntity->mirrored )
+			cullFront = !cullFront;
+
+		if (cullFront)
+			GL_Cull( CT_FRONT_SIDED );
+		else
+			GL_Cull( CT_BACK_SIDED );
+	}
+}
+
+
+/*
+===================
+RB_QueueFog
+
+WolfOSP: the RTCW fog of the world's opaque surfaces is drawn together, by
+RB_DrawQueuedFog, rather than after each batch: the pass draws only where the
+surface is what is seen (GLS_DEPTHFUNC_EQUAL), so it can wait for the others.
+Returns false for a batch whose fog can't.
+===================
+*/
+static qboolean RB_QueueFog( const shaderCommands_t *input )
+{
+	shader_t *shader = input->shader;
+	fogQueue_t *queue = &backEnd.fogQueue[shader->cullType];
+	int i;
+
+	if (!input->useWorldVao || backEnd.currentEntity != &tr.worldEntity || shader->fogPass != FP_EQUAL
+		|| shader->numDeforms || shader->polygonOffset)
+		return qfalse;
+
+	if (queue->numRanges + input->numRanges > MAX_WORLD_RANGES)
+		return qfalse;
+
+	for (i = 0; i < input->numRanges; i++)
+	{
+		int last = queue->numRanges - 1;
+
+		if (last >= 0 && (const char *)queue->offsets[last] + queue->counts[last] * sizeof(glIndex_t) == input->rangeOffsets[i])
+		{
+			queue->counts[last] += input->rangeCounts[i];
+		}
+		else
+		{
+			queue->offsets[queue->numRanges] = input->rangeOffsets[i];
+			queue->counts[queue->numRanges] = input->rangeCounts[i];
+			queue->numRanges++;
+		}
+	}
+
+	queue->shader = shader;
+	return qtrue;
+}
+
+/*
+===================
+RB_DrawQueuedFog
+
+Between two batches: it uses tess for its own
+===================
+*/
+void RB_DrawQueuedFog( void )
+{
+	trRefEntity_t *entity = backEnd.currentEntity;
+	orientationr_t or = backEnd.or;
+	int cull;
+
+	for (cull = 0; cull < ARRAY_LEN(backEnd.fogQueue); cull++)
+	{
+		fogQueue_t *queue = &backEnd.fogQueue[cull];
+
+		if (!queue->numRanges)
+			continue;
+
+		backEnd.currentEntity = &tr.worldEntity;
+		backEnd.or = backEnd.viewParms.world;
+		GL_SetModelviewMatrix(backEnd.or.modelMatrix);
+		R_BindVao(tr.world->vao);
+
+		RB_BeginSurface(queue->shader, 0, 0);
+		tess.useInternalVao = qfalse;
+		tess.useWorldVao = qtrue;
+		tess.numRanges = queue->numRanges;
+		Com_Memcpy(tess.rangeCounts, queue->counts, queue->numRanges * sizeof(queue->counts[0]));
+		Com_Memcpy(tess.rangeOffsets, queue->offsets, queue->numRanges * sizeof(queue->offsets[0]));
+		queue->numRanges = 0;
+
+		RB_SetCull(cull);
+		RB_FogPass(1);
+
+		backEnd.currentEntity = entity;
+		backEnd.or = or;
+		GL_SetModelviewMatrix(or.modelMatrix);
+	}
+}
+
+
 static unsigned int RB_CalcShaderVertexAttribs( shaderCommands_t *input )
 {
 	unsigned int vertexAttribs = input->shader->vertexAttribs;
@@ -1856,28 +1974,7 @@ void RB_StageIteratorGeneric( void )
 	//
 	// set face culling appropriately
 	//
-	if (input->shader->cullType == CT_TWO_SIDED)
-	{
-		GL_Cull( CT_TWO_SIDED );
-	}
-	else
-	{
-		qboolean cullFront = (input->shader->cullType == CT_FRONT_SIDED);
-
-		if ( backEnd.viewParms.flags & VPF_DEPTHSHADOW )
-			cullFront = !cullFront;
-
-		if ( backEnd.viewParms.isMirror )
-			cullFront = !cullFront;
-
-		if ( backEnd.currentEntity && backEnd.currentEntity->mirrored )
-			cullFront = !cullFront;
-
-		if (cullFront)
-			GL_Cull( CT_FRONT_SIDED );
-		else
-			GL_Cull( CT_BACK_SIDED );
-	}
+	RB_SetCull( input->shader->cullType );
 
 	// set polygon offset if necessary
 	if ( input->shader->polygonOffset )
@@ -1988,7 +2085,7 @@ void RB_StageIteratorGeneric( void )
 			}
 		}
 
-		if ( !tess.shader->noFog || stageFog )
+		if ( ( !tess.shader->noFog || stageFog ) && !RB_QueueFog( input ) )
 		{
 			RB_FogPass(1);
 		}

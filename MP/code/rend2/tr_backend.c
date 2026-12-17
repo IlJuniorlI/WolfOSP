@@ -624,6 +624,11 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 			if (oldShader != NULL) {
 				RB_EndSurface();
 			}
+			// WolfOSP: the fog of the world's opaque surfaces goes before what is
+			// blended over them, and before an entity with a depth range of its own
+			if ( shader->sort > SS_OPAQUE || ( entityNum != REFENTITYNUM_WORLD && ( backEnd.refdef.entities[entityNum].e.renderfx & RF_DEPTHHACK ) ) ) {
+				RB_DrawQueuedFog();
+			}
 			RB_BeginSurface( shader, fogNum, cubemapIndex );
 			backEnd.pc.c_surfBatches++;
 			oldShader = shader;
@@ -736,6 +741,7 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	if (oldShader != NULL) {
 		RB_EndSurface();
 	}
+	RB_DrawQueuedFog();
 
 	// go back to the world modelview matrix
 	backEnd.currentEntity = &tr.worldEntity;

@@ -1610,6 +1610,15 @@ typedef struct {
 	int		msec;			// total msec for backend run
 } backEndCounters_t;
 
+#define MAX_WORLD_RANGES 4096	// of the world's VAO in a batch
+
+typedef struct {
+	shader_t	*shader;
+	int			numRanges;
+	GLsizei		counts[MAX_WORLD_RANGES];
+	const void	*offsets[MAX_WORLD_RANGES];
+} fogQueue_t;
+
 // all state modified by the back end is separated
 // from the front end state
 typedef struct {
@@ -1629,6 +1638,9 @@ typedef struct {
 	FBO_t *last2DFBO;
 	qboolean    colorMask[4];
 	qboolean    depthFill;
+
+	// WolfOSP: the world's fog to be drawn, of each cull type
+	fogQueue_t  fogQueue[CT_TWO_SIDED + 1];
 } backEndState_t;
 
 /*
@@ -2296,8 +2308,6 @@ typedef struct stageVars
 	vec2_t		texcoords[NUM_TEXTURE_BUNDLES][SHADER_MAX_VERTEXES];
 } stageVars_t;
 
-#define MAX_WORLD_RANGES 4096	// of the world's VAO in a batch
-
 typedef struct shaderCommands_s 
 {
 	glIndex_t	indexes[SHADER_MAX_INDEXES] QALIGN(16);
@@ -2350,6 +2360,7 @@ void RB_CheckOverflow( int verts, int indexes );
 #define RB_CHECKOVERFLOW(v,i) if (tess.numVertexes + (v) >= SHADER_MAX_VERTEXES || tess.numIndexes + (i) >= SHADER_MAX_INDEXES ) {RB_CheckOverflow(v,i);}
 
 void R_DrawElements( int numIndexes, int firstIndex );
+void RB_DrawQueuedFog( void );
 void RB_StageIteratorGeneric( void );
 void RB_StageIteratorSky( void );
 void RB_StageIteratorVertexLitTexture( void );
