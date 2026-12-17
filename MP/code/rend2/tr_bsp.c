@@ -2058,6 +2058,9 @@ static	void R_LoadMarksurfaces (lump_t *l)
 	for ( i=0 ; i<count ; i++)
 	{
 		j = LittleLong(in[i]);
+		// WolfOSP: the surfaces are indexed with it unchecked from here on
+		if (j < 0 || j >= s_worldData.numsurfaces)
+			ri.Error (ERR_DROP, "LoadMap: bad leaf surface in %s", s_worldData.name);
 		out[i] = j;
 	}
 }
