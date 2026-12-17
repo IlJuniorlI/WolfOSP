@@ -52,6 +52,35 @@ void R_DrawElements( int numIndexes, int firstIndex )
 
 /*
 ==================
+RB_AddWorldRange
+
+WolfOSP: adds indexes of the world's VAO to the ranges, or returns false if
+there is no room
+==================
+*/
+qboolean RB_AddWorldRange( worldRanges_t *ranges, const void *offset, int count )
+{
+	int last = ranges->num - 1;
+
+	if (last >= 0 && (const char *)ranges->offsets[last] + ranges->counts[last] * sizeof(glIndex_t) == offset)
+	{
+		// right behind the last one
+		ranges->counts[last] += count;
+		return qtrue;
+	}
+
+	if (ranges->num == MAX_WORLD_RANGES)
+		return qfalse;
+
+	ranges->offsets[ranges->num] = offset;
+	ranges->counts[ranges->num] = count;
+	ranges->num++;
+	return qtrue;
+}
+
+
+/*
+==================
 R_DrawBatch
 
 WolfOSP: draws the triangles of a batch
@@ -60,7 +89,7 @@ WolfOSP: draws the triangles of a batch
 static void R_DrawBatch( const shaderCommands_t *input )
 {
 	if (input->useWorldVao)
-		qglMultiDrawElements(GL_TRIANGLES, input->rangeCounts, GL_INDEX_TYPE, input->rangeOffsets, input->numRanges);
+		qglMultiDrawElements(GL_TRIANGLES, input->worldRanges.counts, GL_INDEX_TYPE, input->worldRanges.offsets, input->worldRanges.num);
 	else
 		R_DrawElements(input->numIndexes, input->firstIndex);
 }
@@ -193,7 +222,7 @@ void RB_BeginSurface( shader_t *shader, int fogNum, int cubemapIndex ) {
 	tess.currentStageIteratorFunc = state->optimalStageIteratorFunc;
 	tess.useInternalVao = qtrue;
 	tess.useWorldVao = qfalse;
-	tess.numRanges = 0;
+	tess.worldRanges.num = 0;
 
 	tess.shaderTime = backEnd.refdef.floatTime - tess.shader->timeOffset;
 	if (tess.shader->clampTime && tess.shaderTime >= tess.shader->clampTime) {
@@ -1227,24 +1256,11 @@ static qboolean RB_QueueFog( const shaderCommands_t *input )
 		|| shader->numDeforms || shader->polygonOffset)
 		return qfalse;
 
-	if (queue->numRanges + input->numRanges > MAX_WORLD_RANGES)
+	if (queue->ranges.num + input->worldRanges.num > MAX_WORLD_RANGES)
 		return qfalse;
 
-	for (i = 0; i < input->numRanges; i++)
-	{
-		int last = queue->numRanges - 1;
-
-		if (last >= 0 && (const char *)queue->offsets[last] + queue->counts[last] * sizeof(glIndex_t) == input->rangeOffsets[i])
-		{
-			queue->counts[last] += input->rangeCounts[i];
-		}
-		else
-		{
-			queue->offsets[queue->numRanges] = input->rangeOffsets[i];
-			queue->counts[queue->numRanges] = input->rangeCounts[i];
-			queue->numRanges++;
-		}
-	}
+	for (i = 0; i < input->worldRanges.num; i++)
+		RB_AddWorldRange(&queue->ranges, input->worldRanges.offsets[i], input->worldRanges.counts[i]);
 
 	queue->shader = shader;
 	return qtrue;
@@ -1267,7 +1283,7 @@ void RB_DrawQueuedFog( void )
 	{
 		fogQueue_t *queue = &backEnd.fogQueue[cull];
 
-		if (!queue->numRanges)
+		if (!queue->ranges.num)
 			continue;
 
 		backEnd.currentEntity = &tr.worldEntity;
@@ -1278,10 +1294,8 @@ void RB_DrawQueuedFog( void )
 		RB_BeginSurface(queue->shader, 0, 0);
 		tess.useInternalVao = qfalse;
 		tess.useWorldVao = qtrue;
-		tess.numRanges = queue->numRanges;
-		Com_Memcpy(tess.rangeCounts, queue->counts, queue->numRanges * sizeof(queue->counts[0]));
-		Com_Memcpy(tess.rangeOffsets, queue->offsets, queue->numRanges * sizeof(queue->offsets[0]));
-		queue->numRanges = 0;
+		tess.worldRanges = queue->ranges;
+		queue->ranges.num = 0;
 
 		RB_SetCull(cull);
 		RB_FogPass(1);

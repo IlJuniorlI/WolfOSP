@@ -1610,13 +1610,18 @@ typedef struct {
 	int		msec;			// total msec for backend run
 } backEndCounters_t;
 
-#define MAX_WORLD_RANGES 4096	// of the world's VAO in a batch
+#define MAX_WORLD_RANGES 4096
 
+// index ranges of the world's VAO, as glMultiDrawElements takes them
 typedef struct {
-	shader_t	*shader;
-	int			numRanges;
+	int			num;
 	GLsizei		counts[MAX_WORLD_RANGES];
 	const void	*offsets[MAX_WORLD_RANGES];
+} worldRanges_t;
+
+typedef struct {
+	shader_t		*shader;
+	worldRanges_t	ranges;
 } fogQueue_t;
 
 // all state modified by the back end is separated
@@ -2326,9 +2331,7 @@ typedef struct shaderCommands_s
 
 	// WolfOSP: the batch is ranges of the world's VAO
 	qboolean    useWorldVao;
-	int         numRanges;
-	GLsizei     rangeCounts[MAX_WORLD_RANGES];
-	const void  *rangeOffsets[MAX_WORLD_RANGES];
+	worldRanges_t worldRanges;
 
 	stageVars_t	svars QALIGN(16);
 
@@ -2360,6 +2363,7 @@ void RB_CheckOverflow( int verts, int indexes );
 #define RB_CHECKOVERFLOW(v,i) if (tess.numVertexes + (v) >= SHADER_MAX_VERTEXES || tess.numIndexes + (i) >= SHADER_MAX_INDEXES ) {RB_CheckOverflow(v,i);}
 
 void R_DrawElements( int numIndexes, int firstIndex );
+qboolean RB_AddWorldRange( worldRanges_t *ranges, const void *offset, int count );
 void RB_DrawQueuedFog( void );
 void RB_StageIteratorGeneric( void );
 void RB_StageIteratorSky( void );

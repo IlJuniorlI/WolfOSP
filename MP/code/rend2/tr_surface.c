@@ -440,8 +440,7 @@ WolfOSP: adds a surface to the batch as a range of the world's VAO
 */
 static qboolean RB_SurfaceWorldVao( const srfBspSurface_t *srf )
 {
-	const char *offset = BUFFER_OFFSET(srf->firstIndex * sizeof(glIndex_t));
-	int last;
+	const void *offset = BUFFER_OFFSET(srf->firstIndex * sizeof(glIndex_t));
 
 	if (ShaderRequiresCPUDeforms(tess.shader) || tess.shader->isSky || tess.shader->isPortal)
 		return qfalse;
@@ -451,24 +450,12 @@ static qboolean RB_SurfaceWorldVao( const srfBspSurface_t *srf )
 
 	RB_CheckVao(tr.world->vao);
 
-	last = tess.numRanges - 1;
-	if (last >= 0 && (const char *)tess.rangeOffsets[last] + tess.rangeCounts[last] * sizeof(glIndex_t) == offset)
+	if (!RB_AddWorldRange(&tess.worldRanges, offset, srf->numIndexes))
 	{
-		// right behind the last one
-		tess.rangeCounts[last] += srf->numIndexes;
-	}
-	else
-	{
-		if (tess.numRanges == MAX_WORLD_RANGES)
-		{
-			RB_EndSurface();
-			RB_BeginSurface(tess.shader, tess.fogNum, tess.cubemapIndex);
-			tess.useInternalVao = qfalse;
-		}
-
-		tess.rangeOffsets[tess.numRanges] = offset;
-		tess.rangeCounts[tess.numRanges] = srf->numIndexes;
-		tess.numRanges++;
+		RB_EndSurface();
+		RB_BeginSurface(tess.shader, tess.fogNum, tess.cubemapIndex);
+		tess.useInternalVao = qfalse;
+		RB_AddWorldRange(&tess.worldRanges, offset, srf->numIndexes);
 	}
 
 	tess.useWorldVao = qtrue;
