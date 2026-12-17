@@ -543,6 +543,19 @@ void RB_BeginDrawingView (void) {
 
 /*
 ==================
+RB_SameDepth
+
+WolfOSP: whether the surfaces of two shaders can be drawn together when depth
+is all that is drawn
+==================
+*/
+static qboolean RB_SameDepth( const shader_t *a, const shader_t *b ) {
+	return a->cullType == b->cullType && !a->remappedShader && !b->remappedShader
+		&& R_PlainDepthShader( a ) && R_PlainDepthShader( b );
+}
+
+/*
+==================
 RB_RenderDrawSurfList
 ==================
 */
@@ -580,7 +593,6 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	backEnd.pc.c_surfaces += numDrawSurfs;
 
 	for (i = 0, drawSurf = drawSurfs ; i < numDrawSurfs ; i++, drawSurf++) {
-		// WolfOSP: depth alone needs no cube map, nor a new batch for another one
 		cubemapIndex = backEnd.depthFill ? 0 : drawSurf->cubemapIndex;
 		if ( drawSurf->sort == oldSort && cubemapIndex == oldCubemapIndex) {
 			if (backEnd.depthFill && shader && (shader->sort != SS_OPAQUE && shader->sort != SS_PORTAL))
@@ -592,6 +604,16 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 		}
 		oldSort = drawSurf->sort;
 		R_DecomposeSort( drawSurf->sort, &entityNum, &shader, &fogNum, &dlighted, &pshadowed );
+
+		// WolfOSP: depth alone needs no new batch for another fog, light or cube
+		// map, nor for another shader if both are plain
+		if ( backEnd.depthFill ) {
+			fogNum = dlighted = pshadowed = 0;
+			if ( oldShader != NULL && shader != oldShader && entityNum == REFENTITYNUM_WORLD && oldEntityNum == REFENTITYNUM_WORLD
+				&& RB_SameDepth( shader, oldShader ) ) {
+				shader = oldShader;
+			}
+		}
 
 		//
 		// change the tess parameters if needed

@@ -1715,7 +1715,7 @@ void R_SortDrawSurfs( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	}
 
 	// sort the drawsurfs by sort type, then orientation, then shader
-	R_RadixSort( drawSurfs, numDrawSurfs, r_cubeMapping->integer && tr.numCubemaps );
+	R_RadixSort( drawSurfs, numDrawSurfs, r_cubeMapping->integer && tr.numCubemaps && !( tr.viewParms.flags & VPF_DEPTHSHADOW ) );
 
 	// skip pass through drawing if rendering a shadow map
 	if (tr.viewParms.flags & (VPF_SHADOWMAP | VPF_DEPTHSHADOW))

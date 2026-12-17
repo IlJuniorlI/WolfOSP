@@ -431,46 +431,51 @@ static void RB_SurfaceVertsAndIndexes( int numVerts, srfVert_t *verts, int numIn
 	tess.numVertexes += numVerts;
 }
 
-static qboolean RB_SurfaceVaoCached(int numVerts, srfVert_t *verts, int numIndexes, glIndex_t *indexes, int dlightBits, int pshadowBits)
+/*
+=============
+RB_SurfaceWorldVao
+
+WolfOSP: adds a surface to the batch as a range of the world's VAO
+=============
+*/
+static qboolean RB_SurfaceWorldVao( const srfBspSurface_t *srf )
 {
-	qboolean recycleVertexBuffer = qfalse;
-	qboolean recycleIndexBuffer = qfalse;
-	qboolean endSurface = qfalse;
+	const char *offset = BUFFER_OFFSET(srf->firstIndex * sizeof(glIndex_t));
+	int last;
 
-	if (!(!ShaderRequiresCPUDeforms(tess.shader) && !tess.shader->isSky && !tess.shader->isPortal))
+	if (ShaderRequiresCPUDeforms(tess.shader) || tess.shader->isSky || tess.shader->isPortal)
 		return qfalse;
 
-	if (!numIndexes || !numVerts)
+	if (!srf->numIndexes || !srf->numVerts)
 		return qfalse;
 
-	VaoCache_BindVao();
+	RB_CheckVao(tr.world->vao);
 
-	tess.dlightBits |= dlightBits;
-	tess.pshadowBits |= pshadowBits;
-
-	VaoCache_CheckAdd(&endSurface, &recycleVertexBuffer, &recycleIndexBuffer, numVerts, numIndexes);
-
-	if (endSurface)
+	last = tess.numRanges - 1;
+	if (last >= 0 && (const char *)tess.rangeOffsets[last] + tess.rangeCounts[last] * sizeof(glIndex_t) == offset)
 	{
-		RB_EndSurface();
-		RB_BeginSurface(tess.shader, tess.fogNum, tess.cubemapIndex);
+		// right behind the last one
+		tess.rangeCounts[last] += srf->numIndexes;
+	}
+	else
+	{
+		if (tess.numRanges == MAX_WORLD_RANGES)
+		{
+			RB_EndSurface();
+			RB_BeginSurface(tess.shader, tess.fogNum, tess.cubemapIndex);
+			tess.useInternalVao = qfalse;
+		}
+
+		tess.rangeOffsets[tess.numRanges] = offset;
+		tess.rangeCounts[tess.numRanges] = srf->numIndexes;
+		tess.numRanges++;
 	}
 
-	if (recycleVertexBuffer)
-		VaoCache_RecycleVertexBuffer();
-
-	if (recycleIndexBuffer)
-		VaoCache_RecycleIndexBuffer();
-
-	if (!tess.numVertexes)
-		VaoCache_InitQueue();
-
-	VaoCache_AddSurface(verts, numVerts, indexes, numIndexes);
-
-	tess.numIndexes += numIndexes;
-	tess.numVertexes += numVerts;
-	tess.useInternalVao = qfalse;
-	tess.useCacheVao = qtrue;
+	tess.useWorldVao = qtrue;
+	tess.dlightBits |= srf->dlightBits;
+	tess.pshadowBits |= srf->pshadowBits;
+	tess.numIndexes += srf->numIndexes;
+	tess.numVertexes += srf->numVerts;
 
 	return qtrue;
 }
@@ -482,8 +487,7 @@ RB_SurfaceTriangles
 =============
 */
 static void RB_SurfaceTriangles( srfBspSurface_t *srf ) {
-	if (RB_SurfaceVaoCached(srf->numVerts, srf->verts, srf->numIndexes,
-		srf->indexes, srf->dlightBits, srf->pshadowBits))
+	if (RB_SurfaceWorldVao(srf))
 	{
 		return;
 	}
@@ -922,8 +926,7 @@ RB_SurfaceFace
 ==============
 */
 static void RB_SurfaceFace( srfBspSurface_t *srf ) {
-	if (RB_SurfaceVaoCached(srf->numVerts, srf->verts, srf->numIndexes,
-		srf->indexes, srf->dlightBits, srf->pshadowBits))
+	if (RB_SurfaceWorldVao(srf))
 	{
 		return;
 	}
@@ -990,8 +993,7 @@ static void RB_SurfaceGrid( srfBspSurface_t *srf ) {
 	int     pshadowBits;
 	//int		*vDlightBits;
 
-	if (RB_SurfaceVaoCached(srf->numVerts, srf->verts, srf->numIndexes,
-		srf->indexes, srf->dlightBits, srf->pshadowBits))
+	if (RB_SurfaceWorldVao(srf))
 	{
 		return;
 	}

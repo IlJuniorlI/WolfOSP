@@ -1049,6 +1049,7 @@ typedef struct srfBspSurface_s
 	// indexes
 	int             numIndexes;
 	glIndex_t      *indexes;
+	int             firstIndex;		// WolfOSP: where its indexes are in the world's VAO
 
 	// vertexes
 	int             numVerts;
@@ -1230,6 +1231,12 @@ typedef struct msurface_s {
 } msurface_t;
 
 
+// WolfOSP: surfaces that are near each other and that depth alone draws as one
+typedef struct {
+	srfBspSurface_t	surf;		// (only its indexes and cullBounds)
+	struct shader_s	*shader;
+} sunBlock_t;
+
 #define	CONTENTS_NODE		-1
 typedef struct mnode_s {
 	// common with leaf and node
@@ -1279,6 +1286,15 @@ typedef struct {
 
 	int			numsurfaces;
 	msurface_t	*surfaces;
+	// WolfOSP: the indexes and vertexes of all surfaces
+	vao_t		*vao;
+	// what the sun's shadow maps draw: the surfaces that are plain depth, in
+	// blocks, and the numbers of the others
+	int			numSunBlocks;
+	sunBlock_t	*sunBlocks;
+	int			numSunOthers;
+	int			*sunOthers;
+	qboolean	sunBlocksStale;		// a shader in them was remapped to one that isn't plain
 	int         *surfacesViewCount;
 	int         *surfacesDlightBits;
 	int			*surfacesPshadowBits;
@@ -2242,6 +2258,7 @@ shader_t	*R_GetShaderByState( int index, long *cycleTime );
 shader_t *R_FindShaderByName( const char *name );
 void		R_InitShaders( void );
 void		R_ShaderList_f( void );
+qboolean R_PlainDepthShader( const shader_t *shader );
 void    R_RemapShader(const char *oldShader, const char *newShader, const char *timeOffset);
 
 /*
@@ -2279,6 +2296,8 @@ typedef struct stageVars
 	vec2_t		texcoords[NUM_TEXTURE_BUNDLES][SHADER_MAX_VERTEXES];
 } stageVars_t;
 
+#define MAX_WORLD_RANGES 4096	// of the world's VAO in a batch
+
 typedef struct shaderCommands_s 
 {
 	glIndex_t	indexes[SHADER_MAX_INDEXES] QALIGN(16);
@@ -2294,7 +2313,12 @@ typedef struct shaderCommands_s
 	void *attribPointers[ATTR_INDEX_COUNT];
 	vao_t       *vao;
 	qboolean    useInternalVao;
-	qboolean    useCacheVao;
+
+	// WolfOSP: the batch is ranges of the world's VAO
+	qboolean    useWorldVao;
+	int         numRanges;
+	GLsizei     rangeCounts[MAX_WORLD_RANGES];
+	const void  *rangeOffsets[MAX_WORLD_RANGES];
 
 	stageVars_t	svars QALIGN(16);
 
@@ -2462,15 +2486,6 @@ void            R_ShutdownVaos(void);
 void            R_VaoList_f(void);
 
 void            RB_UpdateTessVao(unsigned int attribBits);
-
-void VaoCache_Commit(void);
-void VaoCache_Init(void);
-void VaoCache_BindVao(void);
-void VaoCache_CheckAdd(qboolean *endSurface, qboolean *recycleVertexBuffer, qboolean *recycleIndexBuffer, int numVerts, int numIndexes);
-void VaoCache_RecycleVertexBuffer(void);
-void VaoCache_RecycleIndexBuffer(void);
-void VaoCache_InitQueue(void);
-void VaoCache_AddSurface(srfVert_t *verts, int numVerts, glIndex_t *indexes, int numIndexes);
 
 /*
 ============================================================

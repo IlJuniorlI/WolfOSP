@@ -102,6 +102,10 @@ void R_RemapShader(const char *shaderName, const char *newShaderName, const char
 	for (sh = hashTable[hash]; sh; sh = sh->next) {
 		if (Q_stricmp(sh->name, strippedName) == 0) {
 			if (sh != sh2) {
+				// WolfOSP: the sun's shadow maps draw what was plain as one
+				if (tr.world && R_PlainDepthShader(sh) && (!R_PlainDepthShader(sh2) || sh->cullType != sh2->cullType)) {
+					tr.world->sunBlocksStale = qtrue;
+				}
 				sh->remappedShader = sh2;
 			} else {
 				sh->remappedShader = NULL;
@@ -111,6 +115,24 @@ void R_RemapShader(const char *shaderName, const char *newShaderName, const char
 	if (timeOffset) {
 		sh2->timeOffset = atof(timeOffset);
 	}
+}
+
+/*
+====================
+R_PlainDepthShader
+
+WolfOSP: whether a shader only puts its triangles into the depth buffer when
+depth is all that is drawn (by itself: what it is remapped to isn't looked at).
+Surfaces of any two such shaders with the same cull type can be drawn together
+then.
+====================
+*/
+qboolean R_PlainDepthShader( const shader_t *shader ) {
+	const shaderStage_t *stage = shader->stages[0];
+
+	return shader->sort == SS_OPAQUE && !shader->numDeforms && !shader->polygonOffset
+		&& shader->optimalStageIteratorFunc == RB_StageIteratorGeneric
+		&& stage && stage->stateBits == GLS_DEFAULT && stage->glslShaderGroup == tr.lightallShader;
 }
 
 /*

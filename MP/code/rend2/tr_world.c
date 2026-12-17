@@ -332,6 +332,12 @@ static void R_AddWorldSurface( msurface_t *surf, shader_t *shader, int dlightBit
 		return;
 	}
 
+	// WolfOSP: a shadow map's view draws depth only
+	if ( tr.viewParms.flags & VPF_DEPTHSHADOW ) {
+		R_AddDrawSurf( surf->data, shader, 0, 0, 0, 0 );
+		return;
+	}
+
 	// check for dlighting
 	/*if ( dlightBits ) */{
 		dlightBits = R_DlightSurface( surf, dlightBits );
@@ -784,6 +790,36 @@ static void R_MarkLeaves( void ) {
 
 /*
 =============
+R_AddSunSurfaces
+
+WolfOSP: the world in a shadow map of the sun: the plain surfaces block by
+block, the others one by one
+=============
+*/
+static void R_AddSunSurfaces( void )
+{
+	world_t *w = tr.world;
+	int i;
+
+	for (i = 0; i < w->numSunBlocks; i++)
+	{
+		sunBlock_t *block = &w->sunBlocks[i];
+
+		if (R_CullBox(block->surf.cullBounds) != CULL_OUT)
+			R_AddDrawSurf( (surfaceType_t *)&block->surf, block->shader, 0, 0, 0, 0 );
+	}
+
+	for (i = 0; i < w->numSunOthers; i++)
+	{
+		msurface_t *surf = &w->surfaces[w->sunOthers[i]];
+
+		if (R_CullBox(surf->cullinfo.bounds) != CULL_OUT)
+			R_AddWorldSurface( surf, surf->shader, 0, 0 );
+	}
+}
+
+/*
+=============
 R_AddWorldSurfaces
 =============
 */
@@ -800,6 +836,12 @@ void R_AddWorldSurfaces( void ) {
 
 	tr.currentEntityNum = REFENTITYNUM_WORLD;
 	tr.shiftedEntityNum = tr.currentEntityNum << QSORT_REFENTITYNUM_SHIFT;
+
+	if ( ( tr.viewParms.flags & ( VPF_DEPTHSHADOW | VPF_ORTHOGRAPHIC ) ) == ( VPF_DEPTHSHADOW | VPF_ORTHOGRAPHIC )
+		&& !tr.world->sunBlocksStale && !r_nocurves->integer ) {
+		R_AddSunSurfaces();
+		return;
+	}
 
 	// determine which leaves are in the PVS / areamask
 	if (!(tr.viewParms.flags & VPF_DEPTHSHADOW))

@@ -2786,6 +2786,224 @@ void R_AssignCubemapsToWorldSurfaces(void)
 }
 
 
+typedef struct
+{
+	msurface_t *surf;
+	int         sunType;	// its cull type in a sunBlock_t, or one of these
+	int         sunCell;	// where it is, for its sunBlock_t
+} worldSurface_t;
+
+#define SUN_OTHER (CT_TWO_SIDED + 1)	// in the sun's shadow maps by itself
+#define SUN_NONE  (CT_TWO_SIDED + 2)	// not in them
+
+/*
+===============
+R_CompareWorldSurfaces
+===============
+*/
+static int QDECL R_CompareWorldSurfaces( const void *a, const void *b )
+{
+	const worldSurface_t *w1 = a, *w2 = b;
+	const msurface_t *s1 = w1->surf, *s2 = w2->surf;
+
+	if (w1->sunType != w2->sunType)
+		return w1->sunType - w2->sunType;
+
+	if (w1->sunCell != w2->sunCell)
+		return w1->sunCell - w2->sunCell;
+
+	if (s1->shader->sortedIndex != s2->shader->sortedIndex)
+		return s1->shader->sortedIndex - s2->shader->sortedIndex;
+
+	if (s1->cubemapIndex != s2->cubemapIndex)
+		return s1->cubemapIndex - s2->cubemapIndex;
+
+	return (s1 > s2) - (s1 < s2);
+}
+
+/*
+===============
+R_SunCell
+
+The number of the cube of SUN_CELL units that the middle of a box is in
+===============
+*/
+#define SUN_CELL 512
+
+static int R_SunCell( vec3_t bounds[2] )
+{
+	int cell = 0;
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		int c = floor((bounds[0][i] + bounds[1][i]) * 0.5f / SUN_CELL) + 128;
+
+		cell = (cell << 8) | CLAMP(c, 0, 255);
+	}
+
+	return cell;
+}
+
+/*
+===============
+R_CreateWorldVao
+
+WolfOSP: the indexes and vertexes of all surfaces, sent to the card once. What
+the sun's shadow maps can draw as one lies together, and within that the
+surfaces are in the order they are drawn in, so that a batch is few ranges.
+===============
+*/
+static void R_CreateWorldVao(void)
+{
+	world_t *w = &s_worldData;
+	worldSurface_t *sorted;
+	byte *inLeafs;
+	glIndex_t *indexes;
+	vao_t *vao;
+	int numSorted = 0, numVerts = 0, numIndexes = 0;
+	int i, j;
+
+	sorted = ri.Hunk_AllocateTempMemory(w->numsurfaces * sizeof(*sorted));
+	inLeafs = ri.Hunk_AllocateTempMemory(w->numsurfaces);
+
+	Com_Memset(inLeafs, 0, w->numsurfaces);
+	for (i = 0; i < w->nummarksurfaces; i++)
+		inLeafs[w->marksurfaces[i]] = qtrue;
+
+	for (i = 0; i < w->numsurfaces; i++)
+	{
+		msurface_t *surf = &w->surfaces[i];
+		const srfBspSurface_t *srf = (srfBspSurface_t *)surf->data;
+		worldSurface_t *out = &sorted[numSorted];
+
+		if (srf->surfaceType != SF_FACE && srf->surfaceType != SF_GRID && srf->surfaceType != SF_TRIANGLES)
+			continue;
+
+		if (!srf->numIndexes || !srf->numVerts)
+			continue;
+
+		out->surf = surf;
+		out->sunType = SUN_NONE;
+		out->sunCell = 0;
+
+		if (i < w->numWorldSurfaces && inLeafs[i] && (surf->shader->sort == SS_OPAQUE || surf->shader->sort == SS_PORTAL))
+		{
+			if (R_PlainDepthShader(surf->shader) && !surf->shader->remappedShader)
+			{
+				out->sunType = surf->shader->cullType;
+				out->sunCell = R_SunCell(surf->cullinfo.bounds);
+			}
+			else
+			{
+				out->sunType = SUN_OTHER;
+				w->numSunOthers++;
+			}
+		}
+
+		numSorted++;
+		numVerts += srf->numVerts;
+		numIndexes += srf->numIndexes;
+	}
+
+	ri.Hunk_FreeTempMemory(inLeafs);
+
+	if (!numSorted)
+	{
+		ri.Hunk_FreeTempMemory(sorted);
+		return;
+	}
+
+	qsort(sorted, numSorted, sizeof(*sorted), R_CompareWorldSurfaces);
+
+	for (i = 0; i < numSorted && sorted[i].sunType < SUN_OTHER; i++)
+	{
+		if (!i || sorted[i].sunType != sorted[i - 1].sunType || sorted[i].sunCell != sorted[i - 1].sunCell)
+			w->numSunBlocks++;
+	}
+
+	if (w->numSunBlocks)
+		w->sunBlocks = ri.Hunk_Alloc(w->numSunBlocks * sizeof(*w->sunBlocks), h_low);
+	w->numSunBlocks = 0;
+
+	if (w->numSunOthers)
+		w->sunOthers = ri.Hunk_Alloc(w->numSunOthers * sizeof(*w->sunOthers), h_low);
+	w->numSunOthers = 0;
+
+	indexes = ri.Hunk_AllocateTempMemory(numIndexes * sizeof(*indexes));
+
+	// (leaves the VAO's buffers bound)
+	vao = w->vao = R_CreateVao("World", NULL, numVerts * sizeof(srfVert_t), NULL, numIndexes * sizeof(glIndex_t), VAO_USAGE_STATIC);
+
+	numVerts = numIndexes = 0;
+	for (i = 0; i < numSorted; i++)
+	{
+		srfBspSurface_t *srf = (srfBspSurface_t *)sorted[i].surf->data;
+
+		srf->firstIndex = numIndexes;
+
+		if (sorted[i].sunType == SUN_OTHER)
+		{
+			w->sunOthers[w->numSunOthers++] = sorted[i].surf - w->surfaces;
+		}
+		else if (sorted[i].sunType != SUN_NONE)
+		{
+			srfBspSurface_t *block;
+
+			if (!i || sorted[i].sunType != sorted[i - 1].sunType || sorted[i].sunCell != sorted[i - 1].sunCell)
+			{
+				w->sunBlocks[w->numSunBlocks].shader = sorted[i].surf->shader;
+				block = &w->sunBlocks[w->numSunBlocks++].surf;
+				block->surfaceType = SF_FACE;
+				block->firstIndex = srf->firstIndex;
+				ClearBounds(block->cullBounds[0], block->cullBounds[1]);
+			}
+			else
+			{
+				block = &w->sunBlocks[w->numSunBlocks - 1].surf;
+			}
+
+			block->numIndexes += srf->numIndexes;
+			block->numVerts += srf->numVerts;
+			AddPointToBounds(sorted[i].surf->cullinfo.bounds[0], block->cullBounds[0], block->cullBounds[1]);
+			AddPointToBounds(sorted[i].surf->cullinfo.bounds[1], block->cullBounds[0], block->cullBounds[1]);
+		}
+
+		for (j = 0; j < srf->numIndexes; j++)
+			indexes[numIndexes++] = srf->indexes[j] + numVerts;
+
+		qglBufferSubData(GL_ARRAY_BUFFER, numVerts * sizeof(srfVert_t), srf->numVerts * sizeof(srfVert_t), srf->verts);
+		numVerts += srf->numVerts;
+	}
+
+	qglBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, numIndexes * sizeof(*indexes), indexes);
+
+	ri.Hunk_FreeTempMemory(indexes);
+	ri.Hunk_FreeTempMemory(sorted);
+
+#define WORLD_ATTRIB(index, num, kind, norm, member) \
+	vao->attribs[index].enabled = 1; \
+	vao->attribs[index].count = num; \
+	vao->attribs[index].type = kind; \
+	vao->attribs[index].normalized = norm; \
+	vao->attribs[index].offset = offsetof(srfVert_t, member); \
+	vao->attribs[index].stride = sizeof(srfVert_t)
+
+	WORLD_ATTRIB(ATTR_INDEX_POSITION,       3, GL_FLOAT,          GL_FALSE, xyz);
+	WORLD_ATTRIB(ATTR_INDEX_TEXCOORD,       2, GL_FLOAT,          GL_FALSE, st);
+	WORLD_ATTRIB(ATTR_INDEX_LIGHTCOORD,     2, GL_FLOAT,          GL_FALSE, lightmap);
+	WORLD_ATTRIB(ATTR_INDEX_NORMAL,         4, GL_SHORT,          GL_TRUE,  normal);
+	WORLD_ATTRIB(ATTR_INDEX_TANGENT,        4, GL_SHORT,          GL_TRUE,  tangent);
+	WORLD_ATTRIB(ATTR_INDEX_LIGHTDIRECTION, 4, GL_SHORT,          GL_TRUE,  lightdir);
+	WORLD_ATTRIB(ATTR_INDEX_COLOR,          4, GL_UNSIGNED_SHORT, GL_TRUE,  color);
+#undef WORLD_ATTRIB
+
+	Vao_SetVertexPointers(vao);
+
+	GL_CheckErrors();
+}
+
+
 void R_LoadCubemaps(void)
 {
 	int i;
@@ -3193,6 +3411,8 @@ void RE_LoadWorldMap( const char *name ) {
 			R_AssignCubemapsToWorldSurfaces();
 		}
 	}
+
+	R_CreateWorldVao();
 
 	s_worldData.dataSize = (byte *)ri.Hunk_Alloc(0, h_low) - startMarker;
 

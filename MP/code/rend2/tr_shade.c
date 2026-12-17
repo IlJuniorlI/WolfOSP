@@ -51,6 +51,22 @@ void R_DrawElements( int numIndexes, int firstIndex )
 
 
 /*
+==================
+R_DrawBatch
+
+WolfOSP: draws the triangles of a batch
+==================
+*/
+static void R_DrawBatch( const shaderCommands_t *input )
+{
+	if (input->useWorldVao)
+		qglMultiDrawElements(GL_TRIANGLES, input->rangeCounts, GL_INDEX_TYPE, input->rangeOffsets, input->numRanges);
+	else
+		R_DrawElements(input->numIndexes, input->firstIndex);
+}
+
+
+/*
 =============================================================
 
 SURFACE SHADERS
@@ -133,7 +149,7 @@ static void DrawTris (shaderCommands_t *input) {
 		GLSL_SetUniformVec4(sp, UNIFORM_COLOR, color);
 		GLSL_SetUniformInt(sp, UNIFORM_ALPHATEST, 0);
 
-		R_DrawElements(input->numIndexes, input->firstIndex);
+		R_DrawBatch(input);
 	}
 
 	qglDepthRange( 0, 1 );
@@ -176,7 +192,8 @@ void RB_BeginSurface( shader_t *shader, int fogNum, int cubemapIndex ) {
 	tess.numPasses = state->numUnfoggedPasses;
 	tess.currentStageIteratorFunc = state->optimalStageIteratorFunc;
 	tess.useInternalVao = qtrue;
-	tess.useCacheVao = qfalse;
+	tess.useWorldVao = qfalse;
+	tess.numRanges = 0;
 
 	tess.shaderTime = backEnd.refdef.floatTime - tess.shader->timeOffset;
 	if (tess.shader->clampTime && tess.shaderTime >= tess.shader->clampTime) {
@@ -453,7 +470,7 @@ static void ProjectDlightTexture( void ) {
 
 		GLSL_SetUniformInt(sp, UNIFORM_ALPHATEST, 1);
 
-		R_DrawElements(tess.numIndexes, tess.firstIndex);
+		R_DrawBatch(&tess);
 
 		backEnd.pc.c_totalIndexes += tess.numIndexes;
 		backEnd.pc.c_dlightIndexes += tess.numIndexes;
@@ -935,7 +952,7 @@ static void ForwardDlight( void ) {
 		// draw
 		//
 
-		R_DrawElements(input->numIndexes, input->firstIndex);
+		R_DrawBatch(input);
 
 		backEnd.pc.c_totalIndexes += tess.numIndexes;
 		backEnd.pc.c_dlightIndexes += tess.numIndexes;
@@ -1005,7 +1022,7 @@ static void ProjectPshadowVBOGLSL( void ) {
 		// draw
 		//
 
-		R_DrawElements(input->numIndexes, input->firstIndex);
+		R_DrawBatch(input);
 
 		backEnd.pc.c_totalIndexes += tess.numIndexes;
 		//backEnd.pc.c_dlightIndexes += tess.numIndexes;
@@ -1154,7 +1171,7 @@ static void RB_FogPass( int wolfFog ) {
 	}
 	GLSL_SetUniformInt(sp, UNIFORM_ALPHATEST, 0);
 
-	R_DrawElements(tess.numIndexes, tess.firstIndex);
+	R_DrawBatch(&tess);
 }
 
 
@@ -1699,7 +1716,7 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 		//
 		// draw
 		//
-		R_DrawElements(input->numIndexes, input->firstIndex);
+		R_DrawBatch(input);
 
 		// allow skipping out to show just lightmaps during development
 		if ( r_lightmap->integer && ( pStage->bundle[0].isLightmap || pStage->bundle[1].isLightmap ) )
@@ -1788,7 +1805,7 @@ static void RB_RenderShadowmap( shaderCommands_t *input )
 			// draw
 			//
 
-			R_DrawElements(input->numIndexes, input->firstIndex);
+			R_DrawBatch(input);
 		}
 	}
 }
@@ -2013,12 +2030,6 @@ void RB_EndSurface( void ) {
 	// for debugging of sort order issues, stop rendering after a given sort value
 	if ( r_debugSort->integer && r_debugSort->integer < tess.shader->sort ) {
 		return;
-	}
-
-	if (tess.useCacheVao)
-	{
-		// upload indexes now
-		VaoCache_Commit();
 	}
 
 	//
