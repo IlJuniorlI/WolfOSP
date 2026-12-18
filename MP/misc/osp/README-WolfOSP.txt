@@ -43,15 +43,17 @@ On Windows, WolfOSP needs Windows Vista or newer, and the installer does
 what follows for you. It installs WolfOSP for your Windows user, without
 administrator rights, into %LOCALAPPDATA%\Programs\WolfOSP unless you
 choose another folder (a new or empty one, or an earlier WolfOSP's: not
-RtCW's own), with shortcuts and an uninstaller (Windows' Apps list). Then
-it:
+RtCW's own, nor one with another program in it), with shortcuts and an
+uninstaller (Windows' Apps list). Leave it in that folder: don't move its
+files into RtCW's. Then it:
 
   - copies RtCW 1.41's pak files from your RtCW into WolfOSP's main
     folder. It finds the Steam and GOG versions and the usual folders of
     the CD version, or you choose the folder. It says which files are
     missing or not 1.41's: an RtCW not patched to 1.41 lacks mp_pak3.pk3 to
     mp_pak5.pk3, mp_bin.pk3 and the mp_pakmaps. It holds none of them
-    itself.
+    itself. A file of another version in WolfOSP's main folder already is
+    kept as <name>.bak.
   - can start you with the settings of an older config (wolfconfig_mp.cfg
     in an RtCW, OSP or iortcw folder). It goes through the config line by
     line: a setting WolfOSP fails with gets WolfOSP's own value, the
@@ -85,21 +87,27 @@ home folder (4.). Your WolfOSP settings stay unless you choose others,
 and are checked in the same way, r_mode question included; when that
 changes them, the config as it was is kept as a .bak file (above).
 Quit WolfOSP before it installs (it asks you to).
-The uninstaller removes WolfOSP's files and the RtCW files the installer
-copied. Then it asks whether to move Documents\WolfOSP to the Recycle Bin
-too, with your settings, OSP player id (5.5), downloads and HD packs: No,
-the default, keeps it (it doesn't ask when another WolfOSP is installed
-in that folder). The installer isn't signed, so Windows may warn before
-it starts it ("More info", then "Run anyway").
+The uninstaller removes WolfOSP's files. Then it asks two things, and No,
+the default, keeps what is there:
+  - whether to move the RtCW files the installer copied to the Recycle
+    Bin too. If you don't have the RtCW they came from any more, they may
+    be your only copy. It keeps them without asking when another program
+    (RtCW, for example) is in the folder.
+  - whether to move Documents\WolfOSP to the Recycle Bin too, with your
+    settings, OSP player id (5.5), downloads and HD packs (it doesn't ask
+    when another WolfOSP is installed in that folder).
+The installer isn't signed, so Windows may warn before it starts it ("More
+info", then "Run anyway").
 
 Without the installer, or on Linux, it goes like this.
 
 WolfOSP needs RtCW 1.41's pak files (pak0.pk3, mp_pak0.pk3 to mp_pak5.pk3,
 mp_bin.pk3 and the mp_pakmaps) in its main/ folder. They come from your own
-RtCW: an install patched to 1.41, or the Steam or GOG version. Either unzip
-WolfOSP into that RtCW folder, whose main/ (Main/ on Windows) has them
-already, or unzip it into a folder of its own and copy the pk3 files from
-RtCW's main/ into the zip's main/.
+RtCW: an install patched to 1.41, or the Steam or GOG version. Unzip
+WolfOSP into a folder of its own and copy these pk3 files from RtCW's main/
+(Main/ on Windows) into WolfOSP's main/. Copy them, don't move them: RtCW
+needs them too. Don't unzip it into RtCW's folder: it would replace files
+of the same name there, stock OSP's and iortcw's.
 
 WolfOSP keeps its settings, downloads and logs in a home folder of its
 own, so it can sit next to RtCW or iortcw without sharing theirs:
