@@ -150,10 +150,11 @@ the 32-bit libraries. On Debian or Ubuntu, for example:
 
 To upgrade from 1.0, 1.0.1, 1.0.2 or 1.0.3, unzip this zip over the old
 folder (one you unzipped into RtCW's folder, as this README said then, can
-stay there and is upgraded the same way). Players keep their settings, which are in the home folder. The zip
-brings its own osp/wolfosp-server.cfg, OSP sample configs and start scripts:
-if you changed them, save yours first, or keep your configs in the server's
-home folder (4.), where no zip replaces them.
+stay there and is upgraded the same way). Players keep their settings, which
+are in the home folder. The zip brings its own osp/wolfosp-server.cfg, OSP
+sample configs and start scripts: if you changed them, save yours first, or
+keep your configs in the server's home folder (4.), where no zip replaces
+them.
 
 OSP 0.9.6's modules are in osp-bin12.pk3: copy it to your download site, too,
 if you have one (sv_dlURL). WolfOSP uses only the newest OSP release's

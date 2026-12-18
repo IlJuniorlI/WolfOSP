@@ -371,13 +371,25 @@ Function .onInit
   StrCpy $CfgResult ""
   StrCpy $PacksProbed 0
   ; a silent run, /S, shows no page that checks the folder, or whether
-  ; WolfOSP is running
+  ; WolfOSP is running, and leaves files in use as they are without a word
   ${If} ${Silent}
     Call WaitNotRunning
     ${If} $0 = 1
       StrCpy $R0 "WolfOSP is running"
     ${Else}
       Call DirCheck	; ($0 another value after it)
+    ${EndIf}
+    ; (nor a server from this folder: it has no window to find, but its file
+    ; can't be written while it runs)
+    ${If} $R0 == ""
+    ${AndIf} ${FileExists} "$INSTDIR\WolfOSPded.x86.exe"
+      ClearErrors
+      FileOpen $1 "$INSTDIR\WolfOSPded.x86.exe" a
+      ${If} ${Errors}
+        StrCpy $R0 "WolfOSP's server is running"
+      ${Else}
+        FileClose $1
+      ${EndIf}
     ${EndIf}
     ${If} $R0 != ""
       SetErrorLevel 2
@@ -1458,7 +1470,9 @@ Function un.Recycle	; $5: what came of it, for a message
   ; bytes: hwnd 0, wFunc 4, pFrom 8, pTo 12, fFlags 16 (2 bytes),
   ; fAnyOperationsAborted 18, hNameMappings 22, lpszProgressTitle 26
   System::Call 'kernel32::GlobalAlloc(i 0x40, p 30) p.r4'
-  ${If} $RecycleList P<> 0
+  ; (equal: nothing was added, or there was no memory for it. A FO_DELETE
+  ; without a path isn't left to Windows)
+  ${If} $RecycleEnd P<> $RecycleList
   ${AndIf} $4 P<> 0
     System::Call '*$4(p $HWNDPARENT, i 3, p $RecycleList, p 0, &i2 0x4050)'
     System::Call 'shell32::SHFileOperationW(p r4) i.r5'
@@ -1475,8 +1489,9 @@ FunctionEnd
 ; (their size, in KB), and with $R5 recycle to what goes to the Recycle
 ; Bin. The last line of the folder's list with the name counts: it must be
 ; the file's (un.PakLine), so RtCW's own file put there since isn't taken
-; for the copy (with $R5 count the details say so). A setup of 1.0.3 or
-; 1.0.4 wrote only the name: $R7 1 then
+; for the copy. A setup of 1.0.3 or 1.0.4 wrote only the name: $R7 1 then.
+; $R5 count: the details name those that aren't the copies any more. $R5
+; left: they don't, as they have already
 Function un.CopiedPak
   Call un.PakLine
   ${If} $R8 == ""
