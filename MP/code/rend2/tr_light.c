@@ -421,6 +421,13 @@ void R_SetupEntityLighting( const trRefdef_t *refdef, trRefEntity_t *ent ) {
 
 		d = power / ( d * d );
 
+		// WolfOSP: a model has one light for all of it and no shadow map, but
+		// with the shadows of the lights it isn't lit through walls (less than
+		// 1 of 255 can't be seen)
+		if ( glRefConfig.dlightShadows && d > 1 && !( refdef->rdflags & RDF_NOWORLDMODEL ) ) {
+			d *= R_LightPastWalls( dl->origin, lightOrigin );
+		}
+
 		VectorMA( ent->directedLight, d, dl->color, ent->directedLight );
 		VectorMA( lightDir, d, dir, lightDir );
 	}

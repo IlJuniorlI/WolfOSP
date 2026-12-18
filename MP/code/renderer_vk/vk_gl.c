@@ -587,6 +587,10 @@ void APIENTRY vkgl_DrawBuffer( GLenum mode ) {
 	// one buffer, presented at the swap
 }
 
+void APIENTRY vkgl_ReadBuffer( GLenum mode ) {
+	// only rend2 calls it
+}
+
 void APIENTRY vkgl_PixelStorei( GLenum pname, GLint param ) {
 	VKGL_NotThere( "glPixelStorei" );
 }

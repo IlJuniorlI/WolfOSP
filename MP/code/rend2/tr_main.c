@@ -1003,7 +1003,7 @@ void R_SetupProjectionZ(viewParms_t *dest)
 {
 	float zNear, zFar, depth;
 	
-	zNear = r_znear->value;
+	zNear = ( dest->flags & VPF_SHADOWMAP ) ? DLIGHT_SHADOW_ZNEAR : r_znear->value;
 	zFar	= dest->zFar;
 
 	depth	= zFar - zNear;
@@ -1797,6 +1797,14 @@ static void R_AddEntitySurface (int entityNum)
 		R_RotateForEntity( ent, &tr.viewParms, &tr.or );
 
 		tr.currentModel = R_GetModelByHandle( ent->e.hModel );
+
+		// WolfOSP: dynamite and rockets are lights themselves: they don't
+		// stand in their own light
+		if ( ( tr.viewParms.flags & VPF_SHADOWMAP ) && tr.currentModel && tr.currentModel->type != MOD_BRUSH
+			&& DistanceSquared( ent->e.origin, tr.viewParms.or.origin ) < Square( 8 ) ) {
+			return;
+		}
+
 		if ( !tr.currentModel ) {
 			R_AddDrawSurf( &entitySurface, tr.defaultShader, 0, 0, 0, 0 /*cubeMap*/  );
 		} else {
@@ -1857,7 +1865,10 @@ R_GenerateDrawSurfs
 void R_GenerateDrawSurfs( void ) {
 	R_AddWorldSurfaces();
 
-	R_AddPolygonSurfaces();
+	// WolfOSP: smoke, flames and marks cast no shadows, and up to 48 views of
+	// them for the dynamic lights could fill the list of surfaces
+	if (!(tr.viewParms.flags & VPF_SHADOWMAP))
+		R_AddPolygonSurfaces();
 
 	// set the projection matrix with the minimum zfar
 	// now that we have the world bounded
@@ -1982,81 +1993,139 @@ void R_RenderView( viewParms_t *parms ) {
 }
 
 
-void R_RenderDlightCubemaps(const refdef_t *fd)
-{
-	int i;
+/*
+=================
+R_OutsideFrustum
 
-	for (i = 0; i < tr.refdef.num_dlights; i++)
-	{
-		viewParms_t		shadowParms;
-		int j;
+WolfOSP: whether all the points, and what is within the radius of them, are
+behind one of the four sides of a view
+=================
+*/
+static qboolean R_OutsideFrustum( const cplane_t *frustum, const vec3_t *points, int numPoints, float radius ) {
+	int i, j;
 
-		// use previous frame to determine visible dlights
-		if ((1 << i) & tr.refdef.dlightMask)
-			continue;
-
-		Com_Memset( &shadowParms, 0, sizeof( shadowParms ) );
-
-		shadowParms.viewportX = tr.refdef.x;
-		shadowParms.viewportY = glConfig.vidHeight - ( tr.refdef.y + PSHADOW_MAP_SIZE );
-		shadowParms.viewportWidth = PSHADOW_MAP_SIZE;
-		shadowParms.viewportHeight = PSHADOW_MAP_SIZE;
-		shadowParms.isPortal = qfalse;
-		shadowParms.isMirror = qtrue; // because it is
-
-		shadowParms.fovX = 90;
-		shadowParms.fovY = 90;
-
-		shadowParms.flags = VPF_SHADOWMAP | VPF_DEPTHSHADOW | VPF_NOVIEWMODEL;
-		shadowParms.zFar = tr.refdef.dlights[i].radius;
-
-		VectorCopy( tr.refdef.dlights[i].origin, shadowParms.or.origin );
-
-		for (j = 0; j < 6; j++)
-		{
-			switch(j)
-			{
-				case 0:
-					// -X
-					VectorSet( shadowParms.or.axis[0], -1,  0,  0);
-					VectorSet( shadowParms.or.axis[1],  0,  0, -1);
-					VectorSet( shadowParms.or.axis[2],  0,  1,  0);
-					break;
-				case 1: 
-					// +X
-					VectorSet( shadowParms.or.axis[0],  1,  0,  0);
-					VectorSet( shadowParms.or.axis[1],  0,  0,  1);
-					VectorSet( shadowParms.or.axis[2],  0,  1,  0);
-					break;
-				case 2: 
-					// -Y
-					VectorSet( shadowParms.or.axis[0],  0, -1,  0);
-					VectorSet( shadowParms.or.axis[1],  1,  0,  0);
-					VectorSet( shadowParms.or.axis[2],  0,  0, -1);
-					break;
-				case 3: 
-					// +Y
-					VectorSet( shadowParms.or.axis[0],  0,  1,  0);
-					VectorSet( shadowParms.or.axis[1],  1,  0,  0);
-					VectorSet( shadowParms.or.axis[2],  0,  0,  1);
-					break;
-				case 4:
-					// -Z
-					VectorSet( shadowParms.or.axis[0],  0,  0, -1);
-					VectorSet( shadowParms.or.axis[1],  1,  0,  0);
-					VectorSet( shadowParms.or.axis[2],  0,  1,  0);
-					break;
-				case 5:
-					// +Z
-					VectorSet( shadowParms.or.axis[0],  0,  0,  1);
-					VectorSet( shadowParms.or.axis[1], -1,  0,  0);
-					VectorSet( shadowParms.or.axis[2],  0,  1,  0);
-					break;
+	for ( i = 0; i < 4; i++ ) {
+		for ( j = 0; j < numPoints; j++ ) {
+			if ( DotProduct( points[j], frustum[i].normal ) - frustum[i].dist > -radius ) {
+				break;
 			}
-
-			R_RenderView(&shadowParms);
-			R_AddCapShadowmapCmd( i, j );
 		}
+		if ( j == numPoints ) {
+			return qtrue;
+		}
+	}
+
+	return qfalse;
+}
+
+/*
+=================
+R_RenderDlightShadow
+
+WolfOSP: the depth around a light, without the sides nothing in the view is on
+=================
+*/
+static void R_RenderDlightShadow( const dlight_t *dl, const cplane_t *frustum ) {
+	viewParms_t shadowParms;
+	int side, i;
+
+	Com_Memset( &shadowParms, 0, sizeof( shadowParms ) );
+
+	shadowParms.viewportX = dl->shadowMap * DLIGHT_SHADOW_SIZE;
+	shadowParms.viewportWidth = DLIGHT_SHADOW_SIZE;
+	shadowParms.viewportHeight = DLIGHT_SHADOW_SIZE;
+	shadowParms.fovX = 90;
+	shadowParms.fovY = 90;
+	shadowParms.zFar = dl->radius;
+	shadowParms.flags = VPF_SHADOWMAP | VPF_DEPTHSHADOW | VPF_NOVIEWMODEL;
+	shadowParms.targetFbo = tr.dlightShadowFbo;
+
+	VectorCopy( dl->origin, shadowParms.or.origin );
+	VectorCopy( dl->origin, shadowParms.pvsOrigin );
+
+	R_FindDlightShadowSurfaces( dl );
+
+	// +X, -X, +Y, -Y, +Z, -Z, each with the next axis to the left or right and
+	// the one after that up, as DlightShadow in the shaders looks them up
+	for ( side = 0; side < 6; side++ ) {
+		vec3_t *axis = shadowParms.or.axis;
+		vec3_t points[5];       // the pyramid this side sees
+		int major = side >> 1;
+		float sign = ( side & 1 ) ? -1 : 1;
+
+		VectorClear( axis[0] );
+		VectorClear( axis[1] );
+		VectorClear( axis[2] );
+		axis[0][major] = sign;
+		axis[1][( major + 1 ) % 3] = sign;
+		axis[2][( major + 2 ) % 3] = 1;
+
+		VectorCopy( dl->origin, points[0] );
+		for ( i = 0; i < 4; i++ ) {
+			VectorMA( dl->origin, dl->radius, axis[0], points[i + 1] );
+			VectorMA( points[i + 1], ( i & 1 ) ? dl->radius : -dl->radius, axis[1], points[i + 1] );
+			VectorMA( points[i + 1], ( i & 2 ) ? dl->radius : -dl->radius, axis[2], points[i + 1] );
+		}
+
+		// a surface next to it looks up a few texels of this side too
+		if ( R_OutsideFrustum( frustum, points, 5, dl->radius * 0.05f ) ) {
+			continue;
+		}
+
+		shadowParms.viewportY = side * DLIGHT_SHADOW_SIZE;
+		R_RenderView( &shadowParms );
+	}
+}
+
+/*
+=================
+R_RenderDlightShadows
+
+WolfOSP: the shadow maps for r_dlightMode 2, for the MAX_DLIGHT_SHADOWS lights
+that matter most in this view. The others light through walls, as all do with
+r_dlightMode 1
+=================
+*/
+void R_RenderDlightShadows( void ) {
+	viewParms_t view;
+	float distance[MAX_DLIGHTS];    // from the viewer, in radiuses; -1 for none
+	int i, map;
+
+	// the sides of the view
+	Com_Memset( &view, 0, sizeof( view ) );
+	view.fovX = tr.refdef.fov_x;
+	view.fovY = tr.refdef.fov_y;
+	view.stereoFrame = tr.refdef.stereoFrame;
+	VectorCopy( tr.refdef.vieworg, view.or.origin );
+	AxisCopy( tr.refdef.viewaxis, view.or.axis );
+	R_SetupProjection( &view, r_zproj->value, 0, qtrue );
+
+	for ( i = 0; i < tr.refdef.num_dlights; i++ ) {
+		const dlight_t *dl = &tr.refdef.dlights[i];
+
+		if ( dl->radius < 2 * DLIGHT_SHADOW_ZNEAR || R_OutsideFrustum( view.frustum, &dl->origin, 1, dl->radius ) ) {
+			distance[i] = -1;
+		} else {
+			distance[i] = Distance( dl->origin, tr.refdef.vieworg ) / dl->radius;
+		}
+	}
+
+	for ( map = 0; map < MAX_DLIGHT_SHADOWS; map++ ) {
+		int best = -1;
+
+		for ( i = 0; i < tr.refdef.num_dlights; i++ ) {
+			if ( distance[i] >= 0 && ( best < 0 || distance[i] < distance[best] ) ) {
+				best = i;
+			}
+		}
+
+		if ( best < 0 ) {
+			break;
+		}
+
+		distance[best] = -1;
+		tr.refdef.dlights[best].shadowMap = map;
+		R_RenderDlightShadow( &tr.refdef.dlights[best], view.frustum );
 	}
 }
 
@@ -2403,7 +2472,7 @@ void R_RenderPshadowMaps(const refdef_t *fd)
 			R_SortDrawSurfs( tr.refdef.drawSurfs + firstDrawSurf, tr.refdef.numDrawSurfs - firstDrawSurf );
 
 			if (!glRefConfig.framebufferObject)
-				R_AddCapShadowmapCmd( i, -1 );
+				R_AddCapShadowmapCmd( i );
 		}
 	}
 }

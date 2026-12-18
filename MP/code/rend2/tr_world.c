@@ -73,7 +73,9 @@ static qboolean	R_CullSurface( msurface_t *surf ) {
 		*/
 
 		// shadowmaps draw back surfaces
-		if ( tr.viewParms.flags & (VPF_SHADOWMAP | VPF_DEPTHSHADOW) )
+		// WolfOSP: but not those of the dynamic lights, which lie on floors
+		// and walls and may be a bit inside of one
+		if ( ( tr.viewParms.flags & VPF_DEPTHSHADOW ) && !( tr.viewParms.flags & VPF_SHADOWMAP ) )
 		{
 			if (ct == CT_FRONT_SIDED)
 			{
@@ -704,6 +706,48 @@ static const byte *R_ClusterPVS( int cluster ) {
 
 /*
 ===============
+R_SolidLength
+
+WolfOSP: how much of a line lies inside walls: the solid leafs of the world,
+which detail brushes and doors are not
+===============
+*/
+static float R_SolidLength( const mnode_t *node, const vec3_t start, const vec3_t end ) {
+	while ( node->contents == -1 ) {
+		float d1 = DotProduct( start, node->plane->normal ) - node->plane->dist;
+		float d2 = DotProduct( end, node->plane->normal ) - node->plane->dist;
+		int side = d1 < 0;
+		vec3_t middle;
+
+		if ( side == ( d2 < 0 ) ) {
+			node = node->children[side];
+			continue;
+		}
+
+		VectorSubtract( end, start, middle );
+		VectorMA( start, d1 / ( d1 - d2 ), middle, middle );
+
+		return R_SolidLength( node->children[side], start, middle ) + R_SolidLength( node->children[!side], middle, end );
+	}
+
+	return node->cluster < 0 ? Distance( start, end ) : 0;
+}
+
+/*
+===============
+R_LightPastWalls
+
+WolfOSP: how much of a light gets to a point: none through 16 units of wall, and
+all through none. In between a light can lie a bit inside of a floor, and a
+model doesn't darken all at once where it goes around a corner
+===============
+*/
+float R_LightPastWalls( const vec3_t light, const vec3_t point ) {
+	return 1.0f - Com_Clamp( 0.0f, 16.0f, R_SolidLength( tr.world->nodes, light, point ) ) / 16.0f;
+}
+
+/*
+===============
 R_MarkLeaves
 
 Mark the leaves and nodes that are in the PVS for the current
@@ -820,6 +864,75 @@ static void R_AddSunSurfaces( void )
 
 /*
 =============
+R_DlightShadowNode
+
+WolfOSP: R_FindDlightShadowSurfaces for a node and all below it
+=============
+*/
+static void R_DlightShadowNode( const mnode_t *node, const dlight_t *dl, const byte *vis ) {
+	const int *mark;
+	int i;
+
+	while ( node->contents == -1 ) {
+		float dist = DotProduct( dl->origin, node->plane->normal ) - node->plane->dist;
+
+		if ( dist >= dl->radius ) {
+			node = node->children[0];
+		} else if ( dist <= -dl->radius ) {
+			node = node->children[1];
+		} else {
+			R_DlightShadowNode( node->children[0], dl, vis );
+			node = node->children[1];
+		}
+	}
+
+	if ( vis && ( node->cluster < 0 || node->cluster >= tr.world->numClusters
+		|| !( vis[node->cluster >> 3] & ( 1 << ( node->cluster & 7 ) ) ) ) ) {
+		return;
+	}
+
+	mark = tr.world->marksurfaces + node->firstmarksurface;
+	for ( i = 0; i < node->nummarksurfaces; i++ ) {
+		int num = mark[i];
+		const cullinfo_t *cull;
+
+		if ( num >= tr.world->numWorldSurfaces || tr.world->surfacesViewCount[num] == tr.viewCount ) {
+			continue;
+		}
+
+		tr.world->surfacesViewCount[num] = tr.viewCount;
+
+		cull = &tr.world->surfaces[num].cullinfo;
+		if ( ( cull->type & CULLINFO_PLANE )
+			&& fabs( DotProduct( dl->origin, cull->plane.normal ) - cull->plane.dist ) >= dl->radius ) {
+			continue;
+		}
+
+		tr.world->dlightShadowSurfs[tr.world->numDlightShadowSurfs++] = num;
+	}
+}
+
+/*
+=============
+R_FindDlightShadowSurfaces
+
+WolfOSP: the world's surfaces that can be in the way of a dynamic light, once
+for all the sides of its shadow map: those in its radius and in its PVS, or in
+its radius alone if it lies in a wall or a floor, where there is no PVS
+=============
+*/
+void R_FindDlightShadowSurfaces( const dlight_t *dl ) {
+	vec3_t origin;
+
+	VectorCopy( dl->origin, origin );
+
+	tr.viewCount++;
+	tr.world->numDlightShadowSurfs = 0;
+	R_DlightShadowNode( tr.world->nodes, dl, r_novis->integer ? NULL : R_ClusterPVS( R_PointInLeaf( origin )->cluster ) );
+}
+
+/*
+=============
 R_AddWorldSurfaces
 =============
 */
@@ -840,6 +953,21 @@ void R_AddWorldSurfaces( void ) {
 	if ( ( tr.viewParms.flags & ( VPF_DEPTHSHADOW | VPF_ORTHOGRAPHIC ) ) == ( VPF_DEPTHSHADOW | VPF_ORTHOGRAPHIC )
 		&& !tr.world->sunBlocksStale && !r_nocurves->integer ) {
 		R_AddSunSurfaces();
+		return;
+	}
+
+	if ( tr.viewParms.flags & VPF_SHADOWMAP ) {
+		int i;
+
+		for ( i = 0; i < tr.world->numDlightShadowSurfs; i++ ) {
+			msurface_t *surf = tr.world->surfaces + tr.world->dlightShadowSurfs[i];
+
+			// R_CullSurface looks only at which way a flat one faces
+			if ( ( surf->cullinfo.type & CULLINFO_PLANE ) && !r_nocull->integer && R_CullBox( surf->cullinfo.bounds ) == CULL_OUT ) {
+				continue;
+			}
+			R_AddWorldSurface( surf, surf->shader, 0, 0 );
+		}
 		return;
 	}
 
@@ -866,26 +994,18 @@ void R_AddWorldSurfaces( void ) {
 		dlightBits = 0;
 		pshadowBits = 0;
 	}
-	else if ( !(tr.viewParms.flags & VPF_SHADOWMAP) )
-	{
-		dlightBits = ( 1ULL << tr.refdef.num_dlights ) - 1;
-		pshadowBits = ( 1ULL << tr.refdef.num_pshadows ) - 1;
-	}
 	else
 	{
 		dlightBits = ( 1ULL << tr.refdef.num_dlights ) - 1;
-		pshadowBits = 0;
+		pshadowBits = ( 1ULL << tr.refdef.num_pshadows ) - 1;
 	}
 
 	R_RecursiveWorldNode( tr.world->nodes, planeBits, dlightBits, pshadowBits);
 
 	// now add all the potentially visible surfaces
-	// also mask invisible dlights for next frame
 	{
 		int i;
 		msurface_t *surf;
-
-		tr.refdef.dlightMask = 0;
 
 		for (i = 0; i < tr.world->numWorldSurfaces; i++)
 		{
@@ -895,9 +1015,6 @@ void R_AddWorldSurfaces( void ) {
 			surf = (msurface_t*)tr.world->surfaces + i;
 
 			R_AddWorldSurface( surf, surf->shader, tr.world->surfacesDlightBits[i], tr.world->surfacesPshadowBits[i] );
-			tr.refdef.dlightMask |= tr.world->surfacesDlightBits[i];
 		}
-
-		tr.refdef.dlightMask = ~tr.refdef.dlightMask;
 	}
 }

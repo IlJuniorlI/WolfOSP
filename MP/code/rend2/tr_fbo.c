@@ -414,6 +414,23 @@ void FBO_Init(void)
 		R_CheckFBO(tr.renderCubeFbo);
 	}
 
+	if (tr.dlightShadowImage)
+	{
+		tr.dlightShadowFbo = FBO_Create("_dlightShadow", tr.dlightShadowImage->width, tr.dlightShadowImage->height);
+		FBO_AttachImage(tr.dlightShadowFbo, tr.dlightShadowImage, GL_DEPTH_ATTACHMENT, 0);
+
+		// no color buffer: it would be 48 MB for nothing
+		GL_BindFramebuffer(GL_FRAMEBUFFER, tr.dlightShadowFbo->frameBuffer);
+		qglDrawBuffer(GL_NONE);
+		qglReadBuffer(GL_NONE);
+
+		if (!R_CheckFBO(tr.dlightShadowFbo))
+		{
+			ri.Printf(PRINT_WARNING, "WARNING: r_dlightMode 2 draws no shadows because the driver can't draw depth alone\n");
+			glRefConfig.dlightShadows = qfalse;
+		}
+	}
+
 	GL_CheckErrors();
 
 	GL_BindFramebuffer(GL_FRAMEBUFFER, 0);

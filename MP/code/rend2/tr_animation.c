@@ -1043,6 +1043,9 @@ void RB_SurfaceAnim( mdsSurface_t *surface ) {
 	refEntity_t *refent;
 	int             *boneList;
 	mdsHeader_t     *header;
+	// WolfOSP: a dynamic light's shadow map is depth only, and packing them is
+	// most of the work here
+	const qboolean  needNormals = !( backEnd.viewParms.flags & VPF_SHADOWMAP ) || tess.shader->numDeforms;
 
 #ifdef DBG_PROFILE_BONES
 	int di = 0, dt, ldt;
@@ -1180,7 +1183,9 @@ void RB_SurfaceAnim( mdsSurface_t *surface ) {
 
 		LocalMatrixTransformVector( v->normal, bones[v->weights[0].boneIndex].matrix, newNormal );
 		
-		R_VaoPackNormal(tempNormal, newNormal);
+		if ( needNormals ) {
+			R_VaoPackNormal(tempNormal, newNormal);
+		}
 
 		tess.texCoords[baseVertex + j][0] = v->texCoords[0];
 		tess.texCoords[baseVertex + j][1] = v->texCoords[1];

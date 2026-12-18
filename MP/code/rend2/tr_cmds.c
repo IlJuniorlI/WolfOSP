@@ -200,7 +200,7 @@ R_AddCapShadowmapCmd
 
 =============
 */
-void	R_AddCapShadowmapCmd( int map, int cubeSide ) {
+void	R_AddCapShadowmapCmd( int map ) {
 	capShadowmapCommand_t	*cmd;
 
 	cmd = R_GetCommandBuffer( sizeof( *cmd ) );
@@ -210,7 +210,6 @@ void	R_AddCapShadowmapCmd( int map, int cubeSide ) {
 	cmd->commandId = RC_CAPSHADOWMAP;
 
 	cmd->map = map;
-	cmd->cubeSide = cubeSide;
 }
 
 

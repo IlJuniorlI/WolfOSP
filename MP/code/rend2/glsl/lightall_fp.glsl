@@ -55,12 +55,12 @@ varying vec4      var_ColorAmbient;
 #endif
 
 #if (defined(USE_LIGHT) && !defined(USE_FAST_LIGHT))
-varying vec4   var_Normal;
 varying vec4   var_Tangent;
 varying vec4   var_Bitangent;
 #endif
 
-#if defined(USE_LIGHT) && !defined(USE_FAST_LIGHT)
+#if (defined(USE_LIGHT) && !defined(USE_FAST_LIGHT)) || defined(USE_DLIGHT_SHADOW)
+varying vec4      var_Normal;
 varying vec4      var_LightDir;
 #endif
 
@@ -70,6 +70,56 @@ varying vec4      var_PrimaryLightDir;
 
 
 #define EPSILON 0.00000001
+
+#if defined(USE_DLIGHT_SHADOW)
+uniform sampler2DShadow u_ShadowMap;
+uniform vec4      u_DlightShadow;
+
+// WolfOSP: how much of a dynamic light isn't in shadow on a surface with the
+// normal N and the light in the direction L (not normalized)
+float DlightShadow(vec3 L, vec3 N)
+{
+	// off the surface by what the lookups reach, so it doesn't shadow itself
+	vec3 a = abs(L);
+	vec3 dir = N * (3.0 * u_DlightShadow.z * max(a.x, max(a.y, a.z)) + 0.25) - L;
+
+	// the side of the light's cube, in the order R_RenderDlightShadow draws them
+	float side = 0.0;
+	a = abs(dir);
+
+	if (a.y > a.x && a.y > a.z)
+	{
+		dir = dir.yzx;
+		side = 2.0;
+	}
+	else if (a.z > a.x)
+	{
+		dir = dir.zxy;
+		side = 4.0;
+	}
+
+	if (dir.x < 0.0)
+		side += 1.0;
+	else
+		dir.y = -dir.y;
+
+	float z = abs(dir.x);
+	vec2 st = dir.yz / z;
+	float depth = u_DlightShadow.x + u_DlightShadow.y / z;
+
+	// four lookups, turned a bit against the texels, for soft edges, and none
+	// past the last texel, where the next side begins
+	vec2 edge = vec2(1.0 - 0.5 * u_DlightShadow.z);
+	vec4 ofs = vec4(0.5, 1.5, -0.5, -1.5) * u_DlightShadow.z;
+	vec2 scale = vec2(0.5 / MAX_DLIGHT_SHADOWS, 0.5 / 6.0);
+	vec2 base = vec2((u_DlightShadow.w + 0.5) / MAX_DLIGHT_SHADOWS, (side + 0.5) / 6.0);
+
+	return 0.25 * (shadow2D(u_ShadowMap, vec3(clamp(st + ofs.xy, -edge, edge) * scale + base, depth))
+	             + shadow2D(u_ShadowMap, vec3(clamp(st + ofs.yz, -edge, edge) * scale + base, depth))
+	             + shadow2D(u_ShadowMap, vec3(clamp(st + ofs.zw, -edge, edge) * scale + base, depth))
+	             + shadow2D(u_ShadowMap, vec3(clamp(st + ofs.wx, -edge, edge) * scale + base, depth)));
+}
+#endif
 
 #if defined(USE_PARALLAXMAP)
 float SampleDepth(sampler2D normalMap, vec2 t)
@@ -423,6 +473,11 @@ void main()
 	float roughness = pow(2.0 / (8190.0 * gloss + 2.0), 0.25);
   #endif
 
+  #if defined(USE_DLIGHT_SHADOW)
+	if (var_LightDir.w > 0.0 && u_DlightShadow.z > 0.0 && attenuation * NL > 0.0)
+		attenuation *= DlightShadow(var_LightDir.xyz, normalize(surfNormal));
+  #endif
+
 	reflectance  = CalcDiffuse(diffuse.rgb, NH, EH, roughness);
 
   #if defined(r_deluxeSpecular)
@@ -512,6 +567,11 @@ void main()
   #endif
 
 #else
+
+  #if defined(USE_DLIGHT_SHADOW)
+	if (var_LightDir.w > 0.0 && u_DlightShadow.z > 0.0)
+		lightColor *= DlightShadow(var_LightDir.xyz, normalize(var_Normal.xyz));
+  #endif
 
 	gl_FragColor.rgb = diffuse.rgb * lightColor;
 

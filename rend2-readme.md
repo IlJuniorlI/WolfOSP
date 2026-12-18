@@ -329,13 +329,17 @@ Cvars that you probably don't care about or shouldn't mess with:
 *  `r_shadowCascadeZBias`           - Z-bias for shadow cascade frustums.
                                      0 - Default.
 
-Cvars that have broken bits:
-
 *  `r_dlightMode`                   - Change how dynamic lights look.
                                      0 - RTCW style dlights, fake
                                          brightening. (default)
                                      1 - Actual lighting, no shadows.
-                                     2 - Light and shadows. (broken)
+                                     2 - Light and shadows, for the 8
+                                         closest lights in view. Models
+                                         cast shadows but get none on
+                                         them; a light behind a wall
+                                         doesn't light them.
+
+Cvars that have broken bits:
 
 *  `r_pshadowDist`                  - Virtual camera distance when creating shadowmaps for projected shadows.  Deprecated.
 

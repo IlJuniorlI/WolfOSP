@@ -501,6 +501,11 @@ void RB_BeginDrawingView (void) {
 		clearBits |= GL_COLOR_BUFFER_BIT;
 	}
 
+	if (backEnd.viewParms.flags & VPF_SHADOWMAP)
+	{
+		clearBits = GL_DEPTH_BUFFER_BIT;
+	}
+
 	if ( clearBits ) {
 		qglClear( clearBits );
 	}
@@ -1788,22 +1793,9 @@ const void *RB_CapShadowMap(const void *data)
 	if(tess.numIndexes)
 		RB_EndSurface();
 
-	if (cmd->map != -1)
+	if (tr.pshadowMaps[cmd->map])
 	{
-		if (cmd->cubeSide != -1)
-		{
-			if (tr.shadowCubemaps[cmd->map])
-			{
-				qglCopyTextureSubImage2DEXT(tr.shadowCubemaps[cmd->map]->texnum, GL_TEXTURE_CUBE_MAP_POSITIVE_X + cmd->cubeSide, 0, 0, 0, backEnd.refdef.x, glConfig.vidHeight - ( backEnd.refdef.y + PSHADOW_MAP_SIZE ), PSHADOW_MAP_SIZE, PSHADOW_MAP_SIZE);
-			}
-		}
-		else
-		{
-			if (tr.pshadowMaps[cmd->map])
-			{
-				qglCopyTextureSubImage2DEXT(tr.pshadowMaps[cmd->map]->texnum, GL_TEXTURE_2D, 0, 0, 0, backEnd.refdef.x, glConfig.vidHeight - (backEnd.refdef.y + PSHADOW_MAP_SIZE), PSHADOW_MAP_SIZE, PSHADOW_MAP_SIZE);
-			}
-		}
+		qglCopyTextureSubImage2DEXT(tr.pshadowMaps[cmd->map]->texnum, GL_TEXTURE_2D, 0, 0, 0, backEnd.refdef.x, glConfig.vidHeight - (backEnd.refdef.y + PSHADOW_MAP_SIZE), PSHADOW_MAP_SIZE, PSHADOW_MAP_SIZE);
 	}
 
 	return (const void *)(cmd + 1);

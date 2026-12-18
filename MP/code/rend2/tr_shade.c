@@ -197,6 +197,34 @@ static void DrawNormals (shaderCommands_t *input) {
 }
 
 /*
+===================
+RB_SetDlightShadow
+
+WolfOSP: a dynamic light's shadows for the program that draws the light:
+x + y / distance is the depth R_SetupProjectionZ's matrix gives, z the size of
+a texel at distance 1, 0 for a light without shadows, w the light's column
+===================
+*/
+static void RB_SetDlightShadow( shaderProgram_t *sp, const dlight_t *dl ) {
+	vec4_t info = { 0, 0, 0, 0 };
+
+	if ( !glRefConfig.dlightShadows ) {
+		return;
+	}
+
+	// a mirror can show sides that weren't drawn
+	if ( dl->shadowMap >= 0 && !backEnd.viewParms.isPortal ) {
+		info[0] = dl->radius / ( dl->radius - DLIGHT_SHADOW_ZNEAR );
+		info[1] = -info[0] * DLIGHT_SHADOW_ZNEAR;
+		info[2] = 2.0f / DLIGHT_SHADOW_SIZE;
+		info[3] = dl->shadowMap;
+		GL_BindToTMU( tr.dlightShadowImage, TB_SHADOWMAP );
+	}
+
+	GLSL_SetUniformVec4( sp, UNIFORM_DLIGHTSHADOW, info );
+}
+
+/*
 ==============
 RB_BeginSurface
 
@@ -485,6 +513,22 @@ static void ProjectDlightTexture( void ) {
 		vector[2] = origin[2];
 		vector[3] = scale;
 		GLSL_SetUniformVec4(sp, UNIFORM_DLIGHTINFO, vector);
+
+		if ( glRefConfig.dlightShadows ) {
+			VectorCopy( dl->origin, vector );
+			vector[3] = 1.0f;
+			GLSL_SetUniformVec4( sp, UNIFORM_LIGHTORIGIN, vector );
+			if ( backEnd.currentEntity == &tr.worldEntity ) {
+				// the world's transformMatrix is all zeros
+				mat4_t identity;
+
+				Mat4Identity( identity );
+				GLSL_SetUniformMat4( sp, UNIFORM_MODELMATRIX, identity );
+			} else {
+				GLSL_SetUniformMat4( sp, UNIFORM_MODELMATRIX, backEnd.or.transformMatrix );
+			}
+			RB_SetDlightShadow( sp, dl );
+		}
 	  
 		GL_BindToTMU( tr.dlightImage, TB_COLORMAP );
 
@@ -818,6 +862,11 @@ static void ForwardDlight( void ) {
 			index &= ~LIGHTDEF_LIGHTTYPE_MASK;
 			index |= LIGHTDEF_USE_LIGHT_VECTOR;
 
+			// WolfOSP: for the model matrix: the shadow on a door or a lift
+			// is where it is now, not where the map has it
+			if (glRefConfig.dlightShadows && backEnd.currentEntity && backEnd.currentEntity != &tr.worldEntity)
+				index |= LIGHTDEF_ENTITY_VERTEX_ANIMATION;
+
 			sp = &tr.lightallShader[index];
 		}
 
@@ -962,8 +1011,7 @@ static void ForwardDlight( void ) {
 			GLSL_SetUniformVec4(sp, UNIFORM_ENABLETEXTURES, enableTextures);
 		}
 
-		if (r_dlightMode->integer >= 2)
-			GL_BindToTMU(tr.shadowCubemaps[l], TB_SHADOWMAP);
+		RB_SetDlightShadow( sp, dl );
 
 		ComputeTexMods( pStage, TB_DIFFUSEMAP, texMatrix );
 		GLSL_SetUniformVec4(sp, UNIFORM_DIFFUSETEXMATRIX0, texMatrix[0]);
@@ -1219,7 +1267,8 @@ static void RB_SetCull( cullType_t cullType )
 	{
 		qboolean cullFront = (cullType == CT_FRONT_SIDED);
 
-		if ( backEnd.viewParms.flags & VPF_DEPTHSHADOW )
+		// WolfOSP: not for the dynamic lights, as in R_CullSurface
+		if ( ( backEnd.viewParms.flags & VPF_DEPTHSHADOW ) && !( backEnd.viewParms.flags & VPF_SHADOWMAP ) )
 			cullFront = !cullFront;
 
 		if ( backEnd.viewParms.isMirror )

@@ -359,6 +359,7 @@ void RE_AddLightToScene( const vec3_t org, float intensity, float r, float g, fl
 	dl->color[2] = b;
 	dl->dlshader = NULL;
 	dl->overdraw = 0;
+	dl->shadowMap = -1;
 
 	if ( overdraw == 10 ) { // sorry, hijacking 10 for a quick hack (SA)
 		dl->dlshader = R_GetShaderByHandle( RE_RegisterShader( "negdlightshader" ) );
@@ -595,9 +596,9 @@ void RE_RenderScene( const refdef_t *fd ) {
 	RE_BeginScene(fd);
 
 	// SmileTheory: playing with shadow mapping
-	if (!( fd->rdflags & RDF_NOWORLDMODEL ) && tr.refdef.num_dlights && r_dlightMode->integer >= 2)
+	if (!( fd->rdflags & RDF_NOWORLDMODEL ) && tr.refdef.num_dlights && glRefConfig.dlightShadows)
 	{
-		R_RenderDlightCubemaps(fd);
+		R_RenderDlightShadows();
 	}
 
 	/* playing with more shadows */

@@ -13,6 +13,14 @@ uniform float  u_Time;
 uniform vec4   u_Color;
 uniform mat4   u_ModelViewProjectionMatrix;
 
+#if defined(USE_DLIGHT_SHADOW)
+uniform mat4   u_ModelMatrix;
+uniform vec4   u_LightOrigin;
+
+varying vec3   var_LightDir;
+varying vec3   var_Normal;
+#endif
+
 varying vec2   var_Tex1;
 varying vec4   var_Color;
 
@@ -89,4 +97,9 @@ void main()
 	dlightmod *= clamp(2.0 * (1.0 - abs(dist.z) * u_DlightInfo.a), 0.0, 1.0);
 	
 	var_Color = u_Color * dlightmod;
+
+#if defined(USE_DLIGHT_SHADOW)
+	var_LightDir = u_LightOrigin.xyz - (u_ModelMatrix * vec4(position, 1.0)).xyz;
+	var_Normal = (u_ModelMatrix * vec4(normal, 0.0)).xyz;
+#endif
 }

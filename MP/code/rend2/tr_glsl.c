@@ -119,6 +119,7 @@ static uniformInfo_t uniformsInfo[] =
 	{ "u_LightRadius",   GLSL_FLOAT },
 	{ "u_AmbientLight",  GLSL_VEC3 },
 	{ "u_DirectedLight", GLSL_VEC3 },
+	{ "u_DlightShadow",  GLSL_VEC4 },
 
 	{ "u_PortalRange", GLSL_FLOAT },
 
@@ -1066,6 +1067,11 @@ void GLSL_InitGPUShaders(void)
 			Q_strcat(extradefines, 1024, "#define USE_DEFORM_VERTEXES\n");
 		}
 
+		if (glRefConfig.dlightShadows)
+		{
+			Q_strcat(extradefines, 1024, va("#define USE_DLIGHT_SHADOW\n#define MAX_DLIGHT_SHADOWS float(%d)\n", MAX_DLIGHT_SHADOWS));
+		}
+
 		if (!GLSL_InitGPUShader(&tr.dlightShader[i], "dlight", attribs, qtrue, extradefines, qtrue, fallbackShader_dlight_vp, fallbackShader_dlight_fp))
 		{
 			ri.Error(ERR_FATAL, "Could not load dlight shader!");
@@ -1074,6 +1080,7 @@ void GLSL_InitGPUShaders(void)
 		GLSL_InitUniforms(&tr.dlightShader[i]);
 		
 		GLSL_SetUniformInt(&tr.dlightShader[i], UNIFORM_DIFFUSEMAP, TB_DIFFUSEMAP);
+		GLSL_SetUniformInt(&tr.dlightShader[i], UNIFORM_SHADOWMAP,  TB_SHADOWMAP);
 
 		GLSL_FinishGPUShader(&tr.dlightShader[i]);
 
@@ -1103,9 +1110,6 @@ void GLSL_InitGPUShaders(void)
 
 		extradefines[0] = '\0';
 
-		if (r_dlightMode->integer >= 2)
-			Q_strcat(extradefines, 1024, "#define USE_SHADOWMAP\n");
-
 		if (glRefConfig.swizzleNormalmap)
 			Q_strcat(extradefines, 1024, "#define SWIZZLE_NORMALMAP\n");
 
@@ -1126,6 +1130,11 @@ void GLSL_InitGPUShaders(void)
 					break;
 				case LIGHTDEF_USE_LIGHT_VECTOR:
 					Q_strcat(extradefines, 1024, "#define USE_LIGHT_VECTOR\n");
+					// WolfOSP: the sun's shadows are only on what no dynamic
+					// light is drawn on with this shader, so they can have
+					// the same texture unit
+					if (glRefConfig.dlightShadows && !(i & LIGHTDEF_USE_SHADOWMAP))
+						Q_strcat(extradefines, 1024, va("#define USE_DLIGHT_SHADOW\n#define MAX_DLIGHT_SHADOWS float(%d)\n", MAX_DLIGHT_SHADOWS));
 					break;
 				case LIGHTDEF_USE_LIGHT_VERTEX:
 					Q_strcat(extradefines, 1024, "#define USE_LIGHT_VERTEX\n");

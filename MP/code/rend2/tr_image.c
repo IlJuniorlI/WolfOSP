@@ -3680,12 +3680,15 @@ void R_CreateBuiltinImages( void ) {
 	Com_Memset( data, 255, sizeof( data ) );
 	tr.whiteImage = R_CreateImage("*white", (byte *)data, 8, 8, IMGTYPE_COLORALPHA, IMGFLAG_NONE, 0);
 
-	if (r_dlightMode->integer >= 2)
+	if (glRefConfig.dlightShadows)
 	{
-		for( x = 0; x < MAX_DLIGHTS; x++)
-		{
-			tr.shadowCubemaps[x] = R_CreateImage(va("*shadowcubemap%i", x), NULL, PSHADOW_MAP_SIZE, PSHADOW_MAP_SIZE, IMGTYPE_COLORALPHA, IMGFLAG_CLAMPTOEDGE | IMGFLAG_CUBEMAP, 0);
-		}
+		tr.dlightShadowImage = R_CreateImage("*dlightshadow", NULL, MAX_DLIGHT_SHADOWS * DLIGHT_SHADOW_SIZE, 6 * DLIGHT_SHADOW_SIZE, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_DEPTH_COMPONENT24);
+
+		// each lookup compares four texels and blends the results
+		qglTextureParameterfEXT(tr.dlightShadowImage->texnum, GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		qglTextureParameterfEXT(tr.dlightShadowImage->texnum, GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		qglTextureParameterfEXT(tr.dlightShadowImage->texnum, GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_R_TO_TEXTURE);
+		qglTextureParameterfEXT(tr.dlightShadowImage->texnum, GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
 	}
 
 	// with overbright bits active, we need an image which is some fraction of full color,

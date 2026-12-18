@@ -369,6 +369,14 @@ static void InitOpenGL( void ) {
 		ri.Cvar_Set( "r_cubeMapping", "0" );
 	}
 
+	// WolfOSP: the shadows of the dynamic lights are drawn into one texture
+	glRefConfig.dlightShadows = r_dlightMode->integer >= 2 && glRefConfig.framebufferObject
+		&& MIN( glConfig.maxTextureSize, glRefConfig.maxRenderbufferSize ) >= MAX_DLIGHT_SHADOWS * DLIGHT_SHADOW_SIZE;
+	if ( r_dlightMode->integer >= 2 && !glRefConfig.dlightShadows ) {
+		ri.Printf( PRINT_WARNING, "WARNING: r_dlightMode 2 draws no shadows because they require framebuffer objects and textures of %d\n",
+			MAX_DLIGHT_SHADOWS * DLIGHT_SHADOW_SIZE );
+	}
+
 	// WolfOSP: a size of 0, or one over the card's limit, ended the game at
 	// every start; 4 shadow maps of 8192 and a map's cubemaps (158 on
 	// mp_sub) of 512, or cubemaps of 1024, don't fit into a 32-bit program

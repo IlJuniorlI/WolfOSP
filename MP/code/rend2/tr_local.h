@@ -70,6 +70,11 @@ typedef unsigned int glIndex_t;
 #define MAX_DRAWN_PSHADOWS    32 // do not increase past 32, because bit flags are used on surfaces
 #define PSHADOW_MAP_SIZE      512
 
+// WolfOSP: the shadows of the dynamic lights (r_dlightMode 2)
+#define MAX_DLIGHT_SHADOWS      8       // lights with shadows in one view
+#define DLIGHT_SHADOW_SIZE      512     // of each of the six sides of the cube around a light
+#define DLIGHT_SHADOW_ZNEAR     1.0f    // what is closer to the light casts none
+
 // a trRefEntity_t has all the information passed in by
 // the client game, as well as some locally derived info
 typedef struct {
@@ -564,6 +569,8 @@ typedef struct dlight_s {
 
 	qboolean forced;	//----(SA) use this dlight when r_dynamiclight is either 1 or 2 (rather than just 1) for "important" gameplay lights (alarm lights, etc)
 	//done
+
+	int shadowMap;		// WolfOSP: its column in tr.dlightShadowImage, -1 for no shadows
 } dlight_t;
 
 typedef struct corona_s {
@@ -755,6 +762,7 @@ typedef enum
 	UNIFORM_LIGHTRADIUS,
 	UNIFORM_AMBIENTLIGHT,
 	UNIFORM_DIRECTEDLIGHT,
+	UNIFORM_DLIGHTSHADOW,
 
 	UNIFORM_PORTALRANGE,
 
@@ -856,7 +864,6 @@ typedef struct {
 	int			numDrawSurfs;
 	struct drawSurf_s	*drawSurfs;
 
-	unsigned int dlightMask;
 	int         num_pshadows;
 	struct pshadow_s *pshadows;
 
@@ -1299,6 +1306,10 @@ typedef struct {
 	int         *surfacesDlightBits;
 	int			*surfacesPshadowBits;
 
+	// WolfOSP: the surfaces a dynamic light may draw into its shadow map
+	int			numDlightShadowSurfs;
+	int			*dlightShadowSurfs;
+
 	int			nummarksurfaces;
 	int         *marksurfaces;
 
@@ -1577,6 +1588,8 @@ typedef struct {
 	qboolean depthClamp;
 	qboolean seamlessCubeMap;
 
+	qboolean dlightShadows;		// WolfOSP: r_dlightMode 2, and the card can do it
+
 	qboolean vertexArrayObject;
 	qboolean directStateAccess;
 } glRefConfig_t;
@@ -1686,8 +1699,8 @@ typedef struct {
 	image_t					*whiteImage;			// full of 0xff
 	image_t					*identityLightImage;	// full of tr.identityLightByte
 
-	image_t                 *shadowCubemaps[MAX_DLIGHTS];
-	
+	image_t                 *dlightShadowImage;		// WolfOSP: the sides of the lights' cubes, a column a light
+
 
 	image_t					*renderImage;
 	image_t					*sunRaysImage;
@@ -1722,6 +1735,7 @@ typedef struct {
 	FBO_t					*screenSsaoFbo;
 	FBO_t					*hdrDepthFbo;
 	FBO_t                   *renderCubeFbo;
+	FBO_t                   *dlightShadowFbo;
 
 	shader_t				*defaultShader;
 	shader_t				*shadowShader;
@@ -2119,7 +2133,9 @@ static ID_INLINE qboolean ShaderRequiresCPUDeforms(const shader_t * shader)
 void R_SwapBuffers( int );
 
 void R_RenderView( viewParms_t *parms );
-void R_RenderDlightCubemaps(const refdef_t *fd);
+void R_RenderDlightShadows( void );
+void R_FindDlightShadowSurfaces( const dlight_t *dl );
+float R_LightPastWalls( const vec3_t light, const vec3_t point );
 void R_RenderPshadowMaps(const refdef_t *fd);
 void R_RenderSunShadowMaps(const refdef_t *fd, int level);
 void R_RenderCubemapSide( int cubemapIndex, int cubemapSide, qboolean subscene );
@@ -2736,7 +2752,6 @@ typedef struct
 typedef struct {
 	int commandId;
 	int map;
-	int cubeSide;
 } capShadowmapCommand_t;
 
 typedef struct {
@@ -2804,7 +2819,7 @@ void RB_ExecuteRenderCommands( const void *data );
 void R_IssuePendingRenderCommands( void );
 
 void R_AddDrawSurfCmd( drawSurf_t *drawSurfs, int numDrawSurfs );
-void R_AddCapShadowmapCmd( int dlight, int cubeSide );
+void R_AddCapShadowmapCmd( int map );
 void R_AddPostProcessCmd (void);
 
 void RE_SetColor( const float *rgba );

@@ -81,12 +81,12 @@ varying vec4   var_ColorAmbient;
 #endif
 
 #if defined(USE_LIGHT) && !defined(USE_FAST_LIGHT)
-varying vec4   var_Normal;
 varying vec4   var_Tangent;
 varying vec4   var_Bitangent;
 #endif
 
-#if defined(USE_LIGHT) && !defined(USE_FAST_LIGHT)
+#if (defined(USE_LIGHT) && !defined(USE_FAST_LIGHT)) || defined(USE_DLIGHT_SHADOW)
+varying vec4   var_Normal;
 varying vec4   var_LightDir;
 #endif
 
@@ -249,6 +249,11 @@ void main()
 	float attenuation = CalcLightAttenuation(u_LightOrigin.w, u_LightRadius * u_LightRadius / sqrLightDist);
 
 	var_Color.rgb *= u_DirectedLight * (attenuation * NL) + u_AmbientLight;
+
+    #if defined(USE_DLIGHT_SHADOW)
+	var_Normal = vec4(normal, 0.0);
+	var_LightDir = vec4(L, u_LightRadius * u_LightRadius);
+    #endif
   #else
 	var_ColorAmbient.rgb = u_AmbientLight * var_Color.rgb;
 	var_Color.rgb *= u_DirectedLight;
