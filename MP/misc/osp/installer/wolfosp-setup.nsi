@@ -370,9 +370,15 @@ Function .onInit
   StrCpy $RetailState ""
   StrCpy $CfgResult ""
   StrCpy $PacksProbed 0
-  ; (a silent run, /S, shows no folder page)
+  ; a silent run, /S, shows no page that checks the folder, or whether
+  ; WolfOSP is running
   ${If} ${Silent}
-    Call DirCheck
+    Call WaitNotRunning
+    ${If} $0 = 1
+      StrCpy $R0 "WolfOSP is running"
+    ${Else}
+      Call DirCheck	; ($0 another value after it)
+    ${EndIf}
     ${If} $R0 != ""
       SetErrorLevel 2
       Quit
