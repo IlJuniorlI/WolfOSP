@@ -153,7 +153,10 @@ void MSG_WriteBits( msg_t *msg, int value, int bits ) {
 		if ( bits & 7 ) {
 			int nbits;
 			nbits = bits & 7;
-			if ( msg->bit + nbits > msg->maxsize << 3 ) {
+			// WolfOSP: a message that ends on its last bit is too long as well:
+			// cursize below would count a byte more than it has, which
+			// Netchan_Transmit refuses with an error (ioquake3 1e309787)
+			if ( msg->bit + nbits >= msg->maxsize << 3 ) {
 				msg->overflowed = qtrue;
 				return;
 			}
@@ -168,7 +171,7 @@ void MSG_WriteBits( msg_t *msg, int value, int bits ) {
 				Huff_offsetTransmit( &msgHuff.compressor, ( value & 0xff ), msg->data, &msg->bit, msg->maxsize << 3 );
 				value = ( value >> 8 );
 
-				if ( msg->bit > msg->maxsize << 3 ) {
+				if ( msg->bit >= msg->maxsize << 3 ) {
 					msg->overflowed = qtrue;
 					return;
 				}

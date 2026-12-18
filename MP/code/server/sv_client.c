@@ -844,6 +844,14 @@ static void SV_SendClientGameState( client_t *client ) {
 	msg_t msg;
 	byte msgBuffer[MAX_MSGLEN];
 
+	// WolfOSP: a client can ask for gamestates faster than its rate lets them
+	// go out. They wait in the zone, and the server ends when that is full:
+	// drop the client before (after ET: Legacy's 560812cc, by RNGesus)
+	if ( SV_Netchan_QueueLength( client ) >= MAX_NETCHAN_QUEUE ) {
+		SV_DropClient( client, "Send queue overflow" );
+		return;
+	}
+
 	Com_DPrintf( "SV_SendClientGameState() for %s\n", client->name );
 	Com_DPrintf( "Going from CS_CONNECTED to CS_PRIMED for %s\n", client->name );
 	client->state = CS_PRIMED;
@@ -1339,6 +1347,12 @@ int SV_SendDownloadMessages(void)
 	{
 		cl = &svs.clients[i];
 		
+		// WolfOSP: no block while other messages are still going out, as for
+		// snapshots (SV_SendClientMessages). It would wait in the queue, with
+		// the rest of the window, again after every second without an answer
+		if(cl->netchan.unsentFragments || cl->netchan_start_queue)
+			continue;
+
 		if(cl->state && *cl->downloadName)
 		{
 			MSG_Init(&msg, msgBuffer, sizeof(msgBuffer));
@@ -2225,7 +2239,10 @@ void SV_ExecuteClientMessage( client_t *cl, msg_t *msg ) {
 	serverId = MSG_ReadLong( msg );
 	cl->messageAcknowledge = MSG_ReadLong( msg );
 
-	if ( cl->messageAcknowledge < 0 ) {
+	// WolfOSP: a client can't have a message that wasn't sent yet either. It
+	// would pass for a lost gamestate below, in every packet (quake3e checks
+	// it too)
+	if ( cl->messageAcknowledge < 0 || cl->messageAcknowledge >= cl->netchan.outgoingSequence ) {
 		// usually only hackers create messages like this
 		// it is more annoying for them to let them hanging
 #ifndef NDEBUG

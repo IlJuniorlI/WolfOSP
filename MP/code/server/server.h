@@ -158,6 +158,12 @@ typedef struct netchan_buffer_s {
 	struct netchan_buffer_s *next;
 } netchan_buffer_t;
 
+// WolfOSP: a client with this many messages in its send queue is dropped
+// when it is to get another gamestate (SV_SendClientGameState). Each takes
+// 33 KB of the zone, so a full server's stay well within the smallest zone
+// (DEF_COMZONEMEGS). On a slow line a few can wait, not this many.
+#define MAX_NETCHAN_QUEUE   8
+
 // per-client traffic counters for the netstats command and the cvar
 // rules' packet rate
 typedef struct {
@@ -736,3 +742,4 @@ int SV_Netchan_TransmitNextFragment( client_t *client );
 qboolean SV_Netchan_Process( client_t *client, msg_t *msg );
 
 void SV_Netchan_FreeQueue(client_t *client);
+int SV_Netchan_QueueLength( const client_t *client );

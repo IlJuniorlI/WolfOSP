@@ -159,6 +159,24 @@ void SV_Netchan_FreeQueue(client_t *client)
 
 /*
 =================
+SV_Netchan_QueueLength
+
+WolfOSP: how many messages wait in the client's send queue
+=================
+*/
+int SV_Netchan_QueueLength( const client_t *client ) {
+	const netchan_buffer_t *netbuf;
+	int count = 0;
+
+	for ( netbuf = client->netchan_start_queue; netbuf; netbuf = netbuf->next ) {
+		count++;
+	}
+
+	return count;
+}
+
+/*
+=================
 SV_Netchan_TransmitNextInQueue
 =================
 */
