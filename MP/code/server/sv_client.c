@@ -2044,10 +2044,13 @@ static void SV_UserMove( client_t *cl, msg_t *msg, qboolean delta ) {
 
 	// TTimo
 	// catch the no-cp-yet situation before SV_ClientEnterWorld
-	// if CS_ACTIVE, then it's time to trigger a new gamestate emission
-	// if not, then we are getting remaining parasite usermove commands, which we should ignore
+	// WolfOSP: a client sends its cp before its first move, so one that has a
+	// message newer than the gamestate, but sent no cp, lost the gamestate (it
+	// has the serverId from a map_restart): send it again. Until then these
+	// are moves from before it, which we should ignore, also when a
+	// map_restart made it CS_ACTIVE
 	if ( sv_pure->integer != 0 && cl->pureAuthentic == 0 && !cl->gotCP ) {
-		if ( cl->state == CS_ACTIVE ) {
+		if ( cl->messageAcknowledge > cl->gamestateMessageNum ) {
 			// we didn't get a cp yet, don't assume anything and just send the gamestate all over again
 			Com_DPrintf( "%s: didn't get cp command, resending gamestate\n", cl->name );
 			SV_SendClientGameState( cl );
