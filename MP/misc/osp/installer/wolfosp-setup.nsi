@@ -342,6 +342,7 @@ Function un.onInit
   ; (the uninstaller copied into another program's folder, or what is left
   ; of an uninstall that stopped)
   ${IfNot} ${FileExists} "$INSTDIR\WolfOSP.x86.exe"
+  ${AndIfNot} ${FileExists} "$INSTDIR\WolfOSPded.x86.exe"
     Call un.OtherExe
     ${If} $2 != ""
       MessageBox MB_ICONEXCLAMATION|MB_OK "There is no WolfOSP in $INSTDIR, but another program, $2: its files with the names of WolfOSP's would be removed (SDL2.dll, osp\...). Nothing was removed. If this is WolfOSP's own folder, move $2 out of it and start the uninstaller again." /SD IDOK
@@ -427,8 +428,9 @@ Function DirCheck
   ; name (SDL2.dll, osp\...), and the uninstaller remove them
   ${DirState} "$INSTDIR" $0	; 0 empty, 1 not empty, -1 no folder
   ; nor RtCW's or iortcw's own folder, which may hold a WolfOSP unzipped
-  ; into it (README 2.): iortcw's renderers have WolfOSP's names, and the
-  ; osp folder may be a server's or stock OSP's
+  ; into it (the README of 1.0.4 and before named it for that): iortcw's
+  ; renderers have WolfOSP's names, and the osp folder may be a server's or
+  ; stock OSP's
   StrCpy $2 ""
   ${If} $0 = 1
     FindFirst $1 $2 "$INSTDIR\iowolf*.exe"	; ioWolfMP, ioWolfSP, ioWolfDED ("" none)
@@ -457,18 +459,14 @@ Function DirCheck
   ; (an earlier WolfOSP: its game, or the uninstaller this setup writes
   ; before the files, there when an install stopped before the game came,
   ; or what its uninstaller left)
-  StrCpy $3 0
   ${If} $0 = 1
   ${AndIfNot} ${FileExists} "$INSTDIR\WolfOSP.x86.exe"
   ${AndIfNot} ${FileExists} "$INSTDIR\Uninstall WolfOSP.exe"
     Call IsLeftFolder
-  ${EndIf}
-  ${If} $0 = 1
-  ${AndIfNot} ${FileExists} "$INSTDIR\WolfOSP.x86.exe"
-  ${AndIfNot} ${FileExists} "$INSTDIR\Uninstall WolfOSP.exe"
-  ${AndIf} $3 = 0
-    StrCpy $R0 "$INSTDIR has other files in it (RtCW's, for example). Choose a new or empty folder, or the folder of an earlier WolfOSP: this setup would replace files of the same name there, and its uninstaller would remove them."
-    Return
+    ${If} $3 = 0
+      StrCpy $R0 "$INSTDIR has other files in it (RtCW's, for example). Choose a new or empty folder, or the folder of an earlier WolfOSP: this setup would replace files of the same name there, and its uninstaller would remove them."
+      Return
+    ${EndIf}
   ${EndIf}
   ; a folder this user can write to: Program Files needs an administrator.
   ; One made for the test is removed again (the install makes it)
@@ -662,7 +660,7 @@ Function RetailLeave
     Return
   ${EndIf}
   ${If} $RetailState == fail
-    MessageBox MB_ICONEXCLAMATION|MB_OK "This setup's helper doesn't run on this PC, so it can't copy RtCW's files: tick Copy nothing now, and copy them into WolfOSP's main folder yourself."
+    MessageBox MB_ICONEXCLAMATION|MB_OK "This setup's helper doesn't run on this PC, so it can't copy RtCW's files: tick Copy nothing now, and copy them into WolfOSP's main folder yourself (don't move them: RtCW needs them too)."
     Abort
   ${EndIf}
   ${If} $RetailState == ""
@@ -1471,7 +1469,8 @@ FunctionEnd
 ; (their size, in KB), and with $R5 recycle to what goes to the Recycle
 ; Bin. The last line of the folder's list with the name counts: it must be
 ; the file's (un.PakLine), so RtCW's own file put there since isn't taken
-; for the copy. A setup of 1.0.3 or 1.0.4 wrote only the name: $R7 1 then
+; for the copy (with $R5 count the details say so). A setup of 1.0.3 or
+; 1.0.4 wrote only the name: $R7 1 then
 Function un.CopiedPak
   Call un.PakLine
   ${If} $R8 == ""
@@ -1501,6 +1500,10 @@ Function un.CopiedPak
   ${If} $1 == $R0
     StrCpy $R7 1
   ${ElseIf} $1 != $R8
+    ${If} $1 != ""
+    ${AndIf} $R5 == count
+      DetailPrint "$INSTDIR\main\$R0 is kept: it isn't the copy WolfOSP's setup made (another size or time)."
+    ${EndIf}
     Return
   ${EndIf}
   IntOp $R2 $R2 + 1
@@ -1554,7 +1557,7 @@ Function un.RemoveCopied
   ${If} $R7 = 1
     StrCpy $1 " An earlier setup noted only their names, so files of these names you put there yourself are counted too."
   ${EndIf}
-  MessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "Remove RtCW's pak files from $INSTDIR\main as well ($R2 files, $R3 MB)? WolfOSP's setup copied them there from your RtCW.$1 If you don't have that RtCW any more, they may be your only copy.$\r$\n$\r$\nYes moves them to the Recycle Bin. No keeps them, for a later WolfOSP in this folder." /SD IDNO IDYES copied_remove
+  MessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "Remove RtCW's pak files from $INSTDIR\main as well ($R2 files, $R3 MB)? WolfOSP's setup copied them there from your RtCW.$1 If you don't have that RtCW any more, they may be your only copy.$\r$\n$\r$\nYes moves them to the Recycle Bin. No keeps them: a later WolfOSP can use them." /SD IDNO IDYES copied_remove
   DetailPrint "RtCW's pak files in $INSTDIR\main are kept."
   Return
 copied_remove:
@@ -1563,11 +1566,12 @@ copied_remove:
   StrCpy $R5 recycle
   Call un.CopiedPaks
   Call un.Recycle
-  StrCpy $R5 count
+  StrCpy $R5 left
   Call un.CopiedPaks
   ${If} $R2 > 0
-    DetailPrint "  $R2 were not removed ($5): they stay."
-    MessageBox MB_ICONEXCLAMATION|MB_OK "$R2 of RtCW's pak files in $INSTDIR\main were not removed: they are in use, for example, or the removal was cancelled. They stay there." /SD IDOK
+    DetailPrint "  $R2 were not removed ($5)."
+    MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$R2 of RtCW's pak files in $INSTDIR\main were not removed: a program uses them, for example, or the removal was cancelled.$\r$\n$\r$\nQuit what uses them, then click Retry. Cancel leaves them there." /SD IDCANCEL IDRETRY copied_remove
+    DetailPrint "RtCW's pak files left in $INSTDIR\main are kept."
   ${EndIf}
 FunctionEnd
 

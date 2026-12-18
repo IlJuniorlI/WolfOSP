@@ -1144,12 +1144,14 @@ static int CopyFile_( const char *src, const char *dest, int64_t size, uint32_t 
 	// (a file there still is one that could not be renamed)
 	if ( U_Kind( dest ) != 0 || U_Rename( tmp, dest ) ) {
 		U_Remove( tmp );
+		snprintf( err, errSize, "can't replace %s", dest );
 		if ( *bak ) {
-			U_Rename( *bak, dest );
+			if ( U_Rename( *bak, dest ) ) {
+				snprintf( err, errSize, "can't write %s, and what was there is now %s", dest, *bak );
+			}
 			free( *bak );
 			*bak = NULL;
 		}
-		snprintf( err, errSize, "can't replace %s", dest );
 		free( tmp );
 		return -1;
 	}
@@ -1214,7 +1216,7 @@ static int Cmd_RetailCopy( const char *dir, const char *destMain, const char *li
 			failed++;
 		} else {
 			if ( bak ) {
-				Say( "  %s: the one there before, another version, is now %s\n", retailPaks[i].name, BaseName( bak ) );
+				Say( "  %s: the one there before, not RtCW 1.41's, is now %s\n", retailPaks[i].name, BaseName( bak ) );
 				free( bak );
 			}
 			T_Printf( &list, "%s\r\n", retailPaks[i].name );

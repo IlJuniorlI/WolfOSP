@@ -149,7 +149,8 @@ the 32-bit libraries. On Debian or Ubuntu, for example:
                                                      libcurl4t64:i386)
 
 To upgrade from 1.0, 1.0.1, 1.0.2 or 1.0.3, unzip this zip over the old
-folder. Players keep their settings, which are in the home folder. The zip
+folder (one you unzipped into RtCW's folder, as this README said then, can
+stay there and is upgraded the same way). Players keep their settings, which are in the home folder. The zip
 brings its own osp/wolfosp-server.cfg, OSP sample configs and start scripts:
 if you changed them, save yours first, or keep your configs in the server's
 home folder (4.), where no zip replaces them.
