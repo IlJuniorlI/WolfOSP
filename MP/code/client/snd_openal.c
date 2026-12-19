@@ -1375,6 +1375,11 @@ static void S_AL_SrcLoop( alSrcPriority_t priority, sfxHandle_t sfx,
 
 		curSource = &srcList[src];
 
+		// WolfOSP: S_AL_SrcSetup comes later, and until then it mustn't be the first
+		// to give up its source to the next loop
+		curSource->priority = priority;
+		curSource->lastUsedTime = Sys_Milliseconds();
+
 		sent->startLoopingSound = qtrue;
 	}
 	else
