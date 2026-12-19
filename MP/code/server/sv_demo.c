@@ -1364,8 +1364,10 @@ void SV_DemoSnapshot( client_t *cl, const msg_t *msg, int deltaFrames ) {
 	if ( !demo->state && !SV_DemoWanted( cl, demo ) ) {
 		return;
 	}
-	// not in the game, or put there by a map_restart while it loads the map
-	if ( cl->state != CS_ACTIVE || cl->enteredByRestart ) {
+	// not in the game, put there by a map_restart while it loads the map, or
+	// put there for this snapshot and about to be dropped, as its pk3 files
+	// are the wrong ones (SV_VerifyPaks_f)
+	if ( cl->state != CS_ACTIVE || cl->enteredByRestart || ( cl->gotCP && !cl->pureAuthentic ) ) {
 		return;
 	}
 	// too long, so the player gets an empty message. And one sent past
