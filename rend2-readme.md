@@ -50,9 +50,13 @@ install WolfOSP as its README says.
                                    the opengl1 renderer.
  * balanced                         - Sharp textures, the full light of the maps
                                    and real light from shots and explosions.
- * quality                          - Balanced, and shading in corners, smooth
-                                   edges (4x) and shadows from shots and
-                                   explosions.
+ * quality                          - Balanced, and smooth edges (4x), rounder
+                                   curves, shadows from shots and explosions,
+                                   and finer sun shadows on maps that have
+                                   them.
+
+Each also turns up again what the menu's fast settings turn down: the sky, the
+detail of models, and the colours and filter of textures.
 
 `/rend2_preset` alone lists the settings of each and your own.  You can change
 any of them afterwards.  They are kept, so once is enough; in an autoexec.cfg
