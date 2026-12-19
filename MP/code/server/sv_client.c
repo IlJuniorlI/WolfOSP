@@ -864,13 +864,13 @@ The gamestate, without the server commands before it (WolfOSP: on its own,
 for the demos: SV_DemoPrepare)
 ================
 */
-void SV_WriteGamestate( client_t *client, msg_t *msg ) {
+void SV_WriteGamestate( msg_t *msg, int reliableSequence, int clientNum ) {
 	int start;
 	entityState_t   *base, nullstate;
 
 	// send the gamestate
 	MSG_WriteByte( msg, svc_gamestate );
-	MSG_WriteLong( msg, client->reliableSequence );
+	MSG_WriteLong( msg, reliableSequence );
 
 	// write the configstrings
 	for ( start = 0 ; start < MAX_CONFIGSTRINGS ; start++ ) {
@@ -894,7 +894,7 @@ void SV_WriteGamestate( client_t *client, msg_t *msg ) {
 
 	MSG_WriteByte( msg, svc_EOF );
 
-	MSG_WriteLong( msg, client - svs.clients );
+	MSG_WriteLong( msg, clientNum );
 
 	// write the checksum feed
 	MSG_WriteLong( msg, sv.checksumFeed );
@@ -947,7 +947,7 @@ static void SV_SendClientGameState( client_t *client ) {
 	// the client side
 	SV_UpdateServerCommandsToClient( client, &msg );
 
-	SV_WriteGamestate( client, &msg );
+	SV_WriteGamestate( &msg, client->reliableSequence, client - svs.clients );
 
 	// WolfOSP: the player's demo begins with it, if the server records one
 	SV_DemoGamestate( client, &msg );

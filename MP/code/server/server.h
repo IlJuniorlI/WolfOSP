@@ -560,13 +560,22 @@ void SV_PlayerViolations_f( client_t *cl );
 //
 void SV_InitDemos( void );
 void SV_DemoGamestate( client_t *cl, const msg_t *msg );
-void SV_DemoSnapshot( client_t *cl, const msg_t *msg, int deltaFrames );
+void SV_DemoSnapshot( client_t *cl, const msg_t *msg, int snapshotBit, int deltaFrames );
 void SV_DemoAcknowledged( const client_t *cl );
 qboolean SV_DemoGameInfo( int clientNum, const char *text );
 void SV_DemoFrame( void );
 void SV_DemoMapStart( void );
 void SV_DemoClose( void );
 void SV_DemoShutdown( void );
+void SV_DemoMatchCommand( const client_t *cl, const char *command );
+int SV_DemoOfRound( void );
+qboolean SV_DemoNamed( int part, const char *id );
+void SV_DemoSendRound( int part, const char *stats, const char *match, int round );
+typedef struct svDemoLoad_s svDemoLoad_t;
+svDemoLoad_t *SV_DemoLoad( const char *path, int maxBytes );
+qboolean SV_DemoLoaded( svDemoLoad_t *load, const byte **data, int *len, const char **why, qboolean *again );
+void SV_DemoFreeLoad( svDemoLoad_t *load );
+qboolean SV_DemoIsOurName( const char *name );
 
 //
 // sv_ospstats.c (WolfOSP: OSP round stats for rtcwPro's stats site)
@@ -577,12 +586,18 @@ void SV_OspStatsGameWrite( const void *data, int len, fileHandle_t f );
 void SV_OspStatsGameClose( fileHandle_t f );
 void SV_OspStatsGameStarted( void );
 void SV_OspStatsFrame( void );
+qboolean SV_OspStatsSendsDemos( qboolean match );
+const char *SV_OspStatsDemoHost( void );
+const char *SV_OspStatsPlayerId( int clientNum );
+void SV_OspStatsDemo( const char *stats, const char *match, int round, qboolean last, const char *id,
+	const char *dir, const char *name );
 
 //
 // sv_ospcurl.c (WolfOSP: the stats uploader's HTTP requests)
 //
 typedef struct {
 	int status;				// the HTTP status, 0 when there was no answer
+	qboolean begun;			// the request went out then, or some of it
 	char error[256];		// why there was none
 	char retryAfter[64];	// the answer's Retry-After header
 	char text[2001];		// the start of its body
@@ -593,7 +608,7 @@ qboolean SV_OspCurlLoad( void );
 const char *SV_OspCurlWhy( void );
 const char *SV_OspCurlVersion( void );
 qboolean SV_OspCurlStart( const char *url, const char *host, int port, const char *matchId, const char *key,
-	const char *body, int len, int timeout, char *err, int errSize );
+	const char *const *demo, const char *body, int len, int timeout, int speed, char *err, int errSize );
 qboolean SV_OspCurlPoll( ospAnswer_t *a );
 void SV_OspCurlStop( void );
 
@@ -626,7 +641,7 @@ void SV_AuthorizeIpPacket( netadr_t from );
 void SV_ExecuteClientMessage( client_t *cl, msg_t *msg );
 void SV_UserinfoChanged( client_t *cl );
 
-void SV_WriteGamestate( client_t *client, msg_t *msg );
+void SV_WriteGamestate( msg_t *msg, int reliableSequence, int clientNum );
 void SV_ClientEnterWorld( client_t *client, usercmd_t *cmd );
 void SV_FreeClient(client_t *client);
 void SV_DropClient( client_t *drop, const char *reason );

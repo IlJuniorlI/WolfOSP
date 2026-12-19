@@ -40,7 +40,7 @@ If you have questions concerning this license or the applicable additional terms
 SV_SendConfigstring
 
 Creates and sends the server command necessary to update the CS index for the
-given client
+given client (WolfOSP: NULL: for the demo of the match)
 ===============
 */
 static void SV_SendConfigstring(client_t *client, int index)
@@ -69,16 +69,24 @@ static void SV_SendConfigstring(client_t *client, int index)
 			Q_strncpyz( buf, &sv.configstrings[index][sent],
 				maxChunkSize );
 
-			SV_SendServerCommand( client, "%s %i \"%s\"\n", cmd,
-				index, buf );
+			if ( client ) {
+				SV_SendServerCommand( client, "%s %i \"%s\"\n", cmd,
+					index, buf );
+			} else {
+				SV_DemoMatchCommand( NULL, va( "%s %i \"%s\"\n", cmd, index, buf ) );
+			}
 
 			sent += (maxChunkSize - 1);
 			remaining -= (maxChunkSize - 1);
 		}
 	} else {
 		// standard cs, just send it
-		SV_SendServerCommand( client, "cs %i \"%s\"\n", index,
-			sv.configstrings[index] );
+		if ( client ) {
+			SV_SendServerCommand( client, "cs %i \"%s\"\n", index,
+				sv.configstrings[index] );
+		} else {
+			SV_DemoMatchCommand( NULL, va( "cs %i \"%s\"\n", index, sv.configstrings[index] ) );
+		}
 	}
 }
 
@@ -162,6 +170,7 @@ void SV_SetConfigstring( int index, const char *val ) {
 
 			SV_SendConfigstring(client, index);
 		}
+		SV_SendConfigstring( NULL, index );
 	}
 }
 

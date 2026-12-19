@@ -209,6 +209,9 @@ void QDECL SV_SendServerCommand( client_t *cl, const char *fmt, ... ) {
 		return;
 	}
 
+	// WolfOSP: into the demo of the match, if the server records one
+	SV_DemoMatchCommand( cl, (char *)message );
+
 	if ( cl != NULL ) {
 		SV_AddServerCommand( cl, (char *)message );
 		return;

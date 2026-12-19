@@ -28,20 +28,35 @@ If you have questions concerning this license or the applicable additional terms
 
 /*
 =============================================================================
-WolfOSP: demos of the players, recorded on the server (sv_demo.c)
+WolfOSP: demos recorded on the server (sv_demo.c): of the players, and of the
+whole match
 
-One normal demo for each recorded player and map, made of what the server
+One normal demo for each recorded player and round, made of what the server
 sent them: the gamestate, then every snapshot with its server commands, as
 CL_Record_f and CL_WriteDemoMessage (client/cl_main.c) write them. The names
 end in .dm_60, RtCW 1.41's: what differs between the protocols (the voice
 chat, the netchan's encoding) isn't in them.
 
 A message is copied as it was sent. Only where a demo couldn't be played
-from it, or would grow for nothing, is the snapshot written anew for the
-file, and the player's own is left as it is (SV_DemoSnapshot):
+from it, would grow for nothing, or would show others what isn't for them, is
+it written anew for the file, and the player's own is left as it is
+(SV_DemoSnapshot):
 - it builds on one from before the recording began, or from while the
   player loaded the map (those aren't in the file)
 - it builds on none, as a player's who doesn't answer any more
+- it repeats many server commands, which the player hasn't acknowledged
+- the player acknowledged some before they were sent, as no client of the
+  game does
+- it has team chat or a private message in it (unless sv_demoTeamChat is 1)
+
+The demo of the match is nobody's: the server makes it as if one more client,
+a spectator, looked on and got everything, every player with their health
+(SV_DemoMatchSnapshot).
+
+A round is what the game's gamestate cvar says it is (SV_DemoRounds). With
+the round stats (sv_ospstats.c) the demos of a round can go to the stats
+site: SV_DemoOfRound and SV_DemoSendRound say which, and the files follow
+once they are written (SV_DemoSettle).
 
 The disk is left to a thread of its own (SV_DemoWriter): the server fills
 pieces of DEMO_PIECE_SIZE in memory and hands them over, so that a tick never
@@ -94,12 +109,21 @@ DEMO_INFO_END, so they are found from the message's end.
 #define DEMO_INFO_LINE      1024            // the longest line
 #define DEMO_INFO_END       "WOSP"
 #define DEMO_INFO_VERSION   1
+#define DEMO_ROUND_BEFORE   5000            // a round's demos begin this long before it, when there is a countdown
+#define DEMO_ROUND_AFTER    5000            // and end this long after it, at the latest
+#define DEMO_REPEATED       8               // the most commands a message of the player's has that were in the one before
+#define DEMO_MATCH          MAX_CLIENTS     // the match's place in svDemos, after the players'
+#define DEMO_MATCH_MSEC     50              // between its snapshots
+#define DEMO_MATCH_COMMANDS 64              // the most server commands in one of its messages
+#define DEMO_MATCH_WAITING  1024            // and the most that wait for one
 
 // RtCW 1.41 keeps the entities of the last snapshots in 2048 places, and
 // can't build on one whose entities it has written over (WolfOSP has 8192)
 #define DEMO_MAX_ENTITIES   ( 2048 - MAX_SNAPSHOT_ENTITIES )
 
 static cvar_t *sv_autoRecordDemo;
+static cvar_t *sv_autoRecordMatch;
+static cvar_t *sv_demoTeamChat;
 static cvar_t *sv_demoInfo;
 static cvar_t *sv_demoKeepDays;
 static cvar_t *sv_demoMaxMB;
@@ -115,11 +139,18 @@ keep or share anything.
 =============================================================================
 */
 
-// what the thread has to do: write a piece, or end a file
+// what the thread has to do
+typedef enum {
+	DEMO_JOB_WRITE,             // a piece
+	DEMO_JOB_END,               // the end of a file
+	DEMO_JOB_LOAD               // read a demo that goes to the stats site
+} svDemoJobType_t;
+
 typedef struct svDemoJob_s {
 	struct svDemoJob_s *next;
+	svDemoJobType_t type;
 	struct svDemoFile_s *file;
-	int len;                    // of the bytes after it, -1 for the file's end
+	int len;                    // of the bytes after it, 0 without any
 } svDemoJob_t;
 
 typedef struct {
@@ -135,22 +166,47 @@ typedef struct svDemoFile_s {
 	char dir[MAX_OSPATH];       // DEMO_DIR in it
 	char name[MAX_QPATH];       // the file's, without its extension
 	char ext[16];
-	int round;                  // svDemoRound it was made in
+	int batch;                  // svDemoBatch it was made in
+	qboolean discard;           // delete it when it ends
+
+	// the server's, for a demo that may go to the stats site
+	struct svDemoFile_s *nextEnded;
+	qboolean kept;              // it may: the server frees it, not the thread
+	qboolean match;             // the match's, not a player's
+	int part;                   // svDemoPart it was made in
+	char id[33];                // the player's OSP id, "" unknown
+	qboolean named;             // the round's stats say that it follows
 
 	// the thread's
 	struct svDemoFile_s *nextOpen;
 	char path[MAX_OSPATH + MAX_QPATH + 32];
 	qboolean tried;             // to make it
+	qboolean made;              // it is there
 	int fd;                     // -1 when there is none, or no more
 	long long size;
+	qboolean closed;            // done with (under the lock)
+	qboolean whole;             // and everything is in it
 } svDemoFile_t;
+
+// a demo that the thread reads, to be sent
+struct svDemoLoad_s {
+	svDemoJob_t job;
+	char path[MAX_OSPATH + MAX_QPATH + 2];
+	int maxBytes;
+	byte *data;                 // the thread's until it is done (under the lock)
+	int len;
+	char why[128];              // there is no data
+	qboolean again;             // and there may be another time
+	qboolean done;
+	qboolean unwanted;          // the thread frees it
+};
 
 static struct {
 	svDemoJob_t *head, *tail;
 	int queued;                 // bytes that wait
 	qboolean busy;              // the thread is at a job
-	qboolean failed;            // a file of failedRound couldn't be written
-	int failedRound;
+	qboolean failed;            // a file of failedBatch couldn't be written
+	int failedBatch;
 	char why[DEMO_WHY_SIZE];    // the reason
 	int deleted;                // old demos since the server last asked
 	int keepDays;               // the settings
@@ -184,7 +240,7 @@ static void SV_DemoUnlock( void ) {
 
 // the thread's: the files that are open, and what their folder holds
 static svDemoFile_t *svDemoOpen;
-static int svDemoBadRound;      // nothing more is written of this svDemoRound
+static int svDemoBadBatch;      // nothing more is written of this svDemoBatch
 static char svDemoTotalDir[MAX_OSPATH];
 static long long svDemoTotal;
 static time_t svDemoCleaned;
@@ -200,8 +256,9 @@ typedef struct {
 SV_DemoIsOurName
 
 Whether a file's name is one SV_DemoFileName and SV_DemoCreate make:
-sv-YYYYMMDD-HHMMSS-MAP-NN-PLAYER.dm_60, or with -2 and so on after PLAYER. One
-with more than that was given a name by someone, who wants to keep it.
+sv-YYYYMMDD-HHMMSS-MAP-NN-PLAYER.dm_60 or sv-YYYYMMDD-HHMMSS-MAP-match.dm_60,
+with -r1 or -r2 after MAP in a stopwatch round, or with -2 and so on at the
+end. One with more than that was given a name by someone, who wants to keep it.
 ==================
 */
 static const char *SV_DemoSkipWord( const char *p ) {
@@ -218,7 +275,7 @@ static const char *SV_DemoSkipDigits( const char *p ) {
 	return p;
 }
 
-static qboolean SV_DemoIsOurName( const char *name ) {
+qboolean SV_DemoIsOurName( const char *name ) {
 	static const char start[] = "sv-00000000-000000-";
 	const char *p, *q;
 	int i;
@@ -237,14 +294,21 @@ static qboolean SV_DemoIsOurName( const char *name ) {
 		return qfalse;
 	}
 	p = q + 1;
-	q = SV_DemoSkipDigits( p );             // the slot
-	if ( q != p + 2 || *q != '-' ) {
-		return qfalse;
+	if ( p[0] == 'r' && ( p[1] == '1' || p[1] == '2' ) && p[2] == '-' ) {
+		p += 3;                             // the round
 	}
-	p = q + 1;
-	q = SV_DemoSkipWord( p );               // the player
-	if ( q == p ) {
-		return qfalse;
+	if ( !strncmp( p, "match", 5 ) ) {
+		q = p + 5;
+	} else {
+		q = SV_DemoSkipDigits( p );         // the slot
+		if ( q != p + 2 || *q != '-' ) {
+			return qfalse;
+		}
+		p = q + 1;
+		q = SV_DemoSkipWord( p );           // the player
+		if ( q == p ) {
+			return qfalse;
+		}
 	}
 	while ( *q == '-' ) {
 		p = q + 1;
@@ -474,24 +538,24 @@ static void SV_DemoCloseFile( svDemoFile_t *file ) {
 ==================
 SV_DemoWriteFailed
 
-A file can't be written: it and the others of its round end where they are,
-at the end of a message, so that they play to there. The last files of a map
+A file can't be written: it and the others of its batch end where they are,
+at the end of a message, so that they play to there. The last files of a round
 don't take those of the next one with them.
 ==================
 */
 static void SV_DemoWriteFailed( const svDemoFile_t *failed, const char *why ) {
 	svDemoFile_t *file, *next;
 
-	svDemoBadRound = failed->round;
+	svDemoBadBatch = failed->batch;
 	for ( file = svDemoOpen; file; file = next ) {
 		next = file->nextOpen;
-		if ( file->round == svDemoBadRound ) {
+		if ( file->batch == svDemoBadBatch ) {
 			SV_DemoCloseFile( file );
 		}
 	}
 	SV_DemoLock();
 	svDemoShared.failed = qtrue;
-	svDemoShared.failedRound = svDemoBadRound;
+	svDemoShared.failedBatch = svDemoBadBatch;
 	Q_strncpyz( svDemoShared.why, why, sizeof( svDemoShared.why ) );
 	SV_DemoUnlock();
 }
@@ -568,6 +632,7 @@ static qboolean SV_DemoCreate( svDemoFile_t *file, int len ) {
 #ifndef _WIN32
 			flock( file->fd, LOCK_EX | LOCK_NB );
 #endif
+			file->made = qtrue;
 			file->nextOpen = svDemoOpen;
 			svDemoOpen = file;
 			return qtrue;
@@ -620,21 +685,179 @@ static void SV_DemoWritePiece( svDemoFile_t *file, const byte *data, int len ) {
 
 /*
 ==================
+SV_DemoEndFile
+==================
+*/
+static void SV_DemoEndFile( svDemoFile_t *file ) {
+	const qboolean whole = file->fd >= 0 && !file->discard;
+
+	SV_DemoCloseFile( file );
+	if ( file->made && file->discard && remove( file->path ) == 0 ) {
+		svDemoTotal -= file->size;
+	}
+	if ( !file->kept ) {
+		free( file );       // and the job in it
+		return;
+	}
+	SV_DemoLock();
+	file->whole = whole;
+	file->closed = qtrue;
+	SV_DemoUnlock();
+}
+
+/*
+==================
+SV_DemoWithoutInfo
+
+The length of a demo's message without the lines of text behind it. begun:
+whether there were some before: the first ones begin with their version.
+==================
+*/
+static int SV_DemoWithoutInfo( const byte *data, int len, qboolean *begun ) {
+	const int end = strlen( DEMO_INFO_END ) + 2;
+	const byte *text;
+	int n;
+
+	if ( len <= end || memcmp( data + len - strlen( DEMO_INFO_END ), DEMO_INFO_END, strlen( DEMO_INFO_END ) ) ) {
+		return len;
+	}
+	n = data[len - end] | data[len - end + 1] << 8;
+	text = data + len - end - n;
+	if ( !n || n >= len - end || text[n - 1] != '\n' ) {
+		return len;
+	}
+	if ( !*begun && ( n < 8 || memcmp( text, "wolfosp ", 8 ) ) ) {
+		return len;
+	}
+	*begun = qtrue;
+	return len - end - n;
+}
+
+/*
+==================
+SV_DemoRead
+
+Reads a demo for the stats site, where anyone can download it: without the
+lines of text, and with its end should the server have crashed before it.
+Returns why it can't be sent, NULL if it can.
+==================
+*/
+static const char *SV_DemoRead( svDemoLoad_t *load ) {
+	byte *data;
+	long size, in = 0, out = 0, done;
+	int fd, n, head[2], sequence, len, last = 0, count = 0;
+	qboolean info = qfalse;
+
+#ifdef _WIN32
+	fd = _open( load->path, _O_RDONLY | _O_BINARY | _O_NOINHERIT );
+#else
+	fd = open( load->path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC );
+#endif
+	if ( fd < 0 ) {
+		load->again = errno != ENOENT;
+		return load->again ? "it can't be opened" : "it isn't there any more";
+	}
+	size = lseek( fd, 0, SEEK_END );
+	if ( size < 0 || lseek( fd, 0, SEEK_SET ) ) {
+		close( fd );
+		return "it can't be read";
+	}
+	if ( size > 2L * load->maxBytes ) {
+		close( fd );
+		return "it is too large";
+	}
+	data = malloc( size + 8 );
+	if ( !data ) {
+		close( fd );
+		load->again = qtrue;
+		return "out of memory";
+	}
+	load->data = data;
+	for ( done = 0; done < size; done += n ) {
+		n = read( fd, data + done, size - done );
+		if ( n < 0 && errno == EINTR ) {
+			n = 0;
+		} else if ( n <= 0 ) {
+			close( fd );
+			load->again = qtrue;
+			return "it can't be read";
+		}
+	}
+	close( fd );
+
+	while ( in + 8 <= size ) {
+		memcpy( head, data + in, 8 );
+		sequence = LittleLong( head[0] );
+		len = LittleLong( head[1] );
+		if ( len < 0 || len > MAX_MSGLEN || in + 8 + len > size ) {
+			break;      // the end, or cut off here
+		}
+		n = SV_DemoWithoutInfo( data + in + 8, len, &info );
+		if ( count && sequence <= last ) {
+			// one made for the lines of text only (SV_DemoWriteInfo)
+			if ( n > 8 ) {
+				return "its messages aren't in order";
+			}
+			in += 8 + len;
+			continue;
+		}
+		head[1] = LittleLong( n );
+		memmove( data + out + 8, data + in + 8, n );
+		memcpy( data + out, head, 8 );
+		in += 8 + len;
+		out += 8 + n;
+		last = sequence;
+		count++;
+	}
+	memset( data + out, 0xff, 8 );
+	load->len = out + 8;
+	if ( count < 10 ) {
+		return "it is too short";
+	}
+	return load->len > load->maxBytes ? "it is too large" : NULL;
+}
+
+static void SV_DemoDoLoad( svDemoLoad_t *load ) {
+	const char *why = SV_DemoRead( load );
+	qboolean unwanted;
+
+	if ( why ) {
+		free( load->data );
+		load->data = NULL;
+		Q_strncpyz( load->why, why, sizeof( load->why ) );
+	}
+	SV_DemoLock();
+	load->done = qtrue;
+	unwanted = load->unwanted;
+	SV_DemoUnlock();
+	if ( unwanted ) {
+		free( load->data );
+		free( load );
+	}
+}
+
+/*
+==================
 SV_DemoDoJob
 ==================
 */
 static void SV_DemoDoJob( svDemoJob_t *job ) {
 	svDemoFile_t *file = job->file;
 
-	if ( job->len < 0 ) {
-		SV_DemoCloseFile( file );
-		free( file );       // and the job in it
+	switch ( job->type ) {
+	case DEMO_JOB_END:
+		SV_DemoEndFile( file );
 		return;
+	case DEMO_JOB_LOAD:
+		SV_DemoDoLoad( (svDemoLoad_t *)job );
+		return;
+	case DEMO_JOB_WRITE:
+		break;
 	}
 
 	if ( !file->tried ) {
 		file->tried = qtrue;
-		if ( file->round != svDemoBadRound && SV_DemoCreate( file, job->len ) ) {
+		if ( file->batch != svDemoBadBatch && SV_DemoCreate( file, job->len ) ) {
 			SV_DemoWritePiece( file, ( (svDemoPiece_t *)job )->data, job->len );
 		}
 	} else if ( file->fd >= 0 && SV_DemoHasRoom( file, job->len ) ) {
@@ -688,7 +911,7 @@ static void *SV_DemoWriter( void *unused ) {
 		svDemoShared.busy = qtrue;
 		SV_DemoUnlock();
 
-		len = MAX( job->len, 0 );
+		len = job->len;
 		SV_DemoDoJob( job );
 
 		SV_DemoLock();
@@ -754,7 +977,7 @@ Hands a job to the thread. qfalse when too much waits for it already.
 ==================
 */
 static qboolean SV_DemoQueue( svDemoJob_t *job ) {
-	const int len = MAX( job->len, 0 );
+	const int len = job->len;
 
 	job->next = NULL;
 	SV_DemoLock();
@@ -826,16 +1049,25 @@ typedef enum {
 	DEMO_RUNNING    // in the file
 } svDemoState_t;
 
-// for each client slot
+// what a player is told
+#define DEMO_TOLD_OWN        1      // they are recorded
+#define DEMO_TOLD_TEAMCHAT   2      // with team chat
+#define DEMO_TOLD_OWN_SENT   4      // and anyone can watch it
+#define DEMO_TOLD_MATCH      8      // the match is
+#define DEMO_TOLD_MATCH_SENT 16     // and anyone can watch that
+
+// for each client slot, and for the match (only the second half is for that)
 typedef struct {
 	qboolean asked;             // svrecord: until the player leaves, or svstoprecord
 	qboolean refused;           // svstoprecord: not by sv_autoRecordDemo, until the next map
 	                            // or until they come back
-	qboolean told;              // that they are recorded
+	int told;                   // DEMO_TOLD_, what the player knows of
 	int challenge;              // the connection this is for
 	int connectTime;
 
 	svDemoState_t state;
+	int part;                   // svDemoPart it was begun in
+	qboolean teamChat;          // sv_demoTeamChat then
 	svDemoFile_t *file;
 	svDemoPiece_t *piece;       // what isn't handed over yet, NULL if nothing
 	int pieceTime;              // Sys_Milliseconds() it was begun
@@ -856,14 +1088,62 @@ typedef struct {
 	int lastAcknowledged;       // the message noted last, the highest
 } svDemo_t;
 
-static svDemo_t svDemos[MAX_CLIENTS];
+static svDemo_t svDemos[MAX_CLIENTS + 1];
 static qboolean svDemoWriterOn;
 static qboolean svDemoUsed;     // svDemos has something in it
 static qboolean svDemoClosed;   // the server ends
-static int svDemoRound = 1;     // goes up with each map, and as svrecord tries again
-static qboolean svDemoFailed;   // no recording for the rest of the round
+static int svDemoBatch = 1;     // goes up with each round and map, and as svrecord tries again
+static qboolean svDemoFailed;   // no more recording until it does
 static char svDemoWhy[DEMO_WHY_SIZE];
 static int svDemoStartTime;     // svs.time the last one was begun in the middle of a map
+
+// the round that is played, for the recording
+typedef enum {
+	DEMO_ROUND_NONE,
+	DEMO_ROUND_COMING,      // the countdown is at its end
+	DEMO_ROUND_ON,
+	DEMO_ROUND_OVER         // just now
+} svDemoRoundState_t;
+
+static struct {
+	svDemoRoundState_t state;
+	int serverId;           // sv.serverId, which each map_restart changes
+	int time;               // svs.time of the state
+	int number;             // 1 or 2 in stopwatch, else 0
+	qtime_t begun;          // for the names of its files
+} svDemoRound;
+
+static int svDemoPart = 1;      // goes up as a round's recording begins and as it ends: no demo
+                                // goes on past that
+static int svDemoRoundPart;     // the part of the newest round that was played, 0 none
+
+// the demo of the match, with svDemos[DEMO_MATCH]
+static struct {
+	int clientNum;              // whose it says it is: nobody's
+	vec3_t origin, angles;
+	int nextTime;               // svs.time of the next snapshot
+	struct {
+		char *text;
+		int time;               // svs.time it came
+	} commands[DEMO_MATCH_WAITING];     // those that wait for it
+	int numCommands, firstCommand;
+	qboolean full;              // one had no place
+	int last;                   // which of these two is the last snapshot
+	struct {
+		int numEntities;
+		entityState_t entities[MAX_SNAPSHOT_ENTITIES];
+		playerState_t ps;
+	} snapshots[2];
+} svDemoMatch;
+
+// ended demos that may go to the stats site, and the rounds whose do
+static svDemoFile_t *svDemoEnded;
+static struct {
+	int part;                   // 0 none
+	char stats[MAX_QPATH * 2];  // the name of the round's stats file
+	char match[24];
+	int round;
+} svDemoSends[4];
 
 static void SV_DemoEnd( svDemo_t *demo );
 
@@ -875,7 +1155,7 @@ SV_DemoEndAll
 static void SV_DemoEndAll( void ) {
 	int i;
 
-	for ( i = 0; i < MAX_CLIENTS; i++ ) {
+	for ( i = 0; i <= MAX_CLIENTS; i++ ) {
 		SV_DemoEnd( &svDemos[i] );
 	}
 }
@@ -884,8 +1164,8 @@ static void SV_DemoEndAll( void ) {
 ==================
 SV_DemoFail
 
-No demo can be recorded any more: end them all, until the next map or the
-next svrecord
+No demo can be recorded any more: end them all, until the next round or map
+or the next svrecord
 ==================
 */
 static void SV_DemoFail( const char *why ) {
@@ -894,7 +1174,7 @@ static void SV_DemoFail( const char *why ) {
 	}
 	svDemoFailed = qtrue;
 	Q_strncpyz( svDemoWhy, why, sizeof( svDemoWhy ) );
-	Com_Printf( S_COLOR_YELLOW "WARNING: the demos of the players end: %s\n", why );
+	Com_Printf( S_COLOR_YELLOW "WARNING: the recording of demos ends: %s\n", why );
 	SV_DemoEndAll();
 }
 
@@ -939,6 +1219,7 @@ static byte *SV_DemoRoom( svDemo_t *demo, int len ) {
 			SV_DemoFail( "out of memory" );
 			return NULL;
 		}
+		demo->piece->job.type = DEMO_JOB_WRITE;
 		demo->piece->job.len = 0;
 		demo->pieceTime = Sys_Milliseconds();
 	}
@@ -1055,15 +1336,55 @@ static void QDECL __attribute__ ( ( format( printf, 3, 4 ) ) ) SV_DemoAddInfo( c
 
 /*
 ==================
+SV_DemoMatchForget
+
+Forgets the first commands that wait for the match's next message, or all (-1)
+==================
+*/
+static void SV_DemoMatchForget( int count ) {
+	if ( count < 0 ) {
+		count = svDemoMatch.numCommands;
+	}
+	for ( ; count > 0; count-- ) {
+		free( svDemoMatch.commands[svDemoMatch.firstCommand].text );
+		svDemoMatch.commands[svDemoMatch.firstCommand].text = NULL;
+		svDemoMatch.firstCommand = ( svDemoMatch.firstCommand + 1 ) % DEMO_MATCH_WAITING;
+		svDemoMatch.numCommands--;
+	}
+}
+
+/*
+==================
+SV_DemoMayBeSent
+
+Whether a demo may go to the stats site, if the round's stats do: the match's,
+or one that sv_autoRecordDemo made, of a round. Not one that svrecord asked
+for or svstoprecord ended, nor of a kind that was switched off meanwhile, and
+none with team chat in it.
+==================
+*/
+static qboolean SV_DemoMayBeSent( const svDemo_t *demo ) {
+	const qboolean match = demo == &svDemos[DEMO_MATCH];
+
+	return demo->part == svDemoRoundPart && SV_OspStatsSendsDemos( match )
+		   && ( match ? sv_autoRecordMatch->integer : ( sv_autoRecordDemo->integer && !demo->asked && !demo->refused && !demo->teamChat ) );
+}
+
+/*
+==================
 SV_DemoEnd
 
 Ends a slot's demo, if there is one
 ==================
 */
 static void SV_DemoEnd( svDemo_t *demo ) {
+	svDemoFile_t *file = demo->file;
 	byte *out;
 
-	if ( demo->state == DEMO_RUNNING ) {
+	if ( file && svDemoRound.state == DEMO_ROUND_COMING && !demo->asked ) {
+		file->discard = qtrue;      // nothing was played yet
+	}
+	if ( demo->state == DEMO_RUNNING && !file->discard ) {
 		if ( demo->infoLen && !svDemoFailed ) {
 			SV_DemoWriteInfo( &svs.clients[demo - svDemos], demo );
 		}
@@ -1079,15 +1400,23 @@ static void SV_DemoEnd( svDemo_t *demo ) {
 	demo->state = DEMO_NONE;
 	free( demo->piece );
 	demo->piece = NULL;
-	if ( demo->file ) {
-		demo->file->end.len = -1;
-		demo->file->end.file = demo->file;
-		SV_DemoQueue( &demo->file->end );
+	if ( file ) {
 		demo->file = NULL;
+		if ( !file->discard && !svDemoFailed && SV_DemoMayBeSent( demo ) ) {
+			file->kept = qtrue;
+			file->nextEnded = svDemoEnded;
+			svDemoEnded = file;
+		}
+		file->end.type = DEMO_JOB_END;
+		file->end.file = file;
+		SV_DemoQueue( &file->end );
 	}
 	free( demo->info );
 	demo->info = NULL;
 	demo->infoLen = 0;
+	if ( demo == &svDemos[DEMO_MATCH] ) {
+		SV_DemoMatchForget( -1 );       // those of the last DEMO_MATCH_MSEC
+	}
 }
 
 /*
@@ -1095,8 +1424,8 @@ static void SV_DemoEnd( svDemo_t *demo ) {
 SV_DemoPrepare
 
 Begins a demo with the gamestate, in memory: no file is made for one who
-doesn't get into the game. sent: the gamestate that goes to the player now,
-NULL in the middle of a map.
+doesn't get into the game. cl: NULL for the match's. sent: the gamestate that
+goes to the player now, NULL in the middle of a map.
 ==================
 */
 static void SV_DemoPrepare( client_t *cl, svDemo_t *demo, int sequence, const msg_t *sent ) {
@@ -1104,8 +1433,10 @@ static void SV_DemoPrepare( client_t *cl, svDemo_t *demo, int sequence, const ms
 	msg_t msg;
 
 	demo->state = DEMO_READY;
+	demo->part = svDemoPart;
+	demo->teamChat = cl && sv_demoTeamChat->integer;
 	demo->size = 0;
-	demo->lastCommand = cl->reliableSequence;
+	demo->lastCommand = cl ? cl->reliableSequence : 0;
 	demo->lastSnapshot = 0;
 	demo->entities = 0;
 	Com_Memset( demo->snapshots, 0, sizeof( demo->snapshots ) );
@@ -1117,8 +1448,8 @@ static void SV_DemoPrepare( client_t *cl, svDemo_t *demo, int sequence, const ms
 	// from the last map: the demo would begin with them
 	if ( !sent || cl->reliableAcknowledge != cl->reliableSequence ) {
 		MSG_Init( &msg, data, sizeof( data ) );
-		MSG_WriteLong( &msg, cl->lastClientCommand );
-		SV_WriteGamestate( cl, &msg );
+		MSG_WriteLong( &msg, cl ? cl->lastClientCommand : 0 );
+		SV_WriteGamestate( &msg, demo->lastCommand, cl ? cl - svs.clients : svDemoMatch.clientNum );
 		sent = &msg;
 	}
 	if ( sent->overflowed || !SV_DemoWriteMessage( demo, sequence, sent ) ) {
@@ -1130,9 +1461,11 @@ static void SV_DemoPrepare( client_t *cl, svDemo_t *demo, int sequence, const ms
 ==================
 SV_DemoFileName
 
-sv-DATE-TIME-MAP-SLOT-PLAYER, of letters, digits, - and _ only, and short
-enough for RtCW 1.41 with demos/ and the extension (MAX_QPATH).
-SV_DemoIsOurName knows them by that.
+sv-DATE-TIME-MAP-SLOT-PLAYER, or sv-DATE-TIME-MAP-match for the match's (cl
+NULL), with -r1 or -r2 after MAP in stopwatch. Of letters, digits, - and _
+only, and short enough for RtCW 1.41 with demos/, the extension and a -2
+(MAX_QPATH). SV_DemoIsOurName knows them by that. The time is when the round's
+recording began: the files of a round stand together.
 ==================
 */
 static void SV_DemoCleanName( const char *from, char *to, int size, const char *none ) {
@@ -1159,26 +1492,41 @@ static void SV_DemoCleanName( const char *from, char *to, int size, const char *
 
 static void SV_DemoFileName( const client_t *cl, char *name, int size ) {
 	static struct {
-		char name[MAX_QPATH];
+		char name[MAX_QPATH];   // without the player's
 		int count;
-	} last[MAX_CLIENTS];
-	const int slot = cl - svs.clients;
-	char map[17], player[13];
+	} last[MAX_CLIENTS + 1];
+	const int slot = cl ? cl - svs.clients : DEMO_MATCH;
+	char map[15], round[4], player[13];
+	int room;
 	qtime_t now;
 
-	Com_Memset( &now, 0, sizeof( now ) );
-	Com_RealTime( &now );
+	if ( svDemoRound.state ) {
+		now = svDemoRound.begun;
+	} else {
+		Com_Memset( &now, 0, sizeof( now ) );
+		Com_RealTime( &now );
+	}
+	round[0] = '\0';
+	if ( svDemoRound.state && svDemoRound.number ) {
+		Com_sprintf( round, sizeof( round ), "-r%i", svDemoRound.number );
+	}
 	SV_DemoCleanName( sv_mapname->string, map, sizeof( map ), "map" );
-	SV_DemoCleanName( cl->name, player, sizeof( player ), "player" );
-	Com_sprintf( name, size, "sv-%04i%02i%02i-%02i%02i%02i-%s-%02i-%s", now.tm_year + 1900, now.tm_mon + 1, now.tm_mday,
-				 now.tm_hour, now.tm_min, now.tm_sec, map, slot, player );
-
-	// another one in the same second
+	Com_sprintf( name, size, "sv-%04i%02i%02i-%02i%02i%02i-%s%s-", now.tm_year + 1900, now.tm_mon + 1, now.tm_mday,
+				 now.tm_hour, now.tm_min, now.tm_sec, map, round );
+	Q_strcat( name, size, cl ? va( "%02i-", slot ) : "match" );
 	if ( !strcmp( name, last[slot].name ) ) {
-		Q_strcat( name, size, va( "-%i", ++last[slot].count ) );
+		last[slot].count++;         // another one of this round, or this second
 	} else {
 		Q_strncpyz( last[slot].name, name, sizeof( last[slot].name ) );
 		last[slot].count = 1;
+	}
+	if ( cl ) {
+		room = MAX_QPATH - strlen( "demos/" ) - strlen( name ) - strlen( "-99." DEMOEXT "60" );
+		SV_DemoCleanName( cl->name, player, MIN( room, (int)sizeof( player ) ), "player" );
+		Q_strcat( name, size, player );
+	}
+	if ( last[slot].count > 1 ) {
+		Q_strcat( name, size, va( "-%i", last[slot].count ) );
 	}
 }
 
@@ -1186,7 +1534,8 @@ static void SV_DemoFileName( const client_t *cl, char *name, int size ) {
 ==================
 SV_DemoStart
 
-The player is in the game: the demo gets its file
+The player is in the game, or it is the match's (cl NULL): the demo gets its
+file
 ==================
 */
 static qboolean SV_DemoStart( const client_t *cl, svDemo_t *demo ) {
@@ -1205,7 +1554,9 @@ static qboolean SV_DemoStart( const client_t *cl, svDemo_t *demo ) {
 		return qfalse;
 	}
 	file->fd = -1;
-	file->round = svDemoRound;
+	file->batch = svDemoBatch;
+	file->part = demo->part;
+	file->match = !cl;
 	Q_strncpyz( file->home, FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), "", "" ), sizeof( file->home ) );
 	Q_strncpyz( file->dir, FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), "", DEMO_DIR ), sizeof( file->dir ) );
 	SV_DemoFileName( cl, file->name, sizeof( file->name ) );
@@ -1219,7 +1570,7 @@ static qboolean SV_DemoStart( const client_t *cl, svDemo_t *demo ) {
 	if ( demo->asked ) {
 		Com_Printf( "Recording %s" S_COLOR_WHITE " to %s/%s%s\n", cl->name, DEMO_DIR, file->name, file->ext );
 	} else {
-		Com_DPrintf( "Recording %s" S_COLOR_WHITE " to %s/%s%s\n", cl->name, DEMO_DIR, file->name, file->ext );
+		Com_DPrintf( "Recording %s" S_COLOR_WHITE " to %s/%s%s\n", cl ? cl->name : "the match", DEMO_DIR, file->name, file->ext );
 	}
 	return qtrue;
 }
@@ -1231,7 +1582,7 @@ SV_DemoWanted
 */
 static qboolean SV_DemoWanted( const client_t *cl, const svDemo_t *demo ) {
 	return !svDemoClosed && !svDemoFailed && cl->netchan.remoteAddress.type != NA_BOT
-		   && ( demo->asked || ( sv_autoRecordDemo->integer && !demo->refused ) );
+		   && ( demo->asked || ( sv_autoRecordDemo->integer && svDemoRound.state && !demo->refused ) );
 }
 
 /*
@@ -1248,7 +1599,7 @@ static svDemo_t *SV_DemoOfClient( const client_t *cl ) {
 
 	if ( demo->challenge != cl->challenge || demo->connectTime != cl->lastConnectTime ) {
 		SV_DemoEnd( demo );
-		demo->told = qfalse;
+		demo->told = 0;
 		demo->challenge = cl->challenge;
 		demo->connectTime = cl->lastConnectTime;
 		svDemoUsed = qtrue;
@@ -1324,14 +1675,98 @@ static int SV_DemoDeltaFrames( const client_t *cl, const svDemo_t *demo, int seq
 
 /*
 ==================
+SV_DemoPrivateText
+
+Whether a server command is team chat or a private message. OSP and RtCW send
+team chat as tchat, and RtCW 1.4's game, OSP's too, sends private messages as
+chat, with the name in brackets:
+  chat "NAME^7: ^2TEXT"               to all
+  chat "(NAME^7): ^5TEXT"             to the team, also with " (PLACE)" before the colon
+  chat "[NAME^7]: ^6TEXT"             to one player, also with the place
+  chat "console_tell: TEXT"           from the server to one player
+rtcwPro and shrubmod send private messages as text for the console, "Message
+from NAME" and "Message was sent to NAME". A name may have brackets of its own. If in doubt, it is private.
+==================
+*/
+static qboolean SV_DemoPrivateText( const char *command ) {
+	const int len = strcspn( command, " \t\r\n\"" );
+	const char *text;
+	char word[8];
+
+	if ( len >= (int)sizeof( word ) ) {
+		return qfalse;
+	}
+	Q_strncpyz( word, command, len + 1 );
+	if ( !Q_stricmp( word, "tchat" ) || !Q_stricmp( word, "lchat" ) || !Q_stricmp( word, "vtchat" ) || !Q_stricmp( word, "vtell" ) ) {
+		return qtrue;
+	}
+	if ( !Q_stricmp( word, "print" ) || !Q_stricmp( word, "@print" ) || !Q_stricmp( word, "popin" ) ) {
+		return strstr( command, "essage from " ) || strstr( command, "essage was sent to" );
+	}
+	if ( Q_stricmp( word, "chat" ) ) {
+		return qfalse;
+	}
+	for ( text = command + len; *text == ' ' || *text == '\t' || *text == '"'; text++ ) {
+	}
+	// (the client's marks for what it translates)
+	while ( !strncmp( text, "[lof]", 5 ) || !strncmp( text, "[lon]", 5 ) ) {
+		text += 5;
+	}
+	if ( !strncmp( text, "console_tell:", 13 ) ) {
+		return qtrue;
+	}
+	if ( *text == '(' ) {
+		return strstr( text, "^7):" ) || strstr( text, "^7) (" );
+	}
+	return *text == '[' && ( strstr( text, "^7]:" ) || strstr( text, "^7] (" ) );
+}
+
+/*
+==================
+SV_DemoHasPrivateText
+
+Whether the next message to the player has a command that the demo mustn't
+==================
+*/
+static qboolean SV_DemoHasPrivateText( const client_t *cl, const svDemo_t *demo ) {
+	int i;
+
+	if ( !demo->teamChat ) {
+		for ( i = cl->reliableAcknowledge + 1; i <= cl->reliableSequence; i++ ) {
+			if ( SV_DemoPrivateText( cl->reliableCommands[ i & ( MAX_RELIABLE_COMMANDS - 1 ) ] ) ) {
+				return qtrue;
+			}
+		}
+	}
+	return qfalse;
+}
+
+/*
+==================
+SV_DemoAddCommand
+
+A private one leaves its number, without text: the client does nothing then
+==================
+*/
+static void SV_DemoAddCommand( const client_t *cl, const svDemo_t *demo, msg_t *msg, int number ) {
+	const char *command = cl->reliableCommands[ number & ( MAX_RELIABLE_COMMANDS - 1 ) ];
+
+	MSG_WriteByte( msg, svc_serverCommand );
+	MSG_WriteLong( msg, number );
+	MSG_WriteString( msg, !demo->teamChat && SV_DemoPrivateText( command ) ? "" : command );
+}
+
+/*
+==================
 SV_DemoWriteCommands
 
 Adds the server commands the player has acknowledged that aren't in the
 demo: those sent while they loaded the map. The later ones are in the
-player's message.
+player's message. The messages get the numbers that are free before that one
+(sequence): they were in one that the player got, and that the demo hasn't.
 ==================
 */
-static void SV_DemoWriteCommands( const client_t *cl, svDemo_t *demo ) {
+static void SV_DemoWriteCommands( const client_t *cl, svDemo_t *demo, int sequence ) {
 	byte data[MAX_MSGLEN];
 	msg_t msg;
 	int i;
@@ -1340,12 +1775,10 @@ static void SV_DemoWriteCommands( const client_t *cl, svDemo_t *demo ) {
 	while ( i <= cl->reliableAcknowledge ) {
 		MSG_Init( &msg, data, sizeof( data ) );
 		MSG_WriteLong( &msg, cl->lastClientCommand );
-		for ( ; i <= cl->reliableAcknowledge && msg.cursize < MAX_MSGLEN / 2; i++ ) {
-			MSG_WriteByte( &msg, svc_serverCommand );
-			MSG_WriteLong( &msg, i );
-			MSG_WriteString( &msg, cl->reliableCommands[ i & ( MAX_RELIABLE_COMMANDS - 1 ) ] );
+		for ( ; i <= cl->reliableAcknowledge && msg.cursize < MAX_MSGLEN - 2 * MAX_STRING_CHARS; i++ ) {
+			SV_DemoAddCommand( cl, demo, &msg, i );
 		}
-		if ( !SV_DemoWriteMessage( demo, demo->lastSequence, &msg ) ) {
+		if ( !SV_DemoWriteMessage( demo, MIN( demo->lastSequence + 1, sequence - 1 ), &msg ) ) {
 			return;
 		}
 	}
@@ -1353,21 +1786,55 @@ static void SV_DemoWriteCommands( const client_t *cl, svDemo_t *demo ) {
 
 /*
 ==================
-SV_DemoSnapshot
+SV_DemoCopyBits
 
-A snapshot goes to a client, with its server commands and without the voice
-chat. deltaFrames: how many messages back the one is that it builds on, 0 if
-on none. The demo's own one is made where it can't use the player's, or
-where the player's builds on nothing and is much longer than it need be: a
-player who is gone gets such ones until sv_timeout.
+Adds the rest of a message, from this bit on, to another one. What its bits
+mean doesn't depend on where they are, so that is the same as writing them
+anew, which takes far longer.
 ==================
 */
-void SV_DemoSnapshot( client_t *cl, const msg_t *msg, int deltaFrames ) {
+static void SV_DemoCopyBits( msg_t *to, const msg_t *from, int bit ) {
+	int left = from->bit - bit, n, value;
+
+	if ( to->overflowed || to->bit + left >= to->maxsize << 3 ) {
+		to->overflowed = qtrue;
+		return;
+	}
+	while ( left > 0 ) {
+		// up to the end of a byte of the one or the other
+		n = MIN( left, 8 - MAX( to->bit & 7, bit & 7 ) );
+		value = ( from->data[bit >> 3] >> ( bit & 7 ) ) & ( ( 1 << n ) - 1 );
+		if ( !( to->bit & 7 ) ) {
+			to->data[to->bit >> 3] = 0;
+		}
+		to->data[to->bit >> 3] |= value << ( to->bit & 7 );
+		to->bit += n;
+		bit += n;
+		left -= n;
+	}
+	to->cursize = ( to->bit >> 3 ) + 1;
+}
+
+/*
+==================
+SV_DemoSnapshot
+
+A snapshot goes to a client, with its server commands before it (it begins at
+snapshotBit) and without the voice chat. deltaFrames: how many messages back
+the one is that it builds on, 0 if on none. The demo's own one is made where
+it can't use the player's, or where the player's is much longer than it need
+be: one that builds on nothing, which a player who is gone gets until
+sv_timeout, or one with many commands again that the player hasn't
+acknowledged.
+==================
+*/
+void SV_DemoSnapshot( client_t *cl, const msg_t *msg, int snapshotBit, int deltaFrames ) {
 	const int sequence = cl->netchan.outgoingSequence;
 	svDemo_t *demo;
 	byte data[MAX_MSGLEN];
 	msg_t own;
-	int ownDelta;
+	int i, first, ownDelta;
+	qboolean makeOwn;
 
 	if ( !svDemoUsed && !sv_autoRecordDemo->integer ) {
 		return;
@@ -1405,21 +1872,40 @@ void SV_DemoSnapshot( client_t *cl, const msg_t *msg, int deltaFrames ) {
 		return;
 	}
 
+	ownDelta = deltaFrames;
+	makeOwn = qfalse;
 	if ( !deltaFrames || !SV_DemoHasSnapshot( demo, sequence - deltaFrames ) ) {
 		ownDelta = SV_DemoDeltaFrames( cl, demo, sequence );
 		if ( ownDelta || deltaFrames ) {
-			MSG_Init( &own, data, sizeof( data ) );
-			MSG_WriteLong( &own, cl->lastClientCommand );
-			SV_UpdateServerCommandsToClient( cl, &own );
-			SV_WriteSnapshotToClient( cl, &own, ownDelta );
-			if ( own.overflowed ) {
-				return;
-			}
-			msg = &own;
+			makeOwn = qtrue;
 		}
 	}
+	first = MAX( demo->lastCommand, cl->reliableAcknowledge ) + 1;
+	if ( demo->lastSequence >= sequence - 1 ) {
+		// no number is free for SV_DemoWriteCommands, which has nothing to do
+		// then, unless the client acknowledged commands before they were sent
+		first = MAX( demo->lastCommand, cl->reliableSequence - MAX_RELIABLE_COMMANDS ) + 1;
+	}
+	if ( makeOwn || first <= cl->reliableAcknowledge || first - cl->reliableAcknowledge > DEMO_REPEATED + 1 || SV_DemoHasPrivateText( cl, demo ) ) {
+		MSG_Init( &own, data, sizeof( data ) );
+		MSG_WriteLong( &own, cl->lastClientCommand );
+		for ( i = first; i <= cl->reliableSequence; i++ ) {
+			SV_DemoAddCommand( cl, demo, &own, i );
+		}
+		if ( makeOwn ) {
+			SV_WriteSnapshotToClient( cl, &own, ownDelta );
+		} else {
+			SV_DemoCopyBits( &own, msg, snapshotBit );
+		}
+		if ( own.overflowed ) {
+			return;
+		}
+		msg = &own;
+	}
 
-	SV_DemoWriteCommands( cl, demo );
+	if ( first > cl->reliableAcknowledge ) {
+		SV_DemoWriteCommands( cl, demo, sequence );
+	}
 	if ( !demo->state || !SV_DemoWriteMessage( demo, sequence, msg ) ) {
 		return;     // no memory, or the disk
 	}
@@ -1495,6 +1981,688 @@ qboolean SV_DemoGameInfo( int clientNum, const char *text ) {
 }
 
 /*
+=============================================================================
+
+ROUNDS
+
+=============================================================================
+*/
+
+/*
+==================
+SV_DemoOpenRound
+
+A round's recording begins: all demos that run end, so that each is of one
+round
+==================
+*/
+static void SV_DemoOpenRound( svDemoRoundState_t state ) {
+	SV_DemoEndAll();
+	svDemoPart++;
+	svDemoBatch++;
+	svDemoFailed = qfalse;
+
+	svDemoRound.state = state;
+	svDemoRound.time = svs.time;
+	svDemoRound.number = 0;
+	if ( Cvar_VariableIntegerValue( "g_gametype" ) == GT_WOLF_STOPWATCH ) {
+		svDemoRound.number = Cvar_VariableIntegerValue( "g_currentRound" ) ? 2 : 1;
+	}
+	Com_Memset( &svDemoRound.begun, 0, sizeof( svDemoRound.begun ) );
+	Com_RealTime( &svDemoRound.begun );
+	if ( state == DEMO_ROUND_ON ) {
+		svDemoRoundPart = svDemoPart;
+	}
+	Com_DPrintf( "Demos: a round %s\n", state == DEMO_ROUND_ON ? "is on" : "is about to begin" );
+}
+
+static void SV_DemoCloseRound( void ) {
+	SV_DemoEndAll();
+	svDemoPart++;
+	if ( svDemoRound.state ) {
+		Com_DPrintf( "Demos: the round is over\n" );
+	}
+	svDemoRound.state = DEMO_ROUND_NONE;
+}
+
+/*
+==================
+SV_DemoCallOffRound
+
+The countdown was stopped: nothing was played, and the demos that the round
+would have had go (SV_DemoEnd). Those that svrecord asked for go on.
+==================
+*/
+static void SV_DemoCallOffRound( void ) {
+	int i;
+
+	for ( i = 0; i <= MAX_CLIENTS; i++ ) {
+		if ( !svDemos[i].asked ) {
+			SV_DemoEnd( &svDemos[i] );
+		}
+	}
+	svDemoRound.state = DEMO_ROUND_NONE;
+	Com_DPrintf( "Demos: the round was called off\n" );
+}
+
+/*
+==================
+SV_DemoRounds
+
+Follows the game's rounds by its gamestate cvar, which RtCW's game and all
+made from it have. Without one a round is a map.
+==================
+*/
+static void SV_DemoRounds( void ) {
+	const int game = Cvar_VariableIntegerValue( "gamestate" );
+	const qboolean playing = game < GS_WARMUP_COUNTDOWN || game > GS_RESET;
+	const qboolean restarted = svDemoRound.serverId != sv.serverId;
+	qboolean soon = qfalse;
+
+	svDemoRound.serverId = sv.serverId;
+	if ( game == GS_WARMUP_COUNTDOWN ) {
+		soon = atoi( sv.configstrings[CS_WARMUP] ) - sv.time <= DEMO_ROUND_BEFORE;
+	}
+	switch ( svDemoRound.state ) {
+	case DEMO_ROUND_NONE:
+		break;
+	case DEMO_ROUND_COMING:
+		if ( playing ) {
+			svDemoRound.state = DEMO_ROUND_ON;
+			svDemoRound.time = svs.time;
+			svDemoRoundPart = svDemoPart;
+			return;
+		}
+		if ( soon ) {
+			return;
+		}
+		SV_DemoCallOffRound();      // or the countdown began anew
+		break;
+	case DEMO_ROUND_ON:
+		// the game says that it is on, and restarts the map for it a second later
+		if ( restarted && svs.time - svDemoRound.time > DEMO_ROUND_BEFORE ) {
+			SV_DemoCloseRound();
+			break;
+		}
+		if ( !playing ) {
+			svDemoRound.state = DEMO_ROUND_OVER;
+			svDemoRound.time = svs.time;
+		}
+		return;
+	case DEMO_ROUND_OVER:
+		if ( !restarted && game == GS_INTERMISSION && svs.time - svDemoRound.time < DEMO_ROUND_AFTER ) {
+			return;
+		}
+		SV_DemoCloseRound();
+		break;
+	}
+
+	if ( playing ) {
+		SV_DemoOpenRound( DEMO_ROUND_ON );
+	} else if ( soon && atoi( sv.configstrings[CS_WARMUP] ) > 0 ) {
+		SV_DemoOpenRound( DEMO_ROUND_COMING );
+	}
+}
+
+/*
+=============================================================================
+
+THE DEMO OF THE MATCH
+
+=============================================================================
+*/
+
+/*
+==================
+SV_DemoMatchCommand
+
+A server command, to one client or to all (cl NULL): the demo of the match
+gets those to all, once, and the public chat, which OSP sends to each player
+singly
+==================
+*/
+void SV_DemoMatchCommand( const client_t *cl, const char *command ) {
+	const char *text;
+	int i, at;
+
+	if ( !svDemos[DEMO_MATCH].state || svDemoMatch.full ) {
+		return;
+	}
+	if ( cl ) {
+		if ( strncmp( command, "chat ", 5 ) && strncmp( command, "vchat ", 6 ) ) {
+			return;
+		}
+		text = command + strcspn( command, "\"" );
+		if ( !strncmp( text, "\"console: ", 10 ) ) {
+			return;     // the server's to this one, or that someone broke a rule of sv_cvar
+		}
+	}
+	if ( SV_DemoPrivateText( command ) ) {
+		return;
+	}
+	if ( cl ) {
+		for ( i = svDemoMatch.numCommands - 1; i >= 0; i-- ) {
+			at = ( svDemoMatch.firstCommand + i ) % DEMO_MATCH_WAITING;
+			if ( svDemoMatch.commands[at].time != svs.time ) {
+				break;
+			}
+			if ( !strcmp( svDemoMatch.commands[at].text, command ) ) {
+				return;
+			}
+		}
+	}
+	at = ( svDemoMatch.firstCommand + svDemoMatch.numCommands ) % DEMO_MATCH_WAITING;
+	if ( svDemoMatch.numCommands < DEMO_MATCH_WAITING ) {
+		svDemoMatch.commands[at].text = malloc( strlen( command ) + 1 );
+	}
+	if ( svDemoMatch.numCommands == DEMO_MATCH_WAITING || !svDemoMatch.commands[at].text ) {
+		svDemoMatch.full = qtrue;       // it ends, and a new one begins
+		return;
+	}
+	strcpy( svDemoMatch.commands[at].text, command );
+	svDemoMatch.commands[at].time = svs.time;
+	svDemoMatch.numCommands++;
+}
+
+/*
+==================
+SV_DemoFindSpot
+
+The first of the map's entities whose key has this value: where it is, how it
+is turned, and the entity it looks at
+==================
+*/
+static qboolean SV_DemoFindSpot( const char *key, const char *value, vec3_t origin, vec3_t angles, char *target, int size ) {
+	char *text = CM_EntityString();
+	char name[MAX_TOKEN_CHARS];
+	char *token;
+	qboolean found;
+
+	while ( 1 ) {
+		token = COM_Parse( &text );
+		if ( !text || token[0] != '{' ) {
+			return qfalse;
+		}
+		found = qfalse;
+		VectorClear( origin );
+		VectorClear( angles );
+		target[0] = '\0';
+		while ( 1 ) {
+			token = COM_Parse( &text );
+			if ( !text ) {
+				return qfalse;
+			}
+			if ( token[0] == '}' ) {
+				break;
+			}
+			Q_strncpyz( name, token, sizeof( name ) );
+			token = COM_Parse( &text );
+			if ( !text ) {
+				return qfalse;
+			}
+			if ( !Q_stricmp( name, key ) && !Q_stricmp( token, value ) ) {
+				found = qtrue;
+			}
+			if ( !Q_stricmp( name, "origin" ) ) {
+				sscanf( token, "%f %f %f", &origin[0], &origin[1], &origin[2] );
+			} else if ( !Q_stricmp( name, "angles" ) ) {
+				sscanf( token, "%f %f %f", &angles[0], &angles[1], &angles[2] );
+			} else if ( !Q_stricmp( name, "angle" ) ) {
+				angles[YAW] = atof( token );
+			} else if ( !Q_stricmp( name, "target" ) ) {
+				Q_strncpyz( target, token, size );
+			}
+		}
+		if ( found ) {
+			return qtrue;
+		}
+	}
+}
+
+/*
+==================
+SV_DemoMatchView
+
+Where the demo of the match looks on from, when it is played in the game:
+from where the players do between two maps (FindIntermissionPoint,
+game/g_main.c), or from above the first player
+==================
+*/
+static void SV_DemoMatchView( const client_t *someone ) {
+	vec3_t at, ignored, dir;
+	char target[MAX_QPATH], next[MAX_QPATH];
+
+	if ( SV_DemoFindSpot( "classname", "info_player_intermission", svDemoMatch.origin, svDemoMatch.angles, target, sizeof( target ) ) ) {
+		if ( target[0] && SV_DemoFindSpot( "targetname", target, at, ignored, next, sizeof( next ) ) ) {
+			VectorSubtract( at, svDemoMatch.origin, dir );
+			vectoangles( dir, svDemoMatch.angles );
+		}
+		return;
+	}
+	VectorCopy( SV_GameClientNum( someone - svs.clients )->origin, svDemoMatch.origin );
+	svDemoMatch.origin[2] += 64;
+	VectorClear( svDemoMatch.angles );
+}
+
+/*
+==================
+SV_DemoMatchBegin
+==================
+*/
+static void SV_DemoMatchBegin( svDemo_t *demo, const client_t *someone ) {
+	int i;
+
+	SV_DemoMatchForget( -1 );
+	svDemoMatch.firstCommand = 0;
+	svDemoMatch.full = qfalse;
+	svDemoMatch.nextTime = svs.time;
+
+	// a place that no player has
+	for ( i = MAX_CLIENTS - 1; i > 0 && i < sv_maxclients->integer && svs.clients[i].state != CS_FREE; i-- ) {
+	}
+	svDemoMatch.clientNum = i > 0 ? i : MAX_CLIENTS - 1;
+	SV_DemoMatchView( someone );
+
+	SV_DemoPrepare( NULL, demo, 1, NULL );
+	if ( demo->state ) {
+		SV_DemoStart( NULL, demo );
+	}
+}
+
+/*
+==================
+SV_DemoMatchEntities
+
+All that players see, whoever sees it now, at most this many: the players
+first, with their health, which the game doesn't send (in dl_intensity,
+which players don't use), then what matters most
+==================
+*/
+static int SV_DemoMatchEntities( entityState_t *to, int most ) {
+	byte order[MAX_GENTITIES];
+	const sharedEntity_t *ent;
+	int e, kind, left = most, num = 0;
+	int counts[7] = { 0 };
+
+	for ( e = 0; e < sv.num_entities; e++ ) {
+		ent = SV_GentityNum( e );
+		order[e] = 255;
+		if ( !ent->r.linked || ( ent->r.svFlags & ( SVF_NOCLIENT | SVF_SINGLECLIENT | SVF_VISDUMMY | SVF_VISDUMMY_MULTIPLE ) ) ) {
+			continue;
+		}
+		if ( e < MAX_CLIENTS ) {
+			kind = 0;
+		} else if ( ent->s.eType == ET_MISSILE ) {
+			kind = 1;       // dynamite too
+		} else if ( ent->s.eType == ET_ITEM ) {
+			kind = 2;
+		} else if ( ent->s.eType >= ET_EVENTS ) {
+			kind = 3;
+		} else if ( ent->s.eType == ET_MOVER ) {
+			kind = 4;
+		} else if ( ent->s.eType != ET_SPEAKER && ent->s.eType != ET_CORONA ) {
+			kind = 5;
+		} else {
+			kind = 6;       // half of a map's
+		}
+		order[e] = kind;
+		counts[kind]++;
+	}
+	// how many of each have a place
+	for ( kind = 0; kind < 7; kind++ ) {
+		counts[kind] = MIN( counts[kind], left );
+		left -= counts[kind];
+	}
+	for ( e = 0; e < sv.num_entities; e++ ) {
+		if ( order[e] == 255 || !counts[order[e]] ) {
+			continue;
+		}
+		counts[order[e]]--;
+		to[num] = SV_GentityNum( e )->s;
+		to[num].number = e;
+		if ( e < sv_maxclients->integer ) {
+			to[num].dl_intensity = MAX( SV_GameClientNum( e )->stats[STAT_HEALTH], 0 );
+		}
+		num++;
+	}
+	return num;
+}
+
+/*
+==================
+SV_DemoMatchDelta
+
+As SV_EmitPacketEntities (sv_snapshot.c)
+==================
+*/
+static void SV_DemoMatchDelta( msg_t *msg, entityState_t *from, int numFrom, entityState_t *to, int numTo ) {
+	int i = 0, j = 0, old, new;
+
+	while ( i < numFrom || j < numTo ) {
+		old = i < numFrom ? from[i].number : MAX_GENTITIES;
+		new = j < numTo ? to[j].number : MAX_GENTITIES;
+		if ( old == new ) {
+			MSG_WriteDeltaEntity( msg, &from[i++], &to[j++], qfalse );
+		} else if ( new < old ) {
+			MSG_WriteDeltaEntity( msg, &sv.svEntities[new].baseline, &to[j++], qtrue );
+		} else {
+			MSG_WriteDeltaEntity( msg, &from[i++], NULL, qtrue );
+		}
+	}
+	MSG_WriteBits( msg, MAX_GENTITIES - 1, GENTITYNUM_BITS );
+}
+
+/*
+==================
+SV_DemoMatchSnapshot
+
+The next message of the match's demo: a snapshot like SV_WriteSnapshotToClient's,
+of a spectator who sees everything
+==================
+*/
+static void SV_DemoMatchSnapshot( svDemo_t *demo ) {
+	const int last = svDemoMatch.last, next = !last;
+	playerState_t *ps = &svDemoMatch.snapshots[next].ps;
+	byte data[MAX_MSGLEN];
+	msg_t msg;
+	int i, most, commands;
+
+	Com_Memset( ps, 0, sizeof( *ps ) );
+	ps->commandTime = sv.time;
+	ps->pm_type = PM_SPECTATOR;
+	ps->clientNum = svDemoMatch.clientNum;
+	ps->stats[STAT_HEALTH] = 100;
+	ps->persistant[PERS_TEAM] = TEAM_SPECTATOR;
+	VectorCopy( svDemoMatch.origin, ps->origin );
+	VectorCopy( svDemoMatch.angles, ps->viewangles );
+
+	for ( most = MAX_SNAPSHOT_ENTITIES; most >= 16; most /= 2 ) {
+		svDemoMatch.snapshots[next].numEntities = SV_DemoMatchEntities( svDemoMatch.snapshots[next].entities, most );
+
+		MSG_Init( &msg, data, sizeof( data ) );
+		MSG_WriteLong( &msg, 0 );
+		for ( commands = 0; commands < svDemoMatch.numCommands && commands < DEMO_MATCH_COMMANDS && msg.cursize < MAX_MSGLEN / 2; commands++ ) {
+			MSG_WriteByte( &msg, svc_serverCommand );
+			MSG_WriteLong( &msg, demo->lastCommand + 1 + commands );
+			MSG_WriteString( &msg, svDemoMatch.commands[ ( svDemoMatch.firstCommand + commands ) % DEMO_MATCH_WAITING ].text );
+		}
+
+		MSG_WriteByte( &msg, svc_snapshot );
+		MSG_WriteLong( &msg, sv.time );
+		MSG_WriteByte( &msg, demo->lastSnapshot ? 1 : 0 );      // on the one before
+		MSG_WriteByte( &msg, svs.snapFlagServerBit );
+		i = 0;
+		MSG_WriteByte( &msg, 1 );                               // no area is closed
+		MSG_WriteData( &msg, &i, 1 );
+		MSG_WriteDeltaPlayerstate( &msg, demo->lastSnapshot ? &svDemoMatch.snapshots[last].ps : NULL, ps );
+		SV_DemoMatchDelta( &msg, svDemoMatch.snapshots[last].entities, demo->lastSnapshot ? svDemoMatch.snapshots[last].numEntities : 0,
+						   svDemoMatch.snapshots[next].entities, svDemoMatch.snapshots[next].numEntities );
+
+		if ( !msg.overflowed && msg.cursize < MAX_MSGLEN - 16 ) {
+			break;
+		}
+	}
+	if ( most < 16 || !SV_DemoWriteMessage( demo, demo->lastSequence + 1, &msg ) ) {
+		SV_DemoEnd( demo );
+		return;
+	}
+	demo->lastSnapshot = demo->lastSequence;
+	demo->lastCommand += commands;
+	SV_DemoMatchForget( commands );
+	svDemoMatch.last = next;
+	if ( demo->size >= DEMO_MAX_FILE ) {
+		SV_DemoEnd( demo );
+	}
+}
+
+/*
+==================
+SV_DemoMatchFrame
+==================
+*/
+static void SV_DemoMatchFrame( void ) {
+	svDemo_t *demo = &svDemos[DEMO_MATCH];
+	const client_t *someone = NULL;
+	int i;
+
+	if ( sv_autoRecordMatch->integer && svDemoRound.state && !svDemoClosed && !svDemoFailed ) {
+		for ( i = 0; i < sv_maxclients->integer && !someone; i++ ) {
+			if ( svs.clients[i].state == CS_ACTIVE && svs.clients[i].netchan.remoteAddress.type != NA_BOT ) {
+				someone = &svs.clients[i];
+			}
+		}
+	}
+	if ( demo->state && ( !someone || svDemoMatch.full ) ) {
+		SV_DemoEnd( demo );
+	}
+	if ( !someone ) {
+		return;
+	}
+	if ( !demo->state ) {
+		SV_DemoMatchBegin( demo, someone );
+		if ( !demo->state ) {
+			return;
+		}
+	}
+	if ( svs.time - svDemoMatch.nextTime >= 0 ) {
+		svDemoMatch.nextTime = MAX( svDemoMatch.nextTime + DEMO_MATCH_MSEC, svs.time + 1 );
+		SV_DemoMatchSnapshot( demo );
+	}
+}
+
+/*
+=============================================================================
+
+FOR THE STATS SITE
+
+=============================================================================
+*/
+
+/*
+==================
+SV_DemoOfRound
+
+The round that is played, or was until just now, 0 none: by this number the
+round's stats ask for its demos
+==================
+*/
+int SV_DemoOfRound( void ) {
+	return svDemoRound.state == DEMO_ROUND_ON || svDemoRound.state == DEMO_ROUND_OVER ? svDemoRoundPart : 0;
+}
+
+/*
+==================
+SV_DemoNamed
+
+Whether a round has a demo, of the player with this id or of the match (NULL),
+that will go to the stats site if its stats do: they say so then
+==================
+*/
+qboolean SV_DemoNamed( int part, const char *id ) {
+	svDemoFile_t *file;
+	qboolean named = qfalse;
+	int i;
+
+	for ( i = 0; i <= MAX_CLIENTS; i++ ) {
+		file = svDemos[i].file;
+		if ( file && file->part == part && file->match == !id && ( !id || !strcmp( file->id, id ) ) && SV_DemoMayBeSent( &svDemos[i] ) ) {
+			file->named = named = qtrue;
+		}
+	}
+	for ( file = svDemoEnded; file; file = file->nextEnded ) {
+		if ( file->part == part && file->match == !id && ( !id || !strcmp( file->id, id ) ) ) {
+			file->named = named = qtrue;
+		}
+	}
+	return named;
+}
+
+/*
+==================
+SV_DemoSendRound
+
+A round's stats are saved to be sent, and name demos: these follow
+==================
+*/
+void SV_DemoSendRound( int part, const char *stats, const char *match, int round ) {
+	int i, at = 0;
+
+	for ( i = 0; i < ARRAY_LEN( svDemoSends ); i++ ) {
+		if ( !svDemoSends[i].part ) {
+			at = i;
+			break;
+		}
+		if ( svDemoSends[i].part < svDemoSends[at].part ) {
+			at = i;     // (the disk is that slow)
+		}
+	}
+	svDemoSends[at].part = part;
+	Q_strncpyz( svDemoSends[at].stats, stats, sizeof( svDemoSends[at].stats ) );
+	Q_strncpyz( svDemoSends[at].match, match, sizeof( svDemoSends[at].match ) );
+	svDemoSends[at].round = round;
+}
+
+/*
+==================
+SV_DemoFreeEnded
+
+Forgets the ended demos of a round, or of all before it, that the thread is
+done with
+==================
+*/
+static void SV_DemoFreeEnded( int part, qboolean before ) {
+	svDemoFile_t **at = &svDemoEnded, *file;
+	qboolean closed;
+	int i;
+
+	while ( ( file = *at ) != NULL ) {
+		for ( i = 0; i < ARRAY_LEN( svDemoSends ) && svDemoSends[i].part != file->part; i++ ) {
+		}
+		SV_DemoLock();
+		closed = file->closed;
+		SV_DemoUnlock();
+		if ( closed && ( before ? file->part < part && i == ARRAY_LEN( svDemoSends ) : file->part == part ) ) {
+			*at = file->nextEnded;
+			free( file );
+		} else {
+			at = &file->nextEnded;
+		}
+	}
+}
+
+/*
+==================
+SV_DemoSettle
+
+Hands the demos of a round whose stats go out to sv_ospstats.c, once they are
+all written: of two of one player, who left and came back, the longer one
+==================
+*/
+static void SV_DemoSettle( qboolean last ) {
+	const svDemoFile_t *files[MAX_CLIENTS + 1], *file;
+	const char *slash;
+	int i, j, part, num;
+	qboolean ready;
+
+	for ( i = 0; i < ARRAY_LEN( svDemoSends ); i++ ) {
+		part = svDemoSends[i].part;
+		if ( !part || part == svDemoPart ) {
+			continue;       // none, or they still run
+		}
+		ready = qtrue;
+		num = 0;
+		SV_DemoLock();
+		for ( file = svDemoEnded; file; file = file->nextEnded ) {
+			if ( file->part != part ) {
+				continue;
+			}
+			if ( !file->closed ) {
+				ready = qfalse;
+			} else if ( file->whole && file->named ) {
+				for ( j = 0; j < num && strcmp( files[j]->id, file->id ); j++ ) {
+				}
+				if ( j == num && num < ARRAY_LEN( files ) ) {
+					files[num++] = file;
+				} else if ( j < num && file->size > files[j]->size ) {
+					files[j] = file;
+				}
+			}
+		}
+		SV_DemoUnlock();
+		if ( !ready && !last ) {
+			continue;
+		}
+		for ( j = 0; j < num; j++ ) {
+			slash = strrchr( files[j]->path, PATH_SEP );
+			SV_OspStatsDemo( svDemoSends[i].stats, svDemoSends[i].match, svDemoSends[i].round, j == num - 1,
+							 files[j]->id, files[j]->dir, slash ? slash + 1 : files[j]->path );
+		}
+		svDemoSends[i].part = 0;
+		SV_DemoFreeEnded( part, qfalse );
+	}
+	// those of rounds whose stats didn't go out: they would have by the next one
+	SV_DemoFreeEnded( last ? svDemoPart + 1 : svDemoRoundPart, qtrue );
+}
+
+/*
+==================
+SV_DemoLoad
+
+Has the thread read a demo to send it, without the lines of text. NULL when
+that can't be. Then SV_DemoLoaded says when it is there, and SV_DemoFreeLoad
+ends it at any time.
+==================
+*/
+svDemoLoad_t *SV_DemoLoad( const char *path, int maxBytes ) {
+	svDemoLoad_t *load;
+
+	if ( !svDemoWriterOn ) {
+		svDemoWriterOn = SV_DemoStartWriter();
+		if ( !svDemoWriterOn ) {
+			return NULL;
+		}
+	}
+	load = calloc( 1, sizeof( *load ) );
+	if ( !load ) {
+		return NULL;
+	}
+	Q_strncpyz( load->path, path, sizeof( load->path ) );
+	load->maxBytes = maxBytes;
+	load->job.type = DEMO_JOB_LOAD;
+	SV_DemoQueue( &load->job );
+	return load;
+}
+
+qboolean SV_DemoLoaded( svDemoLoad_t *load, const byte **data, int *len, const char **why, qboolean *again ) {
+	qboolean done;
+
+	SV_DemoLock();
+	done = load->done;
+	SV_DemoUnlock();
+	if ( !done ) {
+		return qfalse;
+	}
+	*data = load->data;     // NULL: why not
+	*len = load->len;
+	*why = load->why;
+	*again = load->again;
+	return qtrue;
+}
+
+void SV_DemoFreeLoad( svDemoLoad_t *load ) {
+	qboolean done;
+
+	SV_DemoLock();
+	done = load->done;
+	load->unwanted = qtrue;
+	SV_DemoUnlock();
+	if ( done ) {
+		free( load->data );
+		free( load );
+	}
+}
+
+/*
 ==================
 SV_DemoNews
 
@@ -1514,7 +2682,7 @@ static void SV_DemoNews( void ) {
 	if ( failed ) {
 		Q_strncpyz( why, svDemoShared.why, sizeof( why ) );
 		svDemoShared.failed = qfalse;
-		current = svDemoShared.failedRound == svDemoRound;
+		current = svDemoShared.failedBatch == svDemoBatch;
 	}
 	deleted = svDemoShared.deleted;
 	svDemoShared.deleted = 0;
@@ -1532,22 +2700,67 @@ static void SV_DemoNews( void ) {
 
 /*
 ==================
+SV_DemoTell
+
+Tells a player what is recorded of them, and where it goes: once, and again
+when there is more to tell
+==================
+*/
+static void SV_DemoTell( client_t *cl, svDemo_t *demo ) {
+	const qboolean own = demo->state == DEMO_RUNNING;
+	const qboolean match = svDemos[DEMO_MATCH].state == DEMO_RUNNING;
+	const qboolean ownSent = own && !demo->asked && !demo->teamChat && SV_OspStatsSendsDemos( qfalse );
+	const qboolean matchSent = match && SV_OspStatsSendsDemos( qtrue );
+	const int now = ( own ? DEMO_TOLD_OWN : 0 ) | ( own && demo->teamChat ? DEMO_TOLD_TEAMCHAT : 0 ) | ( ownSent ? DEMO_TOLD_OWN_SENT : 0 )
+					| ( match ? DEMO_TOLD_MATCH : 0 ) | ( matchSent ? DEMO_TOLD_MATCH_SENT : 0 );
+	const char *what, *them;
+
+	if ( !( now & ~demo->told ) ) {
+		return;
+	}
+	demo->told |= now;
+	if ( own && demo->teamChat ) {
+		what = match ? "demos of you, with team chat and private messages, and of each round"
+			   : "demos of you: what you see, with team chat and private messages";
+	} else if ( own ) {
+		what = match ? "demos of you and of each round, without team chat and private messages"
+			   : "demos of you: what you see, without team chat and private messages";
+	} else {
+		what = "a demo of each round, without team chat and private messages";
+	}
+	SV_SendServerCommand( cl, "chat \"console: " S_COLOR_YELLOW "This server records %s.\"", what );
+	if ( ownSent || matchSent ) {
+		them = ownSent == own && matchSent == match ? "them" : ownSent ? "those of you" : "those of the rounds";
+		SV_SendServerCommand( cl, "chat \"console: " S_COLOR_YELLOW "Anyone can watch %s on %s.\"", them, SV_OspStatsDemoHost() );
+	}
+}
+
+/*
+==================
 SV_DemoFrame
 
-Before the snapshots: end the demos of those who left, tell the others that
-they are recorded, and hand over what has waited for long
+Before the snapshots: follow the rounds, end the demos of those who left,
+tell the others that they are recorded, hand over what has waited for long,
+and add to the demo of the match
 ==================
 */
 void SV_DemoFrame( void ) {
 	const int now = Sys_Milliseconds();
 	client_t *cl;
 	svDemo_t *demo;
+	const char *id;
 	int i;
 
 	SV_DemoNews();
-	if ( !svDemoUsed ) {
+	if ( svDemoEnded || svDemoSends[0].part || svDemoSends[1].part || svDemoSends[2].part || svDemoSends[3].part ) {
+		SV_DemoSettle( qfalse );
+	}
+	if ( !svDemoUsed && !sv_autoRecordDemo->integer && !sv_autoRecordMatch->integer ) {
 		return;
 	}
+	svDemoUsed = qtrue;
+	SV_DemoRounds();
+	SV_DemoMatchFrame();
 
 	for ( i = 0; i < MAX_CLIENTS; i++ ) {
 		demo = &svDemos[i];
@@ -1558,21 +2771,27 @@ void SV_DemoFrame( void ) {
 			continue;
 		}
 		demo = SV_DemoOfClient( cl );
-		if ( !demo->state ) {
-			continue;
-		}
 		// CS_CONNECTED: a new gamestate is to come
-		if ( cl->state == CS_CONNECTED || !SV_DemoWanted( cl, demo ) ) {
+		if ( demo->state && ( cl->state == CS_CONNECTED || !SV_DemoWanted( cl, demo ) ) ) {
 			SV_DemoEnd( demo );
-			continue;
 		}
+		if ( demo->file ) {
+			id = SV_OspStatsPlayerId( i );
+			if ( id[0] ) {
+				Q_strncpyz( demo->file->id, id, sizeof( demo->file->id ) );
+			}
+		}
+		// (once their own has begun, if one is to; nothing can be told before
+		// they have the map: SV_AddServerCommand)
+		if ( cl->state == CS_ACTIVE && !cl->enteredByRestart && ( demo->state == DEMO_RUNNING || !SV_DemoWanted( cl, demo ) ) ) {
+			SV_DemoTell( cl, demo );
+		}
+	}
+
+	for ( i = 0; i <= MAX_CLIENTS; i++ ) {
+		demo = &svDemos[i];
 		if ( demo->piece && demo->state == DEMO_RUNNING && now - demo->pieceTime >= DEMO_PIECE_MSEC ) {
 			SV_DemoHandOver( demo );
-		}
-		if ( demo->state == DEMO_RUNNING && !demo->told ) {
-			demo->told = qtrue;
-			SV_SendServerCommand( cl, "chat \"console: " S_COLOR_YELLOW "This server records a demo of you: what you see, "
-								  "with team chat and private messages.\"" );
 		}
 	}
 }
@@ -1586,7 +2805,7 @@ demo would end in an error (SV_FinalMessage)
 ==================
 */
 void SV_DemoClose( void ) {
-	SV_DemoEndAll();
+	SV_DemoCloseRound();
 	svDemoClosed = qtrue;       // until SV_DemoMapStart
 }
 
@@ -1600,9 +2819,9 @@ A map is loaded
 void SV_DemoMapStart( void ) {
 	int i;
 
-	SV_DemoEndAll();
+	SV_DemoCloseRound();
 	svDemoFailed = qfalse;
-	svDemoRound++;
+	svDemoBatch++;
 	svDemoClosed = qfalse;
 	for ( i = 0; i < MAX_CLIENTS; i++ ) {
 		svDemos[i].refused = qfalse;
@@ -1621,9 +2840,12 @@ on, and may crash and end the program as soon as the players are gone
 */
 void SV_DemoShutdown( void ) {
 	if ( svDemoWriterOn && !SV_DemoWaitForWriter() ) {
-		Com_Printf( S_COLOR_YELLOW "WARNING: the last of the players' demos may be missing: the disk doesn't keep up\n" );
+		Com_Printf( S_COLOR_YELLOW "WARNING: the last of the demos may be missing: the disk doesn't keep up\n" );
 	}
 	SV_DemoNews();
+	if ( svDemoWriterOn ) {
+		SV_DemoSettle( qtrue );
+	}
 	Com_Memset( svDemos, 0, sizeof( svDemos ) );
 	svDemoUsed = qfalse;
 }
@@ -1661,13 +2883,21 @@ static void SV_DemoList( void ) {
 			size = demo->size >> 10;
 		} else if ( SV_DemoWanted( cl, demo ) ) {
 			what = "once the player is in the game";
+		} else if ( sv_autoRecordDemo->integer && !demo->refused && !svDemoFailed ) {
+			what = "once a round begins";
 		} else {
 			what = "no";
 		}
 		Com_Printf( "%2i %s" S_COLOR_WHITE "%*s %9i %s\n", i, cl->name, MAX( 16 - Q_PrintStrlen( cl->name ), 0 ), "", size, what );
 	}
+	demo = &svDemos[DEMO_MATCH];
+	if ( demo->state == DEMO_RUNNING ) {
+		Com_Printf( "   the match         %9i " S_COLOR_GREEN "%s/%s%s\n", demo->size >> 10, DEMO_DIR, demo->file->name, demo->file->ext );
+	} else if ( sv_autoRecordMatch->integer ) {
+		Com_Printf( "   the match                   once a round begins\n" );
+	}
 	if ( svDemoFailed ) {
-		Com_Printf( S_COLOR_YELLOW "No more demos on this map: %s\n", svDemoWhy );
+		Com_Printf( S_COLOR_YELLOW "No more demos in this round: %s\n", svDemoWhy );
 	}
 }
 
@@ -1705,7 +2935,7 @@ static void SV_DemoCommand( qboolean record ) {
 	}
 	if ( record && svDemoFailed ) {
 		svDemoFailed = qfalse;      // try again
-		svDemoRound++;
+		svDemoBatch++;
 	}
 	for ( i = 0, cl = svs.clients; i < sv_maxclients->integer; i++, cl++ ) {
 		if ( cl->state < CS_CONNECTED || cl->netchan.remoteAddress.type == NA_BOT || ( only && cl != only ) ) {
@@ -1722,10 +2952,10 @@ static void SV_DemoCommand( qboolean record ) {
 			if ( demo->state == DEMO_RUNNING ) {
 				Com_Printf( "Stopped %s/%s%s\n", DEMO_DIR, demo->file->name, demo->file->ext );
 			}
-			demo->asked = qfalse;
 			demo->refused = qtrue;
-			demo->told = qfalse;
+			demo->told &= DEMO_TOLD_MATCH | DEMO_TOLD_MATCH_SENT;
 			SV_DemoEnd( demo );
+			demo->asked = qfalse;       // (after that: SV_DemoMayBeSent)
 		}
 		count++;
 	}
@@ -1751,6 +2981,10 @@ SV_InitDemos
 void SV_InitDemos( void ) {
 	sv_autoRecordDemo = Cvar_Get( "sv_autoRecordDemo", "0", CVAR_ARCHIVE );
 	Cvar_CheckRange( sv_autoRecordDemo, 0, 1, qtrue );
+	sv_autoRecordMatch = Cvar_Get( "sv_autoRecordMatch", "0", CVAR_ARCHIVE );
+	Cvar_CheckRange( sv_autoRecordMatch, 0, 1, qtrue );
+	sv_demoTeamChat = Cvar_Get( "sv_demoTeamChat", "0", CVAR_ARCHIVE );
+	Cvar_CheckRange( sv_demoTeamChat, 0, 1, qtrue );
 	sv_demoInfo = Cvar_Get( "sv_demoInfo", "0", CVAR_ARCHIVE );
 	Cvar_CheckRange( sv_demoInfo, 0, 1, qtrue );
 	sv_demoKeepDays = Cvar_Get( "sv_demoKeepDays", "30", CVAR_ARCHIVE );
