@@ -224,10 +224,10 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * sv_autoRecordDemo ( 0 ) - Set to 1 and the server records a demo of every player in every round (see "Demos recorded by the server" below)
 * sv_autoRecordMatch ( 0 ) - Set to 1 and it records a demo of every round as a whole, with all players in it
 * sv_demoTeamChat ( 0 ) - Set to 1 to keep the team chat and the private messages a player got in the demos of the players. Such demos are never sent to a stats site
-* sv_demoKeepDays ( 30 ) - Delete the server's demos this many days after they ended; 0 keeps them
-* sv_demoMaxMB ( 10240 ) - The most those demos take, in MB: the oldest go first; 0 = no limit
-* sv_demoInfo ( 0 ) - Set to 1 to add lines of text to them that playing a demo doesn't show: which messages the player got, and what the game module has to say about a player (its shots, say)
-* sv_demoInfoCall (read only) - The number of the call with which the game module adds them (G_DEMO_INFO in game/g_public.h)
+* sv_demoKeepDays ( 30 ) - Delete the server's demos, and the mod's text files beside them, this many days after they ended; 0 keeps them
+* sv_demoMaxMB ( 10240 ) - The most those files take, in MB: the oldest go first; 0 = no limit
+* sv_demoInfo ( 0 ) - Set to 1 to add lines of text to the demos that playing one doesn't show: which messages the player got, and what the game module has to say about a player (its shots, say)
+* sv_demoInfoCall (read only) - The number of the call with which the game module adds them, and those of its own text file (G_DEMO_INFO in game/g_public.h)
 * sv_forceNameUniq ( 0 ) - 2 = every player's name ends in the last 8 digits of their cl_guid (the client number without one, or with the same as another's), so no two are the same and no one can take another's; 1 = only for players with no name of their own: an empty one, WolfPlayer or UnnamedPlayer
 * sv_maxclientsPerIP ( 0 ) - How many players can be on from one address (from one /64 network with IPv6; on the LAN each computer counts for itself, on a Windows server only by its local IPv6 address), counting those still connecting and not bots; 0 = no limit. Players behind one router or VPN share an address. With 1, a player whose game crashed can have to wait until their old place times out (sv_timeout)
 * sv_snapsMin ( 0 ) - Minimum snapshots per second for every client, whatever its snaps asks for; at most sv_fps
@@ -417,7 +417,7 @@ What it costs, measured with test players who run and shoot all the time:
 * Memory: about 4 MB with 62 players, and while a demo is sent to a stats site, its size.
 * The players: nothing. The server sends them the same as without it.
 
-Old files are deleted when a new one begins, and when sv_demoMaxMB is reached: those that ended more than sv_demoKeepDays ago, then the oldest until the folder is under sv_demoMaxMB again. Only plain files in svdemos with such a name are deleted, so to keep a demo, move it or give it a name that doesn't begin with sv-. When the disk has less than 100 MB left, can't be written or doesn't keep up, or when the demos being recorded fill sv_demoMaxMB on their own, the recording stops until the next round, map or svrecord, with a warning in the console. The demos play up to there.
+Old files are deleted when a new one begins, and when sv_demoMaxMB is reached: those that ended more than sv_demoKeepDays ago, then the oldest until the folder is under sv_demoMaxMB again. Only plain files in svdemos with such a name are deleted, so to keep a demo, move it or give it a name that doesn't begin with sv-. When the disk has less than 100 MB left, can't be written or doesn't keep up, or when the files being recorded fill sv_demoMaxMB on their own, the recording stops until the next round, map or svrecord, with a warning in the console. The demos play up to there.
 
 Players can't download the files from the server. If a web server offers the game folder for downloads (sv_dlURL), make sure that it doesn't offer svdemos, above all with sv_demoTeamChat 1.
 
@@ -430,6 +430,20 @@ With sv_demoInfo 1 a message in the file can have lines of text behind it. A dem
 	game 125325 TEXT    what the game module said about the player at that server time
 
 A mod adds its text with the system call that sv_demoInfoCall holds the number of: ( int clientNum, const char *text ). It returns 1 when the text goes into a demo of that player and 0 when there is none, or sv_demoInfo is 0. With a null pointer as the text it only tells which, so that a mod needn't make a text for nothing. The text goes into that player's demo only, and is never sent to anyone. Line breaks, tabs and other control characters in it become spaces, and it is cut at about 1000 characters. A demo begins with the first snapshot of a player in the game and ends before the map does, so a text in GAME_CLIENT_BEGIN when they come in, or in GAME_SHUTDOWN at the end of a map, goes nowhere. At the map_restart with which a round begins the demo goes on, and has both. The round's own demo has no such lines. When sv_demoInfoCall is empty or 0 the engine doesn't have the call, and using it would end the game with an error.
+
+For what is about no single player there is a text file of the whole round. A mod adds lines to it with the same call and clientNum -1. It needs neither sv_demoInfo nor a demo: whether there is such a file is up to the mod, and so is a switch for it. The file stands beside the round's demos, is written by the same thread, and goes by sv_demoKeepDays and sv_demoMaxMB as they do:
+
+	sv-20261224-201530-mp_beach-r1-shots.txt
+
+It is for the round only, as the demos are: the call returns 1 from at most 5 seconds before the round to at most 5 seconds after, and 0 outside of that, so a mod should ask each time (with a null pointer) and not keep the answer. It returns 0 too while the server loads or restarts a map, that is in GAME_SHUTDOWN, GAME_INIT and the first frames after it, even at the map_restart with which a round begins: a heading belongs before the first line, not in GAME_INIT. When the countdown is stopped the file is deleted. Its lines, each ended by a line feed:
+
+	wolfosp 1           the first one
+	game 125325 TEXT    what the game module said at that server time
+	lost 12             12 of those lines are missing at this place: the disk didn't keep up, or there was no memory
+	end                 the last one
+	stopped             or this: no more could be written, and the console says why
+
+Without one of the last two the server crashed, or was ended while the disk didn't keep up, or the disk had no room for that word either. When the disk is too slow for the demos, they stop, but this file goes on with what there is room for. After the disk was full it stops with them, until the next round, map or svrecord. What comes after a svrecord that tries again, or after 1 GB, is in a second file, with -2 behind shots. The engine adds nothing about the players to it and never sends it anywhere.
 
 ###### Round stats for rtcwPro's site (sv_ospStats)
 
