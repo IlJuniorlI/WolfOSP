@@ -39,7 +39,7 @@ static struct {
 	int size;					// written so far
 	int percent;				// for the screen, -1: not known
 	int protocol;				// from the answer's headers: 60, 61, or 0
-	char map[48];				// or ""
+	char map[MAX_QPATH + 1];	// or ""
 	char why[MAX_STRING_CHARS];	// what was wrong with the answer
 } wd;
 
@@ -217,9 +217,9 @@ static size_t CL_WebDemoHeader( char *data, size_t size, size_t n, void *unused 
 	} else if ( ( value = CL_WebDemoValue( line, "X-Demo-Protocol:" ) ) != NULL ) {
 		wd.protocol = !strcmp( value, "60" ) ? 60 : !strcmp( value, "61" ) ? 61 : 0;
 	} else if ( ( value = CL_WebDemoValue( line, "X-Demo-Map:" ) ) != NULL ) {
-		for ( i = 0; Q_isalpha( value[i] ) || ( value[i] >= '0' && value[i] <= '9' ) || value[i] == '_' || value[i] == '-'; i++ ) {
+		for ( i = 0; Q_isalpha( value[i] ) || ( value[i] >= '0' && value[i] <= '9' ) || ( value[i] && strchr( "_-.", value[i] ) ); i++ ) {
 		}
-		Q_strncpyz( wd.map, value[i] || i >= sizeof( wd.map ) ? "" : value, sizeof( wd.map ) );
+		Q_strncpyz( wd.map, value[i] || i >= sizeof( wd.map ) || strstr( value, ".." ) ? "" : value, sizeof( wd.map ) );
 	}
 	return size * n;
 }
