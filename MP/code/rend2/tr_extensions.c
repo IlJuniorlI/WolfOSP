@@ -34,7 +34,7 @@ void (APIENTRYP qglMaxShaderCompilerThreadsKHR)(GLuint count);
 
 void GLimp_InitExtraExtensions(void)
 {
-	char *extension;
+	char *extension, *function;
 	const char* result[3] = { "...ignoring %s\n", "...using %s\n", "...%s not found\n" };
 	qboolean q_gl_version_at_least_3_0;
 	qboolean q_gl_version_at_least_3_2;
@@ -255,25 +255,24 @@ void GLimp_InitExtraExtensions(void)
 	// NVIDIA's driver compiles on threads only when told to. Others do it by
 	// themselves, and a number from the game would leave them with fewer
 	extension = "GL_KHR_parallel_shader_compile";
-	qglMaxShaderCompilerThreadsKHR = SDL_GL_GetProcAddress("glMaxShaderCompilerThreadsKHR");
+	function = "glMaxShaderCompilerThreadsKHR";
 	if (!SDL_GL_ExtensionSupported(extension))
 	{
 		extension = "GL_ARB_parallel_shader_compile";
-		qglMaxShaderCompilerThreadsKHR = SDL_GL_GetProcAddress("glMaxShaderCompilerThreadsARB");
+		function = "glMaxShaderCompilerThreadsARB";
 	}
-
+	qglMaxShaderCompilerThreadsKHR = NULL;
 	if (SDL_GL_ExtensionSupported(extension))
 	{
 		qboolean useThreads = strstr(glConfig.vendor_string, "NVIDIA") != NULL;
 
-		if (!useThreads)
-			qglMaxShaderCompilerThreadsKHR = NULL;
+		if (useThreads)
+			qglMaxShaderCompilerThreadsKHR = SDL_GL_GetProcAddress(function);
 
 		ri.Printf(PRINT_ALL, result[useThreads], extension);
 	}
 	else
 	{
-		qglMaxShaderCompilerThreadsKHR = NULL;
 		ri.Printf(PRINT_ALL, result[2], extension);
 	}
 

@@ -515,7 +515,7 @@ static void GLSL_ShowProgramUniforms(GLuint program)
 	}
 }
 
-static int GLSL_InitGPUShader2(shaderProgram_t * program, const char *name, int attribs, const char *vpCode, const char *fpCode)
+static void GLSL_InitGPUShader2(shaderProgram_t * program, const char *name, int attribs, const char *vpCode, const char *fpCode)
 {
 	ri.Printf(PRINT_DEVELOPER, "------- GPU shader -------\n");
 
@@ -582,8 +582,6 @@ static int GLSL_InitGPUShader2(shaderProgram_t * program, const char *name, int 
 		qglBindAttribLocation(program->program, ATTR_INDEX_TANGENT2, "attr_Tangent2");
 
 	qglLinkProgram(program->program);
-
-	return 1;
 }
 
 static int GLSL_InitGPUShader(shaderProgram_t * program, const char *name,
@@ -594,7 +592,6 @@ static int GLSL_InitGPUShader(shaderProgram_t * program, const char *name,
 	char fpCode[32000];
 	char *postHeader;
 	int size;
-	int result;
 
 	if (!glslSubmit)
 	{
@@ -646,9 +643,9 @@ static int GLSL_InitGPUShader(shaderProgram_t * program, const char *name,
 		}
 	}
 
-	result = GLSL_InitGPUShader2(program, name, attribs, vpCode, fragmentShader ? fpCode : NULL);
+	GLSL_InitGPUShader2(program, name, attribs, vpCode, fragmentShader ? fpCode : NULL);
 
-	return result;
+	return 1;
 }
 
 void GLSL_InitUniforms(shaderProgram_t *program)
