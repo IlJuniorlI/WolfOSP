@@ -5288,6 +5288,7 @@ void CL_Ping_f( void ) {
 	memcpy( &pingptr->adr, &to, sizeof( netadr_t ) );
 	pingptr->start = Sys_Milliseconds();
 	pingptr->time  = 0;
+	pingptr->info[0] = '\0';	// WolfOSP: the server's before in this place
 
 	CL_SetServerInfoByAddress( pingptr->adr, NULL, 0 );
 
@@ -5359,6 +5360,11 @@ qboolean CL_UpdateVisiblePings_f( int source ) {
 						memcpy( &cl_pinglist[j].adr, &server[i].adr, sizeof( netadr_t ) );
 						cl_pinglist[j].start = Sys_Milliseconds();
 						cl_pinglist[j].time = 0;
+						// WolfOSP: the answer of the server before in this
+						// place: CL_GetPing gave it to one that never answers,
+						// so a favorite that is down had another one's map,
+						// players and mod in the server browser
+						cl_pinglist[j].info[0] = '\0';
 						NET_OutOfBandPrint( NS_CLIENT, cl_pinglist[j].adr, "getinfo xxx" );
 						slots++;
 					}
