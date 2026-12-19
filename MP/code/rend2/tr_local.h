@@ -66,6 +66,7 @@ typedef unsigned int glIndex_t;
 #define MAX_SHADERS		(1<<SHADERNUM_BITS)
 
 #define	MAX_FBOS      64
+#define MAX_FLARES      256
 #define MAX_VISCOUNTS 5
 #define MAX_VAOS      4096
 
@@ -1847,6 +1848,7 @@ typedef struct {
 	int						numSkins;
 	skin_t					*skins[MAX_SKINS];
 
+	GLuint					flareQueries[MAX_FLARES];	// WolfOSP: RB_FlareClear
 	GLuint					sunFlareQuery[2];
 	int						sunFlareQueryIndex;
 	qboolean				sunFlareQueryActive[2];

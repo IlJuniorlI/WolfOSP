@@ -1585,6 +1585,8 @@ void R_InitQueries(void)
 	if (!glRefConfig.occlusionQuery)
 		return;
 
+	qglGenQueries(ARRAY_LEN(tr.flareQueries), tr.flareQueries);
+
 	if (r_drawSunRays->integer)
 		qglGenQueries(ARRAY_LEN(tr.sunFlareQuery), tr.sunFlareQuery);
 }
@@ -1593,6 +1595,8 @@ void R_ShutDownQueries(void)
 {
 	if (!glRefConfig.occlusionQuery)
 		return;
+
+	qglDeleteQueries(ARRAY_LEN(tr.flareQueries), tr.flareQueries);
 
 	if (r_drawSunRays->integer)
 		qglDeleteQueries(ARRAY_LEN(tr.sunFlareQuery), tr.sunFlareQuery);

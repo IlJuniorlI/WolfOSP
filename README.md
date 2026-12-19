@@ -643,6 +643,6 @@ RTCW source. It also has work from:
   * ET: Legacy (https://www.etlegacy.com): a limit on the messages that wait to be sent to a client (560812cc, by RNGesus);
     sounds that now come from another pk3 are loaded again (a2510aaa, by JoAllg)
   * ioquake3 (https://ioquake3.org): a message filled to its last bit counts as overflowed (1e309787)
-  * quake3e (https://github.com/ec-/Quake3e): a client can't acknowledge messages that weren't sent yet; a server that nobody is on sets its clock back after 12 hours (a3d0a71); sv_maxclientsPerIP (dd54330)
+  * quake3e (https://github.com/ec-/Quake3e): a client can't acknowledge messages that weren't sent yet; a server that nobody is on sets its clock back after 12 hours (a3d0a71); sv_maxclientsPerIP (dd54330); the light glows of rend2 don't have the game wait for the card (the idea, from its Vulkan renderer)
   * Unity (https://unity.com): the lower limit in rend2's formula for shine, which keeps players from flaring up white at some angles
   * WolfPro (https://github.com/snappas/WolfPro): frames on Windows start evenly (Com_FrameSleepUntil, by snappas); the clock set back as in quake3e; sv_maxclientsPerIP
