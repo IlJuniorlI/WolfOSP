@@ -506,6 +506,19 @@ void RB_BeginDrawingView (void) {
 		clearBits = GL_DEPTH_BUFFER_BIT;
 	}
 
+	// WolfOSP: rend2's own picture still holds the last frame, after its tone
+	// mapping. Where the map draws nothing (a hole) it stayed, got mapped once
+	// more each frame and ended up glaring. So the first view of the world clears
+	// it; a frame without one keeps it, as when the server changes the map
+	if ( backEnd.oldPicture && !backEnd.viewParms.targetFbo && !( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) ) {
+		backEnd.oldPicture = qfalse;
+
+		if ( !( clearBits & GL_COLOR_BUFFER_BIT ) ) {
+			clearBits |= GL_COLOR_BUFFER_BIT;
+			qglClearColor( 0, 0, 0, 1 );
+		}
+	}
+
 	if ( clearBits ) {
 		qglClear( clearBits );
 	}
@@ -1586,6 +1599,8 @@ const void	*RB_DrawBuffer( const void *data ) {
 		FBO_Bind(NULL);
 
 	qglDrawBuffer( cmd->buffer );
+
+	backEnd.oldPicture = tr.renderFbo && !r_clear->integer;
 
 	// clear screen for debugging
 	if ( r_clear->integer ) {
