@@ -1414,7 +1414,8 @@ const void	*RB_DrawSurfs( const void *data ) {
 				}
 			}
 
-			if (r_ssao->integer)
+			// WolfOSP: the sky room has no RB_PostProcess to use it
+			if (r_ssao->integer && !(backEnd.refdef.rdflags & RDF_SKYBOXPORTAL))
 			{
 				vec4_t quadVerts[4];
 				vec2_t texCoords[4];

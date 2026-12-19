@@ -683,7 +683,9 @@ void RE_RenderScene( const refdef_t *fd ) {
 
 	R_RenderView( &parms );
 
-	if(!( fd->rdflags & RDF_NOWORLDMODEL ))
+	// WolfOSP: not for the sky room alone: the world is drawn over it next, and
+	// the whole picture gets the effects then, once
+	if(!( fd->rdflags & ( RDF_NOWORLDMODEL | RDF_SKYBOXPORTAL ) ))
 		R_AddPostProcessCmd();
 
 	RE_EndScene();
