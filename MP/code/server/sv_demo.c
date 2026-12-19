@@ -554,7 +554,7 @@ static qboolean SV_DemoCreate( svDemoFile_t *file, int len ) {
 		if ( i == 1 ) {
 			Com_sprintf( file->path, sizeof( file->path ), "%s%c%s%s", file->dir, PATH_SEP, file->name, file->ext );
 		} else {
-			// another server's, in the same folder, or one a second ago
+			// another server's, in the same folder
 			Com_sprintf( file->path, sizeof( file->path ), "%s%c%s-%i%s", file->dir, PATH_SEP, file->name, i, file->ext );
 		}
 #ifdef _WIN32
@@ -1146,6 +1146,11 @@ static void SV_DemoCleanName( const char *from, char *to, int size, const char *
 }
 
 static void SV_DemoFileName( const client_t *cl, char *name, int size ) {
+	static struct {
+		char name[MAX_QPATH];
+		int count;
+	} last[MAX_CLIENTS];
+	const int slot = cl - svs.clients;
 	char map[17], player[13];
 	qtime_t now;
 
@@ -1154,7 +1159,15 @@ static void SV_DemoFileName( const client_t *cl, char *name, int size ) {
 	SV_DemoCleanName( sv_mapname->string, map, sizeof( map ), "map" );
 	SV_DemoCleanName( cl->name, player, sizeof( player ), "player" );
 	Com_sprintf( name, size, "sv-%04i%02i%02i-%02i%02i%02i-%s-%02i-%s", now.tm_year + 1900, now.tm_mon + 1, now.tm_mday,
-				 now.tm_hour, now.tm_min, now.tm_sec, map, (int)( cl - svs.clients ), player );
+				 now.tm_hour, now.tm_min, now.tm_sec, map, slot, player );
+
+	// another one in the same second
+	if ( !strcmp( name, last[slot].name ) ) {
+		Q_strcat( name, size, va( "-%i", ++last[slot].count ) );
+	} else {
+		Q_strncpyz( last[slot].name, name, sizeof( last[slot].name ) );
+		last[slot].count = 1;
+	}
 }
 
 /*
