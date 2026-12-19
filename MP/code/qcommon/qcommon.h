@@ -1394,6 +1394,7 @@ dialogResult_t Sys_Dialog( dialogType_t type, const char *message, const char *t
 
 int Sys_FileTime( char *path );
 int Sys_DemoLinkPoll( void );
+void Sys_DemoLinkEnd( void );
 
 void Sys_RemovePIDFile( const char *gamedir );
 void Sys_InitPIDFile( const char *gamedir );

@@ -4531,6 +4531,10 @@ void CL_Init( void ) {
 CL_Shutdown
 
 ===============
+	if ( quit ) {
+		Sys_DemoLinkEnd();
+	}
+
 */
 void CL_Shutdown( char *finalmsg, qboolean disconnect, qboolean quit ) {
 	static qboolean recursive = qfalse;

@@ -61,6 +61,12 @@ static LRESULT CALLBACK Sys_DemoLinkProc( HWND window, UINT msg, WPARAM wParam, 
 Sys_DemoLinkListen
 
 This game gets the links from now on: qfalse when another one does
+
+Sys_DemoLinkEnd
+
+The game ends, which can take a while, also with an error's dialog open: it
+takes no more links, which nobody would look at. It keeps the name, though,
+so that a game started by one now waits for its end (Sys_DemoLinkPass)
 ==================
 */
 qboolean Sys_DemoLinkListen( void )
@@ -125,13 +131,18 @@ static int Sys_DemoLinkReceive( void )
 	return number;
 }
 
-static void Sys_DemoLinkClose( void )
+void Sys_DemoLinkEnd( void )
 {
 	if( demoLinkWindow )
 		DestroyWindow( demoLinkWindow );
+	demoLinkWindow = NULL;
+}
+
+static void Sys_DemoLinkClose( void )
+{
+	Sys_DemoLinkEnd( );
 	if( demoLinkMutex )
 		CloseHandle( demoLinkMutex );
-	demoLinkWindow = NULL;
 	demoLinkMutex = NULL;
 }
 
@@ -229,6 +240,12 @@ static int Sys_DemoLinkReceive( void )
 	return number;
 }
 
+void Sys_DemoLinkEnd( void )
+{
+	if( demoLinkSocket >= 0 )
+		shutdown( demoLinkSocket, SHUT_RD );
+}
+
 static void Sys_DemoLinkClose( void )
 {
 	if( demoLinkSocket >= 0 )
@@ -242,6 +259,7 @@ static void Sys_DemoLinkClose( void )
 qboolean Sys_DemoLinkListen( void ) { return demoLinkOurs = qtrue; }
 static qboolean Sys_DemoLinkSend( int number ) { return qfalse; }
 static int Sys_DemoLinkReceive( void ) { return 0; }
+void Sys_DemoLinkEnd( void ) { }
 static void Sys_DemoLinkClose( void ) { }
 
 #endif

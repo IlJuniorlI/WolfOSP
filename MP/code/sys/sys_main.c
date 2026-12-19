@@ -454,6 +454,9 @@ void Sys_Error( const char *error, ... )
 	Q_vsnprintf (string, sizeof(string), error, argptr);
 	va_end (argptr);
 
+#ifndef DEDICATED
+	Sys_DemoLinkEnd( );
+#endif
 	Sys_ErrorDialog( string );
 
 	Sys_Exit( 3 );
