@@ -378,17 +378,16 @@ static void GLSL_GetShaderHeader( GLenum shaderType, const GLchar *extra, char *
 	Q_strcat(dest, size, "#line 0\n");
 }
 
-static int GLSL_CompileGPUShader(GLuint program, GLuint *prevShader, const GLchar *buffer, int size, GLenum shaderType)
+// WolfOSP: the shaders are made in two rounds. The first gives all of them to
+// the driver without asking how one went, so that its threads can work on them
+// side by side (GL_KHR_parallel_shader_compile), the second asks, and sets them
+// up. Asking after each one, as before, made the driver compile them one after
+// another: seconds, when it hasn't kept them from an earlier start.
+static qboolean glslSubmit = qfalse;
+
+static int GLSL_CheckGPUShader(GLuint shader)
 {
 	GLint           compiled;
-	GLuint          shader;
-
-	shader = qglCreateShader(shaderType);
-
-	qglShaderSource(shader, 1, (const GLchar **)&buffer, &size);
-
-	// compile shader
-	qglCompileShader(shader);
 
 	// check if shader compiled
 	qglGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
@@ -399,6 +398,20 @@ static int GLSL_CompileGPUShader(GLuint program, GLuint *prevShader, const GLcha
 		ri.Error(ERR_DROP, "Couldn't compile shader");
 		return 0;
 	}
+
+	return 1;
+}
+
+static int GLSL_CompileGPUShader(GLuint program, GLuint *prevShader, const GLchar *buffer, int size, GLenum shaderType)
+{
+	GLuint          shader;
+
+	shader = qglCreateShader(shaderType);
+
+	qglShaderSource(shader, 1, (const GLchar **)&buffer, &size);
+
+	// compile shader
+	qglCompileShader(shader);
 
 	if (*prevShader)
 	{
@@ -477,11 +490,9 @@ static int GLSL_LoadGPUShaderText(const char *name, const char *fallback,
 	return result;
 }
 
-static void GLSL_LinkProgram(GLuint program)
+static void GLSL_CheckProgram(GLuint program)
 {
 	GLint           linked;
-
-	qglLinkProgram(program);
 
 	qglGetProgramiv(program, GL_LINK_STATUS, &linked);
 	if(!linked)
@@ -585,7 +596,7 @@ static int GLSL_InitGPUShader2(shaderProgram_t * program, const char *name, int 
 	if(attribs & ATTR_TANGENT2)
 		qglBindAttribLocation(program->program, ATTR_INDEX_TANGENT2, "attr_Tangent2");
 
-	GLSL_LinkProgram(program->program);
+	qglLinkProgram(program->program);
 
 	return 1;
 }
@@ -599,6 +610,20 @@ static int GLSL_InitGPUShader(shaderProgram_t * program, const char *name,
 	char *postHeader;
 	int size;
 	int result;
+
+	if (!glslSubmit)
+	{
+		// the driver has it since the first round
+		if (!GLSL_CheckGPUShader(program->vertexShader)
+			|| (fragmentShader && !GLSL_CheckGPUShader(program->fragmentShader)))
+		{
+			return 0;
+		}
+
+		GLSL_CheckProgram(program->program);
+
+		return 1;
+	}
 
 	size = sizeof(vpCode);
 	if (addHeader)
@@ -648,6 +673,15 @@ void GLSL_InitUniforms(shaderProgram_t *program)
 
 	GLint *uniforms = program->uniforms;
 
+	if (glslSubmit)
+	{
+		// not asked for yet: GLSL_SetUniformInt passes over these
+		for (i = 0; i < UNIFORM_COUNT; i++)
+			uniforms[i] = -1;
+
+		return;
+	}
+
 	size = 0;
 	for (i = 0; i < UNIFORM_COUNT; i++)
 	{
@@ -694,6 +728,9 @@ void GLSL_InitUniforms(shaderProgram_t *program)
 
 void GLSL_FinishGPUShader(shaderProgram_t *program)
 {
+	if (glslSubmit)
+		return;
+
 	GLSL_ShowProgramUniforms(program->program);
 	GL_CheckErrors();
 }
@@ -926,19 +963,13 @@ void GLSL_DeleteGPUShader(shaderProgram_t *program)
 	}
 }
 
-void GLSL_InitGPUShaders(void)
+static void GLSL_InitGPUShadersRound(int startTime)
 {
-	int             startTime, endTime;
+	int             endTime;
 	int i;
 	char extradefines[1024];
 	int attribs;
 	int numGenShaders = 0, numLightShaders = 0, numEtcShaders = 0;
-
-	ri.Printf(PRINT_ALL, "------- GLSL_InitGPUShaders -------\n");
-
-	R_IssuePendingRenderCommands();
-
-	startTime = ri.Milliseconds();
 
 	for (i = 0; i < GENERICDEF_COUNT; i++)
 	{	
@@ -1475,12 +1506,35 @@ void GLSL_InitGPUShaders(void)
 	numEtcShaders++;
 #endif
 
+	if (glslSubmit)
+		return;
 
 	endTime = ri.Milliseconds();
 
 	ri.Printf(PRINT_ALL, "loaded %i GLSL shaders (%i gen %i light %i etc) in %5.2f seconds\n", 
 		numGenShaders + numLightShaders + numEtcShaders, numGenShaders, numLightShaders, 
 		numEtcShaders, (endTime - startTime) / 1000.0);
+}
+
+void GLSL_InitGPUShaders(void)
+{
+	int             startTime;
+
+	ri.Printf(PRINT_ALL, "------- GLSL_InitGPUShaders -------\n");
+
+	R_IssuePendingRenderCommands();
+
+	startTime = ri.Milliseconds();
+
+	// two of the driver's threads do it: more weren't faster, and each takes
+	// memory of the 32-bit game
+	if (qglMaxShaderCompilerThreadsKHR)
+		qglMaxShaderCompilerThreadsKHR(2);
+
+	glslSubmit = qtrue;
+	GLSL_InitGPUShadersRound(startTime);
+	glslSubmit = qfalse;
+	GLSL_InitGPUShadersRound(startTime);
 }
 
 void GLSL_ShutdownGPUShaders(void)

@@ -30,6 +30,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "tr_local.h"
 #include "tr_dsa.h"
 
+void (APIENTRYP qglMaxShaderCompilerThreadsKHR)(GLuint count);
+
 void GLimp_InitExtraExtensions(void)
 {
 	char *extension;
@@ -248,6 +250,21 @@ void GLimp_InitExtraExtensions(void)
 	{
 		ri.Printf(PRINT_ALL, result[2], extension);
 	}
+
+	// GL_KHR_parallel_shader_compile, before it GL_ARB_parallel_shader_compile
+	extension = "GL_KHR_parallel_shader_compile";
+	qglMaxShaderCompilerThreadsKHR = NULL;
+	if (SDL_GL_ExtensionSupported(extension))
+	{
+		qglMaxShaderCompilerThreadsKHR = SDL_GL_GetProcAddress("glMaxShaderCompilerThreadsKHR");
+	}
+	else if (SDL_GL_ExtensionSupported("GL_ARB_parallel_shader_compile"))
+	{
+		extension = "GL_ARB_parallel_shader_compile";
+		qglMaxShaderCompilerThreadsKHR = SDL_GL_GetProcAddress("glMaxShaderCompilerThreadsARB");
+	}
+
+	ri.Printf(PRINT_ALL, result[qglMaxShaderCompilerThreadsKHR ? 1 : 2], extension);
 
 #undef GLE
 }
