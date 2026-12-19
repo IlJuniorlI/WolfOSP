@@ -166,7 +166,11 @@ static int R_DlightSurface( msurface_t *surf, int dlightBits ) {
 	float       d;
 	int         i;
 	dlight_t    *dl;
-	
+	// WolfOSP: a door's planes and bounds are its own, around its hinge, and
+	// R_DlightBmodel has put the lights there too
+	const qboolean local = tr.currentEntityNum != REFENTITYNUM_WORLD;
+	float *origin;
+
 	if ( surf->cullinfo.type & CULLINFO_PLANE )
 	{
 		for ( i = 0 ; i < tr.refdef.num_dlights ; i++ ) {
@@ -174,7 +178,8 @@ static int R_DlightSurface( msurface_t *surf, int dlightBits ) {
 				continue;
 			}
 			dl = &tr.refdef.dlights[i];
-			d = DotProduct( dl->origin, surf->cullinfo.plane.normal ) - surf->cullinfo.plane.dist;
+			origin = local ? dl->transformed : dl->origin;
+			d = DotProduct( origin, surf->cullinfo.plane.normal ) - surf->cullinfo.plane.dist;
 			if ( d < -dl->radius || d > dl->radius ) {
 				// dlight doesn't reach the plane
 				dlightBits &= ~( 1 << i );
@@ -189,12 +194,13 @@ static int R_DlightSurface( msurface_t *surf, int dlightBits ) {
 				continue;
 			}
 			dl = &tr.refdef.dlights[i];
-			if ( dl->origin[0] - dl->radius > surf->cullinfo.bounds[1][0]
-				|| dl->origin[0] + dl->radius < surf->cullinfo.bounds[0][0]
-				|| dl->origin[1] - dl->radius > surf->cullinfo.bounds[1][1]
-				|| dl->origin[1] + dl->radius < surf->cullinfo.bounds[0][1]
-				|| dl->origin[2] - dl->radius > surf->cullinfo.bounds[1][2]
-				|| dl->origin[2] + dl->radius < surf->cullinfo.bounds[0][2] ) {
+			origin = local ? dl->transformed : dl->origin;
+			if ( origin[0] - dl->radius > surf->cullinfo.bounds[1][0]
+				|| origin[0] + dl->radius < surf->cullinfo.bounds[0][0]
+				|| origin[1] - dl->radius > surf->cullinfo.bounds[1][1]
+				|| origin[1] + dl->radius < surf->cullinfo.bounds[0][1]
+				|| origin[2] - dl->radius > surf->cullinfo.bounds[1][2]
+				|| origin[2] + dl->radius < surf->cullinfo.bounds[0][2] ) {
 				// dlight doesn't reach the bounds
 				dlightBits &= ~( 1 << i );
 			}
@@ -208,7 +214,8 @@ static int R_DlightSurface( msurface_t *surf, int dlightBits ) {
 				continue;
 			}
 			dl = &tr.refdef.dlights[i];
-			if (!SpheresIntersect(dl->origin, dl->radius, surf->cullinfo.localOrigin, surf->cullinfo.radius))
+			origin = local ? dl->transformed : dl->origin;
+			if (!SpheresIntersect(origin, dl->radius, surf->cullinfo.localOrigin, surf->cullinfo.radius))
 			{
 				// dlight doesn't reach the bounds
 				dlightBits &= ~( 1 << i );

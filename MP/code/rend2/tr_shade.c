@@ -862,9 +862,9 @@ static void ForwardDlight( void ) {
 			index &= ~LIGHTDEF_LIGHTTYPE_MASK;
 			index |= LIGHTDEF_USE_LIGHT_VECTOR;
 
-			// WolfOSP: for the model matrix: the shadow on a door or a lift
-			// is where it is now, not where the map has it
-			if (glRefConfig.dlightShadows && backEnd.currentEntity && backEnd.currentEntity != &tr.worldEntity)
+			// WolfOSP: for the model matrix: a door or a lift is lit where it
+			// is now, not where the map has it
+			if (backEnd.currentEntity && backEnd.currentEntity != &tr.worldEntity)
 				index |= LIGHTDEF_ENTITY_VERTEX_ANIMATION;
 
 			sp = &tr.lightallShader[index];
