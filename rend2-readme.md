@@ -314,7 +314,10 @@ Cvars that you probably don't care about or shouldn't mess with:
 *  `r_depthPrepass`                 - Do a depth-only pass before rendering.
                                    Speeds up rendering in cases where advanced
                                    features are used.  Required for
-                                   r_sunShadows.
+                                   r_sunShadows.  Only the world is drawn in
+                                   it, unless r_ssao, r_sunShadows or
+                                   r_drawSunRays need the models too.  r_ssao 1
+                                   (with r_postProcess 1) brings it along.
                                      0 - No.
                                      1 - Yes. (default)
 

@@ -593,9 +593,11 @@ static qboolean RB_FogComesFirst( const shader_t *shader, int entityNum ) {
 /*
 ==================
 RB_RenderDrawSurfList
+
+WolfOSP: worldOnly leaves out the models, players and doors
 ==================
 */
-void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
+static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, qboolean worldOnly ) {
 	shader_t		*shader = NULL, *oldShader;
 	int				fogNum, oldFogNum;
 	int				entityNum, oldEntityNum;
@@ -629,6 +631,10 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	backEnd.pc.c_surfaces += numDrawSurfs;
 
 	for (i = 0, drawSurf = drawSurfs ; i < numDrawSurfs ; i++, drawSurf++) {
+		if ( worldOnly && ( ( drawSurf->sort >> QSORT_REFENTITYNUM_SHIFT ) & REFENTITYNUM_MASK ) != REFENTITYNUM_WORLD ) {
+			continue;
+		}
+
 		cubemapIndex = backEnd.depthFill ? 0 : drawSurf->cubemapIndex;
 		if ( drawSurf->sort == oldSort && cubemapIndex == oldCubemapIndex) {
 			if (backEnd.depthFill && shader && (shader->sort != SS_OPAQUE && shader->sort != SS_PORTAL))
@@ -1243,7 +1249,7 @@ RB_DrawSurfs
 */
 const void	*RB_DrawSurfs( const void *data ) {
 	const drawSurfsCommand_t	*cmd;
-	qboolean isShadowView;
+	qboolean isShadowView, drawSsao;
 
 	// finish any 2D drawing if needed
 	if ( tess.numIndexes ) {
@@ -1265,22 +1271,29 @@ const void	*RB_DrawSurfs( const void *data ) {
 		qglEnable(GL_DEPTH_CLAMP);
 	}
 
-	// WolfOSP: r_ssao needs the prepass, whose depth it reads: without one
-	// RB_PostProcess multiplied the picture by a shading that was never drawn
-	if (glRefConfig.framebufferObject && !(backEnd.refdef.rdflags & RDF_NOWORLDMODEL) && (r_depthPrepass->integer || r_ssao->integer || isShadowView))
+	// WolfOSP: the corner shading is for RB_PostProcess, which the sky room doesn't
+	// have. It needs the prepass, whose depth it reads: without one RB_PostProcess
+	// multiplied the picture by a shading that was never drawn
+	drawSsao = r_ssao->integer && r_postProcess->integer && !(backEnd.refdef.rdflags & RDF_SKYBOXPORTAL);
+
+	if (glRefConfig.framebufferObject && !(backEnd.refdef.rdflags & RDF_NOWORLDMODEL) && (r_depthPrepass->integer || drawSsao || isShadowView))
 	{
 		FBO_t *oldFbo = glState.currentFBO;
 		vec4_t viewInfo;
+		// WolfOSP: models drawn twice cost more than the pixels they hide (a
+		// match ran 11 % faster without), so they come only when something
+		// reads this depth. Nor is it copied for nothing
+		qboolean depthIsRead = isShadowView || drawSsao || (backEnd.viewParms.flags & VPF_USESUNLIGHT) || r_drawSunRays->integer;
 
 		VectorSet4(viewInfo, backEnd.viewParms.zFar / r_znear->value, backEnd.viewParms.zFar, 0.0, 0.0);
 
 		backEnd.depthFill = qtrue;
 		qglColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-		RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs );
+		RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs, !depthIsRead );
 		qglColorMask(!backEnd.colorMask[0], !backEnd.colorMask[1], !backEnd.colorMask[2], !backEnd.colorMask[3]);
 		backEnd.depthFill = qfalse;
 
-		if (!isShadowView)
+		if (depthIsRead && !isShadowView)
 		{
 			if (tr.msaaResolveFbo)
 			{
@@ -1414,8 +1427,7 @@ const void	*RB_DrawSurfs( const void *data ) {
 				}
 			}
 
-			// WolfOSP: the sky room has no RB_PostProcess to use it
-			if (r_ssao->integer && !(backEnd.refdef.rdflags & RDF_SKYBOXPORTAL))
+			if (drawSsao)
 			{
 				vec4_t quadVerts[4];
 				vec2_t texCoords[4];
@@ -1497,7 +1509,7 @@ const void	*RB_DrawSurfs( const void *data ) {
 
 	if (!isShadowView)
 	{
-		RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs );
+		RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs, qfalse );
 
 		if (r_drawSun->integer)
 		{
