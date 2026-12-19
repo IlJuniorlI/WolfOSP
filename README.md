@@ -643,3 +643,4 @@ RTCW source. It also has work from:
     sounds that now come from another pk3 are loaded again (a2510aaa, by JoAllg)
   * ioquake3 (https://ioquake3.org): a message filled to its last bit counts as overflowed (1e309787)
   * quake3e (https://github.com/ec-/Quake3e): a client can't acknowledge messages that weren't sent yet
+  * WolfPro (https://github.com/snappas/WolfPro): frames on Windows start evenly (Com_FrameSleepUntil, by snappas)

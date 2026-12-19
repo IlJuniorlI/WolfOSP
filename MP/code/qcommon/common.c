@@ -3382,6 +3382,16 @@ int Com_TimeVal(int minMsec)
 	return timeVal;
 }
 
+// WolfOSP: how long before a frame is due the client stops waiting for it and
+// only looks for packets. On Windows a wait for 1 ms takes up to 2, and now and
+// then more, so at 250 fps frames began 3 to 5 ms apart. As in WolfPro (its
+// Com_FrameSleepUntil, by snappas).
+#ifdef _WIN32
+#define FRAME_SPIN_MSEC 2
+#else
+#define FRAME_SPIN_MSEC 1
+#endif
+
 /*
 =================
 Com_Frame
@@ -3389,7 +3399,7 @@ Com_Frame
 */
 void Com_Frame( void ) {
 
-	int msec, minMsec;
+	int msec, minMsec, spinMsec;
 	int		timeVal, timeValSV;
 	static int	lastTime = 0, bias = 0;
 
@@ -3454,6 +3464,11 @@ void Com_Frame( void ) {
 	else
 		minMsec = 1;
 
+	if(com_dedicated->integer || com_minimized->integer || com_unfocused->integer)
+		spinMsec = 1;
+	else
+		spinMsec = FRAME_SPIN_MSEC;
+
 	do
 	{
 		if(com_sv_running->integer)
@@ -3468,10 +3483,10 @@ void Com_Frame( void ) {
 		else
 			timeVal = Com_TimeVal(minMsec);
 		
-		if(com_busyWait->integer || timeVal < 1)
+		if(com_busyWait->integer || timeVal < spinMsec)
 			NET_Sleep(0);
 		else
-			NET_Sleep(timeVal - 1);
+			NET_Sleep(timeVal - spinMsec);
 	} while(Com_TimeVal(minMsec));
 
 	IN_Frame();
