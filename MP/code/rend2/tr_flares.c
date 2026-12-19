@@ -43,7 +43,7 @@ projected area of the light source.
 A surface that has been flagged as having a light flare will calculate the depth
 buffer value that its midpoint should have when the surface is added.
 
-After all opaque surfaces have been rendered, the depth buffer is read back for
+After all opaque surfaces have been rendered, the depth buffer is tested for
 each flare in view.  If the point has not been obscured by a closer surface, the
 flare should be drawn.
 
@@ -83,14 +83,17 @@ typedef struct flare_s {
 	int windowX, windowY;
 	float eyeZ;
 
+	// WolfOSP: see RB_FlareClear
+	float testDepth;                // of a surface that just doesn't hide it, -1 to 1
+	qboolean asked;                 // the card's answer is still to come
+	qboolean clear;                 // its last answer: nothing is in front
+
 	vec3_t origin;
 	vec3_t color;
 	float scale;
 
 	int id;
 } flare_t;
-
-#define     MAX_FLARES      256
 
 flare_t r_flareStructs[MAX_FLARES];
 flare_t     *r_activeFlares, *r_inactiveFlares;
@@ -212,9 +215,12 @@ void RB_AddFlare( void *surface, int fogNum, vec3_t point, vec3_t color, float s
 
 	f->cgvisible = cgvisible;
 
-	if ( f->addedFrame != backEnd.viewParms.frameCount - 1 ) {
+	// WolfOSP: also when the client's clock went back (after a lag spike), or it
+	// would fade from a time still to come
+	if ( f->addedFrame != backEnd.viewParms.frameCount - 1 || f->fadeTime > backEnd.refdef.time ) {
 		f->visible = qfalse;
 		f->fadeTime = backEnd.refdef.time - 2000;
+		f->asked = f->clear = qfalse;
 	}
 
 	f->addedFrame = backEnd.viewParms.frameCount;
@@ -234,6 +240,16 @@ void RB_AddFlare( void *surface, int fogNum, vec3_t point, vec3_t color, float s
 	f->windowY = backEnd.viewParms.viewportY + window[1];
 
 	f->eyeZ = eye[2];
+
+	// WolfOSP: a surface hides the flare from 24 units in front of it. Where that
+	// is, on the line from the eye (the same point of the screen), and its depth
+	f->testDepth = -1;
+	if ( -f->eyeZ > 24 ) {
+		float part = 1 - 24 / -f->eyeZ;
+		float offset = backEnd.viewParms.projectionMatrix[14];
+
+		f->testDepth = ( part * ( clip[2] - offset ) + offset ) / ( part * clip[3] );
+	}
 }
 
 /*
@@ -336,45 +352,93 @@ FLARE BACK END
 
 /*
 ==================
+RB_AskFlare
+
+Draws the one pixel of the flare at its testDepth, seen by nothing but the
+card's count of the pixels that pass the depth test
+==================
+*/
+static void RB_AskFlare( flare_t *f ) {
+	const viewParms_t *view = &backEnd.viewParms;
+	vec4_t quadVerts[4];
+	vec2_t texCoords[4] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+	mat4_t identity;
+	float x0 = 2.0f * ( f->windowX - view->viewportX ) / view->viewportWidth - 1;
+	float y0 = 2.0f * ( f->windowY - view->viewportY ) / view->viewportHeight - 1;
+	float x1 = x0 + 2.0f / view->viewportWidth;
+	float y1 = y0 + 2.0f / view->viewportHeight;
+
+	VectorSet4( quadVerts[0], x0, y0, f->testDepth, 1 );
+	VectorSet4( quadVerts[1], x1, y0, f->testDepth, 1 );
+	VectorSet4( quadVerts[2], x1, y1, f->testDepth, 1 );
+	VectorSet4( quadVerts[3], x0, y1, f->testDepth, 1 );
+
+	// the picture stays as it is, and so does the depth
+	GL_State( GLS_SRCBLEND_ZERO | GLS_DSTBLEND_ONE );
+	GL_Cull( CT_TWO_SIDED );
+	GL_BindToTMU( tr.whiteImage, TB_COLORMAP );
+
+	Mat4Identity( identity );
+	GLSL_BindProgram( &tr.textureColorShader );
+	GLSL_SetUniformMat4( &tr.textureColorShader, UNIFORM_MODELVIEWPROJECTIONMATRIX, identity );
+	GLSL_SetUniformVec4( &tr.textureColorShader, UNIFORM_COLOR, colorWhite );
+
+	qglBeginQuery( GL_SAMPLES_PASSED, tr.flareQueries[f - r_flareStructs] );
+	RB_InstantQuad2( quadVerts, texCoords );
+	qglEndQuery( GL_SAMPLES_PASSED );
+
+	f->asked = qtrue;
+}
+
+/*
+==================
+RB_FlareClear
+
+WolfOSP: is nothing in front of the flare? The card's answer is taken when it
+is there, a frame or two after it was asked, and then it is asked again. Reading
+the depth buffer (as ioquake3 does) had the game wait until everything was
+drawn, for each flare of each frame. The Vulkan renderer doesn't wait either
+(VKGL_DepthTest), nor does Quake3e's, where the idea is from.
+==================
+*/
+static qboolean RB_FlareClear( flare_t *f ) {
+	if ( f->asked ) {
+		GLuint query = tr.flareQueries[f - r_flareStructs];
+		GLint done = 0;
+
+		qglGetQueryObjectiv( query, GL_QUERY_RESULT_AVAILABLE, &done );
+		if ( done ) {
+			GLuint samples = 0;
+
+			qglGetQueryObjectuiv( query, GL_QUERY_RESULT, &samples );
+			f->clear = samples > 0;
+			f->asked = qfalse;
+		}
+	}
+
+	if ( !f->cgvisible ) {
+		f->clear = qfalse;      // too old when cgame sees it again
+	} else if ( f->testDepth <= -1 ) {
+		f->clear = qtrue;       // there is no room in front of it
+	} else if ( !f->asked ) {
+		RB_AskFlare( f );
+	}
+
+	return f->clear;
+}
+
+/*
+==================
 RB_TestFlare
 ==================
 */
 void RB_TestFlare( flare_t *f ) {
-	float			depth;
 	qboolean		visible;
 	float			fade;
-	float			screenZ;
-	FBO_t           *oldFbo;
 
 	backEnd.pc.c_flareTests++;
 
-	// doing a readpixels is as good as doing a glFinish(), so
-	// don't bother with another sync
-	glState.finishCalled = qfalse;
-
-	// if we're doing multisample rendering, read from the correct FBO
-	oldFbo = glState.currentFBO;
-	if (tr.msaaResolveFbo)
-	{
-		FBO_Bind(tr.msaaResolveFbo);
-	}
-
-	// read back the z buffer contents
-	qglReadPixels( f->windowX, f->windowY, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &depth );
-
-	// if we're doing multisample rendering, switch to the old FBO
-	if (tr.msaaResolveFbo)
-	{
-		FBO_Bind(oldFbo);
-	}
-
-	screenZ = backEnd.viewParms.projectionMatrix[14] / 
-		( ( 2*depth - 1 ) * backEnd.viewParms.projectionMatrix[11] - backEnd.viewParms.projectionMatrix[10] );
-
-	visible = f->cgvisible;
-
-	if ( -f->eyeZ - -screenZ  > 24 )
-		visible = qfalse;
+	visible = RB_FlareClear( f );
 
 	if ( visible ) {
 		if ( !f->visible ) {
@@ -567,7 +631,7 @@ void RB_RenderFlares( void ) {
 	RB_AddDlightFlares();
 	RB_AddCoronaFlares();
 
-	// perform z buffer readback on each flare in this view
+	// test each flare in this view
 	draw = qfalse;
 	prev = &r_activeFlares;
 	while ( ( f = *prev ) != NULL ) {
@@ -584,14 +648,11 @@ void RB_RenderFlares( void ) {
 		if ( f->frameSceneNum == backEnd.viewParms.frameSceneNum
 			 && f->inPortal == backEnd.viewParms.isPortal ) {
 			RB_TestFlare( f );
+
+			// WolfOSP: one that has completely faded out stays in the chain
+			// while it is added, for the card's answer
 			if ( f->drawIntensity ) {
 				draw = qtrue;
-			} else {
-				// this flare has completely faded out, so remove it from the chain
-				*prev = f->next;
-				f->next = r_inactiveFlares;
-				r_inactiveFlares = f;
-				continue;
 			}
 		}
 

@@ -156,6 +156,8 @@ static uniformInfo_t uniformsInfo[] =
 
 	{ "u_AlphaTest", GLSL_INT },
 
+	{ "u_CutLight", GLSL_INT },
+
 	{ "u_BoneMatrix", GLSL_MAT16_BONEMATRIX },
 
 	{ "u_FireRiseDir", GLSL_VEC3 },
@@ -995,6 +997,9 @@ static void GLSL_InitGPUShadersRound(int startTime)
 		if (i & GENERICDEF_USE_WOLF_FOG_EXPONENTIAL)
 			Q_strcat(extradefines, 1024, "#define USE_WOLF_FOG_EXPONENTIAL\n");
 
+		if (tr.lightmapBits)
+			Q_strcat(extradefines, 1024, "#define USE_HDR_LIGHT\n");
+
 		if (!GLSL_InitGPUShader(&tr.genericShader[i], "generic", attribs, qtrue, extradefines, qtrue, fallbackShader_generic_vp, fallbackShader_generic_fp))
 		{
 			ri.Error(ERR_FATAL, "Could not load generic shader!");
@@ -1239,6 +1244,9 @@ static void GLSL_InitGPUShadersRound(int startTime)
 			Q_strcat(extradefines, 1024, va("#define USE_BONE_ANIMATION\n#define MAX_GLSL_BONES %d\n", glRefConfig.glslMaxAnimatedBones));
 			attribs |= ATTR_BONE_INDEXES | ATTR_BONE_WEIGHTS;
 		}
+
+		if (tr.lightmapBits)
+			Q_strcat(extradefines, 1024, "#define USE_HDR_LIGHT\n");
 
 		if (!GLSL_InitGPUShader(&tr.lightallShader[i], "lightall", attribs, qtrue, extradefines, qtrue, fallbackShader_lightall_vp, fallbackShader_lightall_fp))
 		{

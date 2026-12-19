@@ -43,6 +43,26 @@ install WolfOSP as its README says.
 
 3. Enjoy.
 
+4. `/rend2_preset performance`, `/rend2_preset balanced` or
+`/rend2_preset quality` sets rend2 up in one go and restarts the video:
+
+ * performance                      - For older graphics cards.  Looks much like
+                                   the opengl1 renderer.
+ * balanced                         - Sharp textures, the full light of the maps
+                                   and real light from shots and explosions.
+ * quality                          - Balanced, and smooth edges (4x), rounder
+                                   curves, shadows from shots and explosions,
+                                   and finer sun shadows on maps that have
+                                   them.
+
+Each also turns up again what the menu's fast settings turn down: the sky, the
+detail of models, and the colours and filter of textures.
+
+`/rend2_preset` alone lists the settings of each and your own.  You can change
+any of them afterwards.  They are kept, so once is enough; in an autoexec.cfg
+the command is unknown, as rend2 isn't loaded yet.  Some, like r_picmip, are
+opengl1's and vulkan's settings too.
+
 
 -------------------------------------------------------------------------------
   CVARS
@@ -74,6 +94,18 @@ Cvars for HDR and tonemapping:
                                    exposure changes look much better)
                                      0 - No.
                                      1 - Yes. (default)
+
+ * `r_hdrLight`                     - Show the light on floors and walls at its
+                                   full strength.  Near lamps and fires it's up
+                                   to four times as strong as white, and what
+                                   is above white is cut off otherwise.  Light
+                                   on players and models stays as it is, but
+                                   while a very bright room is in view,
+                                   r_autoExposure makes all else darker.
+                                   Without r_autoExposure such rooms glare.
+                                   Requires r_hdr.
+                                     0 - No. (default)
+                                     1 - Yes.
 
 *  `r_cameraExposure`               - Cheat.  Alter brightness, in powers of two.
                                      -2  - 4x as dark.
@@ -152,7 +184,11 @@ Cvars for advanced material usage:
                                      1 - Yes. (default)
 
 *  `r_specularMapping`              - Enable specular maps for materials that
-                                   support it.
+                                   support it.  A map found by its name
+                                   (texture_s) counts only beside a normal
+                                   map (texture_n or texture_nh) and with
+                                   r_normalMapping 1; one named in a material
+                                   always does.
                                      0 - No.
                                      1 - Yes. (default)
 
@@ -310,7 +346,10 @@ Cvars that you probably don't care about or shouldn't mess with:
 *  `r_depthPrepass`                 - Do a depth-only pass before rendering.
                                    Speeds up rendering in cases where advanced
                                    features are used.  Required for
-                                   r_sunShadows.
+                                   r_sunShadows.  Only the world is drawn in
+                                   it, unless r_ssao, r_sunShadows or
+                                   r_drawSunRays need the models too.  r_ssao 1
+                                   (with r_postProcess 1) brings it along.
                                      0 - No.
                                      1 - Yes. (default)
 

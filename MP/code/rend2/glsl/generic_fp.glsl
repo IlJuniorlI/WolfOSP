@@ -2,6 +2,10 @@ uniform sampler2D u_DiffuseMap;
 
 uniform int       u_AlphaTest;
 
+#if defined(USE_HDR_LIGHT)
+uniform int       u_CutLight;
+#endif
+
 varying vec2      var_DiffuseTex;
 
 varying vec4      var_Color;
@@ -29,5 +33,11 @@ void main()
 	}
 	
 	gl_FragColor.rgb = color.rgb * var_Color.rgb;
+
+#if defined(USE_HDR_LIGHT)
+	if (u_CutLight == 1)
+		gl_FragColor.rgb /= max(max(gl_FragColor.r, gl_FragColor.g), max(gl_FragColor.b, 1.0));
+#endif
+
 	gl_FragColor.a = alpha;
 }

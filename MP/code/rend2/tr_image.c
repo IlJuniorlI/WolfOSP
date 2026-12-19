@@ -3449,7 +3449,7 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 		if (data)
 		{
 			if (normalData)
-				R_TexCacheMake(normalData, normalName, IMGTYPE_NORMAL, normalFlags);
+				R_TexCacheMake(normalData, normalName, IMGTYPE_NORMAL, normalFlags)->generated = qtrue;
 			return R_TexCacheMake(data, name, type, flags);
 		}
 		if (normalData)
@@ -3482,7 +3482,7 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 		{
 			if (!R_MakeNormalMapFast(pic, normalPic, width, height, flags & IMGFLAG_CLAMPTOEDGE))
 				R_MakeNormalMapStock(pic, normalPic, width, height, flags & IMGFLAG_CLAMPTOEDGE);
-			R_CreateImage2Cached(normalName, normalPic, width, height, GL_RGBA8, 0, IMGTYPE_NORMAL, normalFlags, 0, NULL, cacheable ? &normalKey : NULL);
+			R_CreateImage2Cached(normalName, normalPic, width, height, GL_RGBA8, 0, IMGTYPE_NORMAL, normalFlags, 0, NULL, cacheable ? &normalKey : NULL)->generated = qtrue;
 			ri.Free( normalPic );
 		}
 		else
@@ -3775,18 +3775,6 @@ void R_CreateBuiltinImages( void ) {
 			//qglTextureParameterfEXT(tr.pshadowMaps[x]->texnum, GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
 		}
 
-		if (r_sunlightMode->integer)
-		{
-			for ( x = 0; x < 4; x++)
-			{
-				tr.sunShadowDepthImage[x] = R_CreateImage(va("*sunshadowdepth%i", x), NULL, r_shadowMapSize->integer, r_shadowMapSize->integer, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_DEPTH_COMPONENT24);
-				qglTextureParameterfEXT(tr.sunShadowDepthImage[x]->texnum, GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_R_TO_TEXTURE);
-				qglTextureParameterfEXT(tr.sunShadowDepthImage[x]->texnum, GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
-			}
-
-			tr.screenShadowImage = R_CreateImage("*screenShadow", NULL, width, height, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_RGBA8);
-		}
-
 		if (r_cubeMapping->integer)
 		{
 			tr.renderCubeImage = R_CreateImage("*renderCube", NULL, r_cubemapSize->integer, r_cubemapSize->integer, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MIPMAP | IMGFLAG_CUBEMAP, rgbFormat);
@@ -3876,6 +3864,15 @@ void	R_InitImages( void ) {
 	Com_Memset(hashTable, 0, sizeof(hashTable));
 	// build brightness translation tables
 	R_SetColorMappings();
+
+	// WolfOSP: the light of the maps above white, an idea from ioquake3's
+	// r_floatLightmap. rend2's own picture has room there only with r_hdr. The
+	// overbrightBits are raised when a map is drawn too, and more than two bits
+	// (four times white) in all would glare
+	tr.lightmapBits = 0;
+	if ( r_hdrLight->integer && r_hdr->integer && glRefConfig.framebufferObject && glRefConfig.textureFloat ) {
+		tr.lightmapBits = MIN( r_mapOverBrightBits->integer, 2 ) - tr.overbrightBits;
+	}
 
 	// create default texture and white texture
 	R_CreateBuiltinImages();

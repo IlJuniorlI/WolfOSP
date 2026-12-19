@@ -2614,6 +2614,7 @@ static void CollapseStagesToLightall(shaderStage_t *diffuse,
 	qboolean useLightVector, qboolean useLightVertex, qboolean parallax, qboolean tcgen)
 {
 	int defs = 0;
+	qboolean ownNormalMap = normal != NULL;		// WolfOSP: not one made from the texture
 
 	//ri.Printf(PRINT_ALL, "shader %s has diffuse %s", shader.name, diffuse->bundle[0].image[0]->imgName);
 
@@ -2687,6 +2688,9 @@ static void CollapseStagesToLightall(shaderStage_t *diffuse,
 					defs |= LIGHTDEF_USE_PARALLAXMAP;
 
 				VectorSet4(diffuse->normalScale, r_baseNormalX->value, r_baseNormalY->value, 1.0f, r_baseParallax->value);
+
+				if (!normalImg->generated)
+					ownNormalMap = qtrue;
 			}
 		}
 	}
@@ -2700,7 +2704,10 @@ static void CollapseStagesToLightall(shaderStage_t *diffuse,
 			diffuse->bundle[TB_SPECULARMAP] = specular->bundle[0];
 			VectorCopy4(specular->specularScale, diffuse->specularScale);
 		}
-		else if ((lightmap || useLightVector || useLightVertex) && (diffuseImg = diffuse->bundle[TB_DIFFUSEMAP].image[0]))
+		// WolfOSP: a "_s" file is a specular map only beside a normal map: the
+		// game and its maps have ordinary pictures with such names (town_c33_s,
+		// bags1_s, the snow versions of ET's models) and no normal maps
+		else if (ownNormalMap && (lightmap || useLightVector || useLightVertex) && (diffuseImg = diffuse->bundle[TB_DIFFUSEMAP].image[0]))
 		{
 			char specularName[MAX_QPATH];
 			image_t *specularImg;

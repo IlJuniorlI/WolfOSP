@@ -66,6 +66,7 @@ typedef unsigned int glIndex_t;
 #define MAX_SHADERS		(1<<SHADERNUM_BITS)
 
 #define	MAX_FBOS      64
+#define MAX_FLARES      256
 #define MAX_VISCOUNTS 5
 #define MAX_VAOS      4096
 
@@ -138,6 +139,7 @@ typedef struct image_s {
 
 	imgType_t   type;
 	imgFlags_t  flags;
+	qboolean    generated;          // WolfOSP: a normal map made from the texture (r_genNormalMaps)
 
 	int hash;           // for fast building of the backupHash
 
@@ -801,6 +803,8 @@ typedef enum
 	UNIFORM_CUBEMAPINFO,
 
 	UNIFORM_ALPHATEST,
+
+	UNIFORM_CUTLIGHT,
 
 	UNIFORM_BONEMATRIX,
 
@@ -1650,6 +1654,7 @@ typedef struct {
 	qboolean	isHyperspace;
 	trRefEntity_t	*currentEntity;
 	qboolean	skyRenderedThisView;	// flag for drawing sun
+	qboolean	oldPicture;				// WolfOSP: tr.renderFbo still has the last frame
 
 	qboolean	projection2D;	// if qtrue, drawstretchpic doesn't need to change modes
 	byte		color2D[4];
@@ -1796,6 +1801,10 @@ typedef struct {
 	int						identityLightByte;	// identityLight * 255
 	int						overbrightBits;		// r_overbrightBits->integer, but set to 0 if no hw gamma
 
+	// WolfOSP: r_hdrLight: how many of the r_mapOverBrightBits the lightmaps get
+	// when they're drawn, and not when they're loaded
+	int						lightmapBits;
+
 	orientationr_t			or;					// for current entity
 
 	trRefdef_t				refdef;
@@ -1846,6 +1855,7 @@ typedef struct {
 	int						numSkins;
 	skin_t					*skins[MAX_SKINS];
 
+	GLuint					flareQueries[MAX_FLARES];	// WolfOSP: RB_FlareClear
 	GLuint					sunFlareQuery[2];
 	int						sunFlareQueryIndex;
 	qboolean				sunFlareQueryActive[2];
@@ -2019,6 +2029,7 @@ extern  cvar_t  *r_externalGLSL;
 
 extern  cvar_t  *r_hdr;
 extern  cvar_t  *r_floatLightmap;
+extern  cvar_t  *r_hdrLight;
 extern  cvar_t  *r_postProcess;
 
 extern  cvar_t  *r_toneMap;

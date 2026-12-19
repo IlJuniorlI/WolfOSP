@@ -2,6 +2,9 @@ uniform sampler2D u_DiffuseMap;
 
 #if defined(USE_LIGHTMAP)
 uniform sampler2D u_LightMap;
+  #if defined(USE_HDR_LIGHT)
+uniform int       u_CutLight;
+  #endif
 #endif
 
 #if defined(USE_NORMALMAP)
@@ -67,9 +70,6 @@ varying vec4      var_LightDir;
 #if defined(USE_PRIMARY_LIGHT) || defined(USE_SHADOWMAP)
 varying vec4      var_PrimaryLightDir;
 #endif
-
-
-#define EPSILON 0.00000001
 
 #if defined(USE_DLIGHT_SHADOW)
 uniform sampler2DShadow u_ShadowMap;
@@ -254,7 +254,9 @@ vec3 CalcSpecular(vec3 specular, float NH, float EH, float roughness)
 	float rr = roughness*roughness;
 	float rrrr = rr*rr;
 	float d = (NH * NH) * (rrrr - 1.0) + 1.0;
-	float v = (EH * EH) * (roughness + 0.5) + EPSILON;
+	// WolfOSP: not below 0.1 (so in Unity's version of this too): with the light
+	// behind what is seen EH is 0, and the surface flared up white
+	float v = max(EH * EH, 0.1) * (roughness + 0.5);
 	return specular * (rrrr / (4.0 * d * d * v));
 }
 
@@ -331,6 +333,10 @@ void main()
 	lightmapColor.rgb *= lightmapColor.rgb;
   #endif
 	lightColor *= lightmapColor.rgb;
+  #if defined(USE_HDR_LIGHT)
+	if (u_CutLight == 1)
+		lightColor /= max(max(lightColor.r, lightColor.g), max(lightColor.b, 1.0));
+  #endif
 #endif
 
 	vec2 texCoords = var_TexCoords.xy;
