@@ -297,6 +297,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * video [filename]- start video capture (use with demo command)
 * stopvideo - stop video capture
 * stopmusic - stop background music
+* webdemo ( number ) - download a demo of https://www.wolfosp.com and play it: webdemo 123 plays the one whose page has ?demo=123 in its address. While you are on a server it waits until you have left. The last 20 are kept in demos/wolfosp. A click on the website does the same, once it is set up (see "Demos from wolfosp.com" in the README of WolfOSP's zips)
 * minimize - Minimize the game and show desktop
 * rend2_preset [ performance | balanced | quality ] - (rend2 only) set the renderer up in one go and restart the video; alone, it lists the settings of each and your own
 * togglemenu - causes escape key event for opening/closing menu, or going to a previous menu. works in binds, even in UI

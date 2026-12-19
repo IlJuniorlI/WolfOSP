@@ -28,6 +28,8 @@ Source: https://github.com/IlJuniorlI/WolfOSP
                                     sample configs and docs (osp/README.txt)
     osp/wolfosp-server.cfg          the server config the start scripts run
     wolfosp-server.sh / .bat        start a dedicated server
+    wolfosp-demo-links.sh / .cmd    a click on a demo on wolfosp.com plays it
+                                    here ("Demos from wolfosp.com", 3.)
     README-WolfOSP.txt              this file
     COPYING.txt                     the licence
     licences/                       the licences of the libraries in it
@@ -332,6 +334,29 @@ less the console says so, and the rest goes to slower memory.
 /r_vkStats 1 prints a line a second on what the frames cost (frame rate, the
 card's time, card memory; with cheats also what the scene holds): useful in a
 report about its speed.
+
+Demos from wolfosp.com
+
+A demo on https://www.wolfosp.com can be played in WolfOSP with one click:
+WolfOSP starts, downloads the demo and plays it. If it runs already, the
+demo plays there. A match isn't interrupted: WolfOSP says that the demo
+starts when you have left the server. The console does the same: /webdemo
+123 plays the demo whose page has ?demo=123 in its address.
+
+The Windows installer sets the click up unless you untick "Play demos from
+wolfosp.com", for your Windows user only, and the uninstaller takes it away.
+With the zip, run wolfosp-demo-links.cmd (Windows) or
+./wolfosp-demo-links.sh (Linux; it needs xdg-utils) once, and again after
+you moved the folder. The .cmd asks whether to set it up or take it away;
+./wolfosp-demo-links.sh remove takes it away. Your browser asks before it
+opens WolfOSP the first time.
+
+The demos are kept in the home folder's osp/demos/wolfosp/, the last 20 of
+them: copy one you want to keep to osp/demos/. You need the map a demo was
+played on; WolfOSP says which when it is missing. The website keeps demos
+for 90 days. On Linux WolfOSP needs the 32-bit libcurl for them (2.).
+A link can only name a demo of wolfosp.com by its number: nothing else in
+it is used, and the demo comes from https://www.wolfosp.com only.
 
 
 4. Running a server
