@@ -804,6 +804,8 @@ typedef enum
 
 	UNIFORM_ALPHATEST,
 
+	UNIFORM_CUTLIGHT,
+
 	UNIFORM_BONEMATRIX,
 
 	UNIFORM_FIRERISEDIR,
@@ -1799,6 +1801,10 @@ typedef struct {
 	int						identityLightByte;	// identityLight * 255
 	int						overbrightBits;		// r_overbrightBits->integer, but set to 0 if no hw gamma
 
+	// WolfOSP: r_hdrLight: how many of the r_mapOverBrightBits the lightmaps get
+	// when they're drawn, and not when they're loaded
+	int						lightmapBits;
+
 	orientationr_t			or;					// for current entity
 
 	trRefdef_t				refdef;
@@ -2023,6 +2029,7 @@ extern  cvar_t  *r_externalGLSL;
 
 extern  cvar_t  *r_hdr;
 extern  cvar_t  *r_floatLightmap;
+extern  cvar_t  *r_hdrLight;
 extern  cvar_t  *r_postProcess;
 
 extern  cvar_t  *r_toneMap;

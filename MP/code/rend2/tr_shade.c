@@ -1379,6 +1379,23 @@ static unsigned int RB_CalcShaderVertexAttribs( shaderCommands_t *input )
 	return vertexAttribs;
 }
 
+/*
+===============
+RB_MultipliesPicture
+
+WolfOSP: true for a stage of water or glass that multiplies what is behind.
+r_hdrLight cuts the lightmap off at white there, as that has its own light
+===============
+*/
+static qboolean RB_MultipliesPicture( const shaderStage_t *pStage ) {
+	if ( !( tess.xstages[0]->stateBits & ( GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS ) ) ) {
+		return qfalse;
+	}
+
+	return ( pStage->stateBits & GLS_SRCBLEND_BITS ) == GLS_SRCBLEND_DST_COLOR
+		|| ( pStage->stateBits & GLS_DSTBLEND_BITS ) == GLS_DSTBLEND_SRC_COLOR;
+}
+
 static void RB_IterateStagesGeneric( shaderCommands_t *input )
 {
 	int stage;
@@ -1570,8 +1587,20 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 			vec4_t baseColor;
 			vec4_t vertColor;
 			int fadeStart, fadeEnd;
+			qboolean cutLight = qfalse;
 
 			ComputeShaderColors(pStage, baseColor, vertColor, pStage->stateBits);
+
+			// WolfOSP: r_hdrLight, the lightmap at its full strength. A shader
+			// without a lightmap and the snooper scope have a white picture in
+			// its place
+			if ( ( pStage->bundle[0].isLightmap || pStage->bundle[TB_LIGHTMAP].isLightmap )
+				&& tess.shader->lightmapIndex >= 0 && !( backEnd.refdef.rdflags & RDF_SNOOPERVIEW ) ) {
+				VectorScale( baseColor, 1 << tr.lightmapBits, baseColor );
+				VectorScale( vertColor, 1 << tr.lightmapBits, vertColor );
+				cutLight = RB_MultipliesPicture( pStage );
+			}
+			GLSL_SetUniformInt( sp, UNIFORM_CUTLIGHT, cutLight );
 
 			//----(SA)	fading model stuff
 			if ( backEnd.currentEntity )

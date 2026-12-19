@@ -2,6 +2,9 @@ uniform sampler2D u_DiffuseMap;
 
 #if defined(USE_LIGHTMAP)
 uniform sampler2D u_LightMap;
+  #if defined(USE_HDR_LIGHT)
+uniform int       u_CutLight;
+  #endif
 #endif
 
 #if defined(USE_NORMALMAP)
@@ -330,6 +333,10 @@ void main()
 	lightmapColor.rgb *= lightmapColor.rgb;
   #endif
 	lightColor *= lightmapColor.rgb;
+  #if defined(USE_HDR_LIGHT)
+	if (u_CutLight == 1)
+		lightColor /= max(max(lightColor.r, lightColor.g), max(lightColor.b, 1.0));
+  #endif
 #endif
 
 	vec2 texCoords = var_TexCoords.xy;

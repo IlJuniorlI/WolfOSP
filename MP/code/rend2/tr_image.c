@@ -3865,6 +3865,15 @@ void	R_InitImages( void ) {
 	// build brightness translation tables
 	R_SetColorMappings();
 
+	// WolfOSP: the light of the maps above white, an idea from ioquake3's
+	// r_floatLightmap. rend2's own picture has room there only with r_hdr. The
+	// overbrightBits are raised when a map is drawn too, and more than two bits
+	// (four times white) in all would glare
+	tr.lightmapBits = 0;
+	if ( r_hdrLight->integer && r_hdr->integer && glRefConfig.framebufferObject && glRefConfig.textureFloat ) {
+		tr.lightmapBits = MIN( r_mapOverBrightBits->integer, 2 ) - tr.overbrightBits;
+	}
+
 	// create default texture and white texture
 	R_CreateBuiltinImages();
 }

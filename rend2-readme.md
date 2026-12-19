@@ -75,6 +75,18 @@ Cvars for HDR and tonemapping:
                                      0 - No.
                                      1 - Yes. (default)
 
+ * `r_hdrLight`                     - Show the light on floors and walls at its
+                                   full strength.  Near lamps and fires it's up
+                                   to four times as strong as white, and what
+                                   is above white is cut off otherwise.  Light
+                                   on players and models stays as it is, but
+                                   while a very bright room is in view,
+                                   r_autoExposure makes all else darker.
+                                   Without r_autoExposure such rooms glare.
+                                   Requires r_hdr.
+                                     0 - No. (default)
+                                     1 - Yes.
+
 *  `r_cameraExposure`               - Cheat.  Alter brightness, in powers of two.
                                      -2  - 4x as dark.
                                      0   - Unchanged.
