@@ -90,6 +90,10 @@ static void *S_CodecGetSound(const char *filename, snd_info_t *info)
 		if( codec == orgCodec )
 			continue;
 
+		// WolfOSP: cut off, it would name a file of another kind, such as
+		// the demo that asks for this sound
+		if( strlen( localName ) + 1 + strlen( codec->ext ) >= sizeof( altName ) )
+			continue;
 		Com_sprintf( altName, sizeof (altName), "%s.%s", localName, codec->ext );
 
 		// Load
@@ -149,6 +153,8 @@ int S_CodecPak(const char *filename)
 		if( codec == orgCodec )
 			continue;
 
+		if( strlen( localName ) + 1 + strlen( codec->ext ) >= sizeof( altName ) )
+			continue;
 		Com_sprintf( altName, sizeof (altName), "%s.%s", localName, codec->ext );
 		pak = FS_FilePak( altName );
 	}

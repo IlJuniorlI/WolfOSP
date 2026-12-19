@@ -444,6 +444,9 @@ qhandle_t RE_RegisterModel( const char *name ) {
 		if (i == orgLoader)
 			continue;
 
+		if ( strlen( localName ) + 1 + strlen( modelLoaders[ i ].ext ) >= sizeof( altName ) ) {
+			continue;	// WolfOSP: cut off, it would name a file of another kind
+		}
 		Com_sprintf( altName, sizeof (altName), "%s.%s", localName, modelLoaders[ i ].ext );
 
 		// Load
