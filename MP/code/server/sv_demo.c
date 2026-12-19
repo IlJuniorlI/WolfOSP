@@ -59,6 +59,7 @@ DEMO_INFO_END, so they are found from the message's end.
 
 // (this file's stat and readdir only: files and disks over 2 GB)
 #define _FILE_OFFSET_BITS 64
+#define _GNU_SOURCE             // SCHED_BATCH
 
 #include "server.h"
 #include <errno.h>
@@ -73,6 +74,7 @@ DEMO_INFO_END, so they are found from the message's end.
 #else
 #include <dirent.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <sys/file.h>
 #include <sys/time.h>
@@ -645,7 +647,9 @@ static void SV_DemoDoJob( svDemoJob_t *job ) {
 ==================
 SV_DemoWriter
 
-The thread. It stays until the program ends.
+The thread. It stays until the program ends. On a busy machine it is to wait
+for a free processor: without that the system now and then runs it at once on
+the server's own, and the tick that gave it work waits for it.
 ==================
 */
 #ifdef _WIN32
@@ -655,6 +659,13 @@ static void *SV_DemoWriter( void *unused ) {
 #endif
 	svDemoJob_t *job;
 	int len;
+#ifdef _WIN32
+	SetThreadPriority( GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL );
+#elif defined( SCHED_BATCH )
+	struct sched_param param = { 0 };
+
+	sched_setscheduler( 0, SCHED_BATCH, &param );   // 0: this thread
+#endif
 
 	SV_DemoLock();
 	while ( 1 ) {
