@@ -2896,30 +2896,6 @@ int FS_FilePak( const char *filename ) {
 
 /*
 ============
-FS_OnDisk
-
-WolfOSP: whether FILENAME can still be read after FS_Restart: on Linux a pk3
-that was deleted or moved can be read until then, as it is open.
-============
-*/
-qboolean FS_OnDisk( const char *filename ) {
-	fileInPack_t    *pakFile;
-	searchpath_t    *search = FS_FindSource( filename, &pakFile );
-	FILE            *filep;
-
-	if ( !search || !pakFile ) {
-		return search != NULL;
-	}
-	filep = Sys_FOpen( search->pack->pakFilename, "rb" );
-	if ( !filep ) {
-		return qfalse;
-	}
-	fclose( filep );
-	return qtrue;
-}
-
-/*
-============
 FS_NoteDamaged
 
 WolfOSP: marks the file of a pk3 that H has just read, and says so, the first
@@ -3365,6 +3341,32 @@ qboolean FS_CompareZipChecksum(const char *zipfile, const char *remoteName)
 	}
 	
 	return qfalse;
+}
+
+/*
+============
+FS_OnDisk
+
+WolfOSP: whether FILENAME can still be read after FS_Restart: on Linux a pk3
+that was deleted or written over can be read until then, as it is open. Its
+list is read again.
+============
+*/
+qboolean FS_OnDisk( const char *filename ) {
+	fileInPack_t    *pakFile;
+	searchpath_t    *search = FS_FindSource( filename, &pakFile );
+	pack_t          *pack;
+
+	if ( !search || !pakFile ) {
+		return search != NULL;
+	}
+	pack = FS_LoadZipFile( search->pack->pakFilename, "" );
+	if ( !pack ) {
+		return qfalse;
+	}
+	pakFile = FS_FindInPack( pack, filename );
+	FS_FreePak( pack );
+	return pakFile != NULL;
 }
 
 /*

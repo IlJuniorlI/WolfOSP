@@ -800,7 +800,7 @@ int     FS_FilePak( const char *filename );
 // for nowhere
 
 qboolean FS_OnDisk( const char *filename );
-// WolfOSP: qfalse if it is nowhere, or in a pk3 that was deleted since FS_Restart
+// WolfOSP: qfalse if it is nowhere, or its pk3 was deleted or lost it since FS_Restart
 
 int     FS_Delete( char *filename );    // only works inside the 'save' directory (for deleting savegames/images)
 
