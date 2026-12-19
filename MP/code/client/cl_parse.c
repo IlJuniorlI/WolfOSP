@@ -355,6 +355,9 @@ void CL_ParseSnapshot( msg_t *msg ) {
 	newSnap.serverCommandNum = clc.serverCommandSequence;
 
 	newSnap.serverTime = MSG_ReadLong( msg );
+	if ( clc.demoplaying && (unsigned)newSnap.serverTime > MAX_DEMO_TIME ) {
+		Com_Error( ERR_DROP, "CL_ParseSnapshot: server time %i", newSnap.serverTime );
+	}
 
 	// if we were just unpaused, we can only *now* really let the
 	// change come into effect or the client hangs.

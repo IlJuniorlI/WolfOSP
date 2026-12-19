@@ -60,6 +60,9 @@ If you have questions concerning this license or the applicable additional terms
 // a second). The cgame goes through all that are left out, so a made-up demo
 // could stop the game for minutes
 #define	MAX_DEMO_NUMBER	100000000
+// and the highest server time: a server starts again at 0x70000000. At the
+// end of an int the cgame's smoke trails would go on forever
+#define	MAX_DEMO_TIME	0x71000000
 
 #define LIMBOCHAT_WIDTH		140     // NERVE - SMF
 #define LIMBOCHAT_HEIGHT	7       // NERVE - SMF
