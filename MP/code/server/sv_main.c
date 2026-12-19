@@ -1562,6 +1562,9 @@ void SV_Frame( int msec ) {
 	// kick those that break them
 	SV_CvarGuardFrame();
 
+	// WolfOSP: the demos the server records of the players
+	SV_DemoFrame();
+
 	// send messages back to the clients
 	SV_SendClientMessages();
 

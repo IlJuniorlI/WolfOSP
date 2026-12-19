@@ -860,7 +860,8 @@ void SV_DropClient( client_t *drop, const char *reason ) {
 ================
 SV_WriteGamestate
 
-The gamestate, without the server commands before it
+The gamestate, without the server commands before it (WolfOSP: on its own,
+for the demos: SV_DemoPrepare)
 ================
 */
 void SV_WriteGamestate( client_t *client, msg_t *msg ) {
@@ -947,6 +948,9 @@ static void SV_SendClientGameState( client_t *client ) {
 	SV_UpdateServerCommandsToClient( client, &msg );
 
 	SV_WriteGamestate( client, &msg );
+
+	// WolfOSP: the player's demo begins with it, if the server records one
+	SV_DemoGamestate( client, &msg );
 
 	// deliver this to the client
 	SV_SendMessageToClient( &msg, client, qfalse );
@@ -2309,6 +2313,8 @@ void SV_ExecuteClientMessage( client_t *cl, msg_t *msg ) {
 		cl->reliableAcknowledge = cl->reliableSequence;
 		return;
 	}
+	SV_DemoAcknowledged( cl );
+
 	// if this is a usercmd from a previous gamestate,
 	// ignore it or retransmit the current gamestate
 	//

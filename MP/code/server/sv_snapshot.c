@@ -164,10 +164,10 @@ static int SV_DeltaFrames( client_t *client ) {
 SV_WriteSnapshotToClient
 
 lastframe: how many messages back the frame is to delta compress it from
-(SV_DeltaFrames), 0 for a full one
+(SV_DeltaFrames, and SV_DemoDeltaFrames for a demo), 0 for a full one
 ==================
 */
-static void SV_WriteSnapshotToClient( client_t *client, msg_t *msg, int lastframe ) {
+void SV_WriteSnapshotToClient( client_t *client, msg_t *msg, int lastframe ) {
 	clientSnapshot_t    *frame, *oldframe;
 	int i;
 	int snapFlags;
@@ -839,6 +839,9 @@ void SV_SendClientSnapshot( client_t *client ) {
 	// and the playerState_t
 	lastframe = SV_DeltaFrames( client );
 	SV_WriteSnapshotToClient( client, &msg, lastframe );
+
+	// WolfOSP: into the player's demo, if the server records one
+	SV_DemoSnapshot( client, &msg, lastframe );
 
 #ifdef USE_VOIP
 	SV_WriteVoipToClient( client, &msg );

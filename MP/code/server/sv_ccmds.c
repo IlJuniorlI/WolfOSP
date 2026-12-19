@@ -46,7 +46,7 @@ SV_GetPlayerByHandle
 Returns the player with player id or name from Cmd_Argv(1)
 ==================
 */
-static client_t *SV_GetPlayerByHandle( void ) {
+client_t *SV_GetPlayerByHandle( void ) {
 	client_t    *cl;
 	int i;
 	char        *s;
