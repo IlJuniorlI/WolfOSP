@@ -1381,6 +1381,52 @@ int SV_FrameMsec()
 		return 1;
 }
 
+// WolfOSP: for SV_ResetClock: a map's time after which it is loaded again, how
+// long nobody has to be on before that, and the server's time after which it
+// starts anew then, well before SV_Frame has to, with the players on
+#define CLOCK_RESET_MSEC    ( 12 * 3600 * 1000 )
+#define CLOCK_EMPTY_MSEC    ( 10 * 60 * 1000 )
+#define CLOCK_RESTART_MSEC  0x40000000
+
+/*
+==================
+SV_ResetClock
+
+WolfOSP: sv.time starts at 0 when a map is loaded, so it only grows on a
+server that stays empty, and the mods' floats get coarse: OSP's effects were up
+to 64 ms off after 12 days. Loads the map again when it has run for long and
+nobody is on, and starts the server anew when its own time has got far. As in
+quake3e (a3d0a71) and WolfPro. qtrue when it did either.
+==================
+*/
+static qboolean SV_ResetClock( void ) {
+	int i;
+	char mapname[MAX_QPATH], nextmap[MAX_STRING_CHARS];
+
+	for ( i = 0 ; i < sv_maxclients->integer ; i++ ) {
+		if ( svs.clients[i].state != CS_FREE && svs.clients[i].netchan.remoteAddress.type != NA_BOT ) {
+			sv.playerTime = sv.time;
+			return qfalse;
+		}
+	}
+	if ( sv.time - sv.playerTime < CLOCK_EMPTY_MSEC || ( sv.time < CLOCK_RESET_MSEC && svs.time < CLOCK_RESTART_MSEC ) ) {
+		return qfalse;
+	}
+	sv.playerTime = sv.time;    // not at once again if the map is gone
+
+	// a map command sets nextmap back, which can hold the server's rotation
+	Q_strncpyz( mapname, sv_mapname->string, sizeof( mapname ) );
+	Q_strncpyz( nextmap, Cvar_VariableString( "nextmap" ), sizeof( nextmap ) );
+	Com_Printf( "Nobody is on: loading %s again to set the clock back\n", mapname );
+	// (not without the map's file: the server would stay down)
+	if ( svs.time >= CLOCK_RESTART_MSEC && FS_ReadFile( va( "maps/%s.bsp", mapname ), NULL ) > 0 ) {
+		SV_Shutdown( "Restarting server to set the clock back" );
+	}
+	Cbuf_ExecuteText( EXEC_NOW, va( "%s \"%s\"\n", Cvar_VariableIntegerValue( "sv_cheats" ) ? "devmap" : "map", mapname ) );
+	Cvar_Set( "nextmap", nextmap );
+	return qtrue;
+}
+
 /*
 ==================
 SV_Frame
@@ -1440,6 +1486,9 @@ void SV_Frame( int msec ) {
 		Q_strncpyz( mapname, sv_mapname->string, MAX_QPATH );
 		SV_Shutdown( "Restarting server due to time wrapping" );
 		Cbuf_AddText( va( "map \"%s\"\n", Cvar_VariableString( "mapname" ) ) );
+		return;
+	}
+	if ( SV_ResetClock() ) {
 		return;
 	}
 	// svs.nextSnapshotEntities only grows, fastest with many clients and

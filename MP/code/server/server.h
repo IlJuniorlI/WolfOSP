@@ -104,6 +104,7 @@ typedef struct {
 
 	int restartTime;
 	int time;
+	int playerTime;                     // WolfOSP: the last time a player was on (SV_ResetClock)
 
 	// NERVE - SMF - net debugging
 	int bpsWindow[MAX_BPS_WINDOW];
