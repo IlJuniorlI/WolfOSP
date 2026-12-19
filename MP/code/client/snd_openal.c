@@ -560,6 +560,7 @@ typedef struct src_s
 	sfxHandle_t	sfx;			// Sound effect in use
 
 	int		lastUsedTime;		// Last time used
+	int		rowTime;		// WolfOSP: start of the first of a row of equal sounds that cut each other off
 	alSrcPriority_t	priority;		// Priority
 	int		entity;			// Owning entity (-1 if none)
 	int		channel;		// Associated channel (-1 if none)
@@ -991,6 +992,7 @@ srcHandle_t S_AL_SrcAlloc( sfxHandle_t sfx, alSrcPriority_t priority, int entnum
 	qboolean weakest_isplaying = qtrue;
 	src_t *curSource;
 	qboolean cutDuplicateSound = qfalse;
+	int rowTime = Sys_Milliseconds();
 
 	for(i = 0; i < srcCount; i++)
 	{
@@ -1079,6 +1081,7 @@ srcHandle_t S_AL_SrcAlloc( sfxHandle_t sfx, alSrcPriority_t priority, int entnum
 			// re-use channel if applicable
 			if ( curSource->channel != -1 && curSource->sfx == sfx && !cutDuplicateSound ) {
 				cutDuplicateSound = qtrue;
+				rowTime = curSource->rowTime;
 				S_AL_SrcKill(i);
 				if (empty == -1)
 					empty = i;
@@ -1094,6 +1097,7 @@ srcHandle_t S_AL_SrcAlloc( sfxHandle_t sfx, alSrcPriority_t priority, int entnum
 	{
 		S_AL_SrcKill(empty);
 		srcList[empty].isActive = qtrue;
+		srcList[empty].rowTime = rowTime;
 	}
 
 	return empty;
@@ -1192,7 +1196,9 @@ static qboolean S_AL_CheckInput(int entityNum, sfxHandle_t sfx)
 S_AL_RepeatsSound
 
 WolfOSP: As in the old sound system, a player's or thing's sound isn't started
-again within 50 ms, nor when it plays five times already (one's own: nine)
+again within 50 ms, nor when it plays five times already (one's own: nine).
+The 50 ms count from the first of a row: the Venom fires every 45 ms, and each
+of its shots cuts off the last.
 =================
 */
 static qboolean S_AL_RepeatsSound(int entnum, sfxHandle_t sfx)
@@ -1204,7 +1210,7 @@ static qboolean S_AL_RepeatsSound(int entnum, sfxHandle_t sfx)
 		if(!srcList[i].isActive || srcList[i].isLooping ||
 		   srcList[i].entity != entnum || srcList[i].sfx != sfx)
 			continue;
-		if(time - srcList[i].lastUsedTime < 50)
+		if(time - srcList[i].rowTime < 50)
 			return qtrue;
 		inplay++;
 	}
