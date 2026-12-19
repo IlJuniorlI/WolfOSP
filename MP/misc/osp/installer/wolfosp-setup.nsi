@@ -15,7 +15,8 @@
 ;     the install folder, README-WolfOSP.txt 2.);
 ;   - downloads the HD packs over HTTPS into Documents\WolfOSP\main, each
 ;     kept only when it is the pack the release's key file allows, and
-;     turns texture compression on for the texture packs (README 3.).
+;     turns texture compression on for the texture packs (README 3.);
+;   - makes WolfOSP open the links to demos on wolfosp.com.
 ; The helper (wolfosp-setup-helper.c) does the checks, the copies and the
 ; downloads, from the installer's temporary folder.
 
@@ -46,6 +47,11 @@ CRCCheck on
 ; only the name
 !define COPIED_LIST "uninstall-rtcw-files.txt"
 !define DEFAULT_DIR "$LOCALAPPDATA\Programs\WolfOSP"
+; the links to demos on wolfosp.com, wolfosp:demo/N, for this user: what a
+; browser starts for one. The command names the folder, and so tells whose
+; they are (the win32 zip's wolfosp-demo-links.cmd writes the same)
+!define LINK_KEY "Software\Classes\wolfosp"
+!define LINK_COMMAND '"$INSTDIR\WolfOSP.x86.exe" --demo-link "%1"'
 
 Name "WolfOSP ${VERSION}"
 OutFile "${OUTFILE}"
@@ -338,6 +344,19 @@ FunctionEnd
 !macroend
 !insertmacro PAK_LINE ""
 !insertmacro PAK_LINE "un."
+
+; the demo links no longer open this folder's WolfOSP. Another's (another
+; folder's, a zip's) are left as they are
+!macro REMOVE_LINKS UN
+Function ${UN}RemoveLinks
+  ReadRegStr $0 HKCU "${LINK_KEY}\shell\open\command" ""
+  ${If} $0 == '${LINK_COMMAND}'
+    DeleteRegKey HKCU "${LINK_KEY}"
+  ${EndIf}
+FunctionEnd
+!macroend
+!insertmacro REMOVE_LINKS ""
+!insertmacro REMOVE_LINKS "un."
 
 Function un.onInit
   ; (the uninstaller copied into another program's folder, or what is left
@@ -939,6 +958,19 @@ Section "Start menu and desktop shortcuts" SecShortcuts
   WriteRegStr HKCU "Software\WolfOSP" "Shortcuts" "$INSTDIR"
 SectionEnd
 
+Section "Play demos from wolfosp.com" SecLinks
+  WriteRegStr HKCU "${LINK_KEY}" "" "URL:WolfOSP demo"
+  WriteRegStr HKCU "${LINK_KEY}" "URL Protocol" ""
+  WriteRegStr HKCU "${LINK_KEY}\shell\open\command" "" '${LINK_COMMAND}'
+SectionEnd
+
+; (this folder's, from an earlier run of the setup)
+Section "-NoLinks"
+  ${IfNot} ${SectionIsSelected} ${SecLinks}
+    Call RemoveLinks
+  ${EndIf}
+SectionEnd
+
 ; the player's config, checked (before the packs, which can take long)
 Section "-Config" SecConfig
   ; what ReportPage checked and showed: the config chosen, or what stands
@@ -1314,6 +1346,7 @@ FunctionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "The game, the server, OSP and the README: the files of the win32 zip."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecShortcuts} "WolfOSP in the Start menu and on the desktop."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecLinks} "A click on a demo on wolfosp.com downloads it and plays it in WolfOSP. Only for your Windows user."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecPacks} "Sharper textures, clearer sounds. A pure server must allow them (this release's servers do)."
   !insertmacro PACK_DESCRIPTIONS
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
@@ -1761,8 +1794,9 @@ Section "Uninstall"
   Delete "$INSTDIR\Uninstall WolfOSP.exe"
   RMDir "$INSTDIR\main"
   RMDir "$INSTDIR"
-  ; the shortcuts and Windows' entry, each when it is this folder's: one
-  ; in another folder, installed later, may have them now
+  ; the demo links, the shortcuts and Windows' entry, each when it is this
+  ; folder's: one in another folder, installed later, may have them now
+  Call un.RemoveLinks
   ReadRegStr $0 HKCU "Software\WolfOSP" "Shortcuts"
   ${If} $0 == $INSTDIR
     Delete "$SMPROGRAMS\WolfOSP\WolfOSP.lnk"
