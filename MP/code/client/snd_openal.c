@@ -884,7 +884,7 @@ static void S_AL_PlayLoop(src_t *src)
 {
 	const snd_info_t *info = &knownSfx[src->sfx].info;
 	src_t *other = NULL;
-	ALfloat offset = 0.0f, offset2 = 0.0f;	// in samples, with their fraction
+	ALfloat offset = 0.0f, mine = 0.0f, later = 0.0f;	// in samples, with their fraction
 	int i;
 
 	for(i = 0; i < srcCount && !other; i++)
@@ -903,12 +903,18 @@ static void S_AL_PlayLoop(src_t *src)
 	qalSourcePlay(src->alSource);
 	src->isPlaying = qtrue;
 
-	// OpenAL mixes in a thread of its own: the other may have gone on in between
-	if(other)
+	// OpenAL mixes in a thread of its own and may have gone on in between, so
+	// look until both are seen at the same place
+	for(i = 0; i < 8 && other; i++)
 	{
-		qalGetSourcef(other->alSource, AL_SAMPLE_OFFSET, &offset2);
-		if(offset2 != offset)
-			qalSourcef(src->alSource, AL_SAMPLE_OFFSET, offset2);
+		qalGetSourcef(other->alSource, AL_SAMPLE_OFFSET, &offset);
+		qalGetSourcef(src->alSource, AL_SAMPLE_OFFSET, &mine);
+		qalGetSourcef(other->alSource, AL_SAMPLE_OFFSET, &later);
+		if(later != offset)
+			continue;
+		if(mine == offset)
+			break;
+		qalSourcef(src->alSource, AL_SAMPLE_OFFSET, offset);
 	}
 }
 
