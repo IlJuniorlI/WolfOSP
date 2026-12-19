@@ -639,6 +639,7 @@ Restart GtkRadiant and PNG textures are now available.
 WolfOSP is built from iortcw, which comes from ioquake3 and id Software's
 RTCW source. It also has work from:
 
-  * ET: Legacy (https://www.etlegacy.com): a limit on the messages that wait to be sent to a client (560812cc, by RNGesus)
+  * ET: Legacy (https://www.etlegacy.com): a limit on the messages that wait to be sent to a client (560812cc, by RNGesus);
+    sounds that now come from another pk3 are loaded again (a2510aaa, by JoAllg)
   * ioquake3 (https://ioquake3.org): a message filled to its last bit counts as overflowed (1e309787)
   * quake3e (https://github.com/ec-/Quake3e): a client can't acknowledge messages that weren't sent yet

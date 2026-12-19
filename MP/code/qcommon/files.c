@@ -2804,6 +2804,49 @@ int FS_FileIsInPAK( const char *filename, int *pChecksum ) {
 
 /*
 ============
+FS_FindSource
+
+WolfOSP: the search path that FS_ReadFile would read FILENAME from, without
+opening it, NULL for none; PAKFILE is its entry there, NULL in a folder
+============
+*/
+static searchpath_t *FS_FindSource( const char *filename, fileInPack_t **pakFile ) {
+	searchpath_t    *search;
+	FILE            *filep;
+
+	if ( !fs_searchpaths ) {
+		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
+	}
+
+	if ( filename[0] == '/' || filename[0] == '\\' ) {
+		filename++;
+	}
+
+	*pakFile = NULL;
+	if ( FS_RefusedName( filename ) ) {
+		return NULL;
+	}
+
+	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		if ( search->pack ) {
+			*pakFile = search->pack->unused ? NULL : FS_FindInPack( search->pack, filename );
+			if ( *pakFile && FS_PakIsPure( search->pack ) ) {
+				return search;
+			}
+			*pakFile = NULL;
+		} else if ( search->dir && ( !fs_numServerPaks || FS_PureReadsFolder( filename ) ) ) {
+			filep = Sys_FOpen( FS_BuildOSPath( search->dir->path, search->dir->gamedir, filename ), "rb" );
+			if ( filep ) {
+				fclose( filep );
+				return search;
+			}
+		}
+	}
+	return NULL;
+}
+
+/*
+============
 FS_FileSource
 
 WolfOSP: where FS_ReadFile would read the image FILENAME from, without opening
@@ -2817,44 +2860,38 @@ whole pk3.)
 ============
 */
 int FS_FileSource( const char *filename, int *len, unsigned *crc, int *pak ) {
-	searchpath_t    *search;
 	fileInPack_t    *pakFile;
-	FILE            *filep;
+	searchpath_t    *search = FS_FindSource( filename, &pakFile );
 
-	if ( !fs_searchpaths ) {
-		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
-	}
-
-	if ( filename[0] == '/' || filename[0] == '\\' ) {
-		filename++;
-	}
-
-	if ( FS_RefusedName( filename ) ) {
+	if ( !search ) {
 		return -1;
 	}
-
-	for ( search = fs_searchpaths ; search ; search = search->next ) {
-		if ( search->pack ) {
-			pakFile = search->pack->unused ? NULL : FS_FindInPack( search->pack, filename );
-			if ( pakFile && FS_PakIsPure( search->pack ) ) {
-				FS_MarkPakReferenced( search->pack, filename );
-				if ( pakFile->damaged ) {
-					return 0;
-				}
-				*len = pakFile->len;
-				*crc = pakFile->crc;
-				*pak = search->pack->checksum;
-				return 1;
-			}
-		} else if ( search->dir && ( !fs_numServerPaks || FS_PureReadsFolder( filename ) ) ) {
-			filep = Sys_FOpen( FS_BuildOSPath( search->dir->path, search->dir->gamedir, filename ), "rb" );
-			if ( filep ) {
-				fclose( filep );
-				return 0;
-			}
-		}
+	if ( !pakFile ) {
+		return 0;
 	}
-	return -1;
+	FS_MarkPakReferenced( search->pack, pakFile->name );
+	if ( pakFile->damaged ) {
+		return 0;
+	}
+	*len = pakFile->len;
+	*crc = pakFile->crc;
+	*pak = search->pack->checksum;
+	return 1;
+}
+
+/*
+============
+FS_FilePak
+
+WolfOSP: the checksum of the pk3 that FILENAME would be read from, 0 = from a
+folder, -1 = it is nowhere. The pk3 isn't marked as used.
+============
+*/
+int FS_FilePak( const char *filename ) {
+	fileInPack_t    *pakFile;
+	searchpath_t    *search = FS_FindSource( filename, &pakFile );
+
+	return !search ? -1 : pakFile ? search->pack->checksum : 0;
 }
 
 /*

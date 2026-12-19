@@ -59,6 +59,7 @@ typedef struct sfx_s {
 	int				soundChannels;
 	char 			soundName[MAX_QPATH];
 	int				lastTimeUsed;
+	int				pak;				// WolfOSP: the pk3 it was loaded from (S_CodecPak)
 	struct sfx_s	*next;
 } sfx_t;
 

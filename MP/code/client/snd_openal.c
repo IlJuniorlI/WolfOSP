@@ -144,6 +144,7 @@ typedef struct alSfx_s
 	qboolean	inMemory;				// Sound is stored in memory
 	qboolean	isLocked;				// Sound is locked (can not be unloaded)
 	int				lastUsedTime;		// Time last used
+	int				pak;				// WolfOSP: the pk3 it was loaded from (S_CodecPak)
 
 	int				loopCnt;		// number of loops using this sfx
 	int				loopActiveCnt;		// number of playing loops using this sfx
@@ -376,6 +377,8 @@ static void S_AL_BufferLoad(sfxHandle_t sfx, qboolean cache)
 	// Already done?
 	if((curSfx->inMemory) || (curSfx->isDefault) || (!cache && curSfx->isDefaultChecked))
 		return;
+
+	curSfx->pak = S_CodecPak(curSfx->filename);
 
 	// Try to load
 	data = S_CodecLoad(curSfx->filename, &info);
@@ -2468,6 +2471,45 @@ void S_AL_DisableSounds( void )
 
 /*
 =================
+S_AL_DropChanged
+
+WolfOSP: S_Base_DropChanged for OpenAL
+=================
+*/
+static
+void S_AL_DropChanged( void )
+{
+	int			i;
+	alSfx_t		*curSfx;
+	qboolean	stopped = qfalse;
+
+	for(i = 0; i < numSfx; i++)
+	{
+		curSfx = &knownSfx[i];
+
+		// player specific sounds are never directly loaded, and those that
+		// couldn't be loaded share the default sound's buffer
+		if(i == default_sfx || curSfx->filename[0] == '*' ||
+			!(curSfx->inMemory || curSfx->isDefault || curSfx->isDefaultChecked) ||
+			S_CodecPak(curSfx->filename) == curSfx->pak)
+			continue;
+
+		// a buffer can't be deleted while a source has it
+		if(!stopped)
+		{
+			S_AL_StopAllSounds();
+			stopped = qtrue;
+		}
+
+		Com_DPrintf("Sound %s now comes from another pk3\n", curSfx->filename);
+		S_AL_BufferUnload(i);
+		curSfx->isDefault = qfalse;
+		curSfx->isDefaultChecked = qfalse;
+	}
+}
+
+/*
+=================
 S_AL_BeginRegistration
 =================
 */
@@ -2476,6 +2518,8 @@ void S_AL_BeginRegistration( void )
 {
 	if(!numSfx)
 		S_AL_BufferInit();
+	else
+		S_AL_DropChanged();
 }
 
 /*

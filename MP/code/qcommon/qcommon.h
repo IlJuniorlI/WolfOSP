@@ -795,6 +795,10 @@ int     FS_FileSource( const char *filename, int *len, unsigned *crc, int *pak )
 // WolfOSP: 1 if FS_ReadFile would read it from a pk3 (its size, CRC-32 and
 // the pk3's checksum in PAK set), 0 if from a folder, -1 if it finds none
 
+int     FS_FilePak( const char *filename );
+// WolfOSP: the checksum of the pk3 a file would be read from, 0 for a folder, -1
+// for nowhere
+
 int     FS_Delete( char *filename );    // only works inside the 'save' directory (for deleting savegames/images)
 
 int     FS_Write( const void *buffer, int len, fileHandle_t f );

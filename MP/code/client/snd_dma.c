@@ -415,6 +415,55 @@ sfxHandle_t S_Base_RegisterSound( const char *name, qboolean compressed ) {
 }
 
 /*
+=================
+S_FreeSoundData
+=================
+*/
+static void S_FreeSoundData( sfx_t *sfx ) {
+	sndBuffer	*buffer, *nbuffer;
+
+	buffer = sfx->soundData;
+	while(buffer != NULL) {
+		nbuffer = buffer->next;
+		SND_free(buffer);
+		buffer = nbuffer;
+	}
+	sfx->inMemory = qfalse;
+	sfx->soundData = NULL;
+}
+
+/*
+=================
+S_Base_DropChanged
+
+WolfOSP: sounds stay loaded until the sound system shuts down, so one from a
+pk3 of the last server was also heard on the next, even on a pure one without
+that pk3. Drops those that would now come from another pk3; the next use loads
+them again. As in ET: Legacy (a2510aaa, by JoAllg).
+=================
+*/
+static void S_Base_DropChanged( void ) {
+	int			i;
+	sfx_t		*sfx;
+	qboolean	stopped = qfalse;
+
+	// the first is the default sound
+	for ( i = 1, sfx = s_knownSfx + 1 ; i < s_numSfx ; i++, sfx++ ) {
+		// player specific sounds are never directly loaded
+		if ( !sfx->inMemory || sfx->soundName[0] == '*' || S_CodecPak( sfx->soundName ) == sfx->pak ) {
+			continue;
+		}
+		if ( !stopped ) {
+			S_Base_StopAllSounds();
+			stopped = qtrue;
+		}
+		Com_DPrintf( "Sound %s now comes from another pk3\n", sfx->soundName );
+		S_FreeSoundData( sfx );
+		sfx->soundLength = 0;
+	}
+}
+
+/*
 =====================
 S_BeginRegistration
 
@@ -434,15 +483,17 @@ void S_Base_BeginRegistration( void ) {
 		sfx = S_FindName( "***DEFAULT***" );
 		S_DefaultSound( sfx );
 //		S_Base_RegisterSound("sound/misc/menu2.wav", qfalse);		// changed to a sound in main
+	} else {
+		S_Base_DropChanged();
 	}
 }
 
 void S_memoryLoad(sfx_t	*sfx) {
+	sfx->pak = S_CodecPak( sfx->soundName );
+
 	// load the sound file
-	if ( !S_LoadSound ( sfx ) ) {
-//		Com_Printf( S_COLOR_YELLOW "WARNING: couldn't load sound: %s\n", sfx->soundName );
-		sfx->defaultSound = qtrue;
-	}
+	// WolfOSP: one that wasn't there on the last server may be there now
+	sfx->defaultSound = !S_LoadSound( sfx );
 	sfx->inMemory = qtrue;
 }
 
@@ -1738,7 +1789,6 @@ S_FreeOldestSound
 void S_FreeOldestSound( void ) {
 	int	i, oldest, used;
 	sfx_t	*sfx;
-	sndBuffer	*buffer, *nbuffer;
 
 	oldest = Com_Milliseconds();
 	used = 0;
@@ -1755,14 +1805,7 @@ void S_FreeOldestSound( void ) {
 
 	Com_DPrintf("S_FreeOldestSound: freeing sound %s\n", sfx->soundName);
 
-	buffer = sfx->soundData;
-	while(buffer != NULL) {
-		nbuffer = buffer->next;
-		SND_free(buffer);
-		buffer = nbuffer;
-	}
-	sfx->inMemory = qfalse;
-	sfx->soundData = NULL;
+	S_FreeSoundData( sfx );
 }
 
 // =======================================================================

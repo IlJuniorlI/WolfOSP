@@ -117,6 +117,47 @@ static void *S_CodecGetSound(const char *filename, snd_info_t *info)
 
 /*
 =================
+S_CodecPak
+
+WolfOSP: the checksum of the pk3 that S_CodecGetSound would read the sound
+from, trying the same names; 0 = from a folder, -1 = it is nowhere
+=================
+*/
+int S_CodecPak(const char *filename)
+{
+	snd_codec_t *codec;
+	snd_codec_t *orgCodec = NULL;
+	char		localName[ MAX_QPATH ];
+	char		altName[ MAX_QPATH ];
+	int			pak = -1;
+
+	Q_strncpyz(localName, filename, MAX_QPATH);
+
+	for( codec = codecs; codec; codec = codec->next )
+	{
+		if( !Q_stricmp( COM_GetExtension( localName ), codec->ext ) )
+		{
+			pak = FS_FilePak( localName );
+			orgCodec = codec;
+			COM_StripExtension( filename, localName, MAX_QPATH );
+			break;
+		}
+	}
+
+	for( codec = codecs; codec && pak == -1; codec = codec->next )
+	{
+		if( codec == orgCodec )
+			continue;
+
+		Com_sprintf( altName, sizeof (altName), "%s.%s", localName, codec->ext );
+		pak = FS_FilePak( altName );
+	}
+
+	return pak;
+}
+
+/*
+=================
 S_CodecInit
 =================
 */
