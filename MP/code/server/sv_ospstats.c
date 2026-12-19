@@ -54,6 +54,7 @@ float, so they come out the same whatever the FPU or the compiler flags.
 #define OS_DEFAULT_URL		"https://rtcwproapi.donkanator.com/submit"	// rtcwPro's stats site, as ospstats'
 #define OS_RTCWPRO_DOMAIN	"donkanator.com"	// it takes no demos, and gets nothing that isn't in its own format
 #define OS_MAX_SPOTS		2000		// kills told with their places, per round
+#define OS_DEFAULT_LOG		"osp_stats.log"	// the game's g_log when stats are on and it has none
 
 // OSP's weapon stat slots (WeaponStats lines). 11 (health packs given) and 18
 // (ammo packs given) are not weapons: they become healthgiven / ammogiven.
@@ -5882,18 +5883,33 @@ void SV_OspStatsGameClose( fileHandle_t f ) {
 
 /*
 ==================
+SV_OspStatsGameStarting
+
+Before the game's init, which opens the log: the stats need one, so g_log gets
+a name when the admin gave it none.
+==================
+*/
+void SV_OspStatsGameStarting( void ) {
+	if ( sv_ospStats->integer && !Cvar_VariableString( "g_log" )[0] ) {
+		Com_Printf( "ospstats: the stats need OSP's log and g_log is not set: it is " OS_DEFAULT_LOG " now\n" );
+		Cvar_Set( "g_log", OS_DEFAULT_LOG );
+	}
+}
+
+/*
+==================
 SV_OspStatsGameStarted
 
 After the game's init: fixes the data folder, the stats site's address and
-the key file at the first map start (OS_FixPaths), and says when stats are
-on but there is no log to follow.
+the key file at the first map start (OS_FixPaths), and says when OSP turned
+the stats on in its init (its comp config) and keeps no log yet.
 ==================
 */
 void SV_OspStatsGameStarted( void ) {
 	OS_FixPaths();
 	if ( sv_ospStats->integer && !os_logHandle && !Cvar_VariableString( "g_log" )[0] ) {
-		Com_Printf( S_COLOR_YELLOW "ospstats: sv_ospStats is 1 but g_log is not set: set g_log (OSP's log file) "
-			"for round stats\n" );
+		Com_Printf( S_COLOR_YELLOW "ospstats: no round stats on this map: g_log (OSP's log file) is not set. "
+			"The next map start sets it to " OS_DEFAULT_LOG "\n" );
 	}
 }
 

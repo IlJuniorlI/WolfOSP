@@ -162,7 +162,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * g_decoupleFps ( 0 ) - Set to 1 to run every player's movement in fixed 8 ms steps (pmove_fixed 1, pmove_msec 8), so it no longer depends on frame rate. Applies at the next map load or map_restart; setting it back to 0 restores the pmove_fixed and pmove_msec it replaced
 * g_decoupleSaved (read only) - The pmove_fixed and pmove_msec values g_decoupleFps replaced
 
-* in_availableJoysticks - list of available Joysticks
+* in_availableJoysticks (read only) - list of available joysticks; empty while in_joystick is 0
 * in_keyboardDebug - print keyboard debug info
  
 * j_forward - Joystick analogue to m_forward, for forward movement speed/direction.
@@ -212,7 +212,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * sv_cvarUnchecked ( 1 ) - Set to 0 to have clients that can't report their cvars (RTCW 1.41, older iortcw) break the rules while a rule names a cvar other than rate and snaps
 * sv_dlRate - bandwidth allotted to PK3 file downloads via UDP, in kbyte/s
 * sv_dlURL - the base of the HTTP or FTP site that holds custom pk3 files for your server
-* sv_ospStats ( 0 ) - Set to 1 to save OSP's rounds as stats files for rtcwPro's stats site and send them there (see "Round stats for rtcwPro's site" below); needs g_log. OSP 0.9.6 sets it itself in stopwatch: 1 with its comp config and settings, 0 with its pub ones
+* sv_ospStats ( 0 ) - Set to 1 to save OSP's rounds as stats files for rtcwPro's stats site and send them there (see "Round stats for rtcwPro's site" below). It reads OSP's log, and sets g_log to osp_stats.log if it is empty. OSP 0.9.6 sets it itself in stopwatch: 1 with its comp config and settings, 0 with its pub ones
 * sv_ospStatsServerName, sv_ospStatsServerIp, sv_ospStatsCountry - The server's name ("" uses sv_hostname), address and two-letter country, as the stats files give them
 * sv_ospStatsGametypes ( 5,6,7 ), sv_ospStatsMinPlayers ( 6 ), sv_ospStatsMinRoundSecs ( 60 ) - Which rounds are saved: game types, least players with a player id, shortest round in seconds
 * sv_ospStatsDir ( ospstats ) - The stats data folder, in the home path unless a full path; fixed when the first map loads
@@ -268,6 +268,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * r_allowSoftwareGL ( 0 ) - vulkan only: 1 = also use a Vulkan driver that draws on the CPU (lavapipe), which is slow. It isn't saved, and applies after vid_restart
 * r_ext_texture_filter_anisotropic - anisotropic texture filtering
 * r_ext_compressed_textures ( 0 ) - compress textures: 1 = S3TC, 2 = BC7, which looks better, if the graphics card has it. It applies after vid_restart
+* r_hdrLight ( 0 ) - rend2 only: 1 = show the light of the maps at its full strength, so floors and walls near lamps and fires are up to four times as strong as white. It needs r_hdr 1 and applies after vid_restart
 * r_textureCache ( 1 ) - keep the compressed textures (r_ext_compressed_textures) in the home folder's texcache folder, so later loads take them from there instead of compressing them again; 0 = off
 * r_textureCacheMB ( 2048 ) - the most the texture cache holds, in MB (64 to 65536); the files used longest ago go first. All game folders share the cache, but each has its own setting. It stops filling when the disk has less than 256 MB free
 * r_textureEncoder ( 1 ) - compress the textures (r_ext_compressed_textures) on the CPU, in several threads, instead of leaving it to the graphics driver: they look closer to the originals, and the first load of a map is faster (slower with r_ext_compressed_textures 1 and 4 CPU threads or fewer); 0 = the driver does it, as on a CPU without SSE2
@@ -301,6 +302,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * stopvideo - stop video capture
 * stopmusic - stop background music
 * minimize - Minimize the game and show desktop
+* rend2_preset [ performance | balanced | quality ] - (rend2 only) set the renderer up in one go and restart the video; alone, it lists the settings of each and your own
 * togglemenu - causes escape key event for opening/closing menu, or going to a previous menu. works in binds, even in UI
 * print - print out the contents of a cvar
 * unset - unset a user created cvar
@@ -431,7 +433,7 @@ A mod adds its text with the system call that sv_demoInfoCall holds the number o
 
 ###### Round stats for rtcwPro's site (sv_ospStats)
 
-With sv_ospStats 1 the server saves each OSP round's stats as rtcwPro's stats files, with each player under their OSP id (never the cl_guid, which players who share a CD key share), and sends them to rtcwPro's stats site in the background: the server never waits for the site. It reads OSP's log lines as the game writes them (g_log must be set). The API key goes in a file (sv_ospStatsKeyFile), never in a cvar. MP/misc/osp/README-WolfOSP.txt tells how to set it up: the settings, the key, the data folder, and what the console says.
+With sv_ospStats 1 the server saves each OSP round's stats as rtcwPro's stats files, with each player under their OSP id (never the cl_guid, which players who share a CD key share), and sends them to rtcwPro's stats site in the background: the server never waits for the site. It reads OSP's log lines as the game writes them (g_log, which gets the name osp_stats.log if it has none). The API key goes in a file (sv_ospStatsKeyFile), never in a cvar. MP/misc/osp/README-WolfOSP.txt tells how to set it up: the settings, the key, the data folder, and what the console says.
 
 A stats site can take the demos of the rounds as well. rtcwPro's doesn't, and gets none. For one that does, such as wolfosp.com, set sv_ospStatsUrl to its address, which ends in /submit, and the kinds of demo to send:
 
@@ -701,6 +703,7 @@ RTCW source. It also has work from:
 
   * ET: Legacy (https://www.etlegacy.com): a limit on the messages that wait to be sent to a client (560812cc, by RNGesus);
     sounds that now come from another pk3 are loaded again (a2510aaa, by JoAllg)
-  * ioquake3 (https://ioquake3.org): a message filled to its last bit counts as overflowed (1e309787)
-  * quake3e (https://github.com/ec-/Quake3e): a client can't acknowledge messages that weren't sent yet; a server that nobody is on sets its clock back after 12 hours (a3d0a71); sv_maxclientsPerIP (dd54330)
+  * ioquake3 (https://ioquake3.org): a message filled to its last bit counts as overflowed (1e309787); the light of the maps at its full strength in rend2 (the idea, from its r_floatLightmap)
+  * quake3e (https://github.com/ec-/Quake3e): a client can't acknowledge messages that weren't sent yet; a server that nobody is on sets its clock back after 12 hours (a3d0a71); sv_maxclientsPerIP (dd54330); the light glows of rend2 don't have the game wait for the card (the idea, from its Vulkan renderer)
+  * Unity (https://unity.com): the lower limit in rend2's formula for shine, which keeps players from flaring up white at some angles
   * WolfPro (https://github.com/snappas/WolfPro): frames on Windows start evenly (Com_FrameSleepUntil, by snappas); the clock set back as in quake3e; sv_maxclientsPerIP

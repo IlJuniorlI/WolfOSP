@@ -30,9 +30,11 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "tr_local.h"
 #include "tr_dsa.h"
 
+void (APIENTRYP qglMaxShaderCompilerThreadsKHR)(GLuint count);
+
 void GLimp_InitExtraExtensions(void)
 {
-	char *extension;
+	char *extension, *function;
 	const char* result[3] = { "...ignoring %s\n", "...using %s\n", "...%s not found\n" };
 	qboolean q_gl_version_at_least_3_0;
 	qboolean q_gl_version_at_least_3_2;
@@ -243,6 +245,31 @@ void GLimp_InitExtraExtensions(void)
 		}
 
 		ri.Printf(PRINT_ALL, result[glRefConfig.directStateAccess], extension);
+	}
+	else
+	{
+		ri.Printf(PRINT_ALL, result[2], extension);
+	}
+
+	// GL_KHR_parallel_shader_compile, before it GL_ARB_parallel_shader_compile.
+	// NVIDIA's driver (550, Linux) compiles on threads only when told to. Others
+	// do it by themselves, and a number from the game would leave them with fewer
+	extension = "GL_KHR_parallel_shader_compile";
+	function = "glMaxShaderCompilerThreadsKHR";
+	if (!SDL_GL_ExtensionSupported(extension))
+	{
+		extension = "GL_ARB_parallel_shader_compile";
+		function = "glMaxShaderCompilerThreadsARB";
+	}
+	qglMaxShaderCompilerThreadsKHR = NULL;
+	if (SDL_GL_ExtensionSupported(extension))
+	{
+		qboolean useThreads = strstr(glConfig.vendor_string, "NVIDIA") != NULL;
+
+		if (useThreads)
+			qglMaxShaderCompilerThreadsKHR = SDL_GL_GetProcAddress(function);
+
+		ri.Printf(PRINT_ALL, result[useThreads], extension);
 	}
 	else
 	{

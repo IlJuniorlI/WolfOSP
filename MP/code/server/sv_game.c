@@ -947,6 +947,7 @@ static void SV_InitGameVM( qboolean restart ) {
 
 	// use the current msec count for a random seed
 	// init for this gamestate
+	SV_OspStatsGameStarting();
 	VM_Call (gvm, GAME_INIT, sv.time, Com_Milliseconds(), restart);
 	SV_OspStatsGameStarted();
 }

@@ -131,6 +131,7 @@ cvar_t  *r_externalGLSL;
 
 cvar_t  *r_hdr;
 cvar_t  *r_floatLightmap;
+cvar_t  *r_hdrLight;
 cvar_t  *r_postProcess;
 
 cvar_t  *r_toneMap;
@@ -1312,6 +1313,93 @@ void GfxMemInfo_f( void )
 
 /*
 ===============
+R_Preset_f
+
+WolfOSP: rend2_preset performance|balanced|quality sets these and restarts the
+video. Gamma, overbright bits and the size of the window stay the player's
+===============
+*/
+static void R_Preset_f( void ) {
+	static const char *names[] = { "performance", "balanced", "quality" };
+	static const struct {
+		cvar_t **cvar;
+		const char *values[ARRAY_LEN( names )];
+	} settings[] = {
+		{ &r_hdr,                             { "0", "1", "1" } },
+		{ &r_postProcess,                     { "0", "1", "1" } },
+		{ &r_hdrLight,                        { "0", "1", "1" } },
+		{ &r_normalMapping,                   { "0", "1", "1" } },
+		{ &r_specularMapping,                 { "0", "1", "1" } },
+		{ &r_deluxeMapping,                   { "0", "1", "1" } },
+		{ &r_dlightMode,                      { "0", "1", "2" } },
+		{ &r_ext_framebuffer_multisample,     { "0", "0", "4" } },
+		{ &r_picmip,                          { "1", "0", "0" } },
+		{ &r_ext_texture_filter_anisotropic,  { "0", "1", "1" } },
+		{ &r_ext_max_anisotropy,              { "2", "16", "16" } },
+		{ &r_subdivisions,                    { "4", "4", "1" } },
+		// only maps whose sky asks for sun shadows have these
+		{ &r_sunShadows,                      { "0", "1", "1" } },
+		{ &r_shadowFilter,                    { "1", "1", "2" } },
+		{ &r_shadowMapSize,                   { "1024", "1024", "2048" } },
+	};
+	static const struct {
+		cvar_t **cvar;
+		const char *value;
+	} common[] = {
+		// what the others need
+		{ &r_allowExtensions,                 "1" },
+		{ &r_ext_framebuffer_object,          "1" },
+		{ &r_ext_texture_float,               "1" },
+		{ &r_toneMap,                         "1" },
+		{ &r_autoExposure,                    "1" },
+		{ &r_dynamiclight,                    "1" },
+		{ &r_sunlightMode,                    "1" },
+		// the menus' fast settings turn these down, which saves next to nothing here
+		{ &r_vertexLight,                     "0" },
+		{ &r_lodbias,                         "0" },
+		{ &r_textureMode,                     "GL_LINEAR_MIPMAP_LINEAR" },
+		{ &r_texturebits,                     "0" },
+		{ &r_colorbits,                       "0" },
+		{ &r_fastsky,                         "0" },
+		// dark lines where walls meet, until it is rewritten
+		{ &r_ssao,                            "0" },
+		// these cost much and show little on the maps we know
+		{ &r_cubeMapping,                     "0" },
+		{ &r_forceSun,                        "0" },
+		{ &r_drawSunRays,                     "0" },
+	};
+	int i, j;
+
+	for ( i = 0; i < ARRAY_LEN( names ); i++ ) {
+		if ( !Q_stricmp( ri.Cmd_Argv( 1 ), names[i] ) ) {
+			break;
+		}
+	}
+
+	if ( i == ARRAY_LEN( names ) ) {
+		ri.Printf( PRINT_ALL, "usage: rend2_preset performance|balanced|quality\n\n%-34s%-12s%-12s%-12s%s\n", "", names[0], names[1], names[2], "now" );
+		for ( j = 0; j < ARRAY_LEN( settings ); j++ ) {
+			ri.Printf( PRINT_ALL, "%-34s%-12s%-12s%-12s%s\n", ( *settings[j].cvar )->name, settings[j].values[0], settings[j].values[1], settings[j].values[2], ( *settings[j].cvar )->string );
+		}
+		ri.Printf( PRINT_ALL, "the same in all:\n" );
+		for ( j = 0; j < ARRAY_LEN( common ); j++ ) {
+			ri.Printf( PRINT_ALL, "%-34s%-36s%s\n", ( *common[j].cvar )->name, common[j].value, ( *common[j].cvar )->string );
+		}
+		return;
+	}
+
+	// as if typed: the ones that need the restart wait for it
+	for ( j = 0; j < ARRAY_LEN( settings ); j++ ) {
+		ri.Cmd_ExecuteText( EXEC_NOW, va( "set %s %s\n", ( *settings[j].cvar )->name, settings[j].values[i] ) );
+	}
+	for ( j = 0; j < ARRAY_LEN( common ); j++ ) {
+		ri.Cmd_ExecuteText( EXEC_NOW, va( "set %s %s\n", ( *common[j].cvar )->name, common[j].value ) );
+	}
+	ri.Cmd_ExecuteText( EXEC_APPEND, "vid_restart\n" );
+}
+
+/*
+===============
 R_Register
 ===============
 */
@@ -1386,6 +1474,7 @@ void R_Register( void ) {
 
 	r_hdr = ri.Cvar_Get( "r_hdr", "1", CVAR_ARCHIVE | CVAR_LATCH );
 	r_floatLightmap = ri.Cvar_Get( "r_floatLightmap", "0", CVAR_ARCHIVE | CVAR_LATCH );
+	r_hdrLight = ri.Cvar_Get( "r_hdrLight", "0", CVAR_ARCHIVE | CVAR_LATCH );
 	r_postProcess = ri.Cvar_Get( "r_postProcess", "1", CVAR_ARCHIVE );
 
 	r_toneMap = ri.Cvar_Get( "r_toneMap", "1", CVAR_ARCHIVE );
@@ -1578,12 +1667,15 @@ void R_Register( void ) {
 	ri.Cmd_AddCommand( "gfxmeminfo", GfxMemInfo_f );
 	ri.Cmd_AddCommand( "exportCubemaps", R_ExportCubemaps_f );
 	ri.Cmd_AddCommand( "taginfo", R_TagInfo_f );
+	ri.Cmd_AddCommand( "rend2_preset", R_Preset_f );
 }
 
 void R_InitQueries(void)
 {
 	if (!glRefConfig.occlusionQuery)
 		return;
+
+	qglGenQueries(ARRAY_LEN(tr.flareQueries), tr.flareQueries);
 
 	if (r_drawSunRays->integer)
 		qglGenQueries(ARRAY_LEN(tr.sunFlareQuery), tr.sunFlareQuery);
@@ -1593,6 +1685,8 @@ void R_ShutDownQueries(void)
 {
 	if (!glRefConfig.occlusionQuery)
 		return;
+
+	qglDeleteQueries(ARRAY_LEN(tr.flareQueries), tr.flareQueries);
 
 	if (r_drawSunRays->integer)
 		qglDeleteQueries(ARRAY_LEN(tr.sunFlareQuery), tr.sunFlareQuery);
@@ -1726,6 +1820,7 @@ void RE_Shutdown( qboolean destroyWindow ) {
 	ri.Cmd_RemoveCommand( "gfxmeminfo" );
 	ri.Cmd_RemoveCommand( "exportCubemaps" );
 	ri.Cmd_RemoveCommand( "taginfo" );
+	ri.Cmd_RemoveCommand( "rend2_preset" );
 
 	if ( tr.registered ) {
 		R_IssuePendingRenderCommands();

@@ -1412,7 +1412,6 @@ typedef struct {
 
 	node_t*     tree;
 	node_t*     lhead;
-	node_t*     ltail;
 	node_t*     loc[HMAX + 1];
 	node_t**    freelist;
 
@@ -1420,14 +1419,9 @@ typedef struct {
 	node_t*     nodePtrs[768];
 } huff_t;
 
-typedef struct {
-	huff_t compressor;
-	huff_t decompressor;
-} huffman_t;
-
 void    Huff_Compress( msg_t *buf, int offset );
 void    Huff_Decompress( msg_t *buf, int offset );
-void    Huff_Init( huffman_t *huff );
+void    Huff_Init( huff_t *huff );
 void    Huff_addRef( huff_t* huff, byte ch );
 int     Huff_Receive( node_t *node, int *ch, byte *fin );
 void    Huff_transmit( huff_t *huff, int ch, byte *fout, int maxoffset );
@@ -1439,8 +1433,6 @@ int     Huff_getBit( byte *fout, int *offset );
 // don't use if you don't know what you're doing.
 int		Huff_getBloc(void);
 void	Huff_setBloc(int _bloc);
-
-extern huffman_t clientHuffTables;
 
 #define SV_ENCODE_START     4
 #define SV_DECODE_START     12

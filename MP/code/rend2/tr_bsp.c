@@ -103,15 +103,37 @@ static void HSVtoRGB( float h, float s, float v, float rgb[3] )
 
 /*
 ===============
-R_ColorShiftLightingBytes
+R_LimitLight
 
+WolfOSP: the strongest component that light raised by shift may have. 255 is
+the most that can be stored. Without overbright bits that is white, and what is
+above is cut off. With them white is lower, and what is above white shares the
+room up to 255
 ===============
 */
-static	void R_ColorShiftLightingBytes( byte in[4], byte out[4] ) {
-	int		shift, r, g, b;
+static float R_LimitLight( float max, int shift, int overbright ) {
+	float	white = 255.0f / ( 1 << overbright );
+	float	strongest = 255 << shift;
+
+	if ( max > white && strongest > 255.0f ) {
+		max = white + ( MIN( max, strongest ) - white ) * ( 255.0f - white ) / ( strongest - white );
+	}
+
+	return MIN( max, 255.0f );
+}
+
+/*
+===============
+R_ColorShiftLightingBytes
+
+WolfOSP: overbright is tr.lightmapBits for lightmaps and 0 for other light
+===============
+*/
+static	void R_ColorShiftLightingBytes( byte in[4], byte out[4], int overbright ) {
+	int		shift, r, g, b, max, limit;
 
 	// shift the color data based on overbright range
-	shift = r_mapOverBrightBits->integer - tr.overbrightBits;
+	shift = r_mapOverBrightBits->integer - tr.overbrightBits - overbright;
 
 	// shift the data based on overbright range
 	r = in[0] << shift;
@@ -119,14 +141,12 @@ static	void R_ColorShiftLightingBytes( byte in[4], byte out[4] ) {
 	b = in[2] << shift;
 	
 	// normalize by color instead of saturating to white
-	if ( ( r | g | b ) > 255 ) {
-		int		max;
-
-		max = r > g ? r : g;
-		max = max > b ? max : b;
-		r = r * 255 / max;
-		g = g * 255 / max;
-		b = b * 255 / max;
+	max = MAX( MAX( r, g ), b );
+	limit = R_LimitLight( max, shift, overbright );
+	if ( max > limit ) {
+		r = r * limit / max;
+		g = g * limit / max;
+		b = b * limit / max;
 	}
 
 	out[0] = r;
@@ -142,24 +162,23 @@ R_ColorShiftLightingFloats
 
 ===============
 */
-static void R_ColorShiftLightingFloats(float in[4], float out[4])
+static void R_ColorShiftLightingFloats(float in[4], float out[4], int overbright)
 {
-	float	r, g, b;
-	float   scale = (1 << (r_mapOverBrightBits->integer - tr.overbrightBits)) / 255.0f;
+	float	r, g, b, max, limit;
+	int     shift = r_mapOverBrightBits->integer - tr.overbrightBits - overbright;
+	float   scale = (1 << shift) / 255.0f;
 
 	r = in[0] * scale;
 	g = in[1] * scale;
 	b = in[2] * scale;
 
 	// normalize by color instead of saturating to white
-	if ( r > 1 || g > 1 || b > 1 ) {
-		float	max;
-
-		max = r > g ? r : g;
-		max = max > b ? max : b;
-		r = r / max;
-		g = g / max;
-		b = b / max;
+	max = MAX( MAX( r, g ), b );
+	limit = R_LimitLight( max * 255.0f, shift, overbright ) / 255.0f;
+	if ( max > limit ) {
+		r = r / max * limit;
+		g = g / max * limit;
+		b = b / max * limit;
 	}
 
 	out[0] = r;
@@ -395,7 +414,7 @@ static	void R_LoadLightmaps( lump_t *l, lump_t *surfs ) {
 #endif
 					color[3] = 1.0f;
 
-					R_ColorShiftLightingFloats(color, color);
+					R_ColorShiftLightingFloats(color, color, tr.lightmapBits);
 
 					ColorToRGB16(color, (uint16_t *)(&image[j * 8]));
 					((uint16_t *)(&image[j * 8]))[3] = 65535;
@@ -420,7 +439,7 @@ static	void R_LoadLightmaps( lump_t *l, lump_t *surfs ) {
 					}
 					color[3] = 1.0f;
 
-					R_ColorShiftLightingFloats(color, color);
+					R_ColorShiftLightingFloats(color, color, tr.lightmapBits);
 
 					ColorToRGB16(color, (uint16_t *)(&image[j * 8]));
 					((uint16_t *)(&image[j * 8]))[3] = 65535;
@@ -456,7 +475,7 @@ static	void R_LoadLightmaps( lump_t *l, lump_t *surfs ) {
 					}
 					else
 					{
-						R_ColorShiftLightingBytes( &buf_p[j*3], &image[j*4] );
+						R_ColorShiftLightingBytes( &buf_p[j*3], &image[j*4], tr.lightmapBits );
 						image[j*4+3] = 255;
 					}
 				}
@@ -733,7 +752,7 @@ void LoadDrawVertToSrfVert(srfVert_t *s, drawVert_t *d, int realLightmapNum, flo
 	}
 	v[3] = d->color[3] / 255.0f;
 
-	R_ColorShiftLightingFloats(v, v);
+	R_ColorShiftLightingFloats(v, v, 0);
 	R_VaoPackColor(s->color, v);
 }
 
@@ -2368,8 +2387,8 @@ void R_LoadLightGrid( lump_t *l ) {
 
 	// deal with overbright bits
 	for ( i = 0 ; i < numGridPoints ; i++ ) {
-		R_ColorShiftLightingBytes( &w->lightGridData[i*8], &w->lightGridData[i*8] );
-		R_ColorShiftLightingBytes( &w->lightGridData[i*8+3], &w->lightGridData[i*8+3] );
+		R_ColorShiftLightingBytes( &w->lightGridData[i*8], &w->lightGridData[i*8], 0 );
+		R_ColorShiftLightingBytes( &w->lightGridData[i*8+3], &w->lightGridData[i*8+3], 0 );
 	}
 
 	// load hdr lightgrid
@@ -2402,7 +2421,7 @@ void R_LoadLightGrid( lump_t *l ) {
 				c[2] = hdrLightGrid[i * 6 + 2];
 				c[3] = 1.0f;
 
-				R_ColorShiftLightingFloats(c, c);
+				R_ColorShiftLightingFloats(c, c, 0);
 				ColorToRGB16(c, &w->lightGrid16[i * 6]);
 
 				c[0] = hdrLightGrid[i * 6 + 3];
@@ -2410,7 +2429,7 @@ void R_LoadLightGrid( lump_t *l ) {
 				c[2] = hdrLightGrid[i * 6 + 5];
 				c[3] = 1.0f;
 
-				R_ColorShiftLightingFloats(c, c);
+				R_ColorShiftLightingFloats(c, c, 0);
 				ColorToRGB16(c, &w->lightGrid16[i * 6 + 3]);
 			}
 		}

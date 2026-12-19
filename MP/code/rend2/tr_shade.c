@@ -1109,6 +1109,26 @@ static void ProjectPshadowVBOGLSL( void ) {
 
 /*
 ===================
+RB_WolfFog
+
+WolfOSP: the RTCW fog of what is drawn now, NULL for none. A sky with a fog of
+its own (skyfogvars) has that one and no other, as in opengl1 (SetIteratorFog)
+===================
+*/
+static glfog_t *RB_WolfFog( void ) {
+	if ( ( backEnd.refdef.rdflags & RDF_DRAWINGSKY ) && glfogsettings[FOG_SKY].registered ) {
+		return &glfogsettings[FOG_SKY];
+	}
+
+	if ( skyboxportal && ( backEnd.refdef.rdflags & RDF_SKYBOXPORTAL ) ) {
+		return glfogsettings[FOG_PORTALVIEW].registered ? &glfogsettings[FOG_PORTALVIEW] : NULL;
+	}
+
+	return glfogNum > FOG_NONE ? &glfogsettings[FOG_CURRENT] : NULL;
+}
+
+/*
+===================
 RB_FogPass
 
 Blends a fog texture on top of everything else
@@ -1135,22 +1155,8 @@ static void RB_FogPass( int wolfFog ) {
 			return;
 		}
 
-		if ( backEnd.refdef.rdflags & RDF_DRAWINGSKY ) {
-			if ( glfogsettings[FOG_SKY].registered ) {
-				glFog = &glfogsettings[FOG_SKY];
-			}
-		}
+		glFog = RB_WolfFog();
 
-		if ( skyboxportal && backEnd.refdef.rdflags & RDF_SKYBOXPORTAL ) {
-			if ( glfogsettings[FOG_PORTALVIEW].registered ) {
-				glFog = &glfogsettings[FOG_PORTALVIEW];
-			}
-		} else {
-			if ( glfogNum > FOG_NONE ) {
-				glFog = &glfogsettings[FOG_CURRENT];
-			}
-		}
-		
 		if (!glFog)
 			return;
 	}
@@ -1373,6 +1379,23 @@ static unsigned int RB_CalcShaderVertexAttribs( shaderCommands_t *input )
 	return vertexAttribs;
 }
 
+/*
+===============
+RB_MultipliesPicture
+
+WolfOSP: true for a stage of water or glass that multiplies what is behind.
+r_hdrLight cuts the lightmap off at white there, as that has its own light
+===============
+*/
+static qboolean RB_MultipliesPicture( const shaderStage_t *pStage ) {
+	if ( !( tess.xstages[0]->stateBits & ( GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS ) ) ) {
+		return qfalse;
+	}
+
+	return ( pStage->stateBits & GLS_SRCBLEND_BITS ) == GLS_SRCBLEND_DST_COLOR
+		|| ( pStage->stateBits & GLS_DSTBLEND_BITS ) == GLS_DSTBLEND_SRC_COLOR;
+}
+
 static void RB_IterateStagesGeneric( shaderCommands_t *input )
 {
 	int stage;
@@ -1487,21 +1510,7 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 			if ( r_wolffog->integer && pStage->adjustColorsForFog && !backEnd.projection2D )
 			{
 				if ( !tess.shader->noFog || pStage->isFogged ) {
-					if ( backEnd.refdef.rdflags & RDF_DRAWINGSKY ) {
-						if ( glfogsettings[FOG_SKY].registered ) {
-							glFog = &glfogsettings[FOG_SKY];
-						}
-					}
-
-					if ( skyboxportal && backEnd.refdef.rdflags & RDF_SKYBOXPORTAL ) {
-						if ( glfogsettings[FOG_PORTALVIEW].registered ) {
-							glFog = &glfogsettings[FOG_PORTALVIEW];
-						}
-					} else {
-						if ( glfogNum > FOG_NONE ) {
-							glFog = &glfogsettings[FOG_CURRENT];
-						}
-					}
+					glFog = RB_WolfFog();
 				}
 			}
 
@@ -1578,8 +1587,20 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 			vec4_t baseColor;
 			vec4_t vertColor;
 			int fadeStart, fadeEnd;
+			qboolean cutLight = qfalse;
 
 			ComputeShaderColors(pStage, baseColor, vertColor, pStage->stateBits);
+
+			// WolfOSP: r_hdrLight, the lightmap at its full strength. A shader
+			// without a lightmap and the snooper scope have a white picture in
+			// its place
+			if ( ( pStage->bundle[0].isLightmap || pStage->bundle[TB_LIGHTMAP].isLightmap )
+				&& tess.shader->lightmapIndex >= 0 && !( backEnd.refdef.rdflags & RDF_SNOOPERVIEW ) ) {
+				VectorScale( baseColor, 1 << tr.lightmapBits, baseColor );
+				VectorScale( vertColor, 1 << tr.lightmapBits, vertColor );
+				cutLight = RB_MultipliesPicture( pStage );
+			}
+			GLSL_SetUniformInt( sp, UNIFORM_CUTLIGHT, cutLight );
 
 			//----(SA)	fading model stuff
 			if ( backEnd.currentEntity )

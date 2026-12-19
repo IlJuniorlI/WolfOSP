@@ -24,6 +24,7 @@ ospstats_check
 ospstats_replay
 print
 rehashbans
+rend2_preset
 stopmusic
 stopvideo
 sv_cvar

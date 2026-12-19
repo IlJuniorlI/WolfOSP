@@ -87,15 +87,22 @@ CON_CtrlHandler
 
 The Windows Console doesn't use signals for terminating the application
 with Ctrl-C, logging off, window closing, etc.  Instead it uses a special
-handler routine.  Fortunately, the values for Ctrl signals don't seem to
-overlap with true signal codes that Windows provides, so calling
-Sys_SigHandler() with those numbers should be safe for generating unique
-shutdown messages.
+handler routine.
+
+WolfOSP: Windows runs it in a thread of its own while the server goes on in
+the main one, so it only notes the wish, as Sys_QuitSignal does: the main loop
+ends the server between two frames. Then it waits: when it returns from a
+closed window, Windows ends the program at once. A server that hangs is ended
+here; after a closed window Windows does that itself, after 5 seconds.
 ==================
 */
 static BOOL WINAPI CON_CtrlHandler( DWORD sig )
 {
-	Sys_SigHandler( sig );
+	if( !sys_quitSignal )
+		sys_quitSignal = ( sig == CTRL_C_EVENT || sig == CTRL_BREAK_EVENT ) ? SIGINT : SIGTERM;
+
+	Sleep( SYS_HANG_SECONDS * 1000 );
+	TerminateProcess( GetCurrentProcess( ), 2 );
 	return TRUE;
 }
 

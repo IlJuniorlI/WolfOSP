@@ -577,6 +577,7 @@ to handle mirrors,
 void RE_RenderScene( const refdef_t *fd ) {
 	viewParms_t		parms;
 	int				startTime;
+	qboolean		sunShadows;
 
 	if ( !tr.registered ) {
 		return;
@@ -608,8 +609,12 @@ void RE_RenderScene( const refdef_t *fd ) {
 	}
 
 	// playing with even more shadows
-	if(glRefConfig.framebufferObject && r_sunlightMode->integer && !( fd->rdflags & RDF_NOWORLDMODEL ) && (r_forceSun->integer || tr.sunShadows))
+	// WolfOSP: the same condition for making them and for using them (below)
+	sunShadows = glRefConfig.framebufferObject && r_sunlightMode->integer && r_depthPrepass->integer && !( fd->rdflags & RDF_NOWORLDMODEL ) && (r_forceSun->integer || tr.sunShadows);
+	if(sunShadows)
 	{
+		FBO_InitSunShadows();
+
 		if (r_shadowCascadeZFar->integer != 0)
 		{
 			R_RenderSunShadowMaps(fd, 0);
@@ -676,14 +681,16 @@ void RE_RenderScene( const refdef_t *fd ) {
 
 	VectorCopy( fd->vieworg, parms.pvsOrigin );
 
-	if(!( fd->rdflags & RDF_NOWORLDMODEL ) && r_depthPrepass->value && ((r_forceSun->integer) || tr.sunShadows))
+	if(sunShadows)
 	{
 		parms.flags = VPF_USESUNLIGHT;
 	}
 
 	R_RenderView( &parms );
 
-	if(!( fd->rdflags & RDF_NOWORLDMODEL ))
+	// WolfOSP: not for the sky room alone: the world is drawn over it next, and
+	// the whole picture gets the effects then, once
+	if(!( fd->rdflags & ( RDF_NOWORLDMODEL | RDF_SKYBOXPORTAL ) ))
 		R_AddPostProcessCmd();
 
 	RE_EndScene();

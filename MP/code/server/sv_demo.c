@@ -2833,9 +2833,7 @@ void SV_DemoMapStart( void ) {
 SV_DemoShutdown
 
 The server ends: wait for the files, as the program may end too. Before
-anything of the server's is freed: when the window of a server on Windows is
-closed, this runs in a thread of its own (CON_CtrlHandler), the main one goes
-on, and may crash and end the program as soon as the players are gone
+anything of the server's is freed, so that a fault in there costs no demo
 ==================
 */
 void SV_DemoShutdown( void ) {
