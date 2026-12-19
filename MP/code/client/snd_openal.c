@@ -701,7 +701,7 @@ S_AL_HearingThroughEntity
 Also see S_Base_HearingThroughEntity
 =================
 */
-static qboolean S_AL_HearingThroughEntity( int entityNum )
+static qboolean S_AL_HearingThroughEntity( int entityNum, const vec3_t origin )
 {
 	float	distanceSq;
 
@@ -714,7 +714,7 @@ static qboolean S_AL_HearingThroughEntity( int entityNum )
 		// compatibility. I don't think there is any way around this, but I'll leave
 		// the FIXME just in case anyone has a bright idea.
 		distanceSq = DistanceSquared(
-				entityList[ entityNum ].origin,
+				origin,
 				lastListenerOrigin );
 
 		if( distanceSq > THIRD_PERSON_THRESHOLD_SQ )
@@ -803,7 +803,7 @@ void S_AL_SrcShutdown( void )
 			Com_DPrintf( S_COLOR_YELLOW "WARNING: Source %d was locked\n", i);
 		}
 
-		if(curSource->entity > 0)
+		if(curSource->entity >= 0)
 			entityList[curSource->entity].srcAllocated = qfalse;
 
 		qalSourceStop(srcList[i].alSource);
@@ -1233,7 +1233,7 @@ static void S_AL_MainStartSound( vec3_t origin, int entnum, int entchannel, sfxH
 		if(S_AL_CheckInput(entnum, sfx))
 			return;
 
-		if(S_AL_HearingThroughEntity(entnum))
+		if(S_AL_HearingThroughEntity(entnum, entityList[entnum].origin))
 		{
 			S_AL_StartLocalSound(sfx, entchannel);
 			return;
@@ -1364,7 +1364,9 @@ static void S_AL_SrcLoop( alSrcPriority_t priority, sfxHandle_t sfx,
 	curSource->entity = entityNum;
 	curSource->isLooping = qtrue;
 
-	if( S_AL_HearingThroughEntity( entityNum ) )
+	// WolfOSP: by the place of the loop, the game has others than one's own
+	// on one's number too (burning debris on number 0)
+	if( S_AL_HearingThroughEntity( entityNum, origin ? origin : sent->origin ) )
 	{
 		curSource->local = qtrue;
 
@@ -1479,6 +1481,9 @@ void S_AL_SrcUpdate( void )
 				{
 					S_AL_SrcSetup(i, sent->loopSfx, sent->loopPriority,
 							entityNum, -1, 0, curSource->local, sent->loopGain);
+					// WolfOSP: back to where it is, the setup puts a source at the map's origin
+					if(!curSource->local)
+						qalSourcefv(curSource->alSource, AL_POSITION, curSource->loopSpeakerPos);
 					curSource->isLooping = qtrue;
 					sent->startLoopingSound = qfalse;
 				}
