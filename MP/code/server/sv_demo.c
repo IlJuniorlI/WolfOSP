@@ -264,8 +264,11 @@ static svDemoOld_t *SV_DemoListOld( const char *dir, int *num ) {
 		return NULL;
 	}
 	do {
-		if ( !SV_DemoIsOurName( found.cFileName )
-			 || ( found.dwFileAttributes & ( FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT ) ) ) {
+		// a file that OneDrive keeps is a reparse point as a link is, but
+		// doesn't stand for another name
+		if ( !SV_DemoIsOurName( found.cFileName ) || ( found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY )
+			 || ( ( found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT )
+				  && IsReparseTagNameSurrogate( found.dwReserved0 ) ) ) {
 			continue;
 		}
 #else
