@@ -995,9 +995,10 @@ srcHandle_t S_AL_SrcAlloc( sfxHandle_t sfx, alSrcPriority_t priority, int entnum
 		// Is it empty or not?
 		if(!curSource->isActive)
 		{
+			// WolfOSP: an older sound on this channel may come after it
 			if (empty == -1)
 				empty = i;
-			break;
+			continue;
 		}
 
 		if(curSource->isPlaying)
@@ -1181,13 +1182,13 @@ static qboolean S_AL_CheckInput(int entityNum, sfxHandle_t sfx)
 
 /*
 =================
-S_AL_StartLocalSound
+S_AL_MainStartLocalSound
 
 Play a local (non-spatialized) sound effect
 =================
 */
 static
-void S_AL_StartLocalSound(sfxHandle_t sfx, int channel)
+void S_AL_MainStartLocalSound(sfxHandle_t sfx, int channel, int flags)
 {
 	srcHandle_t src;
 	
@@ -1195,17 +1196,28 @@ void S_AL_StartLocalSound(sfxHandle_t sfx, int channel)
 		return;
 
 	// Try to grab a source
-	src = S_AL_SrcAlloc(sfx, SRCPRI_LOCAL, -1, channel, 0);
+	src = S_AL_SrcAlloc(sfx, SRCPRI_LOCAL, -1, channel, flags);
 	
 	if(src == -1)
 		return;
 
 	// Set up the effect
-	S_AL_SrcSetup(src, sfx, SRCPRI_LOCAL, -1, channel, 0, qtrue, GAIN_LOCAL);
+	S_AL_SrcSetup(src, sfx, SRCPRI_LOCAL, -1, channel, flags, qtrue, GAIN_LOCAL);
 
 	// Start it playing
 	srcList[src].isPlaying = qtrue;
 	qalSourcePlay(srcList[src].alSource);
+}
+
+/*
+=================
+S_AL_StartLocalSound
+=================
+*/
+static
+void S_AL_StartLocalSound(sfxHandle_t sfx, int channel)
+{
+	S_AL_MainStartLocalSound(sfx, channel, 0);
 }
 
 /*
@@ -1235,7 +1247,7 @@ static void S_AL_MainStartSound( vec3_t origin, int entnum, int entchannel, sfxH
 
 		if(S_AL_HearingThroughEntity(entnum, entityList[entnum].origin))
 		{
-			S_AL_StartLocalSound(sfx, entchannel);
+			S_AL_MainStartLocalSound(sfx, entchannel, flags);
 			return;
 		}
 		
