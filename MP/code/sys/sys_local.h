@@ -61,9 +61,10 @@ void Sys_PlatformExit( void );
 const char *Sys_NextArgument( void );
 #endif
 void Sys_SigHandler( int signal ) __attribute__ ((noreturn));
-#ifndef _WIN32
 // WolfOSP: see Sys_QuitSignal
 extern volatile sig_atomic_t sys_quitSignal;	// the first signal to quit
+#define SYS_HANG_SECONDS 10						// what a game that hangs gets to end
+#ifndef _WIN32
 void Sys_QuitSignal( int sig );
 void Sys_HangSignal( int sig );
 #endif

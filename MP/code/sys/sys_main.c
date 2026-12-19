@@ -53,10 +53,9 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 static char binaryPath[ MAX_OSPATH ] = { 0 };
 static char installPath[ MAX_OSPATH ] = { 0 };
 
-// WolfOSP: see Sys_QuitSignal. Windows uses none of it: there the signals go
-// to Sys_SigHandler, and the console's Ctrl-C has CON_CtrlHandler
+// WolfOSP: see Sys_QuitSignal. On Windows the signals go to Sys_SigHandler, and
+// only a dedicated server's console uses this (CON_CtrlHandler)
 volatile sig_atomic_t sys_quitSignal;
-#define SYS_HANG_SECONDS 10
 static volatile qboolean signalcaught = qfalse;
 
 static qboolean isPIDFileOurs = qfalse;
