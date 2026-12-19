@@ -842,7 +842,7 @@ typedef struct {
 	char *info;                 // DEMO_INFO_SIZE for the lines of text, NULL until needed
 	int infoLen;
 	qboolean infoBegun;         // the file has some
-	int lastAcknowledged;       // the message noted last
+	int lastAcknowledged;       // the message noted last, the highest
 } svDemo_t;
 
 static svDemo_t svDemos[MAX_CLIENTS];
@@ -1431,13 +1431,15 @@ SV_DemoAcknowledged
 
 The client has told which message it got last: with sv_demoInfo the demo
 notes each once, so that the ones that were lost can be seen:
-"ack MESSAGE TIME", the message's number and the server time it was told at
+"ack MESSAGE TIME", the message's number and the server time it was told at.
+A lower number than the last comes from no game: noted, it would let a
+client fill the disk by going back and forth.
 ==================
 */
 void SV_DemoAcknowledged( const client_t *cl ) {
 	svDemo_t *demo = &svDemos[cl - svs.clients];
 
-	if ( demo->state != DEMO_RUNNING || !sv_demoInfo->integer || cl->messageAcknowledge == demo->lastAcknowledged
+	if ( demo->state != DEMO_RUNNING || !sv_demoInfo->integer || cl->messageAcknowledge <= demo->lastAcknowledged
 		 || demo->connectTime != cl->lastConnectTime || demo->challenge != cl->challenge ) {
 		return;
 	}
