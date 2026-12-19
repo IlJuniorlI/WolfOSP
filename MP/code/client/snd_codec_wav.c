@@ -158,6 +158,12 @@ static qboolean S_ReadRIFFHeader(fileHandle_t file, snd_info_t *info)
 	  return qfalse;
 	}
 
+	if( info->channels < 1 || info->channels > 2 || info->rate < 1 )
+	{
+		Com_Printf( S_COLOR_YELLOW "ERROR: %i channels at %i Hz are not supported\n", info->channels, info->rate );
+		return qfalse;
+	}
+
 	info->width = bits / 8;
 	info->dataofs = 0;
 
