@@ -552,7 +552,8 @@ void SV_DirectConnect( netadr_t from ) {
 
 		// WolfOSP: sv_maxclientsPerIP, as in quake3e (dd54330) and WolfPro. Those
 		// still connecting count too, so the slots can't be taken all at once; not
-		// the slot this client gets back below. An IPv6 line has a /64 network
+		// the slot this client gets back below. An IPv6 line has a /64 network;
+		// on the LAN each computer counts for itself
 		if ( sv_maxclientsPerIP->integer > 0 ) {
 			count = 0;
 			own = NULL;
@@ -564,7 +565,8 @@ void SV_DirectConnect( netadr_t from ) {
 					continue;
 				}
 				if ( cl->state < CS_CONNECTED || cl->netchan.remoteAddress.type != from.type
-					 || !NET_CompareBaseAdrMask( from, cl->netchan.remoteAddress, from.type == NA_IP6 ? 64 : 32 ) ) {
+					 || !NET_CompareBaseAdrMask( from, cl->netchan.remoteAddress,
+						from.type == NA_IP6 && !Sys_IsLANAddress( from ) ? 64 : -1 ) ) {
 					continue;
 				}
 				count++;
