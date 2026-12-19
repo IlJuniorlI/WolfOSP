@@ -1188,6 +1188,31 @@ static qboolean S_AL_CheckInput(int entityNum, sfxHandle_t sfx)
 
 /*
 =================
+S_AL_RepeatsSound
+
+WolfOSP: As in the old sound system, a player's or thing's sound isn't started
+again within 50 ms, nor when it plays five times already (one's own: nine)
+=================
+*/
+static qboolean S_AL_RepeatsSound(int entnum, sfxHandle_t sfx)
+{
+	int i, inplay = 0, time = Sys_Milliseconds();
+
+	for(i = 0; i < srcCount; i++)
+	{
+		if(!srcList[i].isActive || srcList[i].isLooping ||
+		   srcList[i].entity != entnum || srcList[i].sfx != sfx)
+			continue;
+		if(time - srcList[i].lastUsedTime < 50)
+			return qtrue;
+		inplay++;
+	}
+
+	return inplay > (entnum == -1 || entnum == lastListenerNumber ? 8 : 4);
+}
+
+/*
+=================
 S_AL_MainStartLocalSound
 
 Play a local (non-spatialized) sound effect
@@ -1198,7 +1223,7 @@ void S_AL_MainStartLocalSound(sfxHandle_t sfx, int channel, int flags)
 {
 	srcHandle_t src;
 	
-	if(S_AL_CheckInput(0, sfx))
+	if(S_AL_CheckInput(0, sfx) || S_AL_RepeatsSound(-1, sfx))
 		return;
 
 	// Try to grab a source
@@ -1251,7 +1276,10 @@ static void S_AL_MainStartSound( vec3_t origin, int entnum, int entchannel, sfxH
 		S_AL_MainStartLocalSound(sfx, entchannel, flags);
 		return;
 	}
-	
+
+	if(S_AL_RepeatsSound(entnum, sfx))
+		return;
+
 	// Try to grab a source
 	src = S_AL_SrcAlloc(sfx, SRCPRI_ONESHOT, entnum, entchannel, flags);
 	if(src == -1)
