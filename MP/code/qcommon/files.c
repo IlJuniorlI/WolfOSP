@@ -3139,6 +3139,83 @@ ZIP FILE LOADING
 ==========================================================================
 */
 
+// WolfOSP: while FS_LoadZipFile goes through a pk3's list of files, minizip
+// reads it through these, in pieces of 64 KB. It seeks before every file it
+// looks at, twice in each of the two passes, and reads a few bytes at a time:
+// 36000 seeks for RtCW with the HD packs. Windows' C library reads from the
+// file again after each of them.
+static struct {
+	voidpf file;			// the pk3 being looked through, NULL when none is
+	ZPOS64_T size, pos;		// its size, and where minizip is in it
+	ZPOS64_T start;			// what DATA holds of it
+	uLong len;
+	byte data[0x10000];
+} fs_zipList;
+static zlib_filefunc64_def fs_zipFuncs;		// minizip's own
+
+static uLong ZCALLBACK FS_ZipRead( voidpf opaque, voidpf file, void *buf, uLong size ) {
+	uLong done, n;
+
+	if ( file != fs_zipList.file ) {
+		return fs_zipFuncs.zread_file( opaque, file, buf, size );
+	}
+	for ( done = 0; done < size && fs_zipList.pos < fs_zipList.size; done += n ) {
+		if ( fs_zipList.pos < fs_zipList.start || fs_zipList.pos >= fs_zipList.start + fs_zipList.len ) {
+			// near the end all of it, as the list is there
+			fs_zipList.start = fs_zipList.pos;
+			if ( fs_zipList.size - fs_zipList.start < sizeof( fs_zipList.data ) ) {
+				fs_zipList.start = fs_zipList.size > sizeof( fs_zipList.data ) ? fs_zipList.size - sizeof( fs_zipList.data ) : 0;
+			}
+			fs_zipList.len = 0;
+			if ( fs_zipFuncs.zseek64_file( opaque, file, fs_zipList.start, ZLIB_FILEFUNC_SEEK_SET ) == 0 ) {
+				fs_zipList.len = fs_zipFuncs.zread_file( opaque, file, fs_zipList.data, sizeof( fs_zipList.data ) );
+			}
+			if ( fs_zipList.pos >= fs_zipList.start + fs_zipList.len ) {
+				break;
+			}
+		}
+		n = MIN( size - done, fs_zipList.start + fs_zipList.len - fs_zipList.pos );
+		Com_Memcpy( (byte *)buf + done, fs_zipList.data + ( fs_zipList.pos - fs_zipList.start ), n );
+		fs_zipList.pos += n;
+	}
+	return done;
+}
+
+static long ZCALLBACK FS_ZipSeek( voidpf opaque, voidpf file, ZPOS64_T offset, int origin ) {
+	if ( file != fs_zipList.file ) {
+		return fs_zipFuncs.zseek64_file( opaque, file, offset, origin );
+	}
+	if ( origin == ZLIB_FILEFUNC_SEEK_CUR ) {
+		offset += fs_zipList.pos;
+	} else if ( origin == ZLIB_FILEFUNC_SEEK_END ) {
+		offset += fs_zipList.size;
+	}
+	fs_zipList.pos = offset;
+	return 0;
+}
+
+static ZPOS64_T ZCALLBACK FS_ZipTell( voidpf opaque, voidpf file ) {
+	return file == fs_zipList.file ? fs_zipList.pos : fs_zipFuncs.ztell64_file( opaque, file );
+}
+
+static voidpf ZCALLBACK FS_ZipOpen( voidpf opaque, const void *name, int mode ) {
+	voidpf file = fs_zipFuncs.zopen64_file( opaque, name, mode );
+
+	if ( file && fs_zipFuncs.zseek64_file( opaque, file, 0, ZLIB_FILEFUNC_SEEK_END ) == 0 ) {
+		fs_zipList.file = file;
+		fs_zipList.size = fs_zipFuncs.ztell64_file( opaque, file );
+		fs_zipList.pos = fs_zipList.start = fs_zipList.len = 0;
+	}
+	return file;
+}
+
+static int ZCALLBACK FS_ZipClose( voidpf opaque, voidpf file ) {
+	if ( file == fs_zipList.file ) {
+		fs_zipList.file = NULL;
+	}
+	return fs_zipFuncs.zclose_file( opaque, file );
+}
+
 /*
 =================
 FS_LoadZipFile
@@ -3160,10 +3237,18 @@ static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename ) {
 	int fs_numHeaderLongs;
 	int             *fs_headerLongs;
 	char            *namePtr, *nameEnd;
+	zlib_filefunc64_def funcs;
 
 	fs_numHeaderLongs = 0;
 
-	uf = unzOpen( zipfile );
+	fill_fopen64_filefunc( &fs_zipFuncs );
+	funcs = fs_zipFuncs;
+	funcs.zopen64_file = FS_ZipOpen;
+	funcs.zread_file = FS_ZipRead;
+	funcs.ztell64_file = FS_ZipTell;
+	funcs.zseek64_file = FS_ZipSeek;
+	funcs.zclose_file = FS_ZipClose;
+	uf = unzOpen2_64( zipfile, &funcs );
 	err = unzGetGlobalInfo( uf,&gi );
 
 	if ( err != UNZ_OK ) {
@@ -3275,6 +3360,7 @@ static pack_t *FS_LoadZipFile(const char *zipfile, const char *basename ) {
 		pack->hashTable[hash] = &buildBuffer[i];
 		unzGoToNextFile( uf );
 	}
+	fs_zipList.file = NULL;	// (minizip always seeks before it reads on)
 	pack->numfiles = i;	// WolfOSP: the files filled in (see above)
 	fs_packFiles += pack->numfiles;
 
