@@ -2685,7 +2685,7 @@ void Com_GameRestart_f(void)
 	char game[MAX_OSPATH];
 
 	// WolfOSP: without a name it stays in the game folder: it went to main,
-	// where OSP's server has no map to load
+	// where OSP's server has no game to run
 	if ( Cmd_Argc() < 2 )
 		Cvar_VariableStringBuffer( "fs_game", game, sizeof( game ) );
 	else
