@@ -218,9 +218,13 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * sv_ospStatsDir ( ospstats ) - The stats data folder, in the home path unless a full path; fixed when the first map loads
 * sv_ospStatsKeyFile ( api_key.txt ) - The file that holds the stats site's API key, in the data folder unless a full path; fixed when the first map loads. The key is never a cvar and is never printed
 * sv_ospStatsUrl - The stats site's address (rtcwPro's, filled in): https, or http to this machine only; fixed when the first map loads
-* sv_ospStatsSend ( 1 ), sv_ospStatsTimeout ( 30 ), sv_ospStatsRetryMinutes ( 10 ), sv_ospStatsKeepSentDays ( 30 ) - Set Send to 0 to save rounds and send none; seconds a request may take; minutes to wait after the site didn't take a file; days to keep sent files (0 keeps them)
-* sv_autoRecordDemo ( 0 ) - Set to 1 and the server records a demo of every player on every map (see "Demos recorded by the server" below)
-* sv_demoKeepDays ( 30 ) - Delete the server's demos of the players this many days after they ended; 0 keeps them
+* sv_ospStatsSend ( 1 ), sv_ospStatsTimeout ( 30 ), sv_ospStatsRetryMinutes ( 10 ), sv_ospStatsKeepSentDays ( 30 ) - Set Send to 0 to save rounds and send none; seconds a request may take (a demo: may stand still); minutes to wait after the site didn't take a file; days to keep sent files (0 keeps them)
+* sv_ospStatsSendMatchDemo ( 0 ), sv_ospStatsSendPlayerDemos ( 0 ) - For a stats site that takes demos: set to 1 to send it, after each round, the demo of the whole round, or those of its players (see "Round stats for rtcwPro's site" below). Read when a map loads
+* sv_ospStatsDemoSpeed ( 500 ) - The most bandwidth sending them takes, in KB a second; 0 = no limit. Read when a map loads
+* sv_autoRecordDemo ( 0 ) - Set to 1 and the server records a demo of every player in every round (see "Demos recorded by the server" below)
+* sv_autoRecordMatch ( 0 ) - Set to 1 and it records a demo of every round as a whole, with all players in it
+* sv_demoTeamChat ( 0 ) - Set to 1 to keep the team chat and the private messages a player got in the demos of the players. Such demos are never sent to a stats site
+* sv_demoKeepDays ( 30 ) - Delete the server's demos this many days after they ended; 0 keeps them
 * sv_demoMaxMB ( 10240 ) - The most those demos take, in MB: the oldest go first; 0 = no limit
 * sv_demoInfo ( 0 ) - Set to 1 to add lines of text to them that playing a demo doesn't show: which messages the player got, and what the game module has to say about a player (its shots, say)
 * sv_demoInfoCall (read only) - The number of the call with which the game module adds them (G_DEMO_INFO in game/g_public.h)
@@ -323,7 +327,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * sv_cvar [ name in|out|include|exclude value [ value2 ] | name is value ... ] - (server) add a cvar rule players must keep, or list the rules
 * sv_cvarClear [ name ] - (server) remove a cvar rule, or all of them
 * violations - in a player's console, list the server's cvar rules with the player's own values; in the server console or by rcon, list the players breaking them
-* svrecord ( player, client number or all ) - (server) record a demo of a player, or of all, from now on until they leave; without one, list who is recorded
+* svrecord ( player, client number or all ) - (server) record a demo of a player, or of all, from now on until they leave, also between the rounds; without one, list who is recorded
 * svstoprecord ( player, client number or all ) - (server) end it. With sv_autoRecordDemo 1 the player is recorded again on the next map, or when they come back
 * ospstats_check - (server) what the server does with OSP's round stats: the data folder, the stats site, whether an API key is set (its length only), the settings, libcurl, and the files waiting or set aside
 * ospstats_replay ( log file ) - (server) read a finished OSP log as the server would have, saving its rounds in the data folder's replay/outbox, which is never sent
@@ -386,21 +390,34 @@ Round trip: the server compresses each snapshot against one the player has ackno
 
 The netstats command shows, for each player, the snapshots and packets per second each way, KB/s, snapshots held back by the rate or sent whole, rate, snaps and ping.
 
-###### Demos recorded by the server (sv_autoRecordDemo, svrecord)
+###### Demos recorded by the server (sv_autoRecordMatch, sv_autoRecordDemo, svrecord)
 
-The server can record its players: a normal demo for each of them, made of what it sent them, as if they had recorded it themselves. It shows a player's game as they saw it, with the team chat and private messages they got, but without voice chat. sv_autoRecordDemo 1 records everyone; svrecord and svstoprecord start and stop it for one player or all, also in the middle of a map. Bots aren't recorded: the server sends them nothing. It is off by default, and each player who is recorded is told so by a line in the chat.
+The server can record two kinds of demo, each with a switch of its own. Both are off by default:
 
-The files are in the server's home folder, in the folder svdemos of the game's: ~/.WolfOSP/osp/svdemos or Documents\WolfOSP\osp\svdemos with OSP. Their names give the date and time, the map, the client number and the player:
+* sv_autoRecordMatch 1: the whole round in one demo. It has every player in it, wherever they are, with their health, and is made for a program that shows a match from above or from any place, such as wolfosp.com's. In the game it plays too: you look on from where the map shows itself between two rounds.
+* sv_autoRecordDemo 1: a normal demo of each player, made of what the server sent them, as if they had recorded it themselves. It shows a player's game as they saw it. svrecord and svstoprecord start and stop it for one player or all at any time, also between the rounds.
 
-	sv-20261224-201530-mp_beach-03-Player.dm_60
+Voice chat is in none of them, and neither are team chat and private messages. (Known are those of RtCW, OSP, rtcwPro and shrubmod.) With sv_demoTeamChat 1 the demos of the players that begin from then on have those that the player got; the round's never has them. Bots aren't recorded: the server sends them nothing. The players are told by a line in the chat what is recorded.
 
-There is a new file for each map and each time a player connects; a map_restart goes on in the same one. A player has no file until they are in the game. To play one, copy it to the demos folder of the game folder and use the demo command: demo sv-20261224-201530-mp_beach-03-Player. WolfOSP plays them, and so does iortcw 1.51c; they are made for RtCW 1.41 too.
+Each round has files of its own: they begin at most 5 seconds before it, at the end of the countdown, and end with it, at most 5 seconds later. When the countdown is stopped, its files are deleted. Warmup isn't recorded, unless svrecord asks for it. A player who leaves and comes back gets another file. In a mod without RtCW's gamestate cvar a round is a whole map, or goes from one map_restart to the next.
 
-How much space they take, measured with test players who run and shoot all the time: with 12 players about 0.4 MB a minute for each at 40 Hz (47 MB for all in 10 minutes), 0.25 at 20 and 1.1 at 125; with 62 players 1.6 MB a minute for each at 40 Hz (1 GB for all in 10 minutes).
+The files are in the server's home folder, in the folder svdemos of the game's: ~/.WolfOSP/osp/svdemos or Documents\WolfOSP\osp\svdemos with OSP. Their names give the date and time the round's recording began, the map, r1 or r2 for a stopwatch round, then match, or the client number and the player, so the files of one round stand together:
 
-Old files are deleted when a new one begins, and when sv_demoMaxMB is reached: those that ended more than sv_demoKeepDays ago, then the oldest until the folder is under sv_demoMaxMB again. Only plain files in svdemos with such a name are deleted, so to keep a demo, move it or give it a name that doesn't begin with sv-. When the disk has less than 100 MB left, can't be written or doesn't keep up, or when the demos being recorded fill sv_demoMaxMB on their own, the recording stops until the next map or svrecord, with a warning in the console. The demos play up to there.
+	sv-20261224-201530-mp_beach-r1-match.dm_60
+	sv-20261224-201530-mp_beach-r1-03-Player.dm_60
 
-Players can't download the files from the server. If a web server offers the game folder for downloads (sv_dlURL), make sure that it doesn't offer svdemos: the demos have team chat and private messages in them.
+To play one, copy it to the demos folder of the game folder and use the demo command: demo sv-20261224-201530-mp_beach-r1-03-Player. WolfOSP plays them, and so does iortcw 1.51c; they are made for RtCW 1.41 too.
+
+What it costs, measured with test players who run and shoot all the time:
+
+* Disk: the demo of the round takes about 0.3 MB a minute with 12 players and 1.5 with 62, at any sv_fps. Those of the players take about 0.5 MB a minute for each with 12 players at 40 Hz (60 MB for all in 10 minutes), 1.5 at 125, and with 62 players 1.9 at 40 Hz (1.2 GB for all in 10 minutes).
+* Server time: with both kinds about 0.1 ms of a tick that takes 1.3 ms (12 players at 40 Hz), and 0.2 of 7 ms with 62 players. Sending them to a stats site adds nothing that can be measured, but for a tick of 10 to 30 ms when the connection is made, with no round on.
+* Memory: about 4 MB with 62 players, and while a demo is sent to a stats site, its size.
+* The players: nothing. The server sends them the same as without it.
+
+Old files are deleted when a new one begins, and when sv_demoMaxMB is reached: those that ended more than sv_demoKeepDays ago, then the oldest until the folder is under sv_demoMaxMB again. Only plain files in svdemos with such a name are deleted, so to keep a demo, move it or give it a name that doesn't begin with sv-. When the disk has less than 100 MB left, can't be written or doesn't keep up, or when the demos being recorded fill sv_demoMaxMB on their own, the recording stops until the next round, map or svrecord, with a warning in the console. The demos play up to there.
+
+Players can't download the files from the server. If a web server offers the game folder for downloads (sv_dlURL), make sure that it doesn't offer svdemos, above all with sv_demoTeamChat 1.
 
 The server never waits for the disk: a thread of its own writes the files, in pieces of 64 KB or every 10 seconds. A server that crashes loses the last seconds of them.
 
@@ -410,11 +427,20 @@ With sv_demoInfo 1 a message in the file can have lines of text behind it. A dem
 	ack 4711 125300     the player told at server time 125300 (ms) that message 4711 is the last they got: the numbers are those of the messages in the demo
 	game 125325 TEXT    what the game module said about the player at that server time
 
-A mod adds its text with the system call that sv_demoInfoCall holds the number of: ( int clientNum, const char *text ). It returns 1 when the text goes into a demo of that player and 0 when there is none, or sv_demoInfo is 0. With a null pointer as the text it only tells which, so that a mod needn't make a text for nothing. The text goes into that player's demo only, and is never sent to anyone. Line breaks, tabs and other control characters in it become spaces, and it is cut at about 1000 characters. A demo begins with the first snapshot of a player in the game and ends before the map does, so a text in GAME_CLIENT_BEGIN when they come in, or in GAME_SHUTDOWN at the end of a map, goes nowhere. At a map_restart the demo goes on, and has both. When sv_demoInfoCall is empty or 0 the engine doesn't have the call, and using it would end the game with an error.
+A mod adds its text with the system call that sv_demoInfoCall holds the number of: ( int clientNum, const char *text ). It returns 1 when the text goes into a demo of that player and 0 when there is none, or sv_demoInfo is 0. With a null pointer as the text it only tells which, so that a mod needn't make a text for nothing. The text goes into that player's demo only, and is never sent to anyone. Line breaks, tabs and other control characters in it become spaces, and it is cut at about 1000 characters. A demo begins with the first snapshot of a player in the game and ends before the map does, so a text in GAME_CLIENT_BEGIN when they come in, or in GAME_SHUTDOWN at the end of a map, goes nowhere. At the map_restart with which a round begins the demo goes on, and has both. The round's own demo has no such lines. When sv_demoInfoCall is empty or 0 the engine doesn't have the call, and using it would end the game with an error.
 
 ###### Round stats for rtcwPro's site (sv_ospStats)
 
 With sv_ospStats 1 the server saves each OSP round's stats as rtcwPro's stats files, with each player under their OSP id (never the cl_guid, which players who share a CD key share), and sends them to rtcwPro's stats site in the background: the server never waits for the site. It reads OSP's log lines as the game writes them (g_log must be set). The API key goes in a file (sv_ospStatsKeyFile), never in a cvar. MP/misc/osp/README-WolfOSP.txt tells how to set it up: the settings, the key, the data folder, and what the console says.
+
+A stats site can take the demos of the rounds as well. rtcwPro's doesn't, and gets none. For one that does, such as wolfosp.com, set sv_ospStatsUrl to its address, which ends in /submit, and the kinds of demo to send:
+
+	set sv_autoRecordMatch 1
+	set sv_ospStatsSendMatchDemo 1      // the whole round
+	set sv_autoRecordDemo 1
+	set sv_ospStatsSendPlayerDemos 1    // its players' own
+
+The round's stats go first. They say which demos follow, and, for any site but rtcwPro's whose address ends in /submit, where players were killed and from where. The demos go to /demo instead of /submit at the same address, one at a time, none begins while someone plays a round, and with at most sv_ospStatsDemoSpeed. A round's stats wait until the demo that is being sent is through. What isn't sent yet waits in the data folder's demos, also while the server is off, and goes only to the address its round went to. A demo that the site doesn't take is tried 8 times, over about a day, and the others don't wait for it, unless the site is down or doesn't know the round. (When servers share a data folder, they must have the same sv_ospStatsUrl and the same demo settings.) Not sent are: demos of a round whose stats aren't sent, those with team chat in them (sv_demoTeamChat 1), those of players without an OSP id or without stats in the round, all but the longest of a player who left and came back, those svrecord asked for or svstoprecord ended, and those over 16 MB (10 minutes of a player's game with 12 players at 125 Hz, or 8 with 62 at 40). The lines of text of sv_demoInfo are left out. Anyone can watch or download the demos on such a site, and the players are told so in the chat. The files stay in svdemos as long as the settings there say, so keep them for a few days at least. ospstats_check shows what is sent and how many rounds have demos waiting.
 
 ###### Using HTTP/FTP Download Support (Server)
 You can enable redirected downloads on your server even if it's not
