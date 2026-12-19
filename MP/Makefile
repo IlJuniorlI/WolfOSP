@@ -1889,6 +1889,7 @@ Q3OBJ = \
   $(B)/client/cl_parse.o \
   $(B)/client/cl_scrn.o \
   $(B)/client/cl_ui.o \
+  $(B)/client/cl_webdemo.o \
   $(B)/client/cl_avi.o \
   $(B)/client/cl_texcache.o \
   $(B)/client/cl_texenc.o \
@@ -1998,6 +1999,7 @@ Q3OBJ = \
   $(B)/client/sdl_snd.o \
   \
   $(B)/client/con_log.o \
+  $(B)/client/sys_demolink.o \
   $(B)/client/sys_main.o
 
 ifdef MINGW

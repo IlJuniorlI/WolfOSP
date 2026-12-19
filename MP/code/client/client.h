@@ -754,6 +754,7 @@ void    SCR_FillRect( float x, float y, float width, float height,
 void    SCR_DrawPic( float x, float y, float width, float height, qhandle_t hShader );
 void    SCR_DrawNamedPic( float x, float y, float width, float height, const char *picname );
 
+void	SCR_DrawStringExt( int x, int y, float size, const char *string, float *setColor, qboolean forceColor, qboolean noColorEscape );
 void	SCR_DrawBigString( int x, int y, const char *s, float alpha, qboolean noColorEscape );			// draws a string with embedded color control characters with fade
 void	SCR_DrawBigStringColor( int x, int y, const char *s, vec4_t color, qboolean noColorEscape );	// ignores embedded color control characters
 void	SCR_DrawSmallStringExt( int x, int y, const char *string, float *setColor, qboolean forceColor, qboolean noColorEscape );
@@ -766,6 +767,14 @@ void    SCR_DrawSmallChar( int x, int y, int ch );
 
 void CL_PlayCinematic_f( void );
 void SCR_DrawCinematic( void );
+
+//
+// cl_webdemo.c (WolfOSP)
+//
+void CL_WebDemo_f( void );
+void CL_WebDemoFrame( void );
+void CL_WebDemoDraw( void );
+void CL_WebDemoDrop( void );
 void SCR_RunCinematic( void );
 void SCR_StopCinematic( void );
 int CIN_PlayCinematic( const char *arg0, int xpos, int ypos, int width, int height, int bits );

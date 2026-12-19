@@ -149,6 +149,20 @@ qboolean CL_cURL_Init()
 
 /*
 =================
+CL_cURL_KeepLoaded
+
+WolfOSP: a download uses libcurl: see CL_cURL_Shutdown
+=================
+*/
+void CL_cURL_KeepLoaded( void )
+{
+#ifdef USE_CURL_DLOPEN
+	cURLKeepLoaded = qtrue;
+#endif
+}
+
+/*
+=================
 CL_cURL_Shutdown
 =================
 */
@@ -344,9 +358,7 @@ void CL_cURL_BeginDownload( const char *localName, const char *remoteURL )
 	// libcurl stays loaded for it (CL_cURL_Shutdown). A libcurl older than
 	// 8.20 answers CURLM_UNKNOWN_OPTION.
 	qcurl_multi_setopt(clc.downloadCURLM, CURLMOPT_QUICK_EXIT, 1L);
-#ifdef USE_CURL_DLOPEN
-	cURLKeepLoaded = qtrue;	// WolfOSP: see CL_cURL_Shutdown
-#endif
+	CL_cURL_KeepLoaded();
 	result = qcurl_multi_add_handle(clc.downloadCURLM, clc.downloadCURL);
 	if(result != CURLM_OK) {
 		qcurl_easy_cleanup(clc.downloadCURL);
