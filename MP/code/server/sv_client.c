@@ -858,6 +858,49 @@ void SV_DropClient( client_t *drop, const char *reason ) {
 
 /*
 ================
+SV_WriteGamestate
+
+The gamestate, without the server commands before it
+================
+*/
+void SV_WriteGamestate( client_t *client, msg_t *msg ) {
+	int start;
+	entityState_t   *base, nullstate;
+
+	// send the gamestate
+	MSG_WriteByte( msg, svc_gamestate );
+	MSG_WriteLong( msg, client->reliableSequence );
+
+	// write the configstrings
+	for ( start = 0 ; start < MAX_CONFIGSTRINGS ; start++ ) {
+		if ( sv.configstrings[start][0] ) {
+			MSG_WriteByte( msg, svc_configstring );
+			MSG_WriteShort( msg, start );
+			MSG_WriteBigString( msg, sv.configstrings[start] );
+		}
+	}
+
+	// write the baselines
+	memset( &nullstate, 0, sizeof( nullstate ) );
+	for ( start = 0 ; start < MAX_GENTITIES; start++ ) {
+		base = &sv.svEntities[start].baseline;
+		if ( !base->number ) {
+			continue;
+		}
+		MSG_WriteByte( msg, svc_baseline );
+		MSG_WriteDeltaEntity( msg, &nullstate, base, qtrue );
+	}
+
+	MSG_WriteByte( msg, svc_EOF );
+
+	MSG_WriteLong( msg, client - svs.clients );
+
+	// write the checksum feed
+	MSG_WriteLong( msg, sv.checksumFeed );
+}
+
+/*
+================
 SV_SendClientGameState
 
 Sends the first message from the server to a connected client.
@@ -868,8 +911,6 @@ the wrong gamestate.
 ================
 */
 static void SV_SendClientGameState( client_t *client ) {
-	int start;
-	entityState_t   *base, nullstate;
 	msg_t msg;
 	byte msgBuffer[MAX_MSGLEN];
 
@@ -905,36 +946,7 @@ static void SV_SendClientGameState( client_t *client ) {
 	// the client side
 	SV_UpdateServerCommandsToClient( client, &msg );
 
-	// send the gamestate
-	MSG_WriteByte( &msg, svc_gamestate );
-	MSG_WriteLong( &msg, client->reliableSequence );
-
-	// write the configstrings
-	for ( start = 0 ; start < MAX_CONFIGSTRINGS ; start++ ) {
-		if ( sv.configstrings[start][0] ) {
-			MSG_WriteByte( &msg, svc_configstring );
-			MSG_WriteShort( &msg, start );
-			MSG_WriteBigString( &msg, sv.configstrings[start] );
-		}
-	}
-
-	// write the baselines
-	memset( &nullstate, 0, sizeof( nullstate ) );
-	for ( start = 0 ; start < MAX_GENTITIES; start++ ) {
-		base = &sv.svEntities[start].baseline;
-		if ( !base->number ) {
-			continue;
-		}
-		MSG_WriteByte( &msg, svc_baseline );
-		MSG_WriteDeltaEntity( &msg, &nullstate, base, qtrue );
-	}
-
-	MSG_WriteByte( &msg, svc_EOF );
-
-	MSG_WriteLong( &msg, client - svs.clients );
-
-	// write the checksum feed
-	MSG_WriteLong( &msg, sv.checksumFeed );
+	SV_WriteGamestate( client, &msg );
 
 	// deliver this to the client
 	SV_SendMessageToClient( &msg, client, qfalse );
