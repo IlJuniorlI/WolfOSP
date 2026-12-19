@@ -35,10 +35,6 @@ cvar_t *s_alGain;
 cvar_t *s_alSources;
 cvar_t *s_alDopplerFactor;
 cvar_t *s_alDopplerSpeed;
-cvar_t *s_alMinDistance;
-cvar_t *s_alMaxDistance;
-cvar_t *s_alRolloff;
-cvar_t *s_alGraceDistance;
 cvar_t *s_alDriver;
 cvar_t *s_alDevice;
 cvar_t *s_alInputDevice;
@@ -575,8 +571,9 @@ typedef struct src_s
 	qboolean	isTracking;		// Is this object tracking its owner
 	qboolean	isStream;		// Is this source a stream
 
-	float		curGain;		// gain employed if source is within maxdistance.
-	float		scaleGain;		// Last gain value for this source. 0 if muted.
+	float		mixGain;		// WolfOSP: its share of s_alGain * s_volume: the kind of sound, a loop's volume
+	int		range;			// WolfOSP: how far it is heard (S_AL_SrcRange)
+	float		scaleGain;		// Last gain value for this source. 0 if out of range.
 	
 	vec3_t		loopSpeakerPos;		// Origin of the loop speaker
 	
@@ -590,6 +587,15 @@ typedef struct src_s
 #else
 	#define MAX_SRC 256
 #endif
+
+// WolfOSP: the loudness of the old sound system (snd_dma.c), which mixes a
+// sound effect at 127/256 and a loop at 90/256, and plays one's own sounds to
+// both ears in full. OpenAL plays those from the front, and OpenAL Soft's
+// stereo gives each ear 0.596 of a sound from there.
+#define GAIN_ONESHOT	( 127 / 256.0f )
+#define GAIN_LOOP		( 90 / 256.0f )
+#define GAIN_LOCAL		( GAIN_ONESHOT / 0.596f )
+
 static src_t srcList[MAX_SRC];
 static int srcCount = 0;
 static int srcActiveCnt = 0;
@@ -607,6 +613,8 @@ typedef struct sentity_s
 	qboolean				loopAddedThisFrame;
 	alSrcPriority_t	loopPriority;
 	sfxHandle_t			loopSfx;
+	float				loopGain;
+	int					loopRange;
 	qboolean				startLoopingSound;
 } sentity_t;
 
@@ -645,42 +653,45 @@ static void S_AL_Gain(ALuint source, float gainval)
 
 /*
 =================
-S_AL_ScaleGain
-Adapt the gain if necessary to get a quicker fadeout when the source is too far away.
+S_AL_SrcGain
+
+WolfOSP: Set the gain of a source, 0 when it is out of its range. Within it
+OpenAL fades the sound.
 =================
 */
 
-static void S_AL_ScaleGain(src_t *chksrc, vec3_t origin)
+static void S_AL_SrcGain(src_t *src, vec3_t origin)
 {
-	float distance;
-	
-	if(!chksrc->local)
-		distance = Distance(origin, lastListenerOrigin);
-		
-	// If we exceed a certain distance, scale the gain linearly until the sound
-	// vanishes into nothingness.
-	if(!chksrc->local && (distance -= s_alMaxDistance->value) > 0)
-	{
-		float scaleFactor;
+	float gain = src->mixGain * s_alGain->value * s_volume->value;
 
-		if(distance >= s_alGraceDistance->value)
-			scaleFactor = 0.0f;
-		else
-			scaleFactor = 1.0f - distance / s_alGraceDistance->value;
-		
-		scaleFactor *= chksrc->curGain;
-		
-		if(chksrc->scaleGain != scaleFactor)
-		{
-			chksrc->scaleGain = scaleFactor;
-			S_AL_Gain(chksrc->alSource, chksrc->scaleGain);
-		}
-	}
-	else if(chksrc->scaleGain != chksrc->curGain)
+	if(!src->local && Distance(origin, lastListenerOrigin) >= src->range * (1.0f + SOUND_RANGE_FULLVOL))
+		gain = 0.0f;
+
+	if(src->scaleGain != gain)
 	{
-		chksrc->scaleGain = chksrc->curGain;
-		S_AL_Gain(chksrc->alSource, chksrc->scaleGain);
+		src->scaleGain = gain;
+		S_AL_Gain(src->alSource, gain);
 	}
+}
+
+/*
+=================
+S_AL_SrcRange
+
+WolfOSP: How far a source is heard, as in S_SpatializeOrigin: at full volume
+near it, then fading evenly, over the length of its range, to nothing
+=================
+*/
+static void S_AL_SrcRange(src_t *src, int range)
+{
+	if(range <= 0)
+		range = SOUND_RANGE_DEFAULT;
+	if(src->range == range)
+		return;
+
+	src->range = range;
+	qalSourcef(src->alSource, AL_REFERENCE_DISTANCE, range * SOUND_RANGE_FULLVOL);
+	qalSourcef(src->alSource, AL_MAX_DISTANCE, range * (1.0f + SOUND_RANGE_FULLVOL));
 }
 
 /*
@@ -810,7 +821,7 @@ S_AL_SrcSetup
 =================
 */
 static void S_AL_SrcSetup(srcHandle_t src, sfxHandle_t sfx, alSrcPriority_t priority,
-		int entity, int channel, int flags, qboolean local)
+		int entity, int channel, int flags, qboolean local, float mixGain)
 {
 	src_t *curSource;
 
@@ -827,8 +838,8 @@ static void S_AL_SrcSetup(srcHandle_t src, sfxHandle_t sfx, alSrcPriority_t prio
 	curSource->isLooping = qfalse;
 	curSource->isTracking = qfalse;
 	curSource->isStream = qfalse;
-	curSource->curGain = s_alGain->value * s_volume->value;
-	curSource->scaleGain = curSource->curGain;
+	curSource->mixGain = mixGain;
+	curSource->scaleGain = mixGain * s_alGain->value * s_volume->value;
 	curSource->local = local;
 	curSource->flags = flags;
 
@@ -841,11 +852,11 @@ static void S_AL_SrcSetup(srcHandle_t src, sfxHandle_t sfx, alSrcPriority_t prio
 	}
 
 	qalSourcef(curSource->alSource, AL_PITCH, 1.0f);
-	S_AL_Gain(curSource->alSource, curSource->curGain);
+	S_AL_Gain(curSource->alSource, curSource->scaleGain);
 	qalSourcefv(curSource->alSource, AL_POSITION, vec3_origin);
 	qalSourcefv(curSource->alSource, AL_VELOCITY, vec3_origin);
 	qalSourcei(curSource->alSource, AL_LOOPING, AL_FALSE);
-	qalSourcef(curSource->alSource, AL_REFERENCE_DISTANCE, s_alMinDistance->value);
+	S_AL_SrcRange(curSource, SOUND_RANGE_DEFAULT);
 
 	if(local)
 	{
@@ -855,7 +866,7 @@ static void S_AL_SrcSetup(srcHandle_t src, sfxHandle_t sfx, alSrcPriority_t prio
 	else
 	{
 		qalSourcei(curSource->alSource, AL_SOURCE_RELATIVE, AL_FALSE);
-		qalSourcef(curSource->alSource, AL_ROLLOFF_FACTOR, s_alRolloff->value);
+		qalSourcef(curSource->alSource, AL_ROLLOFF_FACTOR, 1.0f);
 	}
 }
 
@@ -1190,7 +1201,7 @@ void S_AL_StartLocalSound(sfxHandle_t sfx, int channel)
 		return;
 
 	// Set up the effect
-	S_AL_SrcSetup(src, sfx, SRCPRI_LOCAL, -1, channel, 0, qtrue);
+	S_AL_SrcSetup(src, sfx, SRCPRI_LOCAL, -1, channel, 0, qtrue, GAIN_LOCAL);
 
 	// Start it playing
 	srcList[src].isPlaying = qtrue;
@@ -1233,20 +1244,12 @@ static void S_AL_MainStartSound( vec3_t origin, int entnum, int entchannel, sfxH
 	
 	S_AL_SanitiseVector(sorigin);
 	
-	if((srcActiveCnt > 5 * srcCount / 3) &&
-		(DistanceSquared(sorigin, lastListenerOrigin) >=
-		(s_alMaxDistance->value + s_alGraceDistance->value) * (s_alMaxDistance->value + s_alGraceDistance->value)))
-	{
-		// We're getting tight on sources and source is not within hearing distance so don't add it
-		return;
-	}
-
 	// Try to grab a source
 	src = S_AL_SrcAlloc(sfx, SRCPRI_ONESHOT, entnum, entchannel, flags);
 	if(src == -1)
 		return;
 
-	S_AL_SrcSetup(src, sfx, SRCPRI_ONESHOT, entnum, entchannel, flags, qfalse);
+	S_AL_SrcSetup(src, sfx, SRCPRI_ONESHOT, entnum, entchannel, flags, qfalse, GAIN_ONESHOT);
 	
 	curSource = &srcList[src];
 
@@ -1254,7 +1257,6 @@ static void S_AL_MainStartSound( vec3_t origin, int entnum, int entchannel, sfxH
 		curSource->isTracking = qtrue;
 		
 	qalSourcefv(curSource->alSource, AL_POSITION, sorigin );
-	S_AL_ScaleGain(curSource, sorigin);
 
 	// Start it playing
 	curSource->isPlaying = qtrue;
@@ -1309,7 +1311,7 @@ S_AL_SrcLoop
 =================
 */
 static void S_AL_SrcLoop( alSrcPriority_t priority, sfxHandle_t sfx,
-		const vec3_t origin, const vec3_t velocity, int entityNum, int volume )
+		const vec3_t origin, const vec3_t velocity, int entityNum, int range, int volume )
 {
 	int				src;
 	sentity_t	*sent = &entityList[ entityNum ];
@@ -1349,6 +1351,8 @@ static void S_AL_SrcLoop( alSrcPriority_t priority, sfxHandle_t sfx,
 
 	sent->loopPriority = priority;
 	sent->loopSfx = sfx;
+	sent->loopGain = GAIN_LOOP * ( volume > 255 ? 255 : volume < 0 ? 0 : volume ) / 256.0f;
+	sent->loopRange = range;
 
 	// If this is not set then the looping sound is stopped.
 	sent->loopAddedThisFrame = qtrue;
@@ -1366,15 +1370,8 @@ static void S_AL_SrcLoop( alSrcPriority_t priority, sfxHandle_t sfx,
 
 		VectorClear(sorigin);
 
-		if ( volume > 255 ) {
-			volume = 255;
-		} else if ( volume < 0 ) {
-			volume = 0;
-		}
-
 		qalSourcefv(curSource->alSource, AL_POSITION, sorigin);
 		qalSourcefv(curSource->alSource, AL_VELOCITY, vec3_origin);
-		S_AL_Gain(curSource->alSource, volume / 255.0f);
 	}
 	else
 	{
@@ -1409,7 +1406,7 @@ S_AL_AddLoopingSound
 */
 static void S_AL_AddLoopingSound(int entityNum, const vec3_t origin, const vec3_t velocity, const int range, sfxHandle_t sfx, int volume)
 {
-	S_AL_SrcLoop(SRCPRI_ENTITY, sfx, origin, velocity, entityNum, volume);
+	S_AL_SrcLoop(SRCPRI_ENTITY, sfx, origin, velocity, entityNum, range, volume);
 }
 
 /*
@@ -1419,7 +1416,7 @@ S_AL_AddRealLoopingSound
 */
 static void S_AL_AddRealLoopingSound(int entityNum, const vec3_t origin, const vec3_t velocity, const int range, sfxHandle_t sfx)
 {
-	S_AL_SrcLoop(SRCPRI_AMBIENT, sfx, origin, velocity, entityNum, 255);
+	S_AL_SrcLoop(SRCPRI_AMBIENT, sfx, origin, velocity, entityNum, range, 255);
 }
 
 /*
@@ -1460,14 +1457,6 @@ void S_AL_SrcUpdate( void )
 		if(!curSource->isActive)
 			continue;
 
-		// Update source parameters
-		if((s_alGain->modified) || (s_volume->modified))
-			curSource->curGain = s_alGain->value * s_volume->value;
-		if((s_alRolloff->modified) && (!curSource->local))
-			qalSourcef(curSource->alSource, AL_ROLLOFF_FACTOR, s_alRolloff->value);
-		if(s_alMinDistance->modified)
-			qalSourcef(curSource->alSource, AL_REFERENCE_DISTANCE, s_alMinDistance->value);
-
 		if(curSource->isLooping)
 		{
 			sentity_t *sent = &entityList[ entityNum ];
@@ -1489,12 +1478,14 @@ void S_AL_SrcUpdate( void )
 				if(sent->startLoopingSound)
 				{
 					S_AL_SrcSetup(i, sent->loopSfx, sent->loopPriority,
-							entityNum, -1, 0, curSource->local);
+							entityNum, -1, 0, curSource->local, sent->loopGain);
 					curSource->isLooping = qtrue;
 					sent->startLoopingSound = qfalse;
 				}
 
-				S_AL_ScaleGain(curSource, curSource->loopSpeakerPos);
+				curSource->mixGain = sent->loopGain;
+				S_AL_SrcRange(curSource, sent->loopRange);
+				S_AL_SrcGain(curSource, curSource->loopSpeakerPos);
 				if(!curSource->scaleGain)
 				{
 					if(curSource->isPlaying)
@@ -1519,7 +1510,7 @@ void S_AL_SrcUpdate( void )
 				else
 				{
 					qalSourcei(curSource->alSource, AL_SOURCE_RELATIVE, AL_FALSE);
-					qalSourcef(curSource->alSource, AL_ROLLOFF_FACTOR, s_alRolloff->value);
+					qalSourcef(curSource->alSource, AL_ROLLOFF_FACTOR, 1.0f);
 				}
 				
 			}
@@ -1556,7 +1547,7 @@ void S_AL_SrcUpdate( void )
 		if(curSource->isTracking && !state)
 		{
 			qalSourcefv(curSource->alSource, AL_POSITION, entityList[entityNum].origin);
- 			S_AL_ScaleGain(curSource, entityList[entityNum].origin);
+ 			S_AL_SrcGain(curSource, entityList[entityNum].origin);
 		}
 	}
 }
@@ -1619,7 +1610,7 @@ static void S_AL_AllocateStreamChannel(int stream, int entityNum)
         	if(cursrc < 0)
 	        	return;
 
-        	S_AL_SrcSetup(cursrc, -1, SRCPRI_ENTITY, entityNum, 0, 0, qfalse);
+        	S_AL_SrcSetup(cursrc, -1, SRCPRI_ENTITY, entityNum, 0, 0, qfalse, 1.0f);
         	alsrc = S_AL_SrcGet(cursrc);
         	srcList[cursrc].isTracking = qtrue;
         	srcList[cursrc].isStream = qtrue;
@@ -2281,8 +2272,6 @@ void S_AL_Update( void )
 	s_alGain->modified = qfalse;
 	s_volume->modified = qfalse;
 	s_musicVolume->modified = qfalse;
-	s_alMinDistance->modified = qfalse;
-	s_alRolloff->modified = qfalse;
 }
 
 /*
@@ -2627,10 +2616,6 @@ qboolean S_AL_Init( soundInterface_t *si )
 	s_alSources = Cvar_Get( "s_alSources", "128", CVAR_ARCHIVE );
 	s_alDopplerFactor = Cvar_Get( "s_alDopplerFactor", "1.0", CVAR_ARCHIVE );
 	s_alDopplerSpeed = Cvar_Get( "s_alDopplerSpeed", "9000", CVAR_ARCHIVE );
-	s_alMinDistance = Cvar_Get( "s_alMinDistance", "120", CVAR_CHEAT );
-	s_alMaxDistance = Cvar_Get("s_alMaxDistance", "1024", CVAR_CHEAT);
-	s_alRolloff = Cvar_Get( "s_alRolloff", "2", CVAR_CHEAT);
-	s_alGraceDistance = Cvar_Get("s_alGraceDistance", "512", CVAR_CHEAT);
 
 	s_alDriver = Cvar_Get( "s_alDriver", ALDRIVER_DEFAULT, CVAR_LATCH | CVAR_PROTECTED );
 
@@ -2780,7 +2765,7 @@ qboolean S_AL_Init( soundInterface_t *si )
 	Com_Printf( "Allocated %d sources.\n", srcCount);
 
 	// Set up OpenAL parameters (doppler, etc)
-	qalDistanceModel(AL_INVERSE_DISTANCE_CLAMPED);
+	qalDistanceModel(AL_LINEAR_DISTANCE_CLAMPED);	// WolfOSP: as the old sound system fades, see S_AL_SrcRange
 	qalDopplerFactor( s_alDopplerFactor->value );
 	qalSpeedOfSound( s_alDopplerSpeed->value );
 
