@@ -422,7 +422,9 @@ typedef enum {
 	BOTLIB_PC_READ_TOKEN,
 	BOTLIB_PC_SOURCE_FILE_AND_LINE,
 
-	// WolfOSP: a line of text for the demo that the server records of a player.
+	// WolfOSP: a line of text for the demo that the server records of a player,
+	// or for a text file of the round (clientNum -1). 1: it is in there. With
+	// text NULL it only asks whether there is a demo, or a round, for one now.
 	// An engine without it ends with an error, so the game asks for the number
 	// first: cvar sv_demoInfoCall
 	G_DEMO_INFO = 800       // ( int clientNum, const char *text );

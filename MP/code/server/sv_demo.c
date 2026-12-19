@@ -69,6 +69,10 @@ demo ignores, as it stops reading a message at its svc_EOF: what the player
 acknowledged, and what the game module says (SV_DemoGameInfo). After the
 svc_EOF come the lines, their length (2 bytes, low one first) and
 DEMO_INFO_END, so they are found from the message's end.
+
+Text of the game module's that is about no single demo goes into a text file
+for each round, whether demos are recorded or not (SV_DemoShotsLine). It is
+written, named and deleted as the demos are, and never sent.
 =============================================================================
 */
 
@@ -99,7 +103,7 @@ DEMO_INFO_END, so they are found from the message's end.
 #define DEMO_DIR            "svdemos"       // in the game folder of the home path
 #define DEMO_PIECE_SIZE     ( 64 * 1024 )   // what the thread gets at a time: two messages at least
 #define DEMO_PIECE_MSEC     10000           // and after this long, so that a crash loses no more
-#define DEMO_MAX_QUEUED     ( 32 << 20 )    // the most that waits for the disk
+#define DEMO_MAX_QUEUED     ( 32 << 20 )    // the most that waits for the disk; the game's text gives way at half of it
 #define DEMO_MAX_FILE       ( 1 << 30 )     // a longer one goes on in a new file
 #define DEMO_MIN_FREE       ( 100 << 20 )   // what stays free on the disk
 #define DEMO_CLEAN_SECS     60              // the folder is looked through no more often for a new file
@@ -109,10 +113,12 @@ DEMO_INFO_END, so they are found from the message's end.
 #define DEMO_INFO_LINE      1024            // the longest line
 #define DEMO_INFO_END       "WOSP"
 #define DEMO_INFO_VERSION   1
+#define DEMO_SHOTS_EXT      ".txt"
 #define DEMO_ROUND_BEFORE   5000            // a round's demos begin this long before it, when there is a countdown
 #define DEMO_ROUND_AFTER    5000            // and end this long after it, at the latest
 #define DEMO_REPEATED       8               // the most commands a message of the player's has that were in the one before
 #define DEMO_MATCH          MAX_CLIENTS     // the match's place in svDemos, after the players'
+#define DEMO_SHOTS          ( MAX_CLIENTS + 1 ) // for SV_DemoNewFile: the game's text file
 #define DEMO_MATCH_MSEC     50              // between its snapshots
 #define DEMO_MATCH_COMMANDS 64              // the most server commands in one of its messages
 #define DEMO_MATCH_WAITING  1024            // and the most that wait for one
@@ -168,6 +174,7 @@ typedef struct svDemoFile_s {
 	char ext[16];
 	int batch;                  // svDemoBatch it was made in
 	qboolean discard;           // delete it when it ends
+	qboolean text;              // not a demo: the game's text file
 
 	// the server's, for a demo that may go to the stats site
 	struct svDemoFile_s *nextEnded;
@@ -208,7 +215,7 @@ static struct {
 	qboolean failed;            // a file of failedBatch couldn't be written
 	int failedBatch;
 	char why[DEMO_WHY_SIZE];    // the reason
-	int deleted;                // old demos since the server last asked
+	int deleted;                // old files since the server last asked
 	int keepDays;               // the settings
 	long long maxBytes;
 } svDemoShared;
@@ -253,12 +260,13 @@ typedef struct {
 
 /*
 ==================
-SV_DemoIsOurName
+SV_DemoNameType
 
 Whether a file's name is one SV_DemoFileName and SV_DemoCreate make:
-sv-YYYYMMDD-HHMMSS-MAP-NN-PLAYER.dm_60 or sv-YYYYMMDD-HHMMSS-MAP-match.dm_60,
-with -r1 or -r2 after MAP in a stopwatch round, or with -2 and so on at the
-end. One with more than that was given a name by someone, who wants to keep it.
+sv-YYYYMMDD-HHMMSS-MAP-NN-PLAYER.dm_60, sv-YYYYMMDD-HHMMSS-MAP-match.dm_60 or
+sv-YYYYMMDD-HHMMSS-MAP-shots.txt, with -r1 or -r2 after MAP in a stopwatch
+round, or with -2 and so on at the end. One with more than that was given a
+name by someone, who wants to keep it.
 ==================
 */
 static const char *SV_DemoSkipWord( const char *p ) {
@@ -275,23 +283,30 @@ static const char *SV_DemoSkipDigits( const char *p ) {
 	return p;
 }
 
-qboolean SV_DemoIsOurName( const char *name ) {
+typedef enum {
+	DEMO_NAME_NONE,
+	DEMO_NAME_DEMO,
+	DEMO_NAME_SHOTS
+} svDemoNameType_t;
+
+static svDemoNameType_t SV_DemoNameType( const char *name ) {
 	static const char start[] = "sv-00000000-000000-";
+	svDemoNameType_t type = DEMO_NAME_DEMO;
 	const char *p, *q;
 	int i;
 
 	if ( strlen( name ) >= MAX_QPATH ) {
-		return qfalse;
+		return DEMO_NAME_NONE;
 	}
 	for ( i = 0; start[i]; i++ ) {
 		if ( start[i] == '0' ? name[i] < '0' || name[i] > '9' : name[i] != start[i] ) {
-			return qfalse;
+			return DEMO_NAME_NONE;
 		}
 	}
 	p = name + i;
 	q = SV_DemoSkipWord( p );               // the map
 	if ( q == p || *q != '-' ) {
-		return qfalse;
+		return DEMO_NAME_NONE;
 	}
 	p = q + 1;
 	if ( p[0] == 'r' && ( p[1] == '1' || p[1] == '2' ) && p[2] == '-' ) {
@@ -299,30 +314,41 @@ qboolean SV_DemoIsOurName( const char *name ) {
 	}
 	if ( !strncmp( p, "match", 5 ) ) {
 		q = p + 5;
+	} else if ( !strncmp( p, "shots", 5 ) ) {
+		q = p + 5;
+		type = DEMO_NAME_SHOTS;
 	} else {
 		q = SV_DemoSkipDigits( p );         // the slot
 		if ( q != p + 2 || *q != '-' ) {
-			return qfalse;
+			return DEMO_NAME_NONE;
 		}
 		p = q + 1;
 		q = SV_DemoSkipWord( p );           // the player
 		if ( q == p ) {
-			return qfalse;
+			return DEMO_NAME_NONE;
 		}
 	}
 	while ( *q == '-' ) {
 		p = q + 1;
 		q = SV_DemoSkipDigits( p );
 		if ( q == p ) {
-			return qfalse;
+			return DEMO_NAME_NONE;
 		}
 	}
+	if ( type == DEMO_NAME_SHOTS ) {
+		return strcmp( q, DEMO_SHOTS_EXT ) ? DEMO_NAME_NONE : type;
+	}
 	if ( strncmp( q, "." DEMOEXT, strlen( "." DEMOEXT ) ) ) {
-		return qfalse;
+		return DEMO_NAME_NONE;
 	}
 	p = q + strlen( "." DEMOEXT );
 	q = SV_DemoSkipDigits( p );
-	return q != p && !*q;
+	return q != p && !*q ? type : DEMO_NAME_NONE;
+}
+
+// a demo, which may go to the stats site
+qboolean SV_DemoIsOurName( const char *name ) {
+	return SV_DemoNameType( name ) == DEMO_NAME_DEMO;
 }
 
 static int SV_DemoCompareOld( const void *a, const void *b ) {
@@ -338,7 +364,7 @@ static int SV_DemoCompareOld( const void *a, const void *b ) {
 ==================
 SV_DemoListOld
 
-The server's own demos in a folder, the oldest first: *num of them, to be
+The server's own files in a folder, the oldest first: *num of them, to be
 freed. What isn't a plain file, or has another name, isn't among them.
 ==================
 */
@@ -365,7 +391,7 @@ static svDemoOld_t *SV_DemoListOld( const char *dir, int *num ) {
 	do {
 		// a file that OneDrive keeps is a reparse point as a link is, but
 		// doesn't stand for another name
-		if ( !SV_DemoIsOurName( found.cFileName ) || ( found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY )
+		if ( !SV_DemoNameType( found.cFileName ) || ( found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY )
 			 || ( ( found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT )
 				  && IsReparseTagNameSurrogate( found.dwReserved0 ) ) ) {
 			continue;
@@ -376,7 +402,7 @@ static svDemoOld_t *SV_DemoListOld( const char *dir, int *num ) {
 		return NULL;
 	}
 	while ( ( found = readdir( d ) ) != NULL ) {
-		if ( !SV_DemoIsOurName( found->d_name ) ) {
+		if ( !SV_DemoNameType( found->d_name ) ) {
 			continue;
 		}
 		Com_sprintf( path, sizeof( path ), "%s%c%s", dir, PATH_SEP, found->d_name );
@@ -419,7 +445,7 @@ static svDemoOld_t *SV_DemoListOld( const char *dir, int *num ) {
 ==================
 SV_DemoFindOpen
 
-A demo that this server is recording, NULL if it isn't one
+A file that this server is recording, NULL if it isn't one
 ==================
 */
 static const svDemoFile_t *SV_DemoFindOpen( const char *dir, const char *name ) {
@@ -436,7 +462,7 @@ static const svDemoFile_t *SV_DemoFindOpen( const char *dir, const char *name ) 
 ==================
 SV_DemoDeleteOld
 
-Deletes one of the server's demos, unless it is being recorded: by this
+Deletes one of the server's files, unless it is being recorded: by this
 server, or by another one that shares the folder and holds its lock (Windows
 doesn't delete a file that is open)
 ==================
@@ -469,7 +495,7 @@ static qboolean SV_DemoDeleteOld( const char *dir, const char *name ) {
 ==================
 SV_DemoClean
 
-Deletes the server's demos that are too old (sv_demoKeepDays), then the
+Deletes the server's files that are too old (sv_demoKeepDays), then the
 oldest ones until the folder is within sv_demoMaxMB again, with some room
 for the next ones. Counts what is left.
 ==================
@@ -536,6 +562,43 @@ static void SV_DemoCloseFile( svDemoFile_t *file ) {
 
 /*
 ==================
+SV_DemoPut
+
+Adds bytes to a file: all of them or none. Returns errno, 0 when they are in it.
+==================
+*/
+static int SV_DemoPut( svDemoFile_t *file, const void *data, int len ) {
+	int done = 0, n, err;
+
+	while ( done < len ) {
+		errno = 0;
+		n = write( file->fd, (const byte *)data + done, len - done );
+		if ( n > 0 ) {
+			done += n;
+			continue;
+		}
+		if ( n < 0 && errno == EINTR ) {
+			continue;
+		}
+		err = errno ? errno : ENOSPC;
+		// back to the end of the last piece, which is the end of a message
+#ifdef _WIN32
+		_chsize( file->fd, (long)file->size );
+#else
+		if ( ftruncate( file->fd, file->size ) ) {
+			// it ends in a message then: the player says that it was truncated
+		}
+#endif
+		lseek( file->fd, (long)file->size, SEEK_SET );
+		return err;
+	}
+	file->size += len;
+	svDemoTotal += len;
+	return 0;
+}
+
+/*
+==================
 SV_DemoWriteFailed
 
 A file can't be written: it and the others of its batch end where they are,
@@ -550,6 +613,9 @@ static void SV_DemoWriteFailed( const svDemoFile_t *failed, const char *why ) {
 	for ( file = svDemoOpen; file; file = next ) {
 		next = file->nextOpen;
 		if ( file->batch == svDemoBadBatch ) {
+			if ( file->text && file->size ) {
+				SV_DemoPut( file, "stopped\n", 8 );    // if there is room for that
+			}
 			SV_DemoCloseFile( file );
 		}
 	}
@@ -565,7 +631,7 @@ static void SV_DemoWriteFailed( const svDemoFile_t *failed, const char *why ) {
 SV_DemoHasRoom
 
 Whether len more bytes may be written: the disk has room, and the folder
-stays within sv_demoMaxMB, for which the oldest demos go
+stays within sv_demoMaxMB, for which the oldest files go
 ==================
 */
 static qboolean SV_DemoHasRoom( const svDemoFile_t *file, int len ) {
@@ -584,7 +650,7 @@ static qboolean SV_DemoHasRoom( const svDemoFile_t *file, int len ) {
 		SV_DemoClean( file->dir, keepDays, maxBytes ? MAX( maxBytes - len, 1 ) : 0 );
 	}
 	if ( maxBytes && svDemoTotal + len > maxBytes ) {
-		Com_sprintf( why, sizeof( why ), "the demos being recorded alone fill sv_demoMaxMB (%i)", (int)( maxBytes >> 20 ) );
+		Com_sprintf( why, sizeof( why ), "the files being recorded alone fill sv_demoMaxMB (%i)", (int)( maxBytes >> 20 ) );
 		SV_DemoWriteFailed( file, why );
 		return qfalse;
 	}
@@ -653,34 +719,13 @@ SV_DemoWritePiece
 ==================
 */
 static void SV_DemoWritePiece( svDemoFile_t *file, const byte *data, int len ) {
+	const int err = SV_DemoPut( file, data, len );
 	char why[DEMO_WHY_SIZE];
-	int done = 0, n, err;
 
-	while ( done < len ) {
-		errno = 0;
-		n = write( file->fd, data + done, len - done );
-		if ( n > 0 ) {
-			done += n;
-			continue;
-		}
-		if ( n < 0 && errno == EINTR ) {
-			continue;
-		}
-		err = errno ? errno : ENOSPC;
-		// back to the end of the last piece, which is the end of a message
-#ifdef _WIN32
-		_chsize( file->fd, (long)file->size );
-#else
-		if ( ftruncate( file->fd, file->size ) ) {
-			// it ends in a message then: the player says that it was truncated
-		}
-#endif
+	if ( err ) {
 		Com_sprintf( why, sizeof( why ), "%.180s can't be written (%.60s)", file->path, strerror( err ) );
 		SV_DemoWriteFailed( file, why );
-		return;
 	}
-	file->size += len;
-	svDemoTotal += len;
 }
 
 /*
@@ -692,7 +737,7 @@ static void SV_DemoEndFile( svDemoFile_t *file ) {
 	const qboolean whole = file->fd >= 0 && !file->discard;
 
 	SV_DemoCloseFile( file );
-	if ( file->made && file->discard && remove( file->path ) == 0 ) {
+	if ( file->made && ( file->discard || !file->size ) && remove( file->path ) == 0 ) {
 		svDemoTotal -= file->size;
 	}
 	if ( !file->kept ) {
@@ -973,15 +1018,17 @@ static qboolean SV_DemoStartWriter( void ) {
 ==================
 SV_DemoQueue
 
-Hands a job to the thread. qfalse when too much waits for it already.
+Hands a job to the thread. qfalse when too much waits for it already, unless
+it is the last of a file that has to have its end (always).
 ==================
 */
-static qboolean SV_DemoQueue( svDemoJob_t *job ) {
+static qboolean SV_DemoQueue( svDemoJob_t *job, qboolean always ) {
 	const int len = job->len;
+	const int most = len && job->file->text ? DEMO_MAX_QUEUED / 2 : DEMO_MAX_QUEUED;
 
 	job->next = NULL;
 	SV_DemoLock();
-	if ( len && svDemoShared.queued + len > DEMO_MAX_QUEUED ) {
+	if ( len && !always && svDemoShared.queued + len > most ) {
 		SV_DemoUnlock();
 		return qfalse;
 	}
@@ -1136,6 +1183,16 @@ static struct {
 	} snapshots[2];
 } svDemoMatch;
 
+// the text file of the round
+static struct {
+	svDemoFile_t *file;         // NULL until its first line
+	svDemoPiece_t *piece;       // what isn't handed over yet, NULL if nothing
+	int pieceTime;              // Sys_Milliseconds() it was begun
+	int size;                   // of the file so far
+	int lost;                   // lines without a place since the last one that got in
+	int failedBatch;            // svDemoBatch in which it can't be written
+} svDemoShots;
+
 // ended demos that may go to the stats site, and the rounds whose do
 static svDemoFile_t *svDemoEnded;
 static struct {
@@ -1146,6 +1203,7 @@ static struct {
 } svDemoSends[4];
 
 static void SV_DemoEnd( svDemo_t *demo );
+static void SV_DemoRounds( void );
 
 /*
 ==================
@@ -1168,14 +1226,17 @@ No demo can be recorded any more: end them all, until the next round or map
 or the next svrecord
 ==================
 */
-static void SV_DemoFail( const char *why ) {
-	if ( svDemoFailed ) {
-		return;
-	}
+static void SV_DemoGiveUp( const char *why ) {
 	svDemoFailed = qtrue;
 	Q_strncpyz( svDemoWhy, why, sizeof( svDemoWhy ) );
-	Com_Printf( S_COLOR_YELLOW "WARNING: the recording of demos ends: %s\n", why );
 	SV_DemoEndAll();
+}
+
+static void SV_DemoFail( const char *why ) {
+	if ( !svDemoFailed ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: the recording of demos ends: %s\n", why );
+		SV_DemoGiveUp( why );
+	}
 }
 
 /*
@@ -1193,7 +1254,7 @@ static void SV_DemoHandOver( svDemo_t *demo ) {
 	}
 	demo->piece = NULL;
 	piece->job.file = demo->file;
-	if ( !SV_DemoQueue( &piece->job ) ) {
+	if ( !SV_DemoQueue( &piece->job, qfalse ) ) {
 		free( piece );
 		SV_DemoFail( "the disk doesn't keep up" );
 	}
@@ -1409,7 +1470,7 @@ static void SV_DemoEnd( svDemo_t *demo ) {
 		}
 		file->end.type = DEMO_JOB_END;
 		file->end.file = file;
-		SV_DemoQueue( &file->end );
+		SV_DemoQueue( &file->end, qtrue );
 	}
 	free( demo->info );
 	demo->info = NULL;
@@ -1461,11 +1522,11 @@ static void SV_DemoPrepare( client_t *cl, svDemo_t *demo, int sequence, const ms
 ==================
 SV_DemoFileName
 
-sv-DATE-TIME-MAP-SLOT-PLAYER, or sv-DATE-TIME-MAP-match for the match's (cl
-NULL), with -r1 or -r2 after MAP in stopwatch. Of letters, digits, - and _
-only, and short enough for RtCW 1.41 with demos/, the extension and a -2
-(MAX_QPATH). SV_DemoIsOurName knows them by that. The time is when the round's
-recording began: the files of a round stand together.
+sv-DATE-TIME-MAP-SLOT-PLAYER, or with match (DEMO_MATCH) or shots
+(DEMO_SHOTS) after MAP, and with -r1 or -r2 there in stopwatch. Of letters,
+digits, - and _ only, and short enough for RtCW 1.41 with demos/, the
+extension and a -2 (MAX_QPATH). SV_DemoNameType knows them by that. The time
+is when the round's recording began: the files of a round stand together.
 ==================
 */
 static void SV_DemoCleanName( const char *from, char *to, int size, const char *none ) {
@@ -1490,12 +1551,11 @@ static void SV_DemoCleanName( const char *from, char *to, int size, const char *
 	}
 }
 
-static void SV_DemoFileName( const client_t *cl, char *name, int size ) {
+static void SV_DemoFileName( int slot, char *name, int size ) {
 	static struct {
 		char name[MAX_QPATH];   // without the player's
 		int count;
-	} last[MAX_CLIENTS + 1];
-	const int slot = cl ? cl - svs.clients : DEMO_MATCH;
+	} last[DEMO_SHOTS + 1];
 	char map[15], round[4], player[13];
 	int room;
 	qtime_t now;
@@ -1513,21 +1573,63 @@ static void SV_DemoFileName( const client_t *cl, char *name, int size ) {
 	SV_DemoCleanName( sv_mapname->string, map, sizeof( map ), "map" );
 	Com_sprintf( name, size, "sv-%04i%02i%02i-%02i%02i%02i-%s%s-", now.tm_year + 1900, now.tm_mon + 1, now.tm_mday,
 				 now.tm_hour, now.tm_min, now.tm_sec, map, round );
-	Q_strcat( name, size, cl ? va( "%02i-", slot ) : "match" );
+	Q_strcat( name, size, slot == DEMO_MATCH ? "match" : slot == DEMO_SHOTS ? "shots" : va( "%02i-", slot ) );
 	if ( !strcmp( name, last[slot].name ) ) {
 		last[slot].count++;         // another one of this round, or this second
 	} else {
 		Q_strncpyz( last[slot].name, name, sizeof( last[slot].name ) );
 		last[slot].count = 1;
 	}
-	if ( cl ) {
+	if ( slot < MAX_CLIENTS ) {
 		room = MAX_QPATH - strlen( "demos/" ) - strlen( name ) - strlen( "-99." DEMOEXT "60" );
-		SV_DemoCleanName( cl->name, player, MIN( room, (int)sizeof( player ) ), "player" );
+		SV_DemoCleanName( svs.clients[slot].name, player, MIN( room, (int)sizeof( player ) ), "player" );
 		Q_strcat( name, size, player );
 	}
 	if ( last[slot].count > 1 ) {
 		Q_strcat( name, size, va( "-%i", last[slot].count ) );
 	}
+}
+
+/*
+==================
+SV_DemoNewFile
+
+A file for a slot's demo, the match's or the game's text. The thread makes it
+once there is something to write. NULL, with the reason, when that can't be.
+==================
+*/
+static svDemoFile_t *SV_DemoNewFile( int slot, const char **why ) {
+	svDemoFile_t *file;
+
+	if ( !svDemoWriterOn ) {
+		svDemoWriterOn = SV_DemoStartWriter();
+		if ( !svDemoWriterOn ) {
+			*why = "the thread that writes the files can't be started";
+			return NULL;
+		}
+	}
+	file = calloc( 1, sizeof( *file ) );
+	if ( !file ) {
+		*why = "out of memory";
+		return NULL;
+	}
+	file->fd = -1;
+	file->batch = svDemoBatch;
+	file->match = slot == DEMO_MATCH;
+	file->text = slot == DEMO_SHOTS;
+	Q_strncpyz( file->home, FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), "", "" ), sizeof( file->home ) );
+	Q_strncpyz( file->dir, FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), "", DEMO_DIR ), sizeof( file->dir ) );
+	SV_DemoFileName( slot, file->name, sizeof( file->name ) );
+	if ( file->text ) {
+		Q_strncpyz( file->ext, DEMO_SHOTS_EXT, sizeof( file->ext ) );
+	} else {
+#ifdef LEGACY_PROTOCOL
+		Com_sprintf( file->ext, sizeof( file->ext ), ".%s%i", DEMOEXT, PROTOCOL_LEGACY_VERSION );
+#else
+		Com_sprintf( file->ext, sizeof( file->ext ), ".%s%i", DEMOEXT, PROTOCOL_VERSION );
+#endif
+	}
+	return file;
 }
 
 /*
@@ -1539,32 +1641,14 @@ file
 ==================
 */
 static qboolean SV_DemoStart( const client_t *cl, svDemo_t *demo ) {
-	svDemoFile_t *file;
+	const char *why;
+	svDemoFile_t *file = SV_DemoNewFile( demo - svDemos, &why );
 
-	if ( !svDemoWriterOn ) {
-		svDemoWriterOn = SV_DemoStartWriter();
-		if ( !svDemoWriterOn ) {
-			SV_DemoFail( "the thread that writes them can't be started" );
-			return qfalse;
-		}
-	}
-	file = calloc( 1, sizeof( *file ) );
 	if ( !file ) {
-		SV_DemoFail( "out of memory" );
+		SV_DemoFail( why );
 		return qfalse;
 	}
-	file->fd = -1;
-	file->batch = svDemoBatch;
 	file->part = demo->part;
-	file->match = !cl;
-	Q_strncpyz( file->home, FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), "", "" ), sizeof( file->home ) );
-	Q_strncpyz( file->dir, FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), "", DEMO_DIR ), sizeof( file->dir ) );
-	SV_DemoFileName( cl, file->name, sizeof( file->name ) );
-#ifdef LEGACY_PROTOCOL
-	Com_sprintf( file->ext, sizeof( file->ext ), ".%s%i", DEMOEXT, PROTOCOL_LEGACY_VERSION );
-#else
-	Com_sprintf( file->ext, sizeof( file->ext ), ".%s%i", DEMOEXT, PROTOCOL_VERSION );
-#endif
 	demo->file = file;
 	demo->state = DEMO_RUNNING;
 	if ( demo->asked ) {
@@ -1946,20 +2030,197 @@ void SV_DemoAcknowledged( const client_t *cl ) {
 
 /*
 ==================
+SV_DemoGameLine
+
+"game TIME TEXT", with the server time, in one line
+==================
+*/
+static void SV_DemoGameLine( char *line, int size, const char *text ) {
+	int len;
+
+	Com_sprintf( line, size, "game %i ", sv.time );
+	for ( len = strlen( line ); *text && len < size - 1; text++ ) {
+		line[len++] = (byte)*text < ' ' ? ' ' : *text;
+	}
+	line[len] = '\0';
+}
+
+/*
+=============================================================================
+
+THE GAME'S TEXT FILE
+
+One for each round the game has lines for (client -1 in SV_DemoGameInfo): as
+long as the round's demos, but whether there are any or not, and only there
+once a line came. Its name says shots, which is what OSP writes down there.
+Its lines look as those in the demos do:
+  wolfosp 1         the first one
+  game TIME TEXT    the game's, with the server time
+  lost N            N lines of the game's are missing here: the disk didn't
+                    keep up, or there was no memory
+  end               the last one
+  stopped           or this: no more could be written, the console says why
+With neither of the last two the server crashed, or ended while the disk
+didn't keep up, or the disk had no room for the word either.
+=============================================================================
+*/
+
+/*
+==================
+SV_DemoShotsHandOver
+
+Gives the thread what there is in memory. qfalse when too much waits already:
+it stays here then, for another try.
+==================
+*/
+static qboolean SV_DemoShotsHandOver( qboolean always ) {
+	if ( svDemoShots.piece ) {
+		svDemoShots.piece->job.file = svDemoShots.file;
+		if ( !SV_DemoQueue( &svDemoShots.piece->job, always ) ) {
+			return qfalse;
+		}
+		svDemoShots.piece = NULL;
+	}
+	return qtrue;
+}
+
+/*
+==================
+SV_DemoShotsAdd
+
+Adds a line, with how many are missing before it if some are: both or none.
+qfalse when there is no place for that.
+==================
+*/
+static qboolean SV_DemoShotsAdd( const char *line, qboolean always ) {
+	char lost[24] = "";
+	svDemoPiece_t *piece = svDemoShots.piece;
+	int len;
+
+	if ( svDemoShots.lost ) {
+		Com_sprintf( lost, sizeof( lost ), "lost %i\n", svDemoShots.lost );
+	}
+	len = strlen( lost ) + strlen( line ) + 1;
+
+	if ( piece && piece->job.len + len > DEMO_PIECE_SIZE ) {
+		if ( !SV_DemoShotsHandOver( always ) ) {
+			return qfalse;
+		}
+		piece = NULL;
+	}
+	if ( !piece ) {
+		piece = malloc( sizeof( *piece ) );
+		if ( !piece ) {
+			return qfalse;
+		}
+		piece->job.type = DEMO_JOB_WRITE;
+		piece->job.len = 0;
+		if ( !svDemoShots.size ) {
+			piece->job.len = Com_sprintf( (char *)piece->data, DEMO_PIECE_SIZE, "wolfosp %i\n", DEMO_INFO_VERSION );
+		}
+		svDemoShots.piece = piece;
+		svDemoShots.pieceTime = Sys_Milliseconds();
+	}
+	Com_Memcpy( piece->data + piece->job.len, lost, strlen( lost ) );
+	Com_Memcpy( piece->data + piece->job.len + strlen( lost ), line, strlen( line ) );
+	piece->job.len += len;
+	piece->data[piece->job.len - 1] = '\n';
+	svDemoShots.size += len;
+	svDemoShots.lost = 0;
+	return qtrue;
+}
+
+/*
+==================
+SV_DemoShotsEnd
+
+Ends the file, if there is one. It gets its last lines even if the disk
+doesn't keep up. discard: nothing was played, delete it.
+==================
+*/
+static void SV_DemoShotsEnd( qboolean discard ) {
+	svDemoFile_t *file = svDemoShots.file;
+
+	if ( file ) {
+		file->discard = discard;
+		if ( !discard && svDemoShots.failedBatch != file->batch ) {
+			SV_DemoShotsAdd( "end", qtrue );
+			SV_DemoShotsHandOver( qtrue );
+		}
+		free( svDemoShots.piece );
+		svDemoShots.piece = NULL;
+		svDemoShots.file = NULL;
+		file->end.type = DEMO_JOB_END;
+		file->end.file = file;
+		SV_DemoQueue( &file->end, qtrue );
+	}
+	svDemoShots.size = 0;
+	svDemoShots.lost = 0;
+}
+
+/*
+==================
+SV_DemoShotsLine
+
+A line of the game's for the file. qfalse when it isn't taken; without text
+the game only asks whether there is a file for it now: outside a round there
+is none.
+==================
+*/
+static qboolean SV_DemoShotsLine( const char *text ) {
+	char line[DEMO_INFO_LINE - 1];
+	const char *why;
+
+	if ( svDemoClosed || sv.state != SS_GAME ) {
+		return qfalse;          // also while a map loads or restarts: which round it is for isn't known then
+	}
+	if ( svDemoRound.serverId != sv.serverId ) {
+		SV_DemoRounds();        // SV_DemoFrame hasn't seen this map yet
+	}
+	if ( !svDemoRound.state || svDemoShots.failedBatch == svDemoBatch ) {
+		return qfalse;
+	}
+	if ( !text ) {
+		return qtrue;
+	}
+
+	if ( svDemoShots.size >= DEMO_MAX_FILE ) {
+		SV_DemoShotsEnd( qfalse );
+	}
+	if ( !svDemoShots.file ) {
+		svDemoShots.file = SV_DemoNewFile( DEMO_SHOTS, &why );
+		if ( !svDemoShots.file ) {
+			svDemoShots.failedBatch = svDemoBatch;      // until the next round
+			Com_Printf( S_COLOR_YELLOW "WARNING: this round gets no shots file: %s\n", why );
+			return qfalse;
+		}
+	}
+	SV_DemoGameLine( line, sizeof( line ), text );
+	if ( !SV_DemoShotsAdd( line, qfalse ) ) {
+		svDemoShots.lost++;
+		return qfalse;
+	}
+	return qtrue;
+}
+
+/*
+==================
 SV_DemoGameInfo
 
 The game module's line of text for a player's demo (G_DEMO_INFO in
-game/g_public.h): "game TIME TEXT", with the server time. It goes into that
-demo only, never to a player. qfalse when there is no demo, or sv_demoInfo
-is 0; with no text the game only asks whether it is worth making one.
+game/g_public.h). It goes into that demo only, never to a player. qfalse when
+there is no demo, or sv_demoInfo is 0; with no text the game only asks whether
+it is worth making one. For client -1 it goes into the round's text file.
 ==================
 */
 qboolean SV_DemoGameInfo( int clientNum, const char *text ) {
-	char line[DEMO_INFO_LINE];
+	char line[DEMO_INFO_LINE - 1];
 	const client_t *cl;
 	svDemo_t *demo;
-	int i;
 
+	if ( clientNum == -1 ) {
+		return SV_DemoShotsLine( text );
+	}
 	if ( clientNum < 0 || clientNum >= sv_maxclients->integer || !svs.clients ) {
 		return qfalse;
 	}
@@ -1972,11 +2233,8 @@ qboolean SV_DemoGameInfo( int clientNum, const char *text ) {
 	if ( !text ) {
 		return qtrue;
 	}
-	for ( i = 0; text[i] && i < (int)sizeof( line ) - 1; i++ ) {
-		line[i] = (byte)text[i] < ' ' ? ' ' : text[i];      // one line
-	}
-	line[i] = '\0';
-	SV_DemoAddInfo( cl, demo, "game %i %s", sv.time, line );
+	SV_DemoGameLine( line, sizeof( line ), text );
+	SV_DemoAddInfo( cl, demo, "%s", line );
 	return demo->state == DEMO_RUNNING;
 }
 
@@ -2018,6 +2276,7 @@ static void SV_DemoOpenRound( svDemoRoundState_t state ) {
 
 static void SV_DemoCloseRound( void ) {
 	SV_DemoEndAll();
+	SV_DemoShotsEnd( svDemoRound.state == DEMO_ROUND_COMING );
 	svDemoPart++;
 	if ( svDemoRound.state ) {
 		Com_DPrintf( "Demos: the round is over\n" );
@@ -2041,6 +2300,7 @@ static void SV_DemoCallOffRound( void ) {
 			SV_DemoEnd( &svDemos[i] );
 		}
 	}
+	SV_DemoShotsEnd( qtrue );
 	svDemoRound.state = DEMO_ROUND_NONE;
 	Com_DPrintf( "Demos: the round was called off\n" );
 }
@@ -2629,7 +2889,7 @@ svDemoLoad_t *SV_DemoLoad( const char *path, int maxBytes ) {
 	Q_strncpyz( load->path, path, sizeof( load->path ) );
 	load->maxBytes = maxBytes;
 	load->job.type = DEMO_JOB_LOAD;
-	SV_DemoQueue( &load->job );
+	SV_DemoQueue( &load->job, qtrue );
 	return load;
 }
 
@@ -2689,12 +2949,20 @@ static void SV_DemoNews( void ) {
 	SV_DemoUnlock();
 
 	if ( deleted ) {
-		Com_Printf( "%i old demo%s deleted from %s (sv_demoKeepDays, sv_demoMaxMB)\n", deleted, deleted == 1 ? "" : "s", DEMO_DIR );
+		Com_Printf( "%i old file%s deleted from %s (sv_demoKeepDays, sv_demoMaxMB)\n", deleted, deleted == 1 ? "" : "s", DEMO_DIR );
 	}
 	if ( current ) {
-		SV_DemoFail( why );
+		// (the demos may have ended before, and only the game's text went on)
+		if ( !svDemoFailed || svDemoShots.failedBatch != svDemoBatch ) {
+			Com_Printf( S_COLOR_YELLOW "WARNING: the recording ends: %s\n", why );
+		}
+		svDemoShots.failedBatch = svDemoBatch;
+		SV_DemoShotsEnd( svDemoRound.state == DEMO_ROUND_COMING );
+		if ( !svDemoFailed ) {
+			SV_DemoGiveUp( why );
+		}
 	} else if ( failed ) {
-		Com_Printf( S_COLOR_YELLOW "WARNING: the demos before these miss their end: %s\n", why );
+		Com_Printf( S_COLOR_YELLOW "WARNING: the files recorded before these miss their end: %s\n", why );
 	}
 }
 
@@ -2755,11 +3023,14 @@ void SV_DemoFrame( void ) {
 	if ( svDemoEnded || svDemoSends[0].part || svDemoSends[1].part || svDemoSends[2].part || svDemoSends[3].part ) {
 		SV_DemoSettle( qfalse );
 	}
+	SV_DemoRounds();        // the game may have lines for a file at any time
+	if ( svDemoShots.piece && now - svDemoShots.pieceTime >= DEMO_PIECE_MSEC ) {
+		SV_DemoShotsHandOver( qfalse );
+	}
 	if ( !svDemoUsed && !sv_autoRecordDemo->integer && !sv_autoRecordMatch->integer ) {
 		return;
 	}
 	svDemoUsed = qtrue;
-	SV_DemoRounds();
 	SV_DemoMatchFrame();
 
 	for ( i = 0; i < MAX_CLIENTS; i++ ) {
@@ -2823,6 +3094,7 @@ void SV_DemoMapStart( void ) {
 	svDemoFailed = qfalse;
 	svDemoBatch++;
 	svDemoClosed = qfalse;
+	svDemoRound.serverId = sv.serverId;     // what the old map's game still says is for no round
 	for ( i = 0; i < MAX_CLIENTS; i++ ) {
 		svDemos[i].refused = qfalse;
 	}
@@ -2838,7 +3110,7 @@ anything of the server's is freed, so that a fault in there costs no demo
 */
 void SV_DemoShutdown( void ) {
 	if ( svDemoWriterOn && !SV_DemoWaitForWriter() ) {
-		Com_Printf( S_COLOR_YELLOW "WARNING: the last of the demos may be missing: the disk doesn't keep up\n" );
+		Com_Printf( S_COLOR_YELLOW "WARNING: the last of what was recorded may be missing: the disk doesn't keep up\n" );
 	}
 	SV_DemoNews();
 	if ( svDemoWriterOn ) {
@@ -2894,6 +3166,9 @@ static void SV_DemoList( void ) {
 	} else if ( sv_autoRecordMatch->integer ) {
 		Com_Printf( "   the match                   once a round begins\n" );
 	}
+	if ( svDemoShots.file ) {
+		Com_Printf( "   the shots         %9i " S_COLOR_GREEN "%s/%s%s\n", svDemoShots.size >> 10, DEMO_DIR, svDemoShots.file->name, svDemoShots.file->ext );
+	}
 	if ( svDemoFailed ) {
 		Com_Printf( S_COLOR_YELLOW "No more demos in this round: %s\n", svDemoWhy );
 	}
@@ -2932,6 +3207,7 @@ static void SV_DemoCommand( qboolean record ) {
 		}
 	}
 	if ( record && svDemoFailed ) {
+		SV_DemoShotsEnd( qfalse );  // so that all files that are open are of one batch; its lines stay
 		svDemoFailed = qfalse;      // try again
 		svDemoBatch++;
 	}
