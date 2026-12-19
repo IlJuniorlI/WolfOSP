@@ -455,8 +455,9 @@ documents, poison kills.
     saved and wait in the server's data folder (5.6).
   - Linux: the 32-bit libcurl (2.). Without it the server says so, and keeps
     its rounds until it can send them. Windows: nothing (it is built in).
-  - g_log set (OSP's sample configs set it), and sv_pure 1, so players run
-    OSP's client from the server, which gives them a player id.
+  - sv_pure 1, so players run OSP's client from the server, which gives
+    them a player id. (OSP's log, g_log, is needed too: OSP's sample configs
+    set it, and the server calls it osp_stats.log if it has no name.)
 
 5.3 Settings
 
@@ -667,8 +668,10 @@ players), or why not; and for each file, whether it was sent.
     The site couldn't read the file (5.6). Please report it, with the file,
     at https://github.com/IlJuniorlI/WolfOSP/issues.
 
-"sv_ospStats is 1 but g_log is not set"
-    Set g_log (OSP's log file name) in the config.
+"no round stats on this map: g_log (OSP's log file) is not set"
+    OSP turned the stats on as the map started, too late for its log. The
+    next map start gives g_log a name. Set g_log in the config to have the
+    stats from the first map on.
 
 "a new sv_ospStats... takes effect when the server starts again"
     See 5.3.

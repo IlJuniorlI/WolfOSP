@@ -212,7 +212,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * sv_cvarUnchecked ( 1 ) - Set to 0 to have clients that can't report their cvars (RTCW 1.41, older iortcw) break the rules while a rule names a cvar other than rate and snaps
 * sv_dlRate - bandwidth allotted to PK3 file downloads via UDP, in kbyte/s
 * sv_dlURL - the base of the HTTP or FTP site that holds custom pk3 files for your server
-* sv_ospStats ( 0 ) - Set to 1 to save OSP's rounds as stats files for rtcwPro's stats site and send them there (see "Round stats for rtcwPro's site" below); needs g_log. OSP 0.9.6 sets it itself in stopwatch: 1 with its comp config and settings, 0 with its pub ones
+* sv_ospStats ( 0 ) - Set to 1 to save OSP's rounds as stats files for rtcwPro's stats site and send them there (see "Round stats for rtcwPro's site" below). It reads OSP's log, and sets g_log to osp_stats.log if it is empty. OSP 0.9.6 sets it itself in stopwatch: 1 with its comp config and settings, 0 with its pub ones
 * sv_ospStatsServerName, sv_ospStatsServerIp, sv_ospStatsCountry - The server's name ("" uses sv_hostname), address and two-letter country, as the stats files give them
 * sv_ospStatsGametypes ( 5,6,7 ), sv_ospStatsMinPlayers ( 6 ), sv_ospStatsMinRoundSecs ( 60 ) - Which rounds are saved: game types, least players with a player id, shortest round in seconds
 * sv_ospStatsDir ( ospstats ) - The stats data folder, in the home path unless a full path; fixed when the first map loads
@@ -414,7 +414,7 @@ A mod adds its text with the system call that sv_demoInfoCall holds the number o
 
 ###### Round stats for rtcwPro's site (sv_ospStats)
 
-With sv_ospStats 1 the server saves each OSP round's stats as rtcwPro's stats files, with each player under their OSP id (never the cl_guid, which players who share a CD key share), and sends them to rtcwPro's stats site in the background: the server never waits for the site. It reads OSP's log lines as the game writes them (g_log must be set). The API key goes in a file (sv_ospStatsKeyFile), never in a cvar. MP/misc/osp/README-WolfOSP.txt tells how to set it up: the settings, the key, the data folder, and what the console says.
+With sv_ospStats 1 the server saves each OSP round's stats as rtcwPro's stats files, with each player under their OSP id (never the cl_guid, which players who share a CD key share), and sends them to rtcwPro's stats site in the background: the server never waits for the site. It reads OSP's log lines as the game writes them (g_log, which gets the name osp_stats.log if it has none). The API key goes in a file (sv_ospStatsKeyFile), never in a cvar. MP/misc/osp/README-WolfOSP.txt tells how to set it up: the settings, the key, the data folder, and what the console says.
 
 ###### Using HTTP/FTP Download Support (Server)
 You can enable redirected downloads on your server even if it's not
