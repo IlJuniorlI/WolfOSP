@@ -220,7 +220,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * sv_ospStatsUrl - The stats site's address (rtcwPro's, filled in): https, or http to this machine only; fixed when the first map loads
 * sv_ospStatsSend ( 1 ), sv_ospStatsTimeout ( 30 ), sv_ospStatsRetryMinutes ( 10 ), sv_ospStatsKeepSentDays ( 30 ) - Set Send to 0 to save rounds and send none; seconds a request may take; minutes to wait after the site didn't take a file; days to keep sent files (0 keeps them)
 * sv_forceNameUniq ( 0 ) - 2 = every player's name ends in the last 8 digits of their cl_guid (the client number without one, or with the same as another's), so no two are the same and no one can take another's; 1 = only for players with no name of their own: an empty one, WolfPlayer or UnnamedPlayer
-* sv_maxclientsPerIP ( 0 ) - How many players can be on from one address (from one /64 network with IPv6, except on the LAN), counting those still connecting and not bots; 0 = no limit. Players behind one router or VPN share an address. With 1, a player whose game crashed can have to wait until their old place times out (sv_timeout)
+* sv_maxclientsPerIP ( 0 ) - How many players can be on from one address (from one /64 network with IPv6; on the LAN each computer counts for itself, on a Windows server only by its local IPv6 address), counting those still connecting and not bots; 0 = no limit. Players behind one router or VPN share an address. With 1, a player whose game crashed can have to wait until their old place times out (sv_timeout)
 * sv_snapsMin ( 0 ) - Minimum snapshots per second for every client, whatever its snaps asks for; at most sv_fps
 
 * com_ansiColor - enable use of ANSI escape codes in the terminal
