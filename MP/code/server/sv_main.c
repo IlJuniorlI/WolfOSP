@@ -1403,6 +1403,7 @@ quake3e (a3d0a71) and WolfPro. qtrue when it did either.
 static qboolean SV_ResetClock( void ) {
 	int i;
 	char mapname[MAX_QPATH], nextmap[MAX_STRING_CHARS];
+	const char *cmd;
 
 	for ( i = 0 ; i < sv_maxclients->integer ; i++ ) {
 		if ( svs.clients[i].state != CS_FREE && svs.clients[i].netchan.remoteAddress.type != NA_BOT ) {
@@ -1418,12 +1419,14 @@ static qboolean SV_ResetClock( void ) {
 	// a map command sets nextmap back, which can hold the server's rotation
 	Q_strncpyz( mapname, sv_mapname->string, sizeof( mapname ) );
 	Q_strncpyz( nextmap, Cvar_VariableString( "nextmap" ), sizeof( nextmap ) );
+	// (read before SV_Shutdown: the disconnect there turns cheats on)
+	cmd = Cvar_VariableIntegerValue( "sv_cheats" ) ? "devmap" : "map";
 	Com_Printf( "Nobody is on: loading %s again to set the clock back\n", mapname );
 	// (not without the map's file: the server would stay down)
 	if ( svs.time >= CLOCK_RESTART_MSEC && FS_ReadFile( va( "maps/%s.bsp", mapname ), NULL ) > 0 ) {
 		SV_Shutdown( "Restarting server to set the clock back" );
 	}
-	Cbuf_ExecuteText( EXEC_NOW, va( "%s \"%s\"\n", Cvar_VariableIntegerValue( "sv_cheats" ) ? "devmap" : "map", mapname ) );
+	Cbuf_ExecuteText( EXEC_NOW, va( "%s \"%s\"\n", cmd, mapname ) );
 	Cvar_Set( "nextmap", nextmap );
 	return qtrue;
 }
