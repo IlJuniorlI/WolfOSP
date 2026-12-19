@@ -1240,28 +1240,17 @@ static void S_AL_MainStartSound( vec3_t origin, int entnum, int entchannel, sfxH
 	srcHandle_t src;
 	src_t *curSource;
 
-	if(origin)
-	{
-		if(S_AL_CheckInput(0, sfx))
-			return;
-		
-		VectorCopy(origin, sorigin);
-	}
-	else
-	{
-		if(S_AL_CheckInput(entnum, sfx))
-			return;
+	if(S_AL_CheckInput(origin ? 0 : entnum, sfx))
+		return;
 
-		if(S_AL_HearingThroughEntity(entnum, entityList[entnum].origin))
-		{
-			S_AL_MainStartLocalSound(sfx, entchannel, flags);
-			return;
-		}
-		
-		VectorCopy(entityList[entnum].origin, sorigin);
-	}
-	
+	VectorCopy(origin ? origin : entityList[entnum].origin, sorigin);
 	S_AL_SanitiseVector(sorigin);
+
+	if(S_AL_HearingThroughEntity(entnum, sorigin))
+	{
+		S_AL_MainStartLocalSound(sfx, entchannel, flags);
+		return;
+	}
 	
 	// Try to grab a source
 	src = S_AL_SrcAlloc(sfx, SRCPRI_ONESHOT, entnum, entchannel, flags);
@@ -1397,6 +1386,11 @@ S_AL_AddLoopingSound
 */
 static void S_AL_AddLoopingSound(int entityNum, const vec3_t origin, const vec3_t velocity, const int range, sfxHandle_t sfx, int volume)
 {
+	// WolfOSP: as in the old sound system, one that isn't heard leaves the
+	// entity's other loop alone
+	if(!volume)
+		return;
+
 	S_AL_SrcLoop(SRCPRI_ENTITY, sfx, origin, velocity, entityNum, range, volume);
 }
 
