@@ -969,6 +969,7 @@ void CL_ReadDemoMessage( void ) {
 	msg_t	buf;
 	byte	bufData[ MAX_MSGLEN ];
 	int	s;
+	int	last = clc.serverMessageSequence;
 
 	if ( !clc.demofile ) {
 		CL_DemoCompleted();
@@ -999,6 +1000,12 @@ void CL_ReadDemoMessage( void ) {
 	}
 	if ( buf.cursize < 0 || buf.cursize > buf.maxsize ) {
 		Com_Error( ERR_DROP, "CL_ReadDemoMessage: demoMsglen < 0 or > MAX_MSGLEN" );
+	}
+	// WolfOSP: the cgame goes through all the numbers since the last message,
+	// which would take minutes when a made-up demo skips billions
+	if ( cl.gameState.dataCount && clc.serverMessageSequence > last &&
+		 (unsigned)clc.serverMessageSequence - (unsigned)last > MAX_DEMO_SKIP ) {
+		Com_Error( ERR_DROP, "CL_ReadDemoMessage: message %i follows %i", clc.serverMessageSequence, last );
 	}
 	r = FS_Read( buf.data, buf.cursize, clc.demofile );
 	if ( r != buf.cursize ) {

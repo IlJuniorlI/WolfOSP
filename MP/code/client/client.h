@@ -56,6 +56,7 @@ If you have questions concerning this license or the applicable additional terms
 #define QKEY_SIZE 2048
  
 #define	RETRANSMIT_TIMEOUT	3000	// time between connection packet retransmits
+#define	MAX_DEMO_SKIP	10000000	// WolfOSP: the most message or command numbers a demo may leave out at once (22 hours at 125 a second)
 
 #define LIMBOCHAT_WIDTH		140     // NERVE - SMF
 #define LIMBOCHAT_HEIGHT	7       // NERVE - SMF

@@ -791,6 +791,10 @@ void CL_ParseGamestate( msg_t *msg ) {
 	}
 
 	clc.clientNum = MSG_ReadLong( msg );
+	if ( clc.clientNum < 0 || clc.clientNum >= MAX_CLIENTS ) {
+		// WolfOSP: an index in the engine and the game modules
+		Com_Error( ERR_DROP, "CL_ParseGamestate: client number %i", clc.clientNum );
+	}
 	// read the checksum feed
 	clc.checksumFeed = MSG_ReadLong( msg );
 
@@ -1159,6 +1163,10 @@ void CL_ParseCommandString( msg_t *msg ) {
 	// see if we have already executed stored it off
 	if ( clc.serverCommandSequence >= seq ) {
 		return;
+	}
+	// WolfOSP: the cgame goes through all the numbers, as in CL_ReadDemoMessage
+	if ( clc.demoplaying && (unsigned)seq - (unsigned)clc.serverCommandSequence > MAX_DEMO_SKIP ) {
+		Com_Error( ERR_DROP, "CL_ParseCommandString: command %i follows %i", seq, clc.serverCommandSequence );
 	}
 	clc.serverCommandSequence = seq;
 
