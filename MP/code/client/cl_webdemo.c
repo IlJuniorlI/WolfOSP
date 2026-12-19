@@ -382,7 +382,7 @@ static void CL_WebDemoBegin( int number ) {
 	qcurl_easy_setopt( wd.curl, CURLOPT_PROTOCOLS, (long)CURLPROTO_HTTPS );
 	qcurl_easy_setopt( wd.curl, CURLOPT_FOLLOWLOCATION, 0L );
 	qcurl_easy_setopt( wd.curl, CURLOPT_USERAGENT, "WolfOSP" );
-	qcurl_easy_setopt( wd.curl, CURLOPT_ACCEPT_ENCODING, "gzip" );		// (or not, without zlib)
+	qcurl_easy_setopt( wd.curl, CURLOPT_ACCEPT_ENCODING, "" );		// what it can unpack: nothing on Windows
 	qcurl_easy_setopt( wd.curl, CURLOPT_HEADERFUNCTION, CL_WebDemoHeader );
 	qcurl_easy_setopt( wd.curl, CURLOPT_WRITEFUNCTION, CL_WebDemoWrite );
 	qcurl_easy_setopt( wd.curl, CURLOPT_NOSIGNAL, 1L );		// no SIGALRM for a name lookup
