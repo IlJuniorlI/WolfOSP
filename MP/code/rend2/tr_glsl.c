@@ -385,7 +385,7 @@ static void GLSL_GetShaderHeader( GLenum shaderType, const GLchar *extra, char *
 // another: seconds, when it hasn't kept them from an earlier start.
 static qboolean glslSubmit = qfalse;
 
-static int GLSL_CheckGPUShader(GLuint shader)
+static void GLSL_CheckGPUShader(GLuint shader)
 {
 	GLint           compiled;
 
@@ -396,13 +396,10 @@ static int GLSL_CheckGPUShader(GLuint shader)
 		GLSL_PrintLog(shader, GLSL_PRINTLOG_SHADER_SOURCE, qfalse);
 		GLSL_PrintLog(shader, GLSL_PRINTLOG_SHADER_INFO, qfalse);
 		ri.Error(ERR_DROP, "Couldn't compile shader");
-		return 0;
 	}
-
-	return 1;
 }
 
-static int GLSL_CompileGPUShader(GLuint program, GLuint *prevShader, const GLchar *buffer, int size, GLenum shaderType)
+static void GLSL_CompileGPUShader(GLuint program, GLuint *prevShader, const GLchar *buffer, int size, GLenum shaderType)
 {
 	GLuint          shader;
 
@@ -423,8 +420,6 @@ static int GLSL_CompileGPUShader(GLuint program, GLuint *prevShader, const GLcha
 	qglAttachShader(program, shader);
 
 	*prevShader = shader;
-
-	return 1;
 }
 
 static int GLSL_LoadGPUShaderText(const char *name, const char *fallback,
@@ -534,21 +529,11 @@ static int GLSL_InitGPUShader2(shaderProgram_t * program, const char *name, int 
 	program->program = qglCreateProgram();
 	program->attribs = attribs;
 
-	if (!(GLSL_CompileGPUShader(program->program, &program->vertexShader, vpCode, strlen(vpCode), GL_VERTEX_SHADER)))
-	{
-		ri.Printf(PRINT_ALL, "GLSL_InitGPUShader2: Unable to load \"%s\" as GL_VERTEX_SHADER\n", name);
-		qglDeleteProgram(program->program);
-		return 0;
-	}
+	GLSL_CompileGPUShader(program->program, &program->vertexShader, vpCode, strlen(vpCode), GL_VERTEX_SHADER);
 
 	if(fpCode)
 	{
-		if(!(GLSL_CompileGPUShader(program->program, &program->fragmentShader, fpCode, strlen(fpCode), GL_FRAGMENT_SHADER)))
-		{
-			ri.Printf(PRINT_ALL, "GLSL_InitGPUShader2: Unable to load \"%s\" as GL_FRAGMENT_SHADER\n", name);
-			qglDeleteProgram(program->program);
-			return 0;
-		}
+		GLSL_CompileGPUShader(program->program, &program->fragmentShader, fpCode, strlen(fpCode), GL_FRAGMENT_SHADER);
 	}
 
 	if(attribs & ATTR_POSITION)
@@ -614,11 +599,10 @@ static int GLSL_InitGPUShader(shaderProgram_t * program, const char *name,
 	if (!glslSubmit)
 	{
 		// the driver has it since the first round
-		if (!GLSL_CheckGPUShader(program->vertexShader)
-			|| (fragmentShader && !GLSL_CheckGPUShader(program->fragmentShader)))
-		{
-			return 0;
-		}
+		GLSL_CheckGPUShader(program->vertexShader);
+
+		if (fragmentShader)
+			GLSL_CheckGPUShader(program->fragmentShader);
 
 		GLSL_CheckProgram(program->program);
 
@@ -1526,9 +1510,10 @@ void GLSL_InitGPUShaders(void)
 
 	startTime = ri.Milliseconds();
 
-	// two of the driver's threads do it: more weren't faster, and each takes
-	// memory of the 32-bit game
-	if (qglMaxShaderCompilerThreadsKHR)
+	// NVIDIA's driver uses threads for it only when told to. Two: more weren't
+	// faster, and each takes memory of the 32-bit game. Others use theirs by
+	// themselves, and this would leave them with fewer
+	if (qglMaxShaderCompilerThreadsKHR && strstr(glConfig.vendor_string, "NVIDIA"))
 		qglMaxShaderCompilerThreadsKHR(2);
 
 	glslSubmit = qtrue;
