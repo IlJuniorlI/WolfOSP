@@ -50,7 +50,7 @@ QGL_ARB_vertex_array_object_PROCS;
 QGL_EXT_direct_state_access_PROCS;
 #undef GLE
 
-// GL_KHR_parallel_shader_compile, NULL when the driver hasn't it
+// GL_KHR_parallel_shader_compile, NULL when it isn't used
 extern void (APIENTRYP qglMaxShaderCompilerThreadsKHR)(GLuint count);
 
 #define GL_INDEX_TYPE		GL_UNSIGNED_INT

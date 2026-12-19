@@ -1510,10 +1510,9 @@ void GLSL_InitGPUShaders(void)
 
 	startTime = ri.Milliseconds();
 
-	// NVIDIA's driver uses threads for it only when told to. Two: more weren't
-	// faster, and each takes memory of the 32-bit game. Others use theirs by
-	// themselves, and this would leave them with fewer
-	if (qglMaxShaderCompilerThreadsKHR && strstr(glConfig.vendor_string, "NVIDIA"))
+	// two of the driver's threads do it: more weren't faster, and each takes
+	// memory of the 32-bit game
+	if (qglMaxShaderCompilerThreadsKHR)
 		qglMaxShaderCompilerThreadsKHR(2);
 
 	glslSubmit = qtrue;
