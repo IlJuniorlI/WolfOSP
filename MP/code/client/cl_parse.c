@@ -748,6 +748,9 @@ void CL_ParseGamestate( msg_t *msg ) {
 
 	// a gamestate always marks a server command sequence
 	clc.serverCommandSequence = MSG_ReadLong( msg );
+	if ( clc.demoplaying && (unsigned)clc.serverCommandSequence > MAX_DEMO_NUMBER ) {
+		Com_Error( ERR_DROP, "CL_ParseGamestate: command %i", clc.serverCommandSequence );
+	}
 	clc.gamestateCommandSequence = clc.serverCommandSequence;
 
 	// parse all the configstrings and baselines
@@ -1164,9 +1167,8 @@ void CL_ParseCommandString( msg_t *msg ) {
 	if ( clc.serverCommandSequence >= seq ) {
 		return;
 	}
-	// WolfOSP: the cgame goes through all the numbers, as in CL_ReadDemoMessage
-	if ( clc.demoplaying && (unsigned)seq - (unsigned)clc.serverCommandSequence > MAX_DEMO_SKIP ) {
-		Com_Error( ERR_DROP, "CL_ParseCommandString: command %i follows %i", seq, clc.serverCommandSequence );
+	if ( clc.demoplaying && (unsigned)seq > MAX_DEMO_NUMBER ) {
+		Com_Error( ERR_DROP, "CL_ParseCommandString: command %i", seq );
 	}
 	clc.serverCommandSequence = seq;
 
