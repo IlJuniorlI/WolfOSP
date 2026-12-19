@@ -818,7 +818,8 @@ typedef enum {
 // for each client slot
 typedef struct {
 	qboolean asked;             // svrecord: until the player leaves, or svstoprecord
-	qboolean refused;           // svstoprecord: not by sv_autoRecordDemo any more on this map
+	qboolean refused;           // svstoprecord: not by sv_autoRecordDemo, until the next map
+	                            // or until they come back
 	qboolean told;              // that they are recorded
 	int challenge;              // the connection this is for
 	int connectTime;
