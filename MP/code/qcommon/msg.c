@@ -241,7 +241,7 @@ int MSG_ReadBits( msg_t *msg, int bits ) {
 		if ( bits ) {
 //			fp = fopen("c:\\netchan.bin", "a");
 			for ( i = 0; i < bits; i += 8 ) {
-				Huff_offsetReceive( msgHuff.decompressor.tree, &get, msg->data, &msg->bit, msg->cursize << 3 );
+				Huff_offsetReceive( msgHuff.compressor.tree, &get, msg->data, &msg->bit, msg->cursize << 3 );
 //				fwrite(&get, 1, 1, fp);
 				value = ( unsigned int )value | ( ( unsigned int )get << ( i + nbits ) );
 
@@ -2021,8 +2021,9 @@ void MSG_initHuffman( void ) {
 	Huff_Init( &msgHuff );
 	for ( i = 0; i < 256; i++ ) {
 		for ( j = 0; j < msg_hData[i]; j++ ) {
+			// WolfOSP: only the compressor, which is read with too: the
+			// decompressor was given the same counts and was the same tree
 			Huff_addRef( &msgHuff.compressor,    (byte)i );           /* Do update */
-			Huff_addRef( &msgHuff.decompressor,  (byte)i );           /* Do update */
 		}
 	}
 }
