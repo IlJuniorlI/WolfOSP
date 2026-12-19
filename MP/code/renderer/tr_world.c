@@ -159,6 +159,18 @@ static qboolean R_CullSurface( surfaceType_t *surface, shader_t *shader ) {
 }
 
 
+/*
+====================
+R_DlightOrigin
+
+WolfOSP: a door's planes and bounds are its own, around its hinge, and
+R_DlightBmodel has put the lights there too
+====================
+*/
+static const float *R_DlightOrigin( const dlight_t *dl ) {
+	return tr.currentEntityNum != REFENTITYNUM_WORLD ? dl->transformed : dl->origin;
+}
+
 static int R_DlightFace( srfSurfaceFace_t *face, int dlightBits ) {
 	float d;
 	int i;
@@ -169,7 +181,7 @@ static int R_DlightFace( srfSurfaceFace_t *face, int dlightBits ) {
 			continue;
 		}
 		dl = &tr.refdef.dlights[i];
-		d = DotProduct( dl->origin, face->plane.normal ) - face->plane.dist;
+		d = DotProduct( R_DlightOrigin( dl ), face->plane.normal ) - face->plane.dist;
 		if ( d < -dl->radius || d > dl->radius ) {
 			// dlight doesn't reach the plane
 			dlightBits &= ~( 1 << i );
@@ -187,18 +199,20 @@ static int R_DlightFace( srfSurfaceFace_t *face, int dlightBits ) {
 static int R_DlightGrid( srfGridMesh_t *grid, int dlightBits ) {
 	int i;
 	dlight_t    *dl;
+	const float *origin;
 
 	for ( i = 0 ; i < tr.refdef.num_dlights ; i++ ) {
 		if ( !( dlightBits & ( 1 << i ) ) ) {
 			continue;
 		}
 		dl = &tr.refdef.dlights[i];
-		if ( dl->origin[0] - dl->radius > grid->meshBounds[1][0]
-			 || dl->origin[0] + dl->radius < grid->meshBounds[0][0]
-											 || dl->origin[1] - dl->radius > grid->meshBounds[1][1]
-			 || dl->origin[1] + dl->radius < grid->meshBounds[0][1]
-											 || dl->origin[2] - dl->radius > grid->meshBounds[1][2]
-			 || dl->origin[2] + dl->radius < grid->meshBounds[0][2] ) {
+		origin = R_DlightOrigin( dl );
+		if ( origin[0] - dl->radius > grid->meshBounds[1][0]
+			 || origin[0] + dl->radius < grid->meshBounds[0][0]
+											 || origin[1] - dl->radius > grid->meshBounds[1][1]
+			 || origin[1] + dl->radius < grid->meshBounds[0][1]
+											 || origin[2] - dl->radius > grid->meshBounds[1][2]
+			 || origin[2] + dl->radius < grid->meshBounds[0][2] ) {
 			// dlight doesn't reach the bounds
 			dlightBits &= ~( 1 << i );
 		}
