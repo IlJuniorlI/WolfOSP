@@ -575,7 +575,7 @@ typedef struct src_s
 	int		range;			// WolfOSP: how far it is heard (S_AL_SrcRange)
 	float		scaleGain;		// Last gain value for this source. 0 if out of range.
 	
-	vec3_t		loopSpeakerPos;		// Origin of the loop speaker
+	vec3_t		origin;			// Where it is
 	
 	qboolean	local;			// Is this local (relative to the cam)
 
@@ -598,7 +598,6 @@ typedef struct src_s
 
 static src_t srcList[MAX_SRC];
 static int srcCount = 0;
-static int srcActiveCnt = 0;
 static qboolean alSourcesInitialised = qfalse;
 static int lastListenerNumber = -1;
 static vec3_t lastListenerOrigin = { 0.0f, 0.0f, 0.0f };
@@ -615,6 +614,8 @@ typedef struct sentity_s
 	sfxHandle_t			loopSfx;
 	float				loopGain;
 	int					loopRange;
+	vec3_t				loopOrigin;
+	vec3_t				loopVelocity;
 	qboolean				startLoopingSound;
 } sentity_t;
 
@@ -660,11 +661,11 @@ OpenAL fades the sound.
 =================
 */
 
-static void S_AL_SrcGain(src_t *src, vec3_t origin)
+static void S_AL_SrcGain(src_t *src)
 {
 	float gain = src->mixGain * s_alGain->value * s_volume->value;
 
-	if(!src->local && Distance(origin, lastListenerOrigin) >= src->range * (1.0f + SOUND_RANGE_FULLVOL))
+	if(!src->local && Distance(src->origin, lastListenerOrigin) >= src->range * (1.0f + SOUND_RANGE_FULLVOL))
 		gain = 0.0f;
 
 	if(src->scaleGain != gain)
@@ -692,6 +693,25 @@ static void S_AL_SrcRange(src_t *src, int range)
 	src->range = range;
 	qalSourcef(src->alSource, AL_REFERENCE_DISTANCE, range * SOUND_RANGE_FULLVOL);
 	qalSourcef(src->alSource, AL_MAX_DISTANCE, range * (1.0f + SOUND_RANGE_FULLVOL));
+}
+
+/*
+=================
+S_AL_SrcPlace
+
+WolfOSP: Put a source at a place in the world or, without one, where the
+listener is: one's own sounds
+=================
+*/
+static void S_AL_SrcPlace(src_t *src, const vec3_t origin, const vec3_t velocity)
+{
+	src->local = !origin;
+	VectorCopy(origin ? origin : vec3_origin, src->origin);
+
+	qalSourcefv(src->alSource, AL_POSITION, src->origin);
+	qalSourcefv(src->alSource, AL_VELOCITY, origin ? velocity : vec3_origin);
+	qalSourcei(src->alSource, AL_SOURCE_RELATIVE, origin ? AL_FALSE : AL_TRUE);
+	qalSourcef(src->alSource, AL_ROLLOFF_FACTOR, origin ? 1.0f : 0.0f);
 }
 
 /*
@@ -749,7 +769,6 @@ qboolean S_AL_SrcInit( void )
 	// Clear the sources data structure
 	memset(srcList, 0, sizeof(srcList));
 	srcCount = 0;
-	srcActiveCnt = 0;
 
 	// Cap s_alSources to MAX_SRC
 	limit = s_alSources->integer;
@@ -821,7 +840,7 @@ S_AL_SrcSetup
 =================
 */
 static void S_AL_SrcSetup(srcHandle_t src, sfxHandle_t sfx, alSrcPriority_t priority,
-		int entity, int channel, int flags, qboolean local, float mixGain)
+		int entity, int channel, int flags, float mixGain)
 {
 	src_t *curSource;
 
@@ -840,7 +859,6 @@ static void S_AL_SrcSetup(srcHandle_t src, sfxHandle_t sfx, alSrcPriority_t prio
 	curSource->isStream = qfalse;
 	curSource->mixGain = mixGain;
 	curSource->scaleGain = mixGain * s_alGain->value * s_volume->value;
-	curSource->local = local;
 	curSource->flags = flags;
 
 	// Set up OpenAL source
@@ -853,21 +871,8 @@ static void S_AL_SrcSetup(srcHandle_t src, sfxHandle_t sfx, alSrcPriority_t prio
 
 	qalSourcef(curSource->alSource, AL_PITCH, 1.0f);
 	S_AL_Gain(curSource->alSource, curSource->scaleGain);
-	qalSourcefv(curSource->alSource, AL_POSITION, vec3_origin);
-	qalSourcefv(curSource->alSource, AL_VELOCITY, vec3_origin);
 	qalSourcei(curSource->alSource, AL_LOOPING, AL_FALSE);
 	S_AL_SrcRange(curSource, SOUND_RANGE_DEFAULT);
-
-	if(local)
-	{
-		qalSourcei(curSource->alSource, AL_SOURCE_RELATIVE, AL_TRUE);
-		qalSourcef(curSource->alSource, AL_ROLLOFF_FACTOR, 0.0f);
-	}
-	else
-	{
-		qalSourcei(curSource->alSource, AL_SOURCE_RELATIVE, AL_FALSE);
-		qalSourcef(curSource->alSource, AL_ROLLOFF_FACTOR, 1.0f);
-	}
 }
 
 /*
@@ -931,7 +936,7 @@ static void S_AL_SrcKill(srcHandle_t src)
 	if(curSource->isLocked)
 		return;
 
-	// Remove the entity association and loop master status
+	// Remove the entity association
 	if(curSource->isLooping)
 	{
 		curSource->isLooping = qfalse;
@@ -962,11 +967,7 @@ static void S_AL_SrcKill(srcHandle_t src)
 	curSource->priority = 0;
 	curSource->entity = -1;
 	curSource->channel = -1;
-	if(curSource->isActive)
-	{
-		curSource->isActive = qfalse;
-		srcActiveCnt--;
-	}
+	curSource->isActive = qfalse;
 	curSource->isLocked = qfalse;
 	curSource->isTracking = qfalse;
 	curSource->local = qfalse;
@@ -1092,7 +1093,6 @@ srcHandle_t S_AL_SrcAlloc( sfxHandle_t sfx, alSrcPriority_t priority, int entnum
 	{
 		S_AL_SrcKill(empty);
 		srcList[empty].isActive = qtrue;
-		srcActiveCnt++;
 	}
 
 	return empty;
@@ -1208,7 +1208,8 @@ void S_AL_MainStartLocalSound(sfxHandle_t sfx, int channel, int flags)
 		return;
 
 	// Set up the effect
-	S_AL_SrcSetup(src, sfx, SRCPRI_LOCAL, -1, channel, flags, qtrue, GAIN_LOCAL);
+	S_AL_SrcSetup(src, sfx, SRCPRI_LOCAL, -1, channel, flags, GAIN_LOCAL);
+	S_AL_SrcPlace(&srcList[src], NULL, vec3_origin);
 
 	// Start it playing
 	srcList[src].isPlaying = qtrue;
@@ -1267,14 +1268,15 @@ static void S_AL_MainStartSound( vec3_t origin, int entnum, int entchannel, sfxH
 	if(src == -1)
 		return;
 
-	S_AL_SrcSetup(src, sfx, SRCPRI_ONESHOT, entnum, entchannel, flags, qfalse, GAIN_ONESHOT);
+	S_AL_SrcSetup(src, sfx, SRCPRI_ONESHOT, entnum, entchannel, flags, GAIN_ONESHOT);
 	
 	curSource = &srcList[src];
 
 	if(!origin)
 		curSource->isTracking = qtrue;
 		
-	qalSourcefv(curSource->alSource, AL_POSITION, sorigin );
+	S_AL_SrcPlace(curSource, sorigin, vec3_origin);
+	S_AL_SrcGain(curSource);
 
 	// Start it playing
 	curSource->isPlaying = qtrue;
@@ -1334,7 +1336,6 @@ static void S_AL_SrcLoop( alSrcPriority_t priority, sfxHandle_t sfx,
 	int				src;
 	sentity_t	*sent = &entityList[ entityNum ];
 	src_t		*curSource;
-	vec3_t		sorigin, svelocity;
 
 	if( entityNum < 0 || entityNum >= MAX_GENTITIES )
 		return;
@@ -1382,41 +1383,11 @@ static void S_AL_SrcLoop( alSrcPriority_t priority, sfxHandle_t sfx,
 	curSource->entity = entityNum;
 	curSource->isLooping = qtrue;
 
-	// WolfOSP: by the place of the loop, the game has others than one's own
-	// on one's number too (burning debris on number 0)
-	if( S_AL_HearingThroughEntity( entityNum, origin ? origin : sent->origin ) )
-	{
-		curSource->local = qtrue;
+	VectorCopy(origin ? origin : sent->origin, sent->loopOrigin);
+	S_AL_SanitiseVector(sent->loopOrigin);
 
-		VectorClear(sorigin);
-
-		qalSourcefv(curSource->alSource, AL_POSITION, sorigin);
-		qalSourcefv(curSource->alSource, AL_VELOCITY, vec3_origin);
-	}
-	else
-	{
-		curSource->local = qfalse;
-
-		if(origin)
-			VectorCopy(origin, sorigin);
-		else
-			VectorCopy(sent->origin, sorigin);
-
-		S_AL_SanitiseVector(sorigin);
-		
-		VectorCopy(sorigin, curSource->loopSpeakerPos);
-		
-		if(velocity)
-		{
-			VectorCopy(velocity, svelocity);
-			S_AL_SanitiseVector(svelocity);
-		}
-		else
-			VectorClear(svelocity);
-
-		qalSourcefv(curSource->alSource, AL_POSITION, (ALfloat *) sorigin);
-		qalSourcefv(curSource->alSource, AL_VELOCITY, (ALfloat *) svelocity);
-	}
+	VectorCopy(velocity ? velocity : vec3_origin, sent->loopVelocity);
+	S_AL_SanitiseVector(sent->loopVelocity);
 }
 
 /*
@@ -1498,17 +1469,19 @@ void S_AL_SrcUpdate( void )
 				if(sent->startLoopingSound)
 				{
 					S_AL_SrcSetup(i, sent->loopSfx, sent->loopPriority,
-							entityNum, -1, 0, curSource->local, sent->loopGain);
-					// WolfOSP: back to where it is, the setup puts a source at the map's origin
-					if(!curSource->local)
-						qalSourcefv(curSource->alSource, AL_POSITION, curSource->loopSpeakerPos);
+							entityNum, -1, 0, sent->loopGain);
 					curSource->isLooping = qtrue;
 					sent->startLoopingSound = qfalse;
 				}
 
+				// WolfOSP: whose it is goes by the place of the loop, the game has others
+				// than one's own on one's number too (burning debris on number 0)
+				S_AL_SrcPlace(curSource, S_AL_HearingThroughEntity(entityNum, sent->loopOrigin) ?
+						NULL : sent->loopOrigin, sent->loopVelocity);
+
 				curSource->mixGain = sent->loopGain;
 				S_AL_SrcRange(curSource, sent->loopRange);
-				S_AL_SrcGain(curSource, curSource->loopSpeakerPos);
+				S_AL_SrcGain(curSource);
 				if(!curSource->scaleGain)
 				{
 					if(curSource->isPlaying)
@@ -1523,19 +1496,6 @@ void S_AL_SrcUpdate( void )
 
 				if(!curSource->isPlaying)
 					S_AL_PlayLoop(curSource);
-
-				// Update locality
-				if(curSource->local)
-				{
-					qalSourcei(curSource->alSource, AL_SOURCE_RELATIVE, AL_TRUE);
-					qalSourcef(curSource->alSource, AL_ROLLOFF_FACTOR, 0.0f);
-				}
-				else
-				{
-					qalSourcei(curSource->alSource, AL_SOURCE_RELATIVE, AL_FALSE);
-					qalSourcef(curSource->alSource, AL_ROLLOFF_FACTOR, 1.0f);
-				}
-				
 			}
 			else if(curSource->priority == SRCPRI_AMBIENT)
 			{
@@ -1563,15 +1523,14 @@ void S_AL_SrcUpdate( void )
         		}
                 }
 
-		// Query relativity of source, don't move if it's true
-		qalGetSourcei(curSource->alSource, AL_SOURCE_RELATIVE, &state);
-
 		// See if it needs to be moved
-		if(curSource->isTracking && !state)
+		if(curSource->isTracking)
 		{
-			qalSourcefv(curSource->alSource, AL_POSITION, entityList[entityNum].origin);
- 			S_AL_SrcGain(curSource, entityList[entityNum].origin);
+			VectorCopy(entityList[entityNum].origin, curSource->origin);
+			qalSourcefv(curSource->alSource, AL_POSITION, curSource->origin);
 		}
+
+		S_AL_SrcGain(curSource);
 	}
 }
 
@@ -1633,7 +1592,8 @@ static void S_AL_AllocateStreamChannel(int stream, int entityNum)
         	if(cursrc < 0)
 	        	return;
 
-        	S_AL_SrcSetup(cursrc, -1, SRCPRI_ENTITY, entityNum, 0, 0, qfalse, 1.0f);
+        	S_AL_SrcSetup(cursrc, -1, SRCPRI_ENTITY, entityNum, 0, 0, 1.0f);
+        	S_AL_SrcPlace(&srcList[cursrc], entityList[entityNum].origin, vec3_origin);
         	alsrc = S_AL_SrcGet(cursrc);
         	srcList[cursrc].isTracking = qtrue;
         	srcList[cursrc].isStream = qtrue;
@@ -2290,11 +2250,6 @@ void S_AL_Update( void )
 		qalSpeedOfSound(s_alDopplerSpeed->value);
 		s_alDopplerSpeed->modified = qfalse;
 	}
-
-	// Clear the modified flags on the other cvars
-	s_alGain->modified = qfalse;
-	s_volume->modified = qfalse;
-	s_musicVolume->modified = qfalse;
 }
 
 /*
