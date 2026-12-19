@@ -162,7 +162,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * g_decoupleFps ( 0 ) - Set to 1 to run every player's movement in fixed 8 ms steps (pmove_fixed 1, pmove_msec 8), so it no longer depends on frame rate. Applies at the next map load or map_restart; setting it back to 0 restores the pmove_fixed and pmove_msec it replaced
 * g_decoupleSaved (read only) - The pmove_fixed and pmove_msec values g_decoupleFps replaced
 
-* in_availableJoysticks - list of available Joysticks
+* in_availableJoysticks (read only) - list of available joysticks; empty while in_joystick is 0
 * in_keyboardDebug - print keyboard debug info
  
 * j_forward - Joystick analogue to m_forward, for forward movement speed/direction.
