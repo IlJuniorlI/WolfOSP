@@ -663,7 +663,8 @@ OpenAL fades the sound.
 
 static void S_AL_SrcGain(src_t *src)
 {
-	float gain = src->mixGain * s_alGain->value * s_volume->value;
+	// volatile: in a register it has more digits than in scaleGain and never equals it
+	volatile float gain = src->mixGain * s_alGain->value * s_volume->value;
 
 	if(!src->local && Distance(src->origin, lastListenerOrigin) >= src->range * (1.0f + SOUND_RANGE_FULLVOL))
 		gain = 0.0f;
