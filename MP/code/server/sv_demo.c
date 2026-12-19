@@ -387,13 +387,14 @@ static qboolean SV_DemoDeleteOld( const char *dir, const char *name ) {
 	Com_sprintf( path, sizeof( path ), "%s%c%s", dir, PATH_SEP, name );
 #ifndef _WIN32
 	fd = open( path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK );
-	if ( fd >= 0 ) {
-		if ( flock( fd, LOCK_EX | LOCK_NB ) && errno == EWOULDBLOCK ) {
-			close( fd );
-			return qfalse;
-		}
-		close( fd );
+	if ( fd < 0 ) {
+		return qfalse;      // who knows whether it is being recorded
 	}
+	if ( flock( fd, LOCK_EX | LOCK_NB ) && errno == EWOULDBLOCK ) {
+		close( fd );
+		return qfalse;
+	}
+	close( fd );
 #endif
 	return remove( path ) == 0;
 }
