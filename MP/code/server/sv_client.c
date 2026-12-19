@@ -550,6 +550,31 @@ void SV_DirectConnect( netadr_t from ) {
 			}
 		}
 
+		// WolfOSP: sv_maxclientsPerIP, as in quake3e (dd54330) and WolfPro. Those
+		// still connecting count too, so the slots can't be taken all at once; not
+		// the slot this client gets back below. An IPv6 line has a /64 network
+		if ( sv_maxclientsPerIP->integer > 0 ) {
+			count = 0;
+			for ( i = 0,cl = svs.clients ; i < sv_maxclients->integer ; i++,cl++ ) {
+				if ( cl->state < CS_CONNECTED || cl->netchan.remoteAddress.type != from.type
+					 || !NET_CompareBaseAdrMask( from, cl->netchan.remoteAddress, from.type == NA_IP6 ? 64 : 32 ) ) {
+					continue;
+				}
+				if ( NET_CompareBaseAdr( from, cl->netchan.remoteAddress )
+					 && ( cl->netchan.qport == qport
+						  || from.port == cl->netchan.remoteAddress.port ) ) {
+					continue;
+				}
+				count++;
+			}
+			if ( count >= sv_maxclientsPerIP->integer ) {
+				NET_OutOfBandPrint( NS_SERVER, from, "print\nToo many players from your address.\n" );
+				Com_DPrintf( "Rejected a connection: %i from its address\n", count );
+				return;
+			}
+			i = challengeptr - svs.challenges;
+		}
+
 		Com_Printf("Client %i connecting with %i challenge ping\n", i, ping);
 		challengeptr->connected = qtrue;
 	}
