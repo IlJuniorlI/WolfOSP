@@ -197,13 +197,28 @@ typedef struct {
 ==================
 SV_DemoIsOurName
 
-Whether a file's name is one SV_DemoFileName makes:
-sv-YYYYMMDD-HHMMSS-map-NN-player.dm_60
+Whether a file's name is one SV_DemoFileName and SV_DemoCreate make:
+sv-YYYYMMDD-HHMMSS-MAP-NN-PLAYER.dm_60, or with -2 and so on after PLAYER. One
+with more than that was given a name by someone, who wants to keep it.
 ==================
 */
+static const char *SV_DemoSkipWord( const char *p ) {
+	while ( ( *p >= 'a' && *p <= 'z' ) || ( *p >= 'A' && *p <= 'Z' ) || ( *p >= '0' && *p <= '9' ) || *p == '_' ) {
+		p++;
+	}
+	return p;
+}
+
+static const char *SV_DemoSkipDigits( const char *p ) {
+	while ( *p >= '0' && *p <= '9' ) {
+		p++;
+	}
+	return p;
+}
+
 static qboolean SV_DemoIsOurName( const char *name ) {
 	static const char start[] = "sv-00000000-000000-";
-	const char *p;
+	const char *p, *q;
 	int i;
 
 	if ( strlen( name ) >= MAX_QPATH ) {
@@ -214,16 +229,34 @@ static qboolean SV_DemoIsOurName( const char *name ) {
 			return qfalse;
 		}
 	}
-	for ( p = name + i; ( *p >= 'a' && *p <= 'z' ) || ( *p >= 'A' && *p <= 'Z' ) || ( *p >= '0' && *p <= '9' )
-		  || *p == '_' || *p == '-'; p++ ) {
-	}
-	if ( p == name + i || strncmp( p, "." DEMOEXT, strlen( "." DEMOEXT ) ) ) {
+	p = name + i;
+	q = SV_DemoSkipWord( p );               // the map
+	if ( q == p || *q != '-' ) {
 		return qfalse;
 	}
-	p += strlen( "." DEMOEXT );
-	for ( i = 0; p[i] >= '0' && p[i] <= '9'; i++ ) {
+	p = q + 1;
+	q = SV_DemoSkipDigits( p );             // the slot
+	if ( q != p + 2 || *q != '-' ) {
+		return qfalse;
 	}
-	return i && !p[i];
+	p = q + 1;
+	q = SV_DemoSkipWord( p );               // the player
+	if ( q == p ) {
+		return qfalse;
+	}
+	while ( *q == '-' ) {
+		p = q + 1;
+		q = SV_DemoSkipDigits( p );
+		if ( q == p ) {
+			return qfalse;
+		}
+	}
+	if ( strncmp( q, "." DEMOEXT, strlen( "." DEMOEXT ) ) ) {
+		return qfalse;
+	}
+	p = q + strlen( "." DEMOEXT );
+	q = SV_DemoSkipDigits( p );
+	return q != p && !*q;
 }
 
 static int SV_DemoCompareOld( const void *a, const void *b ) {
