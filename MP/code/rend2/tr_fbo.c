@@ -338,26 +338,6 @@ void FBO_Init(void)
 		}
 	}
 
-	if (tr.sunShadowDepthImage[0])
-	{
-		for (i = 0; i < 4; i++)
-		{
-			tr.sunShadowFbo[i] = FBO_Create("_sunshadowmap", tr.sunShadowDepthImage[i]->width, tr.sunShadowDepthImage[i]->height);
-			// FIXME: this next line wastes 16mb with 4x1024x1024 sun shadow maps, skip if OpenGL 4.3+ or ARB_framebuffer_no_attachments
-			// This at least gets sun shadows working on older GPUs (Intel)
-			FBO_CreateBuffer(tr.sunShadowFbo[i], GL_RGBA8, 0, 0);
-			FBO_AttachImage(tr.sunShadowFbo[i], tr.sunShadowDepthImage[i], GL_DEPTH_ATTACHMENT, 0);
-			R_CheckFBO(tr.sunShadowFbo[i]);
-		}
-	}
-
-	if (tr.screenShadowImage)
-	{
-		tr.screenShadowFbo = FBO_Create("_screenshadow", tr.screenShadowImage->width, tr.screenShadowImage->height);
-		FBO_AttachImage(tr.screenShadowFbo, tr.screenShadowImage, GL_COLOR_ATTACHMENT0, 0);
-		R_CheckFBO(tr.screenShadowFbo);
-	}
-
 	if (tr.textureScratchImage[0])
 	{
 		for (i = 0; i < 2; i++)
@@ -435,6 +415,49 @@ void FBO_Init(void)
 
 	GL_BindFramebuffer(GL_FRAMEBUFFER, 0);
 	glState.currentFBO = NULL;
+}
+
+/*
+============
+FBO_InitSunShadows
+
+WolfOSP: the images and frame buffers of the sun's shadows, at the first scene
+that has them: no known map does without r_forceSun, and with r_shadowMapSize
+4096 they take more than 500 MB of the card's memory
+============
+*/
+void FBO_InitSunShadows(void)
+{
+	int             i;
+
+	if (tr.screenShadowFbo)
+		return;
+
+	for (i = 0; i < 4; i++)
+	{
+		image_t *image = R_CreateImage(va("*sunshadowdepth%i", i), NULL, r_shadowMapSize->integer, r_shadowMapSize->integer, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_DEPTH_COMPONENT24);
+
+		qglTextureParameterfEXT(image->texnum, GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_R_TO_TEXTURE);
+		qglTextureParameterfEXT(image->texnum, GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+		tr.sunShadowDepthImage[i] = image;
+
+		tr.sunShadowFbo[i] = FBO_Create("_sunshadowmap", image->width, image->height);
+		// FIXME: this next line wastes 16mb with 4x1024x1024 sun shadow maps, skip if OpenGL 4.3+ or ARB_framebuffer_no_attachments
+		// This at least gets sun shadows working on older GPUs (Intel)
+		FBO_CreateBuffer(tr.sunShadowFbo[i], GL_RGBA8, 0, 0);
+		FBO_AttachImage(tr.sunShadowFbo[i], image, GL_DEPTH_ATTACHMENT, 0);
+		R_CheckFBO(tr.sunShadowFbo[i]);
+	}
+
+	tr.screenShadowImage = R_CreateImage("*screenShadow", NULL, glConfig.vidWidth, glConfig.vidHeight, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_RGBA8);
+	tr.screenShadowFbo = FBO_Create("_screenshadow", tr.screenShadowImage->width, tr.screenShadowImage->height);
+	FBO_AttachImage(tr.screenShadowFbo, tr.screenShadowImage, GL_COLOR_ATTACHMENT0, 0);
+	R_CheckFBO(tr.screenShadowFbo);
+
+	GL_CheckErrors();
+
+	// the frame that has begun goes on in the buffer it was in
+	GL_BindFramebuffer(GL_FRAMEBUFFER, glState.currentFBO ? glState.currentFBO->frameBuffer : 0);
 }
 
 /*
