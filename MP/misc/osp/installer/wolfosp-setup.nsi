@@ -113,7 +113,8 @@ Var PacksFailed
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE DirLeave
 !insertmacro MUI_PAGE_DIRECTORY
 !define MUI_PAGE_CUSTOMFUNCTION_PRE ComponentsPre
-!define MUI_COMPONENTSPAGE_TEXT_TOP "The HD packs are downloaded from ${PACK_URL} into Documents\WolfOSP\main. Each is checked against its key file in this release, the one its servers allow."
+; (three lines fit)
+!define MUI_COMPONENTSPAGE_TEXT_TOP "The HD packs are downloaded from ${PACK_URL} into Documents\WolfOSP\main and checked. On a slow connection the big packs can take a long time. You can also leave them out and run this setup again later."
 !insertmacro MUI_PAGE_COMPONENTS
 Page custom RetailPage RetailLeave
 Page custom CfgPage CfgLeave
@@ -986,6 +987,11 @@ SectionEnd
 Function FetchPack
   CreateDirectory "$HomeDir\main"
   DetailPrint "Downloading $R0.pk3 from ${PACK_URL}"
+  ; (above the bar, where it stays until the pack is there: the list gets a
+  ; line only every 10 %)
+  SetDetailsPrint textonly
+  DetailPrint "This can take a while on a slow connection. Please leave this window open."
+  SetDetailsPrint both
   nsExec::ExecToLog '"$Helper" fetch "${PACK_URL}$R0.pk3" "$INSTDIR\main\$R0.pakkey" "$HomeDir\main\$R0.pk3"'
   Pop $0
   ${If} $0 != 0
