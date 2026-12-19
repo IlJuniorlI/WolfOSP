@@ -809,7 +809,7 @@ Also called by SV_FinalMessage
 void SV_SendClientSnapshot( client_t *client ) {
 	byte msg_buf[MAX_MSGLEN];
 	msg_t msg;
-	int lastframe;
+	int lastframe, snapshotBit;
 
 	// build the snapshot
 	SV_BuildClientSnapshot( client );
@@ -834,6 +834,7 @@ void SV_SendClientSnapshot( client_t *client ) {
 
 	// (re)send any reliable server commands
 	SV_UpdateServerCommandsToClient( client, &msg );
+	snapshotBit = msg.bit;
 
 	// send over all the relevant entityState_t
 	// and the playerState_t
@@ -841,7 +842,7 @@ void SV_SendClientSnapshot( client_t *client ) {
 	SV_WriteSnapshotToClient( client, &msg, lastframe );
 
 	// WolfOSP: into the player's demo, if the server records one
-	SV_DemoSnapshot( client, &msg, lastframe );
+	SV_DemoSnapshot( client, &msg, snapshotBit, lastframe );
 
 #ifdef USE_VOIP
 	SV_WriteVoipToClient( client, &msg );

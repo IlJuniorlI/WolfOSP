@@ -117,6 +117,7 @@ static int oc_port;
 static unsigned oc_versionNum;	// the libcurl loaded, as 0xXXYYZZ
 static int oc_started;			// Sys_Milliseconds at the start of the request
 static int oc_timeout;			// its timeout, in ms
+static int oc_extra;			// and what a demo gets on top, once the name is found
 
 static void OC_Lock( ocLookup_t *l ) {
 #ifdef _WIN32
@@ -440,12 +441,15 @@ SV_OspCurlStart
 Starts a POST of body (len bytes) to url (whose host and port these are),
 with ospstats' headers: whether it started (why not in err). The key goes
 in the x-api-key header only.
+
+demo: for a demo, its headers, NULL after the last. Its body isn't copied and
+must stay until the request is over, it goes no faster than speed bytes a
+second (0: no limit), and timeout is how long it may stand still.
 ==================
 */
 qboolean SV_OspCurlStart( const char *url, const char *host, int port, const char *matchId, const char *key,
-	const char *body, int len, int timeout, char *err, int errSize ) {
+	const char *const *demo, const char *body, int len, int timeout, int speed, char *err, int errSize ) {
 	static const char *fixed[] = {
-		"Content-Type: text/plain",
 		"Expect:",			// no "Expect: 100-continue": the body goes with the request, as ospstats sends it
 		"Accept:"			// nor curl's "Accept: */*"
 	};
@@ -470,8 +474,12 @@ qboolean SV_OspCurlStart( const char *url, const char *host, int port, const cha
 	Com_sprintf( header, sizeof( header ), "x-api-key: %s", key );
 	list = SV_OspCurlAdd( list, header, &ok );
 	Com_Memset( header, 0, sizeof( header ) );
+	list = SV_OspCurlAdd( list, demo ? "Content-Type: application/octet-stream" : "Content-Type: text/plain", &ok );
 	for ( i = 0; i < ARRAY_LEN( fixed ); i++ ) {
 		list = SV_OspCurlAdd( list, fixed[i], &ok );
+	}
+	for ( i = 0; demo && demo[i]; i++ ) {
+		list = SV_OspCurlAdd( list, demo[i], &ok );
 	}
 	if ( !ok ) {
 		if ( list ) {
@@ -493,11 +501,31 @@ qboolean SV_OspCurlStart( const char *url, const char *host, int port, const cha
 	OC( curl_easy_setopt )( e, CURLOPT_SSL_VERIFYPEER, 1L );
 	OC( curl_easy_setopt )( e, CURLOPT_SSL_VERIFYHOST, 2L );
 	OC( curl_easy_setopt )( e, CURLOPT_NOSIGNAL, 1L );
-	OC( curl_easy_setopt )( e, CURLOPT_FORBID_REUSE, 1L );	// a connection per file, as ospstats
-	OC( curl_easy_setopt )( e, CURLOPT_TIMEOUT, (long)timeout );
+	oc_extra = 0;
+	if ( !demo ) {
+		// a connection per file, as ospstats
+		OC( curl_easy_setopt )( e, CURLOPT_FRESH_CONNECT, 1L );
+		OC( curl_easy_setopt )( e, CURLOPT_FORBID_REUSE, 1L );
+	} else {
+		// demos share one: for each new one libcurl reads the system's
+		// certificates, which can take 10 to 30 ms. A line that takes less
+		// than 10 KB a second (or half the speed it may have) isn't one for demos
+		const int slowest = speed && speed < 20 * 1024 ? speed / 2 : 10 * 1024;
+
+		oc_extra = len / slowest * 1000;
+		OC( curl_easy_setopt )( e, CURLOPT_CONNECTTIMEOUT, (long)timeout );
+		OC( curl_easy_setopt )( e, CURLOPT_LOW_SPEED_LIMIT, 1L );
+		OC( curl_easy_setopt )( e, CURLOPT_LOW_SPEED_TIME, (long)timeout );
+		OC( curl_easy_setopt )( e, CURLOPT_MAX_SEND_SPEED_LARGE, (curl_off_t)speed );
+	}
+	OC( curl_easy_setopt )( e, CURLOPT_TIMEOUT, (long)( timeout + oc_extra / 1000 ) );
 	OC( curl_easy_setopt )( e, CURLOPT_HTTPHEADER, list );
 	OC( curl_easy_setopt )( e, CURLOPT_POSTFIELDSIZE, (long)len );
-	OC( curl_easy_setopt )( e, CURLOPT_COPYPOSTFIELDS, body );
+	if ( demo ) {
+		OC( curl_easy_setopt )( e, CURLOPT_POSTFIELDS, body );
+	} else {
+		OC( curl_easy_setopt )( e, CURLOPT_COPYPOSTFIELDS, body );
+	}
 	OC( curl_easy_setopt )( e, CURLOPT_WRITEFUNCTION, SV_OspCurlBody );
 	OC( curl_easy_setopt )( e, CURLOPT_HEADERFUNCTION, SV_OspCurlHeader );
 	OC( curl_easy_setopt )( e, CURLOPT_ERRORBUFFER, oc_error );
@@ -588,7 +616,7 @@ qboolean SV_OspCurlPoll( ospAnswer_t *a ) {
 		}
 		OC( curl_easy_setopt )( oc_easy, CURLOPT_RESOLVE, oc_resolve );
 		// what is left of the time, for the rest
-		OC( curl_easy_setopt )( oc_easy, CURLOPT_TIMEOUT_MS, (long)( oc_timeout - spent > 1000 ? oc_timeout - spent : 1000 ) );
+		OC( curl_easy_setopt )( oc_easy, CURLOPT_TIMEOUT_MS, (long)( ( oc_timeout - spent > 1000 ? oc_timeout - spent : 1000 ) + oc_extra ) );
 		if ( !SV_OspCurlQueue() ) {
 			SV_OspCurlFail( a, "libcurl could not start the request" );
 			return qtrue;
@@ -610,6 +638,10 @@ qboolean SV_OspCurlPoll( ospAnswer_t *a ) {
 				Q_strncpyz( oc_answer.error, "not an HTTP answer", sizeof( oc_answer.error ) );
 			}
 		} else {
+			double begun = 0;
+
+			// 0 until there is a connection
+			oc_answer.begun = OC( curl_easy_getinfo )( oc_easy, CURLINFO_PRETRANSFER_TIME, &begun ) == CURLE_OK && begun > 0;
 			Q_strncpyz( oc_answer.error, oc_error[0] ? oc_error : OC( curl_easy_strerror )( m->data.result ),
 				sizeof( oc_answer.error ) );
 		}

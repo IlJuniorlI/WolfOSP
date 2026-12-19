@@ -52,6 +52,8 @@ float, so they come out the same whatever the FPU or the compiler flags.
 #define OS_ID_MARK			"05900590"	// every public OSP id starts with it, and no cl_guid the server logs
 #define OS_MAX_LINE			65536		// a longer log line is not read (no line OSP writes comes near)
 #define OS_DEFAULT_URL		"https://rtcwproapi.donkanator.com/submit"	// rtcwPro's stats site, as ospstats'
+#define OS_RTCWPRO_DOMAIN	"donkanator.com"	// it takes no demos, and gets nothing that isn't in its own format
+#define OS_MAX_SPOTS		2000		// kills told with their places, per round
 #define OS_DEFAULT_LOG		"osp_stats.log"	// the game's g_log when stats are on and it has none
 
 // OSP's weapon stat slots (WeaponStats lines). 11 (health packs given) and 18
@@ -123,6 +125,9 @@ cvar_t *sv_ospStatsKeyFile;
 cvar_t *sv_ospStatsSend;
 cvar_t *sv_ospStatsTimeout;
 cvar_t *sv_ospStatsRetryMinutes;
+cvar_t *sv_ospStatsSendMatchDemo;
+cvar_t *sv_ospStatsSendPlayerDemos;
+cvar_t *sv_ospStatsDemoSpeed;
 
 /*
 =============================================================================
@@ -1032,6 +1037,14 @@ typedef struct {
 	int64_t score;
 } osScore_t;
 
+// where a player died, and who killed them from where
+typedef struct {
+	int64_t secs;
+	int victimTeam, killerTeam;	// 0: nobody's
+	int victim[3], killer[3];
+	int mod;
+} osSpot_t;
+
 typedef enum {
 	OS_NOT_PASSED_OVER,
 	OS_PASSED_HANDLED,	// handled before
@@ -1057,6 +1070,9 @@ typedef struct {
 	int numScores, capScores;
 	qboolean afterCut;		// a round being played was cut since the last that ended
 	osPassedOver_t passedOver;
+	osSpot_t *spots;
+	int numSpots, capSpots;
+	int demoPart;			// the round's demos (SV_DemoOfRound), 0 none
 } osRound_t;
 
 static const char *os_limboKeys[2] = { "g_redlimbotime", "g_bluelimbotime" };
@@ -1084,6 +1100,7 @@ static void OS_FreeRound( osRound_t *r ) {
 	free( r->players );
 	free( r->dups );
 	free( r->scores );
+	free( r->spots );
 	free( r->serverinfo );
 	free( r->endLimbo[0] );
 	free( r->endLimbo[1] );
@@ -1238,6 +1255,8 @@ typedef struct {
 	int timeout;
 	int retryMinutes;
 	int keepSentDays;
+	int matchDemo, playerDemos;
+	int demoSpeed;		// KB a second, 0 no limit
 } osSettings_t;
 
 typedef struct {
@@ -1864,6 +1883,46 @@ static void OS_OnClientDisconnect( osTracker_t *tr, int64_t secs, const char *re
 	OS_Unref( s );
 }
 
+static osTracker_t os_live;
+
+/*
+==================
+OS_AddSpot
+
+Where someone died just now, and where their killer was (NULL: the world),
+for a stats site that shows it: the log doesn't tell, the game does, so this
+is for the live server only.
+==================
+*/
+static void OS_AddSpot( osTracker_t *tr, int64_t secs, const osSlot_t *victim, const osSlot_t *killer, int64_t mod ) {
+	osRound_t *r = tr->round;
+	const playerState_t *ps;
+	osSpot_t *spot;
+	int i;
+
+	if ( tr != &os_live || r->numSpots >= OS_MAX_SPOTS || ( victim->team != OS_TEAM_AXIS && victim->team != OS_TEAM_ALLIES )
+			|| victim->num >= sv_maxclients->integer || ( killer && killer->num >= sv_maxclients->integer ) ) {
+		return;
+	}
+	OS_GROW( r->spots, r->numSpots, r->capSpots );
+	spot = &r->spots[r->numSpots++];
+	Com_Memset( spot, 0, sizeof( *spot ) );
+	spot->secs = secs > r->startS ? secs - r->startS : 0;
+	spot->victimTeam = victim->team;
+	spot->mod = mod >= 0 && mod < 256 ? mod : 0;
+	ps = SV_GameClientNum( victim->num );
+	for ( i = 0; i < 3; i++ ) {
+		spot->victim[i] = (int)ps->origin[i];
+	}
+	if ( killer && ( killer->team == OS_TEAM_AXIS || killer->team == OS_TEAM_ALLIES ) ) {
+		spot->killerTeam = killer->team;
+		ps = SV_GameClientNum( killer->num );
+		for ( i = 0; i < 3; i++ ) {
+			spot->killer[i] = (int)ps->origin[i];
+		}
+	}
+}
+
 static void OS_OnKill( osTracker_t *tr, int64_t secs, const char *rest ) {
 	// ^(\d+) (\d+) (\d+):
 	const char *p = rest, *e;
@@ -1896,10 +1955,12 @@ static void OS_OnKill( osTracker_t *tr, int64_t secs, const char *rest ) {
 	modname = mod >= 0 && mod < OS_NUM_MODS ? os_mods[mod] : "MOD_UNKNOWN";
 	if ( a == v || a >= MAX_CLIENTS || !tr->slots[a] || mod == OS_MOD_SUICIDE ) {
 		victim->c[OS_SUICIDES]++;
+		OS_AddSpot( tr, secs, vs, a == v || mod == OS_MOD_SUICIDE ? vs : NULL, mod );
 		OS_AddEvent( r, secs, "suicide", vs, NULL, NULL );
 		return;
 	}
 	ks = tr->slots[a];
+	OS_AddSpot( tr, secs, vs, ks, mod );
 	killer = OS_Player( r, ks );	// (may move the players array: victim is not used after this)
 	if ( ks->team == vs->team ) {
 		killer->c[OS_TEAMKILLS]++;
@@ -1962,6 +2023,9 @@ static void OS_OnRoundEnd( osTracker_t *tr, int64_t secs, const char *rest ) {
 		return;
 	}
 	r->ended = qtrue;
+	if ( tr == &os_live ) {
+		r->demoPart = SV_DemoOfRound();
+	}
 	t = OS_InfoInt( rest, "unixtime", 0 );
 	r->endUnix = OS_IsUnix( t ) ? t : OS_UnixAt( r, secs );
 	r->winner = OS_InfoInt( rest, "winner", -1 );
@@ -2178,6 +2242,8 @@ typedef struct {
 	int unidentified;			// players without an OSP id: left out
 	int shared;					// players whose OSP id another player had at the same time: left out
 	int kept;					// players whose OSP stats hold rounds not seen: left out
+	char matchId[24];
+	qboolean demos;				// it says that demos follow
 } osBuilt_t;
 
 static void OS_FreeBuilt( osBuilt_t *b ) {
@@ -2393,6 +2459,75 @@ static int64_t OS_Cycle( const osRound_t *r, int which ) {
 		n = 30000;
 	}
 	return OS_FloorDiv( n, 1000 );
+}
+
+/*
+==================
+OS_AddDemos
+
+For a stats site that takes demos: which ones of the round follow ("demos"),
+and where its players died ("kills")
+==================
+*/
+static char os_demoUrl[MAX_CVAR_VALUE_STRING];
+
+static void OS_AddDemos( const osRound_t *r, osBuilt_t *out, const char **pids ) {
+	static const char *teams[] = { "", "Axis", "Allied" };
+	osBuf_t players;
+	qboolean match;
+	int i, j;
+
+	Com_Memset( &players, 0, sizeof( players ) );
+	match = r->demoPart && SV_DemoNamed( r->demoPart, NULL );
+	for ( i = 0; r->demoPart && i < out->numTotals; i++ ) {
+		if ( SV_DemoNamed( r->demoPart, pids[i] ) ) {
+			if ( players.len ) {
+				OB_Str( &players, ", " );
+			}
+			OB_JsonStr( &players, pids[i] );
+		}
+	}
+	out->demos = match || players.len;
+	if ( out->demos ) {
+		OB_Key( &out->doc, qfalse, "demos" );
+		OB_Str( &out->doc, "{" );
+		OB_Key( &out->doc, qtrue, "match" );
+		OB_Str( &out->doc, match ? "true" : "false" );
+		OB_Key( &out->doc, qfalse, "players" );
+		OB_Str( &out->doc, "[" );
+		if ( players.len ) {
+			OB_Str( &out->doc, players.s );
+		}
+		OB_Str( &out->doc, "]}" );
+	}
+	OB_Free( &players );
+
+	if ( r->numSpots ) {
+		OB_Key( &out->doc, qfalse, "kills" );
+		OB_Str( &out->doc, "[" );
+		for ( i = 0; i < r->numSpots; i++ ) {
+			const osSpot_t *spot = &r->spots[i];
+
+			OB_Str( &out->doc, i ? ", [" : "[" );
+			OB_Int( &out->doc, spot->secs );
+			OB_Str( &out->doc, ", " );
+			OB_JsonStr( &out->doc, teams[spot->victimTeam] );
+			for ( j = 0; j < 3; j++ ) {
+				OB_Str( &out->doc, ", " );
+				OB_Int( &out->doc, spot->victim[j] );
+			}
+			OB_Str( &out->doc, ", " );
+			OB_JsonStr( &out->doc, teams[spot->killerTeam] );
+			for ( j = 0; j < 3; j++ ) {
+				OB_Str( &out->doc, ", " );
+				OB_Int( &out->doc, spot->killer[j] );
+			}
+			OB_Str( &out->doc, ", " );
+			OB_Int( &out->doc, spot->mod );
+			OB_Str( &out->doc, "]" );
+		}
+		OB_Str( &out->doc, "]" );
+	}
 }
 
 /*
@@ -2737,6 +2872,10 @@ static void OS_Build( osTracker_t *tr, const osRound_t *r, osBuilt_t *out ) {
 	OB_Str( &out->doc, stats.s );
 	OB_Key( &out->doc, qfalse, "wstats" );
 	OB_Str( &out->doc, wstats.s );
+	OS_I64( lm ? lm->matchId : r->startUnix, out->matchId );
+	if ( tr == &os_live && os_demoUrl[0] ) {
+		OS_AddDemos( r, out, sorted );
+	}
 	OB_Str( &out->doc, "}" );
 	OB_Free( &stats );
 	OB_Free( &wstats );
@@ -2992,15 +3131,17 @@ static qboolean OS_SameFile( const char *path, const char *data, int len ) {
 OS_Deliver
 
 Says what becomes of a round, and saves it in the outbox: whether it is
-there.
+there, and under which name (in as).
 ==================
 */
 #define OS_NAMES	9	// the names a round may be saved under: NAME.json, NAME.2.json ... NAME.9.json
 
-static qboolean OS_Deliver( osTracker_t *tr, const osRound_t *r, const osBuilt_t *b ) {
+#define OS_NAME_SIZE	( MAX_QPATH * 2 + 8 )
+
+static qboolean OS_Deliver( osTracker_t *tr, const osRound_t *r, const osBuilt_t *b, char *as ) {
 	osBuf_t reasons;
 	const char *outbox, *path;
-	char name[sizeof( b->name ) + 8];
+	char name[OS_NAME_SIZE];
 	int n, look;
 
 	if ( b->unidentified ) {
@@ -3042,6 +3183,7 @@ static qboolean OS_Deliver( osTracker_t *tr, const osRound_t *r, const osBuilt_t
 			if ( OS_SameFile( OS_Path( tr->dir, "outbox", name ), b->doc.s, b->doc.len )
 					|| OS_SameFile( OS_Path( tr->dir, "sent", name ), b->doc.s, b->doc.len ) ) {
 				OS_Say( tr, "%s: already saved as %s; not saved again", b->desc, name );
+				Q_strncpyz( as, name, OS_NAME_SIZE );
 				return qtrue;
 			}
 			if ( OS_FileExists( OS_Path( tr->dir, "outbox", name ) )
@@ -3052,6 +3194,7 @@ static qboolean OS_Deliver( osTracker_t *tr, const osRound_t *r, const osBuilt_t
 			if ( OS_WriteFile( path, b->doc.s, b->doc.len, qtrue, qfalse ) ) {
 				OS_Say( tr, "%s: %d players, saved as %s%s", b->desc, b->numStats, name,
 					n > 1 ? " (another round holds its usual name)" : "" );
+				Q_strncpyz( as, name, OS_NAME_SIZE );
 				return qtrue;
 			}
 			if ( errno != EEXIST ) {
@@ -3078,11 +3221,17 @@ static void OS_HandleCompleted( osTracker_t *tr ) {
 	for ( i = 0; i < tr->numCompleted; i++ ) {
 		osRound_t *r = tr->completed[i];
 		osBuilt_t b;
+		char name[OS_NAME_SIZE];
+		qboolean saved;
 
 		tr->rounds++;
 		if ( !r->passedOver ) {
 			OS_Build( tr, r, &b );
-			OS_Handled( tr, r, b.totals, b.numTotals, OS_Deliver( tr, r, &b ) );
+			saved = OS_Deliver( tr, r, &b, name );
+			if ( saved && b.demos ) {
+				SV_DemoSendRound( r->demoPart, name, b.matchId, b.second ? 2 : 1 );
+			}
+			OS_Handled( tr, r, b.totals, b.numTotals, saved );
 			OS_FreeBuilt( &b );
 		}
 		OS_FreeRound( r );
@@ -3704,7 +3853,6 @@ SETTINGS AND THE LIVE SERVER
 =============================================================================
 */
 
-static osTracker_t os_live;
 static qboolean os_liveOn;			// os_live follows the game's log
 static fileHandle_t os_logHandle;	// the game's g_log file, 0 none
 static char os_line[OS_MAX_LINE];	// a line the game is writing
@@ -3816,7 +3964,10 @@ static qboolean OS_ReadSettings( osSettings_t *s ) {
 		&& OS_Number( sv_ospStatsMinRoundSecs, 0, 86400, &s->minRoundSecs )
 		&& OS_Number( sv_ospStatsTimeout, 1, 600, &s->timeout )
 		&& OS_Number( sv_ospStatsRetryMinutes, 1, 1440, &s->retryMinutes )
-		&& OS_Number( sv_ospStatsKeepSentDays, 0, 3650, &s->keepSentDays );
+		&& OS_Number( sv_ospStatsKeepSentDays, 0, 3650, &s->keepSentDays )
+		&& OS_Number( sv_ospStatsSendMatchDemo, 0, 1, &s->matchDemo )
+		&& OS_Number( sv_ospStatsSendPlayerDemos, 0, 1, &s->playerDemos )
+		&& OS_Number( sv_ospStatsDemoSpeed, 0, 1000000, &s->demoSpeed );
 }
 
 /*
@@ -4051,6 +4202,30 @@ static qboolean OS_CheckUrl( const char *url, char *host, int hostSize, int *por
 
 /*
 ==================
+OS_FindDemoUrl
+
+Where demos go: next to the rounds, .../submit is .../demo then. None on
+rtcwPro's site, which doesn't take them.
+==================
+*/
+static void OS_FindDemoUrl( void ) {
+	const int domainLen = strlen( OS_RTCWPRO_DOMAIN ), len = strcspn( os_url, "?#" );
+	int hostLen = strlen( os_urlHost );
+
+	os_demoUrl[0] = 0;
+	while ( hostLen && os_urlHost[hostLen - 1] == '.' ) {
+		hostLen--;		// (the same host)
+	}
+	if ( hostLen >= domainLen && !Q_stricmpn( os_urlHost + hostLen - domainLen, OS_RTCWPRO_DOMAIN, domainLen ) ) {
+		return;
+	}
+	if ( len > 7 && !strncmp( os_url + len - 7, "/submit", 7 ) ) {
+		Com_sprintf( os_demoUrl, sizeof( os_demoUrl ), "%.*s/demo", len - 7, os_url );
+	}
+}
+
+/*
+==================
 OS_FixPaths
 
 The data folder (sv_ospStatsDir, in fs_homepath unless it is a full path),
@@ -4111,7 +4286,9 @@ static void OS_FixPaths( void ) {
 	}
 	OS_ResolvePaths( os_dir, sizeof( os_dir ), os_keyFile, sizeof( os_keyFile ) );
 	Q_strncpyz( os_url, sv_ospStatsUrl->string[0] ? sv_ospStatsUrl->string : OS_DEFAULT_URL, sizeof( os_url ) );
-	OS_CheckUrl( os_url, os_urlHost, sizeof( os_urlHost ), &os_urlPort, os_urlWhy, sizeof( os_urlWhy ) );
+	if ( OS_CheckUrl( os_url, os_urlHost, sizeof( os_urlHost ), &os_urlPort, os_urlWhy, sizeof( os_urlWhy ) ) ) {
+		OS_FindDemoUrl();
+	}
 }
 
 /*
@@ -4604,6 +4781,43 @@ static void OS_SetAside( const char *outbox, const char *name, const char *suffi
 
 /*
 ==================
+OS_DemosToSite
+
+The round went to the site that is set: its demos follow it, if another one
+was set when it was saved, or don't if this one takes none
+==================
+*/
+static void OS_DemosToSite( const char *round ) {
+	char path[MAX_OSPATH];
+	char *text, *end;
+	osBuf_t b;
+	int len;
+
+	Q_strncpyz( path, OS_Path( os_dir, "demos", va( "%.*s.txt", (int)( strlen( round ) - strlen( ".json" ) ), round ) ), sizeof( path ) );
+	text = OS_ReadFile( path, &len );
+	if ( !text ) {
+		return;
+	}
+	end = strchr( text, '\n' );
+	if ( !os_demoUrl[0] ) {
+		remove( path );
+	} else if ( !strncmp( text, "site ", 5 ) && end ) {
+		*end = 0;
+		if ( strcmp( text + 5, os_demoUrl ) ) {
+			Com_Memset( &b, 0, sizeof( b ) );
+			OB_Str( &b, va( "site %s\n", os_demoUrl ) );
+			OB_Str( &b, end + 1 );
+			if ( !OS_WriteAtomic( path, b.s, b.len, qfalse ) ) {
+				OS_Say( NULL, S_COLOR_YELLOW "%s can't be written (%s): its demos are not sent", path, strerror( errno ) );
+			}
+			OB_Free( &b );
+		}
+	}
+	free( text );
+}
+
+/*
+==================
 OS_Answered
 
 What the site's answer to the file just posted means for it (ospstats'
@@ -4682,6 +4896,7 @@ static void OS_Answered( const ospAnswer_t *a ) {
 	case OSR_OK:
 		OS_NamedDrop( &os_nextTry, name );
 		OS_NamedDrop( &os_unknown, name );
+		OS_DemosToSite( name );
 		OS_MakeDirs( sent );
 		if ( OS_Rename( OS_Path( outbox, name, NULL ), OS_Path( sent, name, NULL ) ) ) {
 			OS_Touch( OS_Path( sent, name, NULL ) );	// sv_ospStatsKeepSentDays counts from now
@@ -4797,6 +5012,497 @@ static qboolean OS_CanSend( char *key, const char *outbox ) {
 }
 
 /*
+=============================================================================
+
+SENDING DEMOS
+
+A round's stats file says which of the demos the server recorded of it
+follow. Once they are written, sv_demo.c names their files here, and they
+wait in the data folder: demos/NAME.txt for the round NAME.json, with a line
+"demo ID FILE" for each. Its first word becomes "try1" and so on when the
+site didn't take it, "sent", or "none" when it won't be. They go to the site
+that got the round (OS_FindDemoUrl), one at a time, after the round itself,
+when no other round waits and nobody plays one, and no faster than
+sv_ospStatsDemoSpeed. The demos stay where they are: their own settings say
+how long (sv_demoKeepDays, sv_demoMaxMB).
+
+=============================================================================
+*/
+
+#define OS_DEMO_MAX_BYTES	( 16 * 1024 * 1024 )	// what the site takes
+#define OS_DEMO_UNKNOWN	5		// so often the site may not know its round before that counts as a try
+#define OS_DEMO_TRIES		8		// then a demo is given up (one digit: OS_DemoTries)
+
+static struct {
+	char *job;				// the file in demos/ it is in, NULL: none is being sent
+	char id[33];			// the player's, "" the match's
+	char file[MAX_QPATH * 2];
+	char line[MAX_QPATH * 3];	// in the job, behind the first word
+	int tries;				// that failed
+	char match[24];
+	int round, protocol;
+	svDemoLoad_t *load;		// its bytes
+	qboolean posting;
+	int len;
+} os_demo;
+static int64_t os_demoWait;			// no demo is sent before
+static osNames_t os_demoTry;		// when to try a round's demos again (the job), or one of them (job + line)
+static osNames_t os_demoUnknown;	// how often the site didn't know the round of a job
+static int os_demoBusy;				// how often in a row it asked to wait (HTTP 429)
+
+/*
+==================
+SV_OspStatsSendsDemos
+
+Whether demos of the match, or of the players, go to the stats site
+==================
+*/
+qboolean SV_OspStatsSendsDemos( qboolean match ) {
+	return os_liveOn && os_live.s.send && os_demoUrl[0] && ( match ? os_live.s.matchDemo : os_live.s.playerDemos );
+}
+
+const char *SV_OspStatsDemoHost( void ) {
+	return os_urlHost;
+}
+
+/*
+==================
+SV_OspStatsDemo
+
+A demo of a round whose stats file says that it follows. Comes for each of
+them, last with the last one.
+==================
+*/
+void SV_OspStatsDemo( const char *stats, const char *match, int round, qboolean last, const char *id,
+	const char *dir, const char *name ) {
+	static osBuf_t text;
+	char folder[MAX_OSPATH];
+	const char *path;
+
+	if ( !text.len ) {
+		OB_Str( &text, va( "site %s\nmatch %s\nround %d\nprotocol %d\ndir %s\n", os_demoUrl, match, round,
+#ifdef LEGACY_PROTOCOL
+			PROTOCOL_LEGACY_VERSION,
+#else
+			PROTOCOL_VERSION,
+#endif
+			dir ) );
+	}
+	OB_Str( &text, va( "demo %s %s\n", id[0] ? id : "-", name ) );
+	if ( !last ) {
+		return;
+	}
+	Q_strncpyz( folder, OS_Path( os_dir, "demos", NULL ), sizeof( folder ) );
+	path = OS_Path( folder, va( "%.*s.txt", (int)( strlen( stats ) - strlen( ".json" ) ), stats ), NULL );
+	if ( !OS_MakeDirs( folder ) || !OS_WriteAtomic( path, text.s, text.len, qfalse ) ) {
+		Com_Printf( S_COLOR_YELLOW "ospstats: the demos of %s are not sent: %s could not be written (%s)\n", stats, path,
+			strerror( errno ) );
+	}
+	OB_Free( &text );
+	Com_Memset( &text, 0, sizeof( text ) );
+}
+
+// the value of a line "key value" of a demos file, NULL when the line isn't that
+static const char *OS_DemoLine( const char *line, const char *key ) {
+	const int len = strlen( key );
+
+	return !strncmp( line, key, len ) && line[len] == ' ' ? line + len + 1 : NULL;
+}
+
+// how often the demo of this line of a demos file was tried, -1: it is none, or done
+static int OS_DemoTries( const char *line ) {
+	if ( !strncmp( line, "demo ", 5 ) ) {
+		return 0;
+	}
+	if ( !strncmp( line, "try", 3 ) && line[3] >= '1' && line[3] <= '9' && line[4] == ' ' ) {
+		return line[3] - '0';
+	}
+	return -1;
+}
+
+/*
+==================
+OS_MarkDemo
+
+Puts the word (4 letters) in front of the demo's line in its round's file. In
+place, as putting a new file over the old one can wait for a busy disk, and
+the server with it. When no demo is left the file goes, and the console is
+told how many were sent.
+==================
+*/
+static void OS_MarkDemo( const char *word ) {
+	const int lineLen = strlen( os_demo.line );
+	char path[MAX_OSPATH];
+	char *text, *p, *at = NULL;
+	FILE *f;
+	int len, n, left = 0, sent = 0, none = 0;
+	qboolean ok;
+
+	Q_strncpyz( path, OS_Path( os_dir, "demos", os_demo.job ), sizeof( path ) );
+	text = OS_ReadFile( path, &len );
+	if ( !text ) {
+		return;		// it is gone
+	}
+	for ( p = text; *p; p += n + strspn( p + n, "\r\n" ) ) {
+		n = strcspn( p, "\r\n" );		// (\r: an editor's)
+		if ( !at && OS_DemoTries( p ) >= 0 && n == 5 + lineLen && !strncmp( p + 5, os_demo.line, lineLen ) ) {
+			memcpy( p, word, 4 );
+			at = p;
+		}
+		left += OS_DemoTries( p ) >= 0;
+		sent += !strncmp( p, "sent ", 5 );
+		none += !strncmp( p, "none ", 5 );
+	}
+	errno = 0;
+	if ( at && left ) {
+		f = Sys_FOpen( path, "r+b" );
+		ok = f && fseek( f, at - text, SEEK_SET ) == 0 && fwrite( word, 4, 1, f ) == 1;
+		ok = f && fclose( f ) == 0 && ok;
+	} else {
+		ok = at && remove( path ) == 0;
+		if ( ok ) {
+			OS_NamedDrop( &os_demoTry, os_demo.job );
+			OS_NamedDrop( &os_demoUnknown, os_demo.job );
+			OS_Say( NULL, "%.*s: %d demo%s sent%s", (int)strlen( os_demo.job ) - 4, os_demo.job, sent, sent == 1 ? "" : "s",
+				none ? va( ", %d not", none ) : "" );
+		}
+	}
+	if ( !ok && at ) {
+		// it looks as if it wasn't sent: not again and again, and the others have their turn
+		OS_Say( NULL, S_COLOR_YELLOW "%s can't be changed (%s): %s is sent again in a day", path, strerror( errno ), os_demo.file );
+		OS_NamedSet( &os_demoTry, va( "%s %s", os_demo.job, os_demo.line ), time( NULL ) + 86400 );
+	}
+	free( text );
+}
+
+// the demo was sent, or won't be
+static void OS_DropDemo( qboolean sent ) {
+	OS_NamedDrop( &os_demoTry, va( "%s %s", os_demo.job, os_demo.line ) );
+	OS_MarkDemo( sent ? "sent" : "none" );
+}
+
+// the demo is no longer being read or sent
+static void OS_DemoOver( void ) {
+	if ( os_demo.load ) {
+		SV_DemoFreeLoad( os_demo.load );
+	}
+	free( os_demo.job );
+	Com_Memset( &os_demo, 0, sizeof( os_demo ) );
+}
+
+/*
+==================
+OS_DemoFailed
+
+The site took the demo not, and may another time: it waits longer each time,
+while the others have their turn, and after OS_DEMO_TRIES it is given up. The
+round's file has the number, for a server that starts again every day.
+Returns when its next turn is.
+==================
+*/
+static int64_t OS_DemoFailed( const char *why ) {
+	const int tries = os_demo.tries + 1;
+	int minutes;
+
+	if ( tries >= OS_DEMO_TRIES ) {
+		OS_Say( NULL, S_COLOR_YELLOW "%s not sent: %s (%d times); given up", os_demo.file, why, tries );
+		OS_DropDemo( qfalse );
+		return 0;
+	}
+	minutes = MIN( os_live.s.retryMinutes << ( tries - 1 ), 1440 );
+	OS_NamedSet( &os_demoTry, va( "%s %s", os_demo.job, os_demo.line ), time( NULL ) + 60 * minutes );
+	OS_Say( NULL, S_COLOR_YELLOW "%s not sent: %s; trying it again in %d min", os_demo.file, why, minutes );
+	OS_MarkDemo( va( "try%d", tries ) );
+	return time( NULL ) + 60 * minutes;
+}
+
+/*
+==================
+OS_DemoAnswered
+
+What the site's answer to a demo means (the website's docs/DEMO-PLAN.md)
+==================
+*/
+static void OS_DemoAnswered( const ospAnswer_t *a ) {
+	const int64_t now = time( NULL );
+	char text[sizeof( a->text ) + 8];
+	int64_t wait;
+
+	Q_strncpyz( text, a->status ? a->text : a->error, sizeof( text ) );
+	OS_Redact( text, sizeof( text ), os_postKey );
+	Com_Memset( os_postKey, 0, sizeof( os_postKey ) );
+	text[200] = 0;
+	text[strcspn( text, "\r\n" )] = 0;
+
+	wait = OS_ToInt( a->retryAfter[0] ? a->retryAfter : NULL, a->status == 409 ? 120 : 60 );
+	wait = wait < 30 ? 30 : wait > 3600 ? 3600 : wait;
+	if ( a->status != 429 ) {
+		os_demoBusy = 0;
+	}
+	if ( a->status >= 200 && a->status < 300 && !Q_strncmp( text, "UPLOADED demo/not-kept", 22 ) ) {
+		OS_Say( NULL, "%s: the stats site didn't keep it%s", os_demo.file, text + 22 );
+		OS_DropDemo( qfalse );
+	} else if ( a->status >= 200 && a->status < 300 && !Q_strncmp( text, "UPLOADED demo/", 14 ) ) {
+		Com_DPrintf( "ospstats: sent %s: %s\n", os_demo.file, text );
+		OS_DropDemo( qtrue );
+	} else if ( a->status == 409 ) {
+		// it doesn't know the round, or not yet: none of its demos
+		osNamed_t *n = OS_NamedFind( &os_demoUnknown, os_demo.job );
+		const int times = n ? n->v + 1 : 1;
+
+		OS_NamedSet( &os_demoUnknown, os_demo.job, times );
+		if ( times <= OS_DEMO_UNKNOWN ) {
+			OS_NamedSet( &os_demoTry, os_demo.job, now + wait );
+		} else if ( os_demo.tries + 1 < OS_DEMO_TRIES ) {
+			OS_NamedSet( &os_demoTry, os_demo.job,
+				OS_DemoFailed( va( "the stats site doesn't know its round (HTTP 409): %s", text ) ) );
+		} else {
+			OS_Say( NULL, S_COLOR_YELLOW "%.*s: the stats site doesn't know this round (HTTP 409): its demos are not sent",
+				(int)strlen( os_demo.job ) - 4, os_demo.job );
+			if ( remove( OS_Path( os_dir, "demos", os_demo.job ) ) ) {
+				OS_NamedSet( &os_stuck, os_demo.job, 0 );
+			}
+			OS_NamedDrop( &os_demoTry, va( "%s %s", os_demo.job, os_demo.line ) );
+			OS_NamedDrop( &os_demoTry, os_demo.job );
+			OS_NamedDrop( &os_demoUnknown, os_demo.job );
+		}
+	} else if ( a->status == 429 ) {
+		os_demoBusy = MIN( os_demoBusy + 1, 7 );
+		wait = MAX( wait, MIN( 30 << os_demoBusy, 3600 ) );
+		os_demoWait = now + wait;
+		OS_Say( NULL, S_COLOR_YELLOW "%s not sent: the stats site asks to send less often (HTTP 429); sending demos again in %d min",
+			os_demo.file, (int)( wait + 59 ) / 60 );
+	} else if ( !a->status && !a->begun ) {
+		// nothing was sent, so nothing is lost by trying it for days
+		os_demoWait = now + 60 * os_live.s.retryMinutes;
+		OS_Say( NULL, S_COLOR_YELLOW "%s not sent: could not reach %s (%s); sending demos again in %d min", os_demo.file, os_urlHost,
+			text, os_live.s.retryMinutes );
+	} else {
+		// it may be this one's fault
+		if ( a->status == 503 ) {
+			os_demoWait = now + wait;
+		} else if ( !a->status || a->status == 403 ) {
+			os_demoWait = now + 60 * os_live.s.retryMinutes;
+		}
+		OS_DemoFailed( !a->status ? va( "no answer from %s (%s)", os_urlHost, text ) : a->status == 403 ?
+			"the stats site refused the API key (HTTP 403)" : va( "the stats site answered HTTP %d: %s", a->status, text ) );
+	}
+}
+
+/*
+==================
+OS_DemoPost
+
+The demo is read: it goes out
+==================
+*/
+static void OS_DemoPost( void ) {
+	const byte *data;
+	const char *why, *more[4];
+	char key[OS_MAX_KEY + 1], err[256], headers[3][64];
+	qboolean again;
+
+	if ( !SV_DemoLoaded( os_demo.load, &data, &os_demo.len, &why, &again ) ) {
+		return;
+	}
+	if ( !data ) {
+		if ( again ) {
+			OS_DemoFailed( why );
+		} else {
+			OS_Say( NULL, S_COLOR_YELLOW "%s not sent: %s", os_demo.file, why );
+			OS_DropDemo( qfalse );
+		}
+		OS_DemoOver();
+		return;
+	}
+	if ( OS_ReadKey( key ) != 1 ) {
+		OS_DemoOver();
+		return;
+	}
+	Com_sprintf( headers[0], sizeof( headers[0] ), "round: %d", os_demo.round );
+	Com_sprintf( headers[1], sizeof( headers[1] ), "protocol: %d", os_demo.protocol );
+	Com_sprintf( headers[2], sizeof( headers[2] ), "player: %s", os_demo.id );
+	more[0] = headers[0];
+	more[1] = headers[1];
+	more[2] = os_demo.id[0] ? headers[2] : NULL;
+	more[3] = NULL;
+	if ( SV_OspCurlStart( os_demoUrl, os_urlHost, os_urlPort, os_demo.match, key, more, (const char *)data, os_demo.len,
+			os_live.s.timeout, os_live.s.demoSpeed * 1024, err, sizeof( err ) ) ) {
+		os_demo.posting = qtrue;
+		Q_strncpyz( os_postKey, key, sizeof( os_postKey ) );
+	} else {
+		os_demoWait = time( NULL ) + 60 * os_live.s.retryMinutes;
+		OS_Say( NULL, S_COLOR_YELLOW "%s not sent: %s; sending demos again in %d min", os_demo.file, err, os_live.s.retryMinutes );
+		OS_DemoOver();
+	}
+	Com_Memset( key, 0, sizeof( key ) );
+}
+
+// a round is played here, with someone
+static qboolean OS_RoundIsOn( void ) {
+	int i;
+
+	if ( !OS_Playing( &os_live ) ) {
+		return qfalse;
+	}
+	for ( i = 0; i < sv_maxclients->integer; i++ ) {
+		if ( svs.clients[i].state >= CS_CONNECTED && svs.clients[i].netchan.remoteAddress.type != NA_BOT ) {
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
+/*
+==================
+OS_NextDemo
+
+Begins with the next demo of a round's file in demos/, which the stats of the
+round were sent before
+==================
+*/
+static qboolean OS_NextDemo( const char *name ) {
+	const int64_t now = time( NULL );
+	char base[MAX_QPATH * 2 + 8], dir[MAX_OSPATH], path[MAX_OSPATH * 2];
+	char *text, *line, *next;
+	const char *v, *file;
+	int64_t due = now + 3600;		// for one whose kind, or whose site, isn't sent to now
+	int len, num, tries;
+	qboolean found = qfalse, site = qfalse;
+	osNamed_t *n;
+
+	Com_sprintf( base, sizeof( base ), "%.*s.json", (int)strlen( name ) - 4, name );
+	if ( !OS_FileExists( OS_Path( os_dir, "sent", base ) ) ) {
+		if ( !OS_FileExists( OS_Path( os_dir, "outbox", base ) ) ) {
+			OS_Say( NULL, "%s was not sent, or is deleted: its demos are not sent", base );
+			if ( remove( OS_Path( os_dir, "demos", name ) ) ) {
+				OS_NamedSet( &os_stuck, name, 0 );
+			}
+		}
+		return qfalse;
+	}
+	text = OS_ReadFile( OS_Path( os_dir, "demos", name ), &len );
+	if ( !text ) {
+		return qfalse;
+	}
+	Com_Memset( &os_demo, 0, sizeof( os_demo ) );
+	dir[0] = 0;
+	num = 0;
+	for ( line = text; line && *line; line = next ) {
+		next = strchr( line, '\n' );
+		if ( next ) {
+			*next++ = 0;
+		}
+		line[strcspn( line, "\r" )] = 0;
+		if ( ( v = OS_DemoLine( line, "site" ) ) != NULL ) {
+			site = !strcmp( v, os_demoUrl );
+		} else if ( ( v = OS_DemoLine( line, "match" ) ) != NULL ) {
+			Q_strncpyz( os_demo.match, v, sizeof( os_demo.match ) );
+		} else if ( ( v = OS_DemoLine( line, "round" ) ) != NULL ) {
+			os_demo.round = atoi( v );
+		} else if ( ( v = OS_DemoLine( line, "protocol" ) ) != NULL ) {
+			os_demo.protocol = atoi( v );
+		} else if ( ( v = OS_DemoLine( line, "dir" ) ) != NULL ) {
+			Q_strncpyz( dir, v, sizeof( dir ) );
+		} else if ( ( tries = OS_DemoTries( line ) ) >= 0 && strlen( line + 5 ) < sizeof( os_demo.line )
+					&& ( file = strchr( line + 5, ' ' ) ) != NULL ) {
+			char id[33] = "";
+
+			if ( !SV_DemoIsOurName( file + 1 ) || ( line[5] != '-' && !OS_ValidId( line + 5, file - line - 5, id ) ) ) {
+				continue;	// not from this server
+			}
+			num++;
+			if ( found || !site || !( id[0] ? os_live.s.playerDemos : os_live.s.matchDemo ) ) {
+				continue;
+			}
+			n = OS_NamedFind( &os_demoTry, va( "%s %s", name, line + 5 ) );
+			if ( n && n->v > now && n->v <= now + 86400 ) {
+				due = MIN( due, n->v );
+				continue;
+			}
+			Q_strncpyz( os_demo.id, id, sizeof( os_demo.id ) );
+			Q_strncpyz( os_demo.file, file + 1, sizeof( os_demo.file ) );
+			Q_strncpyz( os_demo.line, line + 5, sizeof( os_demo.line ) );
+			os_demo.tries = tries;
+			found = qtrue;
+		}
+	}
+	free( text );
+	if ( !found || !os_demo.match[0] || !dir[0] ) {
+		if ( num ) {
+			OS_NamedSet( &os_demoTry, name, due );
+		} else {
+			OS_Say( NULL, S_COLOR_YELLOW "%s in %s names no demo to send: deleted", name, OS_Path( os_dir, "demos", NULL ) );
+			if ( remove( OS_Path( os_dir, "demos", name ) ) ) {
+				OS_NamedSet( &os_stuck, name, 0 );
+			}
+		}
+		Com_Memset( &os_demo, 0, sizeof( os_demo ) );
+		return qfalse;
+	}
+	Com_sprintf( path, sizeof( path ), "%s%c%s", dir, PATH_SEP, os_demo.file );
+	os_demo.load = SV_DemoLoad( path, OS_DEMO_MAX_BYTES );
+	if ( !os_demo.load ) {
+		Com_Memset( &os_demo, 0, sizeof( os_demo ) );
+		return qfalse;
+	}
+	os_demo.job = OS_StrDup( name );
+	return qtrue;
+}
+
+// the next demo that is due, when no round waits
+static void OS_SendNextDemo( int64_t now, const char *outbox ) {
+	char key[OS_MAX_KEY + 1];
+	char **names;
+	osNamed_t *next;
+	int num, i;
+	qboolean can = qfalse;
+
+	if ( !os_demoUrl[0] || ( !os_live.s.matchDemo && !os_live.s.playerDemos ) ) {
+		return;
+	}
+	if ( os_demoWait > now + OS_LongestWait() ) {
+		os_demoWait = now;		// the clock was set back
+	}
+	if ( os_demoWait > now || OS_RoundIsOn() ) {
+		return;
+	}
+	names = OS_ListDir( OS_Path( os_dir, "demos", NULL ), &num );
+	for ( i = 0; i < num; i++ ) {
+		if ( !COM_CompareExtension( names[i], ".txt" ) || strlen( names[i] ) > MAX_QPATH * 2 || OS_NamedFind( &os_stuck, names[i] ) ) {
+			continue;
+		}
+		next = OS_NamedFind( &os_demoTry, names[i] );
+		if ( next && next->v > now && next->v <= now + 86400 ) {
+			continue;
+		}
+		if ( !can ) {
+			can = OS_CanSend( key, outbox );
+			Com_Memset( key, 0, sizeof( key ) );
+			if ( !can ) {
+				break;
+			}
+		}
+		if ( OS_NextDemo( names[i] ) ) {
+			break;
+		}
+	}
+	OS_FreeNames( names, num );
+}
+
+// a round's JSON without what OS_AddDemos put at its end, from this key on
+static qboolean OS_CutOff( char *body, int *len, const char *key ) {
+	char *at = strstr( body, key );
+
+	if ( !at ) {
+		return qfalse;
+	}
+	strcpy( at, "}" );
+	*len = at + 1 - body;
+	return qtrue;
+}
+
+/*
 ==================
 OS_SendNext
 
@@ -4864,10 +5570,19 @@ static void OS_SendNext( void ) {
 				OS_SetAside( outbox, name, ".bad", va( "unreadable (%s)", why ) );
 				continue;
 			}
+			if ( !os_demoUrl[0] ) {
+				// it waited while another site was set, or another server saved it
+				// for its own: this one takes no demos
+				if ( !OS_CutOff( body, &len, ", \"demos\": {\"match\": " ) ) {
+					OS_CutOff( body, &len, ", \"kills\": [[" );
+				}
+			} else if ( ( len + 2 ) / 3 * 4 > OS_SITE_MAX_BODY ) {
+				OS_CutOff( body, &len, ", \"kills\": [[" );		// the site takes the round without them
+			}
 			b64 = OS_Base64( body, len, &b64len );
 			free( body );
-			if ( !SV_OspCurlStart( os_url, os_urlHost, os_urlPort, matchId, key, b64, b64len, os_live.s.timeout,
-					why, sizeof( why ) ) ) {
+			if ( !SV_OspCurlStart( os_url, os_urlHost, os_urlPort, matchId, key, NULL, b64, b64len, os_live.s.timeout,
+					0, why, sizeof( why ) ) ) {
 				free( b64 );
 				os_waitUntil = now + 60 * os_live.s.retryMinutes;
 				os_stateChanged = qtrue;
@@ -4887,6 +5602,9 @@ static void OS_SendNext( void ) {
 	if ( os_stateChanged ) {
 		OS_SaveState();
 	}
+	if ( !os_posting && os_waitUntil <= now ) {
+		OS_SendNextDemo( now, outbox );
+	}
 }
 
 // every frame, by the server that holds the lock: a file a second at most
@@ -4902,6 +5620,18 @@ static void OS_SendFrame( void ) {
 		}
 		return;
 	}
+	if ( os_demo.posting ) {
+		if ( SV_OspCurlPoll( &a ) ) {
+			OS_DemoAnswered( &a );
+			OS_DemoOver();
+			os_nextPost = ms + 1000;
+		}
+		return;
+	}
+	if ( os_demo.job ) {
+		OS_DemoPost();
+		return;
+	}
 	// at most the second set below: one from weeks ago, before the sending was
 	// turned off, isn't a time to come
 	wait = (unsigned)os_nextPost - (unsigned)ms;
@@ -4914,19 +5644,23 @@ static void OS_SendFrame( void ) {
 
 // the sending stops (the lock goes): a file being sent stays in the outbox
 static void OS_StopSending( void ) {
-	if ( os_posting ) {
+	if ( os_posting || os_demo.posting ) {
 		SV_OspCurlStop();
 		free( os_posting );
 		os_posting = NULL;
 		Com_Memset( os_postKey, 0, sizeof( os_postKey ) );
 	}
+	OS_DemoOver();
 	if ( os_owner && os_stateChanged ) {
 		OS_SaveState();
 	}
 	OS_NamedClear( &os_nextTry );
 	OS_NamedClear( &os_unknown );
 	OS_NamedClear( &os_stuck );
-	os_waitUntil = 0;
+	OS_NamedClear( &os_demoTry );
+	OS_NamedClear( &os_demoUnknown );
+	os_demoBusy = 0;
+	os_waitUntil = os_demoWait = 0;
 	os_stateChanged = qfalse;
 }
 
@@ -5015,6 +5749,42 @@ static void OS_StopLive( void ) {
 
 /*
 ==================
+OS_SayDemos
+
+Says, once for each of these, why demos that are to be sent can't be
+==================
+*/
+static void OS_SayDemos( const osSettings_t *s ) {
+	static int told;
+	const int which = ( s->matchDemo ? 1 : 0 ) | ( s->playerDemos ? 2 : 0 );
+	int why = 0;
+
+	if ( which && s->send && !os_urlWhy[0] ) {
+		if ( !os_demoUrl[0] ) {
+			why = 1;
+		} else {
+			why |= s->matchDemo && !Cvar_VariableIntegerValue( "sv_autoRecordMatch" ) ? 2 : 0;
+			why |= s->playerDemos && !Cvar_VariableIntegerValue( "sv_autoRecordDemo" ) ? 4 : 0;
+			why |= s->playerDemos && Cvar_VariableIntegerValue( "sv_demoTeamChat" ) ? 8 : 0;
+		}
+	}
+	if ( ( why & ~told ) & 1 ) {
+		Com_Printf( S_COLOR_YELLOW "ospstats: demos are not sent: %s takes none (sv_ospStatsUrl)\n", os_urlHost );
+	}
+	if ( ( why & ~told ) & 2 ) {
+		Com_Printf( S_COLOR_YELLOW "ospstats: no demos of the match to send: sv_autoRecordMatch is 0\n" );
+	}
+	if ( ( why & ~told ) & 4 ) {
+		Com_Printf( S_COLOR_YELLOW "ospstats: no demos of the players to send: sv_autoRecordDemo is 0\n" );
+	}
+	if ( ( why & ~told ) & 8 ) {
+		Com_Printf( S_COLOR_YELLOW "ospstats: the players' demos are not sent: they have team chat in them (sv_demoTeamChat 1)\n" );
+	}
+	told = why;
+}
+
+/*
+==================
 SV_OspStatsGameOpen
 
 The game opened a file (G_FS_FOPEN_FILE). When it is the g_log file opened
@@ -5051,6 +5821,7 @@ void SV_OspStatsGameOpen( const char *qpath, fileHandle_t f, fsMode_t mode ) {
 		os_live.s = s;
 		OS_Own();		// another server may have left the folder
 	}
+	OS_SayDemos( &s );
 	os_logHandle = f;
 }
 
@@ -5140,6 +5911,17 @@ void SV_OspStatsGameStarted( void ) {
 		Com_Printf( S_COLOR_YELLOW "ospstats: no round stats on this map: g_log (OSP's log file) is not set. "
 			"The next map start sets it to " OS_DEFAULT_LOG "\n" );
 	}
+}
+
+/*
+==================
+SV_OspStatsPlayerId
+
+The OSP id of the player in a slot, "" unknown
+==================
+*/
+const char *SV_OspStatsPlayerId( int clientNum ) {
+	return os_liveOn && os_logHandle && os_live.slots[clientNum] ? os_live.slots[clientNum]->ospId : "";
 }
 
 /*
@@ -5241,6 +6023,9 @@ static void SV_OspStatsCheck_f( void ) {
 			Com_Printf( "%s%s", i ? "," : " ", OS_I64( s.gametypes[i], n ) );
 		}
 		Com_Printf( "\nrounds saved with at least %d players, of at least %d s\n", s.minPlayers, s.minRoundSecs );
+		Com_Printf( "demos: of the match %s, of the players %s%s%s\n", s.matchDemo ? "yes" : "no", s.playerDemos ? "yes" : "no",
+			!s.matchDemo && !s.playerDemos ? "" : os_demoUrl[0] ? va( "; to %s, ", os_demoUrl ) : "; this site takes none",
+			( !s.matchDemo && !s.playerDemos ) || !os_demoUrl[0] ? "" : s.demoSpeed ? va( "at most %d KB a second", s.demoSpeed ) : "as fast as the line is" );
 	}
 	Com_Printf( "libcurl: %s\n", SV_OspCurlVersion()[0] ? SV_OspCurlVersion() : SV_OspCurlWhy()[0] ?
 		SV_OspCurlWhy() : "not loaded yet (it is when a round is first sent)" );
@@ -5262,6 +6047,15 @@ static void SV_OspStatsCheck_f( void ) {
 	}
 	if ( aside ) {
 		Com_Printf( "%d file(s) set aside in %s (.rejected, .toolarge, .bad, .unknown: see the README)\n", aside, outbox );
+	}
+	names = OS_ListDir( OS_Path( os_dir, "demos", NULL ), &num );
+	for ( i = 0, waiting = 0; i < num; i++ ) {
+		waiting += COM_CompareExtension( names[i], ".txt" ) ? 1 : 0;
+	}
+	OS_FreeNames( names, num );
+	if ( waiting ) {
+		Com_Printf( "%d round(s) with demos to send, in %s%s%s\n", waiting, OS_Path( os_dir, "demos", NULL ),
+			os_demo.job ? "; sending " : "", os_demo.job ? os_demo.file : "" );
 	}
 }
 
@@ -5285,6 +6079,9 @@ void SV_InitOspStats( void ) {
 	sv_ospStatsSend = Cvar_Get( "sv_ospStatsSend", "1", 0 );
 	sv_ospStatsTimeout = Cvar_Get( "sv_ospStatsTimeout", "30", 0 );
 	sv_ospStatsRetryMinutes = Cvar_Get( "sv_ospStatsRetryMinutes", "10", 0 );
+	sv_ospStatsSendMatchDemo = Cvar_Get( "sv_ospStatsSendMatchDemo", "0", 0 );
+	sv_ospStatsSendPlayerDemos = Cvar_Get( "sv_ospStatsSendPlayerDemos", "0", 0 );
+	sv_ospStatsDemoSpeed = Cvar_Get( "sv_ospStatsDemoSpeed", "500", 0 );
 
 	Cmd_AddCommand( "ospstats_replay", SV_OspStatsReplay_f );
 	Cmd_AddCommand( "ospstats_check", SV_OspStatsCheck_f );
