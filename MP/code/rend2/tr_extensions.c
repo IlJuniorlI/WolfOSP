@@ -252,8 +252,8 @@ void GLimp_InitExtraExtensions(void)
 	}
 
 	// GL_KHR_parallel_shader_compile, before it GL_ARB_parallel_shader_compile.
-	// NVIDIA's driver compiles on threads only when told to. Others do it by
-	// themselves, and a number from the game would leave them with fewer
+	// NVIDIA's driver (550, Linux) compiles on threads only when told to. Others
+	// do it by themselves, and a number from the game would leave them with fewer
 	extension = "GL_KHR_parallel_shader_compile";
 	function = "glMaxShaderCompilerThreadsKHR";
 	if (!SDL_GL_ExtensionSupported(extension))

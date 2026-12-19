@@ -385,7 +385,7 @@ static void GLSL_GetShaderHeader( GLenum shaderType, const GLchar *extra, char *
 // another: seconds, when it hasn't kept them from an earlier start.
 static qboolean glslSubmit = qfalse;
 
-static void GLSL_CheckGPUShader(GLuint shader)
+static void GLSL_CheckGPUShader(const shaderProgram_t *program, GLuint shader)
 {
 	GLint           compiled;
 
@@ -395,7 +395,7 @@ static void GLSL_CheckGPUShader(GLuint shader)
 	{
 		GLSL_PrintLog(shader, GLSL_PRINTLOG_SHADER_SOURCE, qfalse);
 		GLSL_PrintLog(shader, GLSL_PRINTLOG_SHADER_INFO, qfalse);
-		ri.Error(ERR_DROP, "Couldn't compile shader");
+		ri.Error(ERR_DROP, "Couldn't compile shader %s", program->name);
 	}
 }
 
@@ -485,15 +485,15 @@ static int GLSL_LoadGPUShaderText(const char *name, const char *fallback,
 	return result;
 }
 
-static void GLSL_CheckProgram(GLuint program)
+static void GLSL_CheckProgram(const shaderProgram_t *program)
 {
 	GLint           linked;
 
-	qglGetProgramiv(program, GL_LINK_STATUS, &linked);
+	qglGetProgramiv(program->program, GL_LINK_STATUS, &linked);
 	if(!linked)
 	{
-		GLSL_PrintLog(program, GLSL_PRINTLOG_PROGRAM_INFO, qfalse);
-		ri.Error(ERR_DROP, "shaders failed to link");
+		GLSL_PrintLog(program->program, GLSL_PRINTLOG_PROGRAM_INFO, qfalse);
+		ri.Error(ERR_DROP, "shader %s failed to link", program->name);
 	}
 }
 
@@ -596,12 +596,12 @@ static int GLSL_InitGPUShader(shaderProgram_t * program, const char *name,
 	if (!glslSubmit)
 	{
 		// the driver has it since the first round
-		GLSL_CheckGPUShader(program->vertexShader);
+		GLSL_CheckGPUShader(program, program->vertexShader);
 
 		if (fragmentShader)
-			GLSL_CheckGPUShader(program->fragmentShader);
+			GLSL_CheckGPUShader(program, program->fragmentShader);
 
-		GLSL_CheckProgram(program->program);
+		GLSL_CheckProgram(program);
 
 		return 1;
 	}
