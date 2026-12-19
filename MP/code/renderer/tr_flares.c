@@ -43,7 +43,7 @@ projected area of the light source.
 A surface that has been flagged as having a light flare will calculate the depth
 buffer value that its midpoint should have when the surface is added.
 
-After all opaque surfaces have been rendered, the depth buffer is read back for
+After all opaque surfaces have been rendered, the depth buffer is tested for
 each flare in view.  If the point has not been obscured by a closer surface, the
 flare should be drawn.
 
@@ -83,6 +83,10 @@ typedef struct flare_s {
 	int windowX, windowY;
 	float eyeZ;
 
+	// WolfOSP: see RB_FlareClear
+	qboolean asked;                 // the card's answer is still to come
+	qboolean clear;                 // its last answer: nothing is in front
+
 	vec3_t origin;
 	vec3_t color;
 	float scale;
@@ -96,6 +100,8 @@ flare_t r_flareStructs[MAX_FLARES];
 flare_t     *r_activeFlares, *r_inactiveFlares;
 
 int flareCoeff;
+
+static GLuint flareQueries[MAX_FLARES];     // WolfOSP: one for each of r_flareStructs
 
 /*
 ==================
@@ -128,6 +134,29 @@ void R_ClearFlares( void ) {
 	}
 
 	R_SetFlareCoeff();
+}
+
+
+/*
+==================
+R_InitFlareQueries
+==================
+*/
+void R_InitFlareQueries( void ) {
+	if ( haveOcclusionQuery ) {
+		qglGenQueries( MAX_FLARES, flareQueries );
+	}
+}
+
+/*
+==================
+R_DeleteFlareQueries
+==================
+*/
+void R_DeleteFlareQueries( void ) {
+	if ( haveOcclusionQuery ) {
+		qglDeleteQueries( MAX_FLARES, flareQueries );
+	}
 }
 
 
@@ -212,9 +241,12 @@ void RB_AddFlare( void *surface, int fogNum, vec3_t point, vec3_t color, float s
 
 	f->cgvisible = cgvisible;
 
-	if ( f->addedFrame != backEnd.viewParms.frameCount - 1 ) {
+	// WolfOSP: also when the client's clock went back (after a lag spike), or it
+	// would fade from a time still to come
+	if ( f->addedFrame != backEnd.viewParms.frameCount - 1 || f->fadeTime > backEnd.refdef.time ) {
 		f->visible = qfalse;
 		f->fadeTime = backEnd.refdef.time - 2000;
+		f->asked = f->clear = qfalse;
 	}
 
 	f->addedFrame = backEnd.viewParms.frameCount;
@@ -334,6 +366,125 @@ FLARE BACK END
 ===============================================================================
 */
 
+#ifndef USE_OPENGLES
+/*
+==================
+RB_FlareDepth
+
+A surface hides the flare from 24 units in front of it. The depth of that place
+on the line from the eye, -1 to 1 (-1 if there is no room in front of the flare)
+==================
+*/
+static float RB_FlareDepth( const flare_t *f ) {
+	const float *p = backEnd.viewParms.projectionMatrix;
+	float dist = -f->eyeZ - 24;
+	float depth;
+
+	if ( dist <= 0 ) {
+		return -1;
+	}
+	depth = ( p[10] * -dist + p[14] ) / ( p[11] * -dist );
+	return MAX( depth, -1 );
+}
+#endif
+
+#if !defined( USE_VULKAN ) && !defined( USE_OPENGLES )
+/*
+==================
+RB_FlareClear
+
+WolfOSP: is nothing in front of the flare? The card counts whether a pixel 24
+units in front of it would be seen (RB_AskFlares), and its answer is taken when
+it is there, a frame or two later. Reading the depth buffer has the game wait
+until everything is drawn, for each flare of each frame. (The idea is from
+Quake3e's Vulkan renderer)
+==================
+*/
+static qboolean RB_FlareClear( flare_t *f ) {
+	if ( f->asked ) {
+		GLuint query = flareQueries[f - r_flareStructs];
+		GLint done = 0;
+
+		qglGetQueryObjectiv( query, GL_QUERY_RESULT_AVAILABLE, &done );
+		if ( done ) {
+			GLuint samples = 0;
+
+			qglGetQueryObjectuiv( query, GL_QUERY_RESULT, &samples );
+			f->clear = samples > 0;
+			f->asked = qfalse;
+		}
+	}
+
+	if ( !f->cgvisible ) {
+		f->clear = qfalse;      // too old when cgame sees it again
+	} else if ( RB_FlareDepth( f ) <= -1 ) {
+		f->clear = qtrue;
+	}
+	return f->clear;
+}
+
+/*
+==================
+RB_AskFlares
+
+WolfOSP: draws the one pixel of each flare of this view at its RB_FlareDepth,
+seen by nothing but the card's count of the pixels that pass the depth test
+==================
+*/
+static void RB_AskFlares( void ) {
+	const viewParms_t *view = &backEnd.viewParms;
+	flare_t *f;
+
+	// the picture stays as it is, and so does the depth
+	GL_State( GLS_SRCBLEND_ZERO | GLS_DSTBLEND_ONE );
+	GL_Cull( CT_TWO_SIDED );
+	GL_Bind( tr.whiteImage );
+
+	if ( view->isPortal ) {
+		qglDisable( GL_CLIP_PLANE0 );
+	}
+
+	qglPushMatrix();
+	qglLoadIdentity();
+	qglMatrixMode( GL_PROJECTION );
+	qglPushMatrix();
+	qglLoadIdentity();
+
+	for ( f = r_activeFlares ; f ; f = f->next ) {
+		float x0, y0, x1, y1, z;
+
+		if ( f->frameSceneNum != view->frameSceneNum || f->inPortal != view->isPortal
+			 || f->asked || !f->cgvisible ) {
+			continue;
+		}
+		z = RB_FlareDepth( f );
+		if ( z <= -1 ) {
+			continue;
+		}
+
+		x0 = 2.0f * ( f->windowX - view->viewportX ) / view->viewportWidth - 1;
+		y0 = 2.0f * ( f->windowY - view->viewportY ) / view->viewportHeight - 1;
+		x1 = x0 + 2.0f / view->viewportWidth;
+		y1 = y0 + 2.0f / view->viewportHeight;
+
+		qglBeginQuery( GL_SAMPLES_PASSED, flareQueries[f - r_flareStructs] );
+		qglBegin( GL_QUADS );
+		qglVertex3f( x0, y0, z );
+		qglVertex3f( x1, y0, z );
+		qglVertex3f( x1, y1, z );
+		qglVertex3f( x0, y1, z );
+		qglEnd();
+		qglEndQuery( GL_SAMPLES_PASSED );
+
+		f->asked = qtrue;
+	}
+
+	qglPopMatrix();
+	qglMatrixMode( GL_MODELVIEW );
+	qglPopMatrix();
+}
+#endif
+
 /*
 ==================
 RB_FlareVisible
@@ -350,15 +501,10 @@ Is nothing in front of the flare?
 // hidden or too near to test, so an answer is always on its way; no answer
 // leaves it as it was (a new flare hidden)
 static qboolean RB_FlareVisible( const flare_t *f ) {
-	const float *p = backEnd.viewParms.projectionMatrix;
-	float dist = -f->eyeZ - 24;		// a surface nearer than this hides the flare
-	float threshold = 0.0f;			// nothing is nearer
+	float threshold = 0.5f * RB_FlareDepth( f ) + 0.5f;
 	unsigned tag = ( (unsigned)f->id << 8 ) | ( ( (unsigned)f->frameSceneNum & 127u ) << 1 ) | (unsigned)f->inPortal;
 	int answer;
 
-	if ( dist > 0 ) {
-		threshold = 0.5f * ( p[10] * -dist + p[14] ) / ( p[11] * -dist ) + 0.5f;
-	}
 	answer = VKGL_DepthTest( tag, f->windowX, f->windowY, threshold );
 	if ( !f->cgvisible ) {
 		return qfalse;
@@ -366,11 +512,17 @@ static qboolean RB_FlareVisible( const flare_t *f ) {
 	return answer < 0 ? f->visible : answer == 0;
 }
 #else
-static qboolean RB_FlareVisible( const flare_t *f ) {
+static qboolean RB_FlareVisible( flare_t *f ) {
 #ifndef USE_OPENGLES
 	float			depth;
 #endif
 	float			screenZ;
+
+#ifndef USE_OPENGLES
+	if ( haveOcclusionQuery ) {
+		return RB_FlareClear( f );
+	}
+#endif
 
 	// doing a readpixels is as good as doing a glFinish(), so
 	// don't bother with another sync
@@ -595,7 +747,7 @@ void RB_RenderFlares( void ) {
 	RB_AddDlightFlares();
 	RB_AddCoronaFlares();
 
-	// perform z buffer readback on each flare in this view
+	// test each flare in this view
 	draw = qfalse;
 	prev = &r_activeFlares;
 	while ( ( f = *prev ) != NULL ) {
@@ -614,7 +766,8 @@ void RB_RenderFlares( void ) {
 			RB_TestFlare( f );
 			if ( f->drawIntensity ) {
 				draw = qtrue;
-			} else {
+			} else if ( !haveOcclusionQuery ) {
+				// (WolfOSP: else it stays while it is added, for the card's answer)
 				// this flare has completely faded out, so remove it from the chain
 				*prev = f->next;
 				f->next = r_inactiveFlares;
@@ -625,6 +778,12 @@ void RB_RenderFlares( void ) {
 
 		prev = &f->next;
 	}
+
+#if !defined( USE_VULKAN ) && !defined( USE_OPENGLES )
+	if ( haveOcclusionQuery && r_activeFlares ) {
+		RB_AskFlares();
+	}
+#endif
 
 	if ( !draw ) {
 		return;     // none visible

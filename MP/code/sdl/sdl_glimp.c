@@ -93,6 +93,7 @@ int qglesMajorVersion, qglesMinorVersion;
 
 qboolean textureCompressionBptc;
 qboolean textureCompressionBptcPoor;
+qboolean haveOcclusionQuery;
 
 void (APIENTRYP qglActiveTextureARB) (GLenum texture);
 void (APIENTRYP qglClientActiveTextureARB) (GLenum texture);
@@ -1056,6 +1057,52 @@ static qboolean GLimp_StartDriverAndSetMode(int mode, qboolean fullscreen, qbool
 }
 
 
+#if !defined( USE_VULKAN ) && !defined( USE_OPENGLES )
+/*
+===============
+GLimp_InitOcclusionQuery
+
+WolfOSP: GL_ARB_occlusion_query, part of OpenGL 1.5, for opengl1's flares (rend2
+looks for it itself). A driver may have the functions and yet count nothing:
+then it says so with a counter of 0 bits
+===============
+*/
+static qboolean GLimp_InitOcclusionQuery( void )
+{
+	const char *suffix = QGL_VERSION_ATLEAST( 1, 5 ) ? "" : "ARB";
+	void (APIENTRYP qglGetQueryiv) (GLenum target, GLenum pname, GLint *params);
+	GLint bits = 0;
+
+	if ( *suffix && !GLimp_ExtensionSupported( "GL_ARB_occlusion_query" ) )
+	{
+		ri.Printf( PRINT_ALL, "...GL_ARB_occlusion_query not found\n" );
+		return qfalse;
+	}
+
+#define GLE( ret, name, ... ) qgl##name = (name##proc *) GLimp_ExtensionProc( va( "gl" #name "%s", suffix ) ); \
+	if ( !qgl##name ) { \
+		ri.Printf( PRINT_ALL, "...GL_ARB_occlusion_query not complete\n" ); \
+		return qfalse; \
+	}
+	QGL_ARB_occlusion_query_PROCS;
+#undef GLE
+
+	qglGetQueryiv = GLimp_ExtensionProc( va( "glGetQueryiv%s", suffix ) );
+	if ( qglGetQueryiv )
+	{
+		qglGetQueryiv( GL_SAMPLES_PASSED, GL_QUERY_COUNTER_BITS, &bits );
+	}
+	if ( bits <= 0 )
+	{
+		ri.Printf( PRINT_ALL, "...not using GL_ARB_occlusion_query, it counts nothing here\n" );
+		return qfalse;
+	}
+
+	ri.Printf( PRINT_ALL, "...using GL_ARB_occlusion_query\n" );
+	return qtrue;
+}
+#endif
+
 /*
 ===============
 GLimp_InitExtensions
@@ -1063,6 +1110,8 @@ GLimp_InitExtensions
 */
 static void GLimp_InitExtensions( qboolean fixedFunction )
 {
+	haveOcclusionQuery = qfalse;
+
 	if ( !r_allowExtensions->integer )
 	{
 		ri.Printf( PRINT_ALL, "* IGNORING OPENGL EXTENSIONS *\n" );
@@ -1258,6 +1307,10 @@ static void GLimp_InitExtensions( qboolean fixedFunction )
 		{
 			ri.Printf( PRINT_ALL, "...GL_EXT_compiled_vertex_array not found\n" );
 		}
+
+#if !defined( USE_VULKAN ) && !defined( USE_OPENGLES )
+		haveOcclusionQuery = GLimp_InitOcclusionQuery();
+#endif
 	}
 
 	textureFilterAnisotropic = qfalse;
