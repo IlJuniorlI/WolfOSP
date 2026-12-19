@@ -511,6 +511,11 @@ void CL_WebDemoFrame( void ) {
 
 #ifdef USE_CURL
 	if ( wd.number ) {
+		if ( inMatch ) {
+			// first, as the demo would play once all of it is there. And it
+			// would cost them ping
+			CL_WebDemoDrop();
+		}
 		CL_WebDemoPerform();
 	}
 #endif
@@ -520,8 +525,6 @@ void CL_WebDemoFrame( void ) {
 	}
 
 	if ( inMatch ) {
-		// not the download either, which would cost them ping
-		CL_WebDemoDrop();
 		// said when they see it: back in the game, which they left for a
 		// click, and with no menu over it
 		if ( !wd.told && clc.state == CA_ACTIVE && !com_unfocused->integer && !com_minimized->integer &&
@@ -539,6 +542,7 @@ void CL_WebDemoFrame( void ) {
 		return;
 	}
 	if ( CL_WebDemoPlay( wd.wanted ) ) {
+		CL_WebDemoDrop();		// it came from elsewhere meanwhile
 		return;
 	}
 #ifdef USE_CURL
