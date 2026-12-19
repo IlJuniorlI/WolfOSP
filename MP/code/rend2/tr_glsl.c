@@ -459,7 +459,7 @@ static int GLSL_LoadGPUShaderText(const char *name, const char *fallback,
 		shaderText = buffer;
 	}
 
-	if (size > destSize)
+	if (size >= destSize)	// WolfOSP: room for the 0 at its end too
 	{
 		result = 0;
 	}
