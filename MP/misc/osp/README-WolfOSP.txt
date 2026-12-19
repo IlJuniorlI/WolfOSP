@@ -137,9 +137,10 @@ the 32-bit libraries. On Debian or Ubuntu, for example:
     sudo apt install libc6:i386                      (the server)
     sudo apt install libsdl2-2.0-0:i386 libopenal1:i386 libgl1:i386 libstdc++6:i386
                                                      (the game, too)
-    sudo apt install libcurl4:i386                   (round stats, 5., and
-                                                     the game's downloads by
-                                                     HTTP; on Ubuntu 24.04
+    sudo apt install libcurl4:i386                   (round stats, 5., demos
+                                                     from wolfosp.com, 3.,
+                                                     and the game's downloads
+                                                     by HTTP; on Ubuntu 24.04
                                                      libcurl4t64:i386)
 
 To upgrade from 1.0, 1.0.1, 1.0.2 or 1.0.3, unzip this zip over the old

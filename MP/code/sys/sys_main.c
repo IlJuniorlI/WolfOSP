@@ -809,9 +809,9 @@ static const char *Sys_Argument( int argc, char **argv )
 Sys_DemoLink
 
 WolfOSP: "--demo-link wolfosp:demo/N", what a link to a demo on a web page
-starts (the Windows setup and the Linux zip's script register it). The link
-comes from a web page, so it is the whole rest of the command line, and only
-the demo's number is taken from it. Nothing of it goes to Com_Init, where
+starts (the Windows setup and the zips' scripts register it). The link comes
+from a web page, so nothing may follow it, and only the demo's number is
+taken from it. Nothing of it goes to Com_Init, where
 what is in front of the first + is run as a command, and what follows a ;
 too. Com_Init hasn't run yet: a game that runs already plays the demo, and
 this one ends.

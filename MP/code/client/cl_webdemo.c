@@ -68,8 +68,7 @@ In the console, and at the main menu, where nobody sees that, in its box
 for errors
 ==================
 */
-static void QDECL CL_WebDemoProblem( const char *fmt, ... ) __attribute__ ((format (printf, 1, 2)));
-static void QDECL CL_WebDemoProblem( const char *fmt, ... ) {
+static __attribute__ ((format (printf, 1, 2))) void QDECL CL_WebDemoProblem( const char *fmt, ... ) {
 	char text[MAX_STRING_CHARS];
 	va_list argptr;
 	qboolean open;
@@ -91,20 +90,6 @@ static void QDECL CL_WebDemoProblem( const char *fmt, ... ) {
 	}
 }
 
-// the file of demo NUMBER, recorded with PROTOCOL, or 0 for the one it is
-// written to first
-static void CL_WebDemoFile( int number, int protocol, char *name, int size ) {
-	if ( protocol ) {
-		Com_sprintf( name, size, "%i." DEMOEXT "%i", number, protocol );
-	} else {
-		Com_sprintf( name, size, "%i.tmp", number );
-	}
-}
-
-static void CL_WebDemoRemove( const char *name ) {
-	FS_Remove( FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), WEBDEMO_PATH, name ) );
-}
-
 /*
 ==================
 CL_WebDemoPlay
@@ -117,7 +102,7 @@ static qboolean CL_WebDemoPlay( int number ) {
 	int protocol;
 
 	for ( protocol = 60; protocol <= 61; protocol++ ) {
-		CL_WebDemoFile( number, protocol, name, sizeof( name ) );
+		Com_sprintf( name, sizeof( name ), "%i." DEMOEXT "%i", number, protocol );
 		if ( FS_SV_FileExists( va( WEBDEMO_PATH "/%s", name ) ) ) {
 			wd.wanted = 0;
 			Cvar_Set( "com_errorMessage", "" );		// of an earlier one, for the menu after the demo
@@ -129,6 +114,10 @@ static qboolean CL_WebDemoPlay( int number ) {
 }
 
 #ifdef USE_CURL
+static void CL_WebDemoRemove( const char *name ) {
+	FS_Remove( FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), WEBDEMO_PATH, name ) );
+}
+
 typedef struct {
 	int time;
 	const char *name;
@@ -154,8 +143,7 @@ static void CL_WebDemoTidy( int newest ) {
 	webDemoFile_t *files;
 	int i, n, number, count = 0;
 
-	Q_strncpyz( dir, FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), WEBDEMO_PATH, "" ), sizeof( dir ) );
-	dir[strlen( dir ) - 1] = 0;		// the last separator
+	Q_strncpyz( dir, FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), DEFAULT_FSGAME, "demos/" WEBDEMO_DIR ), sizeof( dir ) );
 	list = Sys_ListFiles( dir, "", NULL, &n, qfalse );
 	if ( !list ) {
 		return;
@@ -189,14 +177,7 @@ static void CL_WebDemoTidy( int newest ) {
 	Sys_FreeFileList( list );
 }
 
-/*
-==================
-CL_WebDemoHeader
-
-The answer's headers, a line a call: how the demo was recorded, and its map.
-Only what they can be is taken from them.
-==================
-*/
+// the value in LINE if it is the header NAME, or NULL
 static const char *CL_WebDemoValue( const char *line, const char *name ) {
 	int len = strlen( name );
 
@@ -208,6 +189,14 @@ static const char *CL_WebDemoValue( const char *line, const char *name ) {
 	return line;
 }
 
+/*
+==================
+CL_WebDemoHeader
+
+The answer's headers, a line a call: how the demo was recorded, and its map.
+Only what they can be is taken from them.
+==================
+*/
 static size_t CL_WebDemoHeader( char *data, size_t size, size_t n, void *unused ) {
 	char line[128];
 	const char *value;
@@ -244,7 +233,6 @@ put into it; 0 ends the download
 ==================
 */
 static size_t CL_WebDemoWrite( void *data, size_t size, size_t n, void *unused ) {
-	char name[32];
 	int len = size * n;
 	long code = 0;
 
@@ -265,8 +253,7 @@ static size_t CL_WebDemoWrite( void *data, size_t size, size_t n, void *unused )
 			Com_sprintf( wd.why, sizeof( wd.why ), "Demo %i was played on %s, a map you don't have. Put its pk3 into WolfOSP's main folder, then try again.", wd.number, wd.map );
 			return 0;
 		}
-		CL_WebDemoFile( wd.number, 0, name, sizeof( name ) );
-		wd.file = FS_SV_FOpenFileWrite( va( WEBDEMO_PATH "/%s", name ) );
+		wd.file = FS_SV_FOpenFileWrite( va( WEBDEMO_PATH "/%i.tmp", wd.number ) );
 	}
 	if ( len > WEBDEMO_MAX_SIZE - wd.size ) {
 		Com_sprintf( wd.why, sizeof( wd.why ), "Demo %i is too large: more than %i MB.", wd.number, WEBDEMO_MAX_SIZE >> 20 );
@@ -302,22 +289,19 @@ The download ended, with RESULT and the site's CODE
 ==================
 */
 static void CL_WebDemoDone( CURLcode result, long code ) {
-	char tmp[32], name[32];
 	int number = wd.number;
 	qboolean hadFile = wd.file != 0;
 	qboolean saved = CL_WebDemoClose();
 
-	CL_WebDemoFile( number, 0, tmp, sizeof( tmp ) );
 	if ( result == CURLE_OK && code == 200 && saved ) {
-		CL_WebDemoFile( number, wd.protocol, name, sizeof( name ) );
-		FS_SV_Rename( va( WEBDEMO_PATH "/%s", tmp ), va( WEBDEMO_PATH "/%s", name ), qtrue );
+		FS_SV_Rename( va( WEBDEMO_PATH "/%i.tmp", number ), va( WEBDEMO_PATH "/%i." DEMOEXT "%i", number, wd.protocol ), qtrue );
 		CL_WebDemoTidy( number );
 		if ( CL_WebDemoPlay( number ) ) {
 			return;
 		}
 	}
 	if ( hadFile ) {
-		CL_WebDemoRemove( tmp );
+		CL_WebDemoRemove( va( "%i.tmp", number ) );
 	}
 
 	wd.wanted = 0;
@@ -401,8 +385,8 @@ static void CL_WebDemoBegin( int number ) {
 	qcurl_easy_setopt( wd.curl, CURLOPT_ACCEPT_ENCODING, "gzip" );		// (or not, without zlib)
 	qcurl_easy_setopt( wd.curl, CURLOPT_HEADERFUNCTION, CL_WebDemoHeader );
 	qcurl_easy_setopt( wd.curl, CURLOPT_WRITEFUNCTION, CL_WebDemoWrite );
+	qcurl_easy_setopt( wd.curl, CURLOPT_NOSIGNAL, 1L );		// no SIGALRM for a name lookup
 	// as in CL_cURL_BeginDownload, which says why
-	qcurl_easy_setopt( wd.curl, CURLOPT_NOSIGNAL, 1L );
 	qcurl_easy_setopt( wd.curl, CURLOPT_CONNECTTIMEOUT, 30L );
 	qcurl_easy_setopt( wd.curl, CURLOPT_LOW_SPEED_LIMIT, 1L );
 	qcurl_easy_setopt( wd.curl, CURLOPT_LOW_SPEED_TIME, 30L );
@@ -458,16 +442,13 @@ It may still go on for a moment, see CL_WebDemoEnd
 */
 void CL_WebDemoDrop( void ) {
 #ifdef USE_CURL
-	char name[32];
-
 	if ( !wd.number || wd.dropped ) {
 		return;
 	}
 	wd.dropped = qtrue;
 	if ( wd.file ) {
 		CL_WebDemoClose();
-		CL_WebDemoFile( wd.number, 0, name, sizeof( name ) );
-		CL_WebDemoRemove( name );
+		CL_WebDemoRemove( va( "%i.tmp", wd.number ) );
 	}
 #endif
 }

@@ -768,14 +768,6 @@ void    SCR_DrawSmallChar( int x, int y, int ch );
 
 void CL_PlayCinematic_f( void );
 void SCR_DrawCinematic( void );
-
-//
-// cl_webdemo.c (WolfOSP)
-//
-void CL_WebDemo_f( void );
-void CL_WebDemoFrame( void );
-void CL_WebDemoDraw( void );
-void CL_WebDemoDrop( void );
 void SCR_RunCinematic( void );
 void SCR_StopCinematic( void );
 int CIN_PlayCinematic( const char *arg0, int xpos, int ypos, int width, int height, int bits );
@@ -786,6 +778,14 @@ void CIN_SetExtents( int handle, int x, int y, int w, int h );
 void CIN_SetLooping( int handle, qboolean loop );
 void CIN_UploadCinematic( int handle );
 void CIN_CloseAllVideos( void );
+
+//
+// cl_webdemo.c (WolfOSP)
+//
+void CL_WebDemo_f( void );
+void CL_WebDemoFrame( void );
+void CL_WebDemoDraw( void );
+void CL_WebDemoDrop( void );
 
 //
 // cl_cgame.c

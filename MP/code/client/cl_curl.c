@@ -173,9 +173,9 @@ void CL_cURL_Shutdown( void )
 	// WolfOSP: not once a download used it: a thread of a name lookup it gave
 	// up on may still run in its code, and unloaded, it crashed the game when
 	// the lookup ended (libcurl 7.38 to 7.60 leave such a thread to end on
-	// its own, 7.87 and newer when CL_cURL_BeginDownload asks them to). The
-	// next download uses it as it is; a new cl_cURLLib takes effect at the
-	// next start.
+	// its own, 7.87 and newer when CL_cURL_BeginDownload or CL_WebDemoBegin
+	// asks them to). The next download uses it as it is; a new cl_cURLLib
+	// takes effect at the next start.
 	if(cURLKeepLoaded)
 		return;
 	if(cURLLib)

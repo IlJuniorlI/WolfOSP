@@ -69,6 +69,7 @@ void Sys_QuitSignal( int sig );
 void Sys_HangSignal( int sig );
 #endif
 void Sys_ErrorDialog( const char *error );
+void Sys_AnsiColorPrint( const char *msg );
 
 // WolfOSP: sys_demolink.c
 typedef enum
@@ -81,6 +82,5 @@ typedef enum
 demoLinkPass_t Sys_DemoLinkPass( int number );
 qboolean Sys_DemoLinkListen( void );
 void Sys_DemoLinkStop( void );
-void Sys_AnsiColorPrint( const char *msg );
 
 qboolean Sys_PIDIsRunning( int pid );

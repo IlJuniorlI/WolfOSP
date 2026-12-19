@@ -6,7 +6,7 @@ The link wolfosp:demo/N on a web page starts WolfOSP with --demo-link (see
 Sys_DemoLink in sys_main.c). If a WolfOSP of this user runs already, the new
 one gives it the number and ends, before it has made a window or written a
 file. The number is all that goes over, and CL_WebDemo checks it again: any
-program on this PC can send one.
+program of this user can send one.
 
 Windows: the first game holds a named mutex and has a window that isn't on
 the screen, for the number to be posted to. Linux: the first game has a
