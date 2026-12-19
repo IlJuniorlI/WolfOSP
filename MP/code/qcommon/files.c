@@ -5545,12 +5545,24 @@ pick one, and one that is there isn't downloaded again.
 static void FS_PickOspBins( void ) {
 	searchpath_t *search;
 	qboolean pureNamed = qfalse;
-	int newest, newestNamed;
+	int newest, newestNamed, numOspBins = 0;
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
-		if ( fs_numServerPaks && FS_OspBinVersion( search->pack ) && FS_PakNamedByServer( search->pack ) ) {
+		if ( !FS_OspBinVersion( search->pack ) ) {
+			continue;
+		}
+		numOspBins++;
+		search->pack->unused = qfalse;
+		if ( fs_numServerPaks && FS_PakNamedByServer( search->pack ) ) {
 			pureNamed = qtrue;
 		}
+	}
+	// the only osp-bin is used whatever it is, the OSP release, the one a
+	// server names or an ordinary pak, so its modules needn't be read and
+	// their signatures checked for that (a tenth of a second at every
+	// start): they are when they are loaded
+	if ( numOspBins < 2 ) {
+		return;
 	}
 	// also when a pure server's list decides, so that the paks are looked
 	// at while joining, not while leaving (FS_OspBinRelease)
