@@ -1052,6 +1052,8 @@ void SV_Shutdown( char *finalmsg ) {
 		SV_FinalMessage( finalmsg );
 	}
 
+	SV_DemoShutdown();
+
 	SV_RemoveOperatorCommands();
 	SV_MasterShutdown();
 	SV_ShutdownGameProgs();
@@ -1070,8 +1072,6 @@ void SV_Shutdown( char *finalmsg ) {
 		free(svs.clients);
 	}
 	memset( &svs, 0, sizeof( svs ) );
-
-	SV_DemoShutdown();
 
 	Cvar_Set( "sv_running", "0" );
 
