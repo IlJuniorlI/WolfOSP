@@ -1416,14 +1416,18 @@ static qboolean SV_ResetClock( void ) {
 	}
 	sv.playerTime = sv.time;    // not at once again if the map is gone
 
+	// without the map's file the server would stay down
+	if ( !FS_OnDisk( va( "maps/%s.bsp", sv_mapname->string ) ) ) {
+		return qfalse;
+	}
+
 	// a map command sets nextmap back, which can hold the server's rotation
 	Q_strncpyz( mapname, sv_mapname->string, sizeof( mapname ) );
 	Q_strncpyz( nextmap, Cvar_VariableString( "nextmap" ), sizeof( nextmap ) );
 	// (read before SV_Shutdown: the disconnect there turns cheats on)
 	cmd = Cvar_VariableIntegerValue( "sv_cheats" ) ? "devmap" : "map";
 	Com_Printf( "Nobody is on: loading %s again to set the clock back\n", mapname );
-	// (not without the map's file: the server would stay down)
-	if ( svs.time >= CLOCK_RESTART_MSEC && FS_ReadFile( va( "maps/%s.bsp", mapname ), NULL ) > 0 ) {
+	if ( svs.time >= CLOCK_RESTART_MSEC ) {
 		SV_Shutdown( "Restarting server to set the clock back" );
 	}
 	Cbuf_ExecuteText( EXEC_NOW, va( "%s \"%s\"\n", cmd, mapname ) );

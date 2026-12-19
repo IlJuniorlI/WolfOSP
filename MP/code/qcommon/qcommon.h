@@ -799,6 +799,9 @@ int     FS_FilePak( const char *filename );
 // WolfOSP: the checksum of the pk3 a file would be read from, 0 for a folder, -1
 // for nowhere
 
+qboolean FS_OnDisk( const char *filename );
+// WolfOSP: qfalse if it is nowhere, or in a pk3 that was deleted since FS_Restart
+
 int     FS_Delete( char *filename );    // only works inside the 'save' directory (for deleting savegames/images)
 
 int     FS_Write( const void *buffer, int len, fileHandle_t f );
