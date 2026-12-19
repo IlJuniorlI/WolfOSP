@@ -152,7 +152,11 @@ Cvars for advanced material usage:
                                      1 - Yes. (default)
 
 *  `r_specularMapping`              - Enable specular maps for materials that
-                                   support it.
+                                   support it.  A map found by its name
+                                   (texture_s) counts only beside a normal
+                                   map (texture_n or texture_nh) and with
+                                   r_normalMapping 1; one named in a material
+                                   always does.
                                      0 - No.
                                      1 - Yes. (default)
 

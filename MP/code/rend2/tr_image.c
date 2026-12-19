@@ -3449,7 +3449,7 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 		if (data)
 		{
 			if (normalData)
-				R_TexCacheMake(normalData, normalName, IMGTYPE_NORMAL, normalFlags);
+				R_TexCacheMake(normalData, normalName, IMGTYPE_NORMAL, normalFlags)->generated = qtrue;
 			return R_TexCacheMake(data, name, type, flags);
 		}
 		if (normalData)
@@ -3482,7 +3482,7 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 		{
 			if (!R_MakeNormalMapFast(pic, normalPic, width, height, flags & IMGFLAG_CLAMPTOEDGE))
 				R_MakeNormalMapStock(pic, normalPic, width, height, flags & IMGFLAG_CLAMPTOEDGE);
-			R_CreateImage2Cached(normalName, normalPic, width, height, GL_RGBA8, 0, IMGTYPE_NORMAL, normalFlags, 0, NULL, cacheable ? &normalKey : NULL);
+			R_CreateImage2Cached(normalName, normalPic, width, height, GL_RGBA8, 0, IMGTYPE_NORMAL, normalFlags, 0, NULL, cacheable ? &normalKey : NULL)->generated = qtrue;
 			ri.Free( normalPic );
 		}
 		else

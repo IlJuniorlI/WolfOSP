@@ -138,6 +138,7 @@ typedef struct image_s {
 
 	imgType_t   type;
 	imgFlags_t  flags;
+	qboolean    generated;          // WolfOSP: a normal map made from the texture (r_genNormalMaps)
 
 	int hash;           // for fast building of the backupHash
 
