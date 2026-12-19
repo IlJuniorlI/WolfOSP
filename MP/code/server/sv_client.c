@@ -400,7 +400,7 @@ A "connect" OOB command has been received
 void SV_DirectConnect( netadr_t from ) {
 	char userinfo[MAX_INFO_STRING];
 	int i;
-	client_t    *cl, *newcl;
+	client_t    *cl, *newcl, *own;
 	client_t temp;
 	sharedEntity_t *ent;
 	int clientNum;
@@ -555,14 +555,16 @@ void SV_DirectConnect( netadr_t from ) {
 		// the slot this client gets back below. An IPv6 line has a /64 network
 		if ( sv_maxclientsPerIP->integer > 0 ) {
 			count = 0;
+			own = NULL;
 			for ( i = 0,cl = svs.clients ; i < sv_maxclients->integer ; i++,cl++ ) {
-				if ( cl->state < CS_CONNECTED || cl->netchan.remoteAddress.type != from.type
-					 || !NET_CompareBaseAdrMask( from, cl->netchan.remoteAddress, from.type == NA_IP6 ? 64 : 32 ) ) {
-					continue;
-				}
-				if ( NET_CompareBaseAdr( from, cl->netchan.remoteAddress )
+				if ( !own && cl->state != CS_FREE && NET_CompareBaseAdr( from, cl->netchan.remoteAddress )
 					 && ( cl->netchan.qport == qport
 						  || from.port == cl->netchan.remoteAddress.port ) ) {
+					own = cl;
+					continue;
+				}
+				if ( cl->state < CS_CONNECTED || cl->netchan.remoteAddress.type != from.type
+					 || !NET_CompareBaseAdrMask( from, cl->netchan.remoteAddress, from.type == NA_IP6 ? 64 : 32 ) ) {
 					continue;
 				}
 				count++;
