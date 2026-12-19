@@ -10,10 +10,11 @@
 # MP/wolfosp-version.mk. Each holds the client, the dedicated server and the
 # renderers (and the DLLs they need on Windows), OSP's osp/ folder from the
 # OSP zip (without its ospstats/: the server has the uploader built in),
-# WolfOSP's server config, start script, README and licence, and in licences/
-# those of the libraries in it (misc/osp/licences-README.txt). No RtCW data:
-# a main/ for RtCW's pak files, with only the key files of the texture and
-# sound packs this release's servers allow (misc/osp/*.pakkey; make-pakkey.py).
+# WolfOSP's server config, start script and script for wolfosp.com's demo
+# links, README and licence, and in licences/ those of the libraries in it
+# (misc/osp/licences-README.txt). No RtCW data: a main/ for RtCW's pak
+# files, with only the key files of the texture and sound packs this
+# release's servers allow (misc/osp/*.pakkey; make-pakkey.py).
 #
 # It builds Linux i386 (make) and win32 (cross-make-mingw.sh, so MinGW's
 # i686-w64-mingw32 tools must be on the PATH, and makensis, NSIS 3, for the
@@ -271,15 +272,15 @@ pack() {	# pack <dir> <zip>
 
 L=$WORK/linux
 built=(WolfOSP.x86 WolfOSPded.x86 renderer_mp_{opengl1,rend2,vulkan}_i386.so)
-stage "$L" lf qagame_mp_x86.dll both "${built[@]/#/$LIN/}" misc/osp/wolfosp-server.sh
-chmod 755 "$L/WolfOSP.x86" "$L/WolfOSPded.x86" "$L/wolfosp-server.sh"
+stage "$L" lf qagame_mp_x86.dll both "${built[@]/#/$LIN/}" misc/osp/wolfosp-server.sh misc/osp/wolfosp-demo-links.sh
+chmod 755 "$L/WolfOSP.x86" "$L/WolfOSPded.x86" "$L/wolfosp-server.sh" "$L/wolfosp-demo-links.sh"
 # stripped, keeping the release date (-p)
 strip -p "${built[@]/#/$L/}"
 
 W=$WORK/win32
 built=(WolfOSP.x86.exe WolfOSPded.x86.exe renderer_mp_{opengl1,rend2,vulkan}_x86.dll)
 stage "$W" crlf qagame.mp.i386.so win32 \
-	"${built[@]/#/$WIN/}" "$WIN/SDL2.dll" "$WIN/OpenAL32.dll" misc/osp/wolfosp-server.bat
+	"${built[@]/#/$WIN/}" "$WIN/SDL2.dll" "$WIN/OpenAL32.dll" misc/osp/wolfosp-server.bat misc/osp/wolfosp-demo-links.cmd
 # Stripped, keeping the release date. Not only for size: SDL 2.0.18's
 # libSDL2main.a carried DWARF 5 debug sections, which an older MinGW ld
 # (2.35, Debian 11's) put first in the exe, at address 0, and Windows wouldn't
