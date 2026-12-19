@@ -133,6 +133,7 @@ typedef struct svDemoFile_s {
 	char dir[MAX_OSPATH];       // DEMO_DIR in it
 	char name[MAX_QPATH];       // the file's, without its extension
 	char ext[16];
+	int round;                  // svDemoRound it was made in
 
 	// the thread's
 	struct svDemoFile_s *nextOpen;
@@ -146,7 +147,8 @@ static struct {
 	svDemoJob_t *head, *tail;
 	int queued;                 // bytes that wait
 	qboolean busy;              // the thread is at a job
-	qboolean failed;            // nothing more is written until the server says so
+	qboolean failed;            // a file of failedRound couldn't be written
+	int failedRound;
 	char why[DEMO_WHY_SIZE];    // the reason
 	int deleted;                // old demos since the server last asked
 	int keepDays;               // the settings
@@ -178,8 +180,9 @@ static void SV_DemoUnlock( void ) {
 }
 #endif
 
-// the files that are open, and what their folder holds
+// the thread's: the files that are open, and what their folder holds
 static svDemoFile_t *svDemoOpen;
+static int svDemoBadRound;      // nothing more is written of this svDemoRound
 static char svDemoTotalDir[MAX_OSPATH];
 static long long svDemoTotal;
 static time_t svDemoCleaned;
@@ -432,16 +435,24 @@ static void SV_DemoCloseFile( svDemoFile_t *file ) {
 ==================
 SV_DemoWriteFailed
 
-Nothing more can be written, and the open files end where they are: at the
-end of a message, so that they play to there
+A file can't be written: it and the others of its round end where they are,
+at the end of a message, so that they play to there. The last files of a map
+don't take those of the next one with them.
 ==================
 */
-static void SV_DemoWriteFailed( const char *why ) {
-	while ( svDemoOpen ) {
-		SV_DemoCloseFile( svDemoOpen );
+static void SV_DemoWriteFailed( const svDemoFile_t *failed, const char *why ) {
+	svDemoFile_t *file, *next;
+
+	svDemoBadRound = failed->round;
+	for ( file = svDemoOpen; file; file = next ) {
+		next = file->nextOpen;
+		if ( file->round == svDemoBadRound ) {
+			SV_DemoCloseFile( file );
+		}
 	}
 	SV_DemoLock();
 	svDemoShared.failed = qtrue;
+	svDemoShared.failedRound = svDemoBadRound;
 	Q_strncpyz( svDemoShared.why, why, sizeof( svDemoShared.why ) );
 	SV_DemoUnlock();
 }
@@ -471,13 +482,13 @@ static qboolean SV_DemoHasRoom( const svDemoFile_t *file, int len ) {
 	}
 	if ( maxBytes && svDemoTotal + len > maxBytes ) {
 		Com_sprintf( why, sizeof( why ), "the demos being recorded alone fill sv_demoMaxMB (%i)", (int)( maxBytes >> 20 ) );
-		SV_DemoWriteFailed( why );
+		SV_DemoWriteFailed( file, why );
 		return qfalse;
 	}
 	avail = Sys_DiskFree( file->dir );
 	if ( avail >= 0 && avail < DEMO_MIN_FREE + len ) {
 		Com_sprintf( why, sizeof( why ), "less than %i MB are free on the disk", DEMO_MIN_FREE >> 20 );
-		SV_DemoWriteFailed( why );
+		SV_DemoWriteFailed( file, why );
 		return qfalse;
 	}
 	return qtrue;
@@ -496,7 +507,7 @@ static qboolean SV_DemoCreate( svDemoFile_t *file, int len ) {
 
 	if ( !Sys_Mkdir( file->home ) || !Sys_Mkdir( file->dir ) ) {
 		Com_sprintf( why, sizeof( why ), "the folder %.180s can't be made", file->dir );
-		SV_DemoWriteFailed( why );
+		SV_DemoWriteFailed( file, why );
 		return qfalse;
 	}
 	if ( !SV_DemoHasRoom( file, len ) ) {
@@ -528,7 +539,7 @@ static qboolean SV_DemoCreate( svDemoFile_t *file, int len ) {
 	}
 	err = errno;
 	Com_sprintf( why, sizeof( why ), "a file in %.150s can't be made (%.60s)", file->dir, strerror( err ) );
-	SV_DemoWriteFailed( why );
+	SV_DemoWriteFailed( file, why );
 	return qfalse;
 }
 
@@ -561,7 +572,7 @@ static void SV_DemoWritePiece( svDemoFile_t *file, const byte *data, int len ) {
 		}
 #endif
 		Com_sprintf( why, sizeof( why ), "%.180s can't be written (%.60s)", file->path, strerror( err ) );
-		SV_DemoWriteFailed( why );
+		SV_DemoWriteFailed( file, why );
 		return;
 	}
 	file->size += len;
@@ -575,7 +586,6 @@ SV_DemoDoJob
 */
 static void SV_DemoDoJob( svDemoJob_t *job ) {
 	svDemoFile_t *file = job->file;
-	qboolean failed;
 
 	if ( job->len < 0 ) {
 		SV_DemoCloseFile( file );
@@ -585,10 +595,7 @@ static void SV_DemoDoJob( svDemoJob_t *job ) {
 
 	if ( !file->tried ) {
 		file->tried = qtrue;
-		SV_DemoLock();
-		failed = svDemoShared.failed;
-		SV_DemoUnlock();
-		if ( !failed && SV_DemoCreate( file, job->len ) ) {
+		if ( file->round != svDemoBadRound && SV_DemoCreate( file, job->len ) ) {
 			SV_DemoWritePiece( file, ( (svDemoPiece_t *)job )->data, job->len );
 		}
 	} else if ( file->fd >= 0 && SV_DemoHasRoom( file, job->len ) ) {
@@ -804,7 +811,8 @@ static svDemo_t svDemos[MAX_CLIENTS];
 static qboolean svDemoWriterOn;
 static qboolean svDemoUsed;     // svDemos has something in it
 static qboolean svDemoClosed;   // the server ends
-static qboolean svDemoFailed;   // no recording for the rest of the map
+static int svDemoRound = 1;     // goes up with each map, and as svrecord tries again
+static qboolean svDemoFailed;   // no recording for the rest of the round
 static char svDemoWhy[DEMO_WHY_SIZE];
 static int svDemoStartTime;     // svs.time the last one was begun in the middle of a map
 
@@ -839,25 +847,6 @@ static void SV_DemoFail( const char *why ) {
 	Q_strncpyz( svDemoWhy, why, sizeof( svDemoWhy ) );
 	Com_Printf( S_COLOR_YELLOW "WARNING: the demos of the players end: %s\n", why );
 	SV_DemoEndAll();
-}
-
-/*
-==================
-SV_DemoRetry
-
-Records again after SV_DemoFail
-==================
-*/
-static void SV_DemoRetry( void ) {
-	if ( !svDemoFailed ) {
-		return;
-	}
-	svDemoFailed = qfalse;
-	if ( svDemoWriterOn ) {
-		SV_DemoLock();
-		svDemoShared.failed = qfalse;
-		SV_DemoUnlock();
-	}
 }
 
 /*
@@ -1154,6 +1143,7 @@ static qboolean SV_DemoStart( const client_t *cl, svDemo_t *demo ) {
 		return qfalse;
 	}
 	file->fd = -1;
+	file->round = svDemoRound;
 	Q_strncpyz( file->home, FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), "", "" ), sizeof( file->home ) );
 	Q_strncpyz( file->dir, FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), "", DEMO_DIR ), sizeof( file->dir ) );
 	SV_DemoFileName( cl, file->name, sizeof( file->name ) );
@@ -1447,7 +1437,7 @@ What the thread has to say
 */
 static void SV_DemoNews( void ) {
 	char why[DEMO_WHY_SIZE];
-	qboolean failed;
+	qboolean failed, current = qfalse;
 	int deleted;
 
 	if ( !svDemoWriterOn ) {
@@ -1457,6 +1447,8 @@ static void SV_DemoNews( void ) {
 	failed = svDemoShared.failed;
 	if ( failed ) {
 		Q_strncpyz( why, svDemoShared.why, sizeof( why ) );
+		svDemoShared.failed = qfalse;
+		current = svDemoShared.failedRound == svDemoRound;
 	}
 	deleted = svDemoShared.deleted;
 	svDemoShared.deleted = 0;
@@ -1465,8 +1457,10 @@ static void SV_DemoNews( void ) {
 	if ( deleted ) {
 		Com_Printf( "%i old demo%s deleted from %s (sv_demoKeepDays, sv_demoMaxMB)\n", deleted, deleted == 1 ? "" : "s", DEMO_DIR );
 	}
-	if ( failed ) {
+	if ( current ) {
 		SV_DemoFail( why );
+	} else if ( failed ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: the demos before these miss their end: %s\n", why );
 	}
 }
 
@@ -1541,7 +1535,8 @@ void SV_DemoMapStart( void ) {
 	int i;
 
 	SV_DemoEndAll();
-	SV_DemoRetry();
+	svDemoFailed = qfalse;
+	svDemoRound++;
 	svDemoClosed = qfalse;
 	for ( i = 0; i < MAX_CLIENTS; i++ ) {
 		svDemos[i].refused = qfalse;
@@ -1639,8 +1634,9 @@ static void SV_DemoCommand( qboolean record ) {
 			return;
 		}
 	}
-	if ( record ) {
-		SV_DemoRetry();
+	if ( record && svDemoFailed ) {
+		svDemoFailed = qfalse;      // try again
+		svDemoRound++;
 	}
 	for ( i = 0, cl = svs.clients; i < sv_maxclients->integer; i++, cl++ ) {
 		if ( cl->state < CS_CONNECTED || cl->netchan.remoteAddress.type == NA_BOT || ( only && cl != only ) ) {
