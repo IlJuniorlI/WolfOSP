@@ -10,6 +10,11 @@ link=x-scheme-handler/wolfosp
 
 # the path as a .desktop file has it: \ before " ` $ and \, every \ twice, %%
 exec="\"$(printf '%s' "$game" | sed -e 's/["`$\\]/\\&/g' -e 's/\\/\\\\/g' -e 's/%/%%/g')\" --demo-link %u"
+case $game in
+*%*) exec="env $exec" ;;			# GLib looks for the program with the %% still in it
+*[!A-Za-z0-9/._+-]*) ;;
+*) exec="$game --demo-link %u" ;;	# xdg-open, without a desktop's own opener, knows no quotes
+esac
 
 say() {
 	printf '%s\n' "$1"
