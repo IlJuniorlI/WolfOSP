@@ -29,7 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "q_shared.h"
 #include "qcommon.h"
 
-static huffman_t msgHuff;
+static huff_t msgHuff;	// WolfOSP: one tree, to write and to read with
 static qboolean msgInit = qfalse;
 
 int pcount[256];
@@ -168,7 +168,7 @@ void MSG_WriteBits( msg_t *msg, int value, int bits ) {
 		}
 		if ( bits ) {
 			for ( i = 0; i < bits; i += 8 ) {
-				Huff_offsetTransmit( &msgHuff.compressor, ( value & 0xff ), msg->data, &msg->bit, msg->maxsize << 3 );
+				Huff_offsetTransmit( &msgHuff, ( value & 0xff ), msg->data, &msg->bit, msg->maxsize << 3 );
 				value = ( value >> 8 );
 
 				if ( msg->bit >= msg->maxsize << 3 ) {
@@ -241,7 +241,7 @@ int MSG_ReadBits( msg_t *msg, int bits ) {
 		if ( bits ) {
 //			fp = fopen("c:\\netchan.bin", "a");
 			for ( i = 0; i < bits; i += 8 ) {
-				Huff_offsetReceive( msgHuff.compressor.tree, &get, msg->data, &msg->bit, msg->cursize << 3 );
+				Huff_offsetReceive( msgHuff.tree, &get, msg->data, &msg->bit, msg->cursize << 3 );
 //				fwrite(&get, 1, 1, fp);
 				value = ( unsigned int )value | ( ( unsigned int )get << ( i + nbits ) );
 
@@ -2021,46 +2021,9 @@ void MSG_initHuffman( void ) {
 	Huff_Init( &msgHuff );
 	for ( i = 0; i < 256; i++ ) {
 		for ( j = 0; j < msg_hData[i]; j++ ) {
-			// WolfOSP: only the compressor, which is read with too: the
-			// decompressor was given the same counts and was the same tree
-			Huff_addRef( &msgHuff.compressor,    (byte)i );           /* Do update */
+			Huff_addRef( &msgHuff, (byte)i );           /* Do update */
 		}
 	}
 }
-
-/*
-void MSG_NUinitHuffman() {
-	byte	*data;
-	int		size, i, ch;
-	int		array[256];
-
-	msgInit = qtrue;
-
-	Huff_Init(&msgHuff);
-	// load it in
-	size = FS_ReadFile( "netchan/netchan.bin", (void **)&data );
-
-	for(i=0;i<256;i++) {
-		array[i] = 0;
-	}
-	for(i=0;i<size;i++) {
-		ch = data[i];
-		Huff_addRef(&msgHuff.compressor,	ch);			// Do update
-		Huff_addRef(&msgHuff.decompressor,	ch);			// Do update
-		array[ch]++;
-	}
-	Com_Printf("msg_hData {\n");
-	for(i=0;i<256;i++) {
-		if (array[i] == 0) {
-			Huff_addRef(&msgHuff.compressor,	i);			// Do update
-			Huff_addRef(&msgHuff.decompressor,	i);			// Do update
-		}
-		Com_Printf("%d,			// %d\n", array[i], i);
-	}
-	Com_Printf("};\n");
-	FS_FreeFile( data );
-	Cbuf_AddText( "condump dump.txt\n" );
-}
-*/
 
 //===========================================================================

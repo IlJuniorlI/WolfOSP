@@ -439,23 +439,15 @@ void Huff_Compress( msg_t *mbuf, int offset ) {
 	Com_Memcpy( mbuf->data + offset, seq, ( bloc >> 3 ) );
 }
 
-void Huff_Init( huffman_t *huff ) {
+void Huff_Init( huff_t *huff ) {
 
-	Com_Memset( &huff->compressor, 0, sizeof( huff_t ) );
-	Com_Memset( &huff->decompressor, 0, sizeof( huff_t ) );
-
-	// Initialize the tree & list with the NYT node
-	huff->decompressor.tree = huff->decompressor.lhead = huff->decompressor.ltail = huff->decompressor.loc[NYT] = &( huff->decompressor.nodeList[huff->decompressor.blocNode++] );
-	huff->decompressor.tree->symbol = NYT;
-	huff->decompressor.tree->weight = 0;
-	huff->decompressor.lhead->next = huff->decompressor.lhead->prev = NULL;
-	huff->decompressor.tree->parent = huff->decompressor.tree->left = huff->decompressor.tree->right = NULL;
+	Com_Memset( huff, 0, sizeof( huff_t ) );
 
 	// Add the NYT (not yet transmitted) node into the tree/list */
-	huff->compressor.tree = huff->compressor.lhead = huff->compressor.loc[NYT] =  &( huff->compressor.nodeList[huff->compressor.blocNode++] );
-	huff->compressor.tree->symbol = NYT;
-	huff->compressor.tree->weight = 0;
-	huff->compressor.lhead->next = huff->compressor.lhead->prev = NULL;
-	huff->compressor.tree->parent = huff->compressor.tree->left = huff->compressor.tree->right = NULL;
+	huff->tree = huff->lhead = huff->loc[NYT] = &( huff->nodeList[huff->blocNode++] );
+	huff->tree->symbol = NYT;
+	huff->tree->weight = 0;
+	huff->lhead->next = huff->lhead->prev = NULL;
+	huff->tree->parent = huff->tree->left = huff->tree->right = NULL;
 }
 

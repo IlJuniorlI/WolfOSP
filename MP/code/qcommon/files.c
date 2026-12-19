@@ -5443,7 +5443,7 @@ the pak's path and checksum, so its modules aren't read again for every
 map. FS_PickOspBins looks at the paks while joining a server, so leaving
 it, inside Com_Error, finds them looked at already (but for a pak that
 arrived while joining, if the player leaves before the restart that loads
-it).
+it, and then the player's own one, if it was the only one until then).
 =====================
 */
 #define MAX_OSPBIN_ANSWERS 32
@@ -5552,7 +5552,6 @@ static void FS_PickOspBins( void ) {
 			continue;
 		}
 		numOspBins++;
-		search->pack->unused = qfalse;
 		if ( fs_numServerPaks && FS_PakNamedByServer( search->pack ) ) {
 			pureNamed = qtrue;
 		}
