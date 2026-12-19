@@ -1412,7 +1412,6 @@ typedef struct {
 
 	node_t*     tree;
 	node_t*     lhead;
-	node_t*     ltail;
 	node_t*     loc[HMAX + 1];
 	node_t**    freelist;
 
