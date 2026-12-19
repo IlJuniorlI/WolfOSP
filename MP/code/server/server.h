@@ -556,6 +556,19 @@ void SV_CvarGuardNetStats( int msec );
 void SV_PlayerViolations_f( client_t *cl );
 
 //
+// sv_demo.c (WolfOSP: demos of the players, recorded on the server)
+//
+void SV_InitDemos( void );
+void SV_DemoGamestate( client_t *cl, const msg_t *msg );
+void SV_DemoSnapshot( client_t *cl, const msg_t *msg, int deltaFrames );
+void SV_DemoAcknowledged( const client_t *cl );
+qboolean SV_DemoGameInfo( int clientNum, const char *text );
+void SV_DemoFrame( void );
+void SV_DemoMapStart( void );
+void SV_DemoClose( void );
+void SV_DemoShutdown( void );
+
+//
 // sv_ospstats.c (WolfOSP: OSP round stats for rtcwPro's stats site)
 //
 void SV_InitOspStats( void );
@@ -613,6 +626,7 @@ void SV_AuthorizeIpPacket( netadr_t from );
 void SV_ExecuteClientMessage( client_t *cl, msg_t *msg );
 void SV_UserinfoChanged( client_t *cl );
 
+void SV_WriteGamestate( client_t *client, msg_t *msg );
 void SV_ClientEnterWorld( client_t *client, usercmd_t *cmd );
 void SV_FreeClient(client_t *client);
 void SV_DropClient( client_t *drop, const char *reason );
@@ -628,13 +642,14 @@ int SV_SendQueuedMessages(void);
 // sv_ccmds.c
 //
 void SV_Heartbeat_f( void );
+client_t *SV_GetPlayerByHandle( void );
 
 //
 // sv_snapshot.c
 //
 void SV_AddServerCommand( client_t *client, const char *cmd );
 void SV_UpdateServerCommandsToClient( client_t *client, msg_t *msg );
-void SV_WriteFrameToClient( client_t *client, msg_t *msg );
+void SV_WriteSnapshotToClient( client_t *client, msg_t *msg, int lastframe );
 void SV_SendMessageToClient( msg_t *msg, client_t *client, qboolean waited );
 void SV_SendClientMessages( void );
 void SV_SendClientSnapshot( client_t *client );

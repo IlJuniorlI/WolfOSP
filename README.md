@@ -219,6 +219,11 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * sv_ospStatsKeyFile ( api_key.txt ) - The file that holds the stats site's API key, in the data folder unless a full path; fixed when the first map loads. The key is never a cvar and is never printed
 * sv_ospStatsUrl - The stats site's address (rtcwPro's, filled in): https, or http to this machine only; fixed when the first map loads
 * sv_ospStatsSend ( 1 ), sv_ospStatsTimeout ( 30 ), sv_ospStatsRetryMinutes ( 10 ), sv_ospStatsKeepSentDays ( 30 ) - Set Send to 0 to save rounds and send none; seconds a request may take; minutes to wait after the site didn't take a file; days to keep sent files (0 keeps them)
+* sv_autoRecordDemo ( 0 ) - Set to 1 and the server records a demo of every player on every map (see "Demos recorded by the server" below)
+* sv_demoKeepDays ( 30 ) - Delete the server's demos of the players this many days after they ended; 0 keeps them
+* sv_demoMaxMB ( 10240 ) - The most those demos take, in MB: the oldest go first; 0 = no limit
+* sv_demoInfo ( 0 ) - Set to 1 to add lines of text to them that playing a demo doesn't show: which messages the player got, and what the game module has to say about a player (its shots, say)
+* sv_demoInfoCall (read only) - The number of the call with which the game module adds them (G_DEMO_INFO in game/g_public.h)
 * sv_forceNameUniq ( 0 ) - 2 = every player's name ends in the last 8 digits of their cl_guid (the client number without one, or with the same as another's), so no two are the same and no one can take another's; 1 = only for players with no name of their own: an empty one, WolfPlayer or UnnamedPlayer
 * sv_maxclientsPerIP ( 0 ) - How many players can be on from one address (from one /64 network with IPv6; on the LAN each computer counts for itself, on a Windows server only by its local IPv6 address), counting those still connecting and not bots; 0 = no limit. Players behind one router or VPN share an address. With 1, a player whose game crashed can have to wait until their old place times out (sv_timeout)
 * sv_snapsMin ( 0 ) - Minimum snapshots per second for every client, whatever its snaps asks for; at most sv_fps
@@ -318,6 +323,8 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * sv_cvar [ name in|out|include|exclude value [ value2 ] | name is value ... ] - (server) add a cvar rule players must keep, or list the rules
 * sv_cvarClear [ name ] - (server) remove a cvar rule, or all of them
 * violations - in a player's console, list the server's cvar rules with the player's own values; in the server console or by rcon, list the players breaking them
+* svrecord ( player, client number or all ) - (server) record a demo of a player, or of all, from now on until they leave; without one, list who is recorded
+* svstoprecord ( player, client number or all ) - (server) end it. With sv_autoRecordDemo 1 the player is recorded again on the next map, or when they come back
 * ospstats_check - (server) what the server does with OSP's round stats: the data folder, the stats site, whether an API key is set (its length only), the settings, libcurl, and the files waiting or set aside
 * ospstats_replay ( log file ) - (server) read a finished OSP log as the server would have, saving its rounds in the data folder's replay/outbox, which is never sent
 
@@ -378,6 +385,32 @@ Server CPU: in a test with 64 players in view of one another (63 test dummies an
 Round trip: the server compresses each snapshot against one the player has acknowledged, out of the last 32 it sent. When a player's round trip is longer than about 29 snapshots (about 230 ms at 125 snapshots a second, 725 ms at 40, 1.45 s at 20), every snapshot goes out whole, at about twice the size (85 KB/s instead of 46 with 12 players in view); a player whose rate can't carry that gets fewer snapshots.
 
 The netstats command shows, for each player, the snapshots and packets per second each way, KB/s, snapshots held back by the rate or sent whole, rate, snaps and ping.
+
+###### Demos recorded by the server (sv_autoRecordDemo, svrecord)
+
+The server can record its players: a normal demo for each of them, made of what it sent them, as if they had recorded it themselves. It shows a player's game as they saw it, with the team chat and private messages they got, but without voice chat. sv_autoRecordDemo 1 records everyone; svrecord and svstoprecord start and stop it for one player or all, also in the middle of a map. Bots aren't recorded: the server sends them nothing. It is off by default, and each player who is recorded is told so by a line in the chat.
+
+The files are in the server's home folder, in the folder svdemos of the game's: ~/.WolfOSP/osp/svdemos or Documents\WolfOSP\osp\svdemos with OSP. Their names give the date and time, the map, the client number and the player:
+
+	sv-20261224-201530-mp_beach-03-Player.dm_60
+
+There is a new file for each map and each time a player connects; a map_restart goes on in the same one. A player has no file until they are in the game. To play one, copy it to the demos folder of the game folder and use the demo command: demo sv-20261224-201530-mp_beach-03-Player. WolfOSP plays them, and so does iortcw 1.51c; they are made for RtCW 1.41 too.
+
+How much space they take, measured with test players who run and shoot all the time: with 12 players about 0.4 MB a minute for each at 40 Hz (47 MB for all in 10 minutes), 0.25 at 20 and 1.1 at 125; with 62 players 1.6 MB a minute for each at 40 Hz (1 GB for all in 10 minutes).
+
+Old files are deleted when a new one begins, and when sv_demoMaxMB is reached: those that ended more than sv_demoKeepDays ago, then the oldest until the folder is under sv_demoMaxMB again. Only plain files in svdemos with such a name are deleted, so to keep a demo, move it or give it a name that doesn't begin with sv-. When the disk has less than 100 MB left, can't be written or doesn't keep up, or when the demos being recorded fill sv_demoMaxMB on their own, the recording stops until the next map or svrecord, with a warning in the console. The demos play up to there.
+
+Players can't download the files from the server. If a web server offers the game folder for downloads (sv_dlURL), make sure that it doesn't offer svdemos: the demos have team chat and private messages in them.
+
+The server never waits for the disk: a thread of its own writes the files, in pieces of 64 KB or every 10 seconds. A server that crashes loses the last seconds of them.
+
+With sv_demoInfo 1 a message in the file can have lines of text behind it. A demo player stops reading a message at its end mark (svc_EOF), so it doesn't see them. Behind that mark come the lines, each ended by a line feed, then their length in bytes (2 bytes, the low one first) and the letters WOSP, with which the message ends. They belong to the time the message was sent. The lines are:
+
+	wolfosp 1           first in each file: the version of the lines
+	ack 4711 125300     the player told at server time 125300 (ms) that message 4711 is the last they got: the numbers are those of the messages in the demo
+	game 125325 TEXT    what the game module said about the player at that server time
+
+A mod adds its text with the system call that sv_demoInfoCall holds the number of: ( int clientNum, const char *text ). It returns 1 when the text goes into a demo of that player and 0 when there is none, or sv_demoInfo is 0. With a null pointer as the text it only tells which, so that a mod needn't make a text for nothing. The text goes into that player's demo only, and is never sent to anyone. Line breaks, tabs and other control characters in it become spaces, and it is cut at about 1000 characters. A demo begins with the first snapshot of a player in the game and ends before the map does, so a text in GAME_CLIENT_BEGIN when they come in, or in GAME_SHUTDOWN at the end of a map, goes nowhere. At a map_restart the demo goes on, and has both. When sv_demoInfoCall is empty or 0 the engine doesn't have the call, and using it would end the game with an error.
 
 ###### Round stats for rtcwPro's site (sv_ospStats)
 

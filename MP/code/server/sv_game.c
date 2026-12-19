@@ -466,6 +466,9 @@ intptr_t SV_GameSystemCalls( intptr_t *args ) {
 	case G_GETTAG:
 		return SV_GetTag( args[1], VMA( 2 ), VMA( 3 ) );
 
+	case G_DEMO_INFO:
+		return SV_DemoGameInfo( args[1], VMA( 2 ) );
+
 		//====================================
 
 	case BOTLIB_SETUP:

@@ -472,6 +472,9 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 	int pakSums[MAX_STRING_TOKENS + 1];
 	const char  *p;
 
+	// WolfOSP: the demos of the players end with the map
+	SV_DemoMapStart();
+
 	// shut down the existing game if it is running
 	SV_ShutdownGameProgs();
 
@@ -915,6 +918,7 @@ void SV_Init( void ) {
 	sv_snapsMin = Cvar_Get( "sv_snapsMin", "0", CVAR_ARCHIVE );
 	SV_InitCvarGuard();
 	SV_InitOspStats();
+	SV_InitDemos();
 	Cvar_Get( "sv_netcaps", NETCAPS, CVAR_SERVERINFO | CVAR_ROM );
 
 	sv_banFile = Cvar_Get("sv_banFile", "serverbans.dat", CVAR_ARCHIVE);
@@ -1042,9 +1046,13 @@ void SV_Shutdown( char *finalmsg ) {
 
 	NET_LeaveMulticast6();
 
+	SV_DemoClose();
+
 	if ( svs.clients && !com_errorEntered ) {
 		SV_FinalMessage( finalmsg );
 	}
+
+	SV_DemoShutdown();
 
 	SV_RemoveOperatorCommands();
 	SV_MasterShutdown();

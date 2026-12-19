@@ -28,6 +28,8 @@ stopmusic
 stopvideo
 sv_cvar
 sv_cvarClear
+svrecord
+svstoprecord
 tell
 texcache_clear
 texcache_info

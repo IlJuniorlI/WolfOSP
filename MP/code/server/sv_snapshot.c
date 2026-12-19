@@ -123,29 +123,23 @@ static void SV_EmitPacketEntities( clientSnapshot_t *from, clientSnapshot_t *to,
 
 /*
 ==================
-SV_WriteSnapshotToClient
+SV_DeltaFrames
+
+How many messages back the frame is that the client's next snapshot is
+delta compressed from, 0 if it isn't
 ==================
 */
-static void SV_WriteSnapshotToClient( client_t *client, msg_t *msg ) {
-	clientSnapshot_t    *frame, *oldframe;
-	int lastframe;
-	int i;
-	int snapFlags;
-
-	// this is the snapshot we are creating
-	frame = &client->frames[ client->netchan.outgoingSequence & PACKET_MASK ];
+static int SV_DeltaFrames( client_t *client ) {
+	clientSnapshot_t    *oldframe;
+	int lastframe = 0;
 
 	// try to use a previous frame as the source for delta compressing the snapshot
 	if ( client->deltaMessage <= 0 || client->state != CS_ACTIVE ) {
 		// client is asking for a retransmit
-		oldframe = NULL;
-		lastframe = 0;
 	} else if ( client->netchan.outgoingSequence - client->deltaMessage
 				>= ( PACKET_BACKUP - 3 ) ) {
 		// client hasn't gotten a good message through in a long time
 		Com_DPrintf( "%s: Delta request from out of date packet.\n", client->name );
-		oldframe = NULL;
-		lastframe = 0;
 	} else {
 		// we have a valid snapshot to delta from
 		oldframe = &client->frames[ client->deltaMessage & PACKET_MASK ];
@@ -154,14 +148,33 @@ static void SV_WriteSnapshotToClient( client_t *client, msg_t *msg ) {
 		// the snapshot's entities may still have rolled off the buffer, though
 		if ( oldframe->first_entity <= svs.nextSnapshotEntities - svs.numSnapshotEntities ) {
 			Com_DPrintf( "%s: Delta request from out of date entities.\n", client->name );
-			oldframe = NULL;
 			lastframe = 0;
 		}
 	}
 
-	if ( !oldframe ) {
+	if ( !lastframe ) {
 		client->netStats.fullSnapshots++;
 	}
+
+	return lastframe;
+}
+
+/*
+==================
+SV_WriteSnapshotToClient
+
+lastframe: how many messages back the frame is to delta compress it from
+(SV_DeltaFrames, and SV_DemoDeltaFrames for a demo), 0 for a full one
+==================
+*/
+void SV_WriteSnapshotToClient( client_t *client, msg_t *msg, int lastframe ) {
+	clientSnapshot_t    *frame, *oldframe;
+	int i;
+	int snapFlags;
+
+	// this is the snapshot we are creating
+	frame = &client->frames[ client->netchan.outgoingSequence & PACKET_MASK ];
+	oldframe = lastframe ? &client->frames[ ( client->netchan.outgoingSequence - lastframe ) & PACKET_MASK ] : NULL;
 
 	MSG_WriteByte( msg, svc_snapshot );
 
@@ -796,6 +809,7 @@ Also called by SV_FinalMessage
 void SV_SendClientSnapshot( client_t *client ) {
 	byte msg_buf[MAX_MSGLEN];
 	msg_t msg;
+	int lastframe;
 
 	// build the snapshot
 	SV_BuildClientSnapshot( client );
@@ -823,7 +837,11 @@ void SV_SendClientSnapshot( client_t *client ) {
 
 	// send over all the relevant entityState_t
 	// and the playerState_t
-	SV_WriteSnapshotToClient( client, &msg );
+	lastframe = SV_DeltaFrames( client );
+	SV_WriteSnapshotToClient( client, &msg, lastframe );
+
+	// WolfOSP: into the player's demo, if the server records one
+	SV_DemoSnapshot( client, &msg, lastframe );
 
 #ifdef USE_VOIP
 	SV_WriteVoipToClient( client, &msg );

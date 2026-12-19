@@ -420,7 +420,12 @@ typedef enum {
 	BOTLIB_PC_LOAD_SOURCE,
 	BOTLIB_PC_FREE_SOURCE,
 	BOTLIB_PC_READ_TOKEN,
-	BOTLIB_PC_SOURCE_FILE_AND_LINE
+	BOTLIB_PC_SOURCE_FILE_AND_LINE,
+
+	// WolfOSP: a line of text for the demo that the server records of a player.
+	// An engine without it ends with an error, so the game asks for the number
+	// first: cvar sv_demoInfoCall
+	G_DEMO_INFO = 800       // ( int clientNum, const char *text );
 
 } gameImport_t;
 
