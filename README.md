@@ -302,7 +302,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * rehashbans - reload the banlist from serverbans.dat
 * flushbans - delete all bans
 * net_restart - restart network subsystem to change latched settings
-* game_restart ( fs_game ) - Switch to another mod
+* game_restart [ fs_game ] - Switch to another mod, or start the one in use anew; its players are dropped
 * which ( filename/path ) - print out the path on disk to a loaded item
 * texcache_clear - delete the texture cache's files (see r_textureCache)
 * texcache_info - where the texture cache is, and how full

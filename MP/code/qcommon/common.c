@@ -2682,18 +2682,27 @@ Expose possibility to change current running mod to the user
 
 void Com_GameRestart_f(void)
 {
+	char game[MAX_OSPATH];
+
+	// WolfOSP: without a name it stays in the game folder: it went to main,
+	// where OSP's server has no map to load
+	if ( Cmd_Argc() < 2 )
+		Cvar_VariableStringBuffer( "fs_game", game, sizeof( game ) );
+	else
+		Q_strncpyz( game, Cmd_Argv( 1 ), sizeof( game ) );
+
 	// WolfOSP: not into a game folder that holds the stats uploader's key,
 	// which the console could then read
-	if ( SV_OspStatsRefusesGame( Cmd_Argv( 1 ) ) )
+	if ( SV_OspStatsRefusesGame( game ) )
 		return;
 
 	// WolfOSP: Cvar_Set would only refuse the name, and the restart still run
-	if ( FS_InvalidGameDir( Cmd_Argv( 1 ) ) ) {
-		Com_Printf( S_COLOR_YELLOW "game_restart: %s is not a game folder name\n", Cmd_Argv( 1 ) );
+	if ( FS_InvalidGameDir( game ) ) {
+		Com_Printf( S_COLOR_YELLOW "game_restart: %s is not a game folder name\n", game );
 		return;
 	}
 
-	Cvar_Set("fs_game", Cmd_Argv(1));
+	Cvar_Set("fs_game", game);
 
 	Com_GameRestart(0, qtrue);
 }
