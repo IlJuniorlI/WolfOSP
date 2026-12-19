@@ -219,7 +219,10 @@ static size_t CL_WebDemoHeader( char *data, size_t size, size_t n, void *unused 
 	} else if ( ( value = CL_WebDemoValue( line, "X-Demo-Map:" ) ) != NULL ) {
 		for ( i = 0; Q_isalpha( value[i] ) || ( value[i] >= '0' && value[i] <= '9' ) || ( value[i] && strchr( "_-.", value[i] ) ); i++ ) {
 		}
-		Q_strncpyz( wd.map, value[i] || i >= sizeof( wd.map ) || strstr( value, ".." ) ? "" : value, sizeof( wd.map ) );
+		if ( value[i] || i >= sizeof( wd.map ) || value[0] == '.' || strstr( value, ".." ) ) {
+			value = "";		// it goes into a path
+		}
+		Q_strncpyz( wd.map, value, sizeof( wd.map ) );
 	}
 	return size * n;
 }
