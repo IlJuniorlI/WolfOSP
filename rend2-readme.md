@@ -43,6 +43,22 @@ install WolfOSP as its README says.
 
 3. Enjoy.
 
+4. `/rend2_preset performance`, `/rend2_preset balanced` or
+`/rend2_preset quality` sets rend2 up in one go and restarts the video:
+
+ * performance                      - For older graphics cards.  Looks much like
+                                   the opengl1 renderer.
+ * balanced                         - Sharp textures, the full light of the maps
+                                   and real light from shots and explosions.
+ * quality                          - Balanced, and shading in corners, smooth
+                                   edges (4x) and shadows from shots and
+                                   explosions.
+
+`/rend2_preset` alone lists the settings of each and your own.  You can change
+any of them afterwards.  They are kept, so once is enough; in an autoexec.cfg
+the command is unknown, as rend2 isn't loaded yet.  Some, like r_picmip, are
+opengl1's and vulkan's settings too.
+
 
 -------------------------------------------------------------------------------
   CVARS

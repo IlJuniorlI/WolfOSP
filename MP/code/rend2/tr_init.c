@@ -1313,6 +1313,68 @@ void GfxMemInfo_f( void )
 
 /*
 ===============
+R_Preset_f
+
+WolfOSP: rend2_preset performance|balanced|quality sets these and restarts the
+video. Gamma, overbright bits and the size of the window stay the player's
+===============
+*/
+static void R_Preset_f( void ) {
+	static const char *names[] = { "performance", "balanced", "quality" };
+	static const struct {
+		const char *cvar;
+		const char *values[ARRAY_LEN( names )];
+	} settings[] = {
+		{ "r_hdr",                            { "0", "1", "1" } },
+		{ "r_postProcess",                    { "0", "1", "1" } },
+		{ "r_hdrLight",                       { "0", "1", "1" } },
+		{ "r_normalMapping",                  { "0", "1", "1" } },
+		{ "r_specularMapping",                { "0", "1", "1" } },
+		{ "r_deluxeMapping",                  { "0", "1", "1" } },
+		{ "r_dlightMode",                     { "0", "1", "2" } },
+		{ "r_ssao",                           { "0", "0", "1" } },
+		{ "r_ext_framebuffer_multisample",    { "0", "0", "4" } },
+		{ "r_picmip",                         { "1", "0", "0" } },
+		{ "r_ext_texture_filter_anisotropic", { "0", "1", "1" } },
+		{ "r_ext_max_anisotropy",             { "2", "16", "16" } },
+		// the same in all: what the others need, and what costs much and shows
+		// little on the maps we know
+		{ "r_ext_framebuffer_object",         { "1", "1", "1" } },
+		{ "r_ext_texture_float",              { "1", "1", "1" } },
+		{ "r_toneMap",                        { "1", "1", "1" } },
+		{ "r_autoExposure",                   { "1", "1", "1" } },
+		{ "r_vertexLight",                    { "0", "0", "0" } },
+		{ "r_dynamiclight",                   { "1", "1", "1" } },
+		{ "r_cubeMapping",                    { "0", "0", "0" } },
+		{ "r_forceSun",                       { "0", "0", "0" } },
+		{ "r_drawSunRays",                    { "0", "0", "0" } },
+	};
+	int i, j;
+
+	for ( i = 0; i < ARRAY_LEN( names ); i++ ) {
+		if ( !Q_stricmp( ri.Cmd_Argv( 1 ), names[i] ) ) {
+			break;
+		}
+	}
+
+	if ( i == ARRAY_LEN( names ) ) {
+		ri.Printf( PRINT_ALL, "usage: rend2_preset performance|balanced|quality\n\n%-34s%-12s%-12s%-12s%s\n", "", names[0], names[1], names[2], "now" );
+		for ( j = 0; j < ARRAY_LEN( settings ); j++ ) {
+			ri.Printf( PRINT_ALL, "%-34s%-12s%-12s%-12s%i\n", settings[j].cvar, settings[j].values[0], settings[j].values[1], settings[j].values[2],
+					   ri.Cvar_VariableIntegerValue( settings[j].cvar ) );
+		}
+		return;
+	}
+
+	// as if typed: the ones that need the restart wait for it
+	for ( j = 0; j < ARRAY_LEN( settings ); j++ ) {
+		ri.Cmd_ExecuteText( EXEC_NOW, va( "set %s %s\n", settings[j].cvar, settings[j].values[i] ) );
+	}
+	ri.Cmd_ExecuteText( EXEC_APPEND, "vid_restart\n" );
+}
+
+/*
+===============
 R_Register
 ===============
 */
@@ -1580,6 +1642,7 @@ void R_Register( void ) {
 	ri.Cmd_AddCommand( "gfxmeminfo", GfxMemInfo_f );
 	ri.Cmd_AddCommand( "exportCubemaps", R_ExportCubemaps_f );
 	ri.Cmd_AddCommand( "taginfo", R_TagInfo_f );
+	ri.Cmd_AddCommand( "rend2_preset", R_Preset_f );
 }
 
 void R_InitQueries(void)
@@ -1732,6 +1795,7 @@ void RE_Shutdown( qboolean destroyWindow ) {
 	ri.Cmd_RemoveCommand( "gfxmeminfo" );
 	ri.Cmd_RemoveCommand( "exportCubemaps" );
 	ri.Cmd_RemoveCommand( "taginfo" );
+	ri.Cmd_RemoveCommand( "rend2_preset" );
 
 	if ( tr.registered ) {
 		R_IssuePendingRenderCommands();

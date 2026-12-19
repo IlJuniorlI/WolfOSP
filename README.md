@@ -293,6 +293,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * stopvideo - stop video capture
 * stopmusic - stop background music
 * minimize - Minimize the game and show desktop
+* rend2_preset [ performance | balanced | quality ] - (rend2 only) set the renderer up in one go and restart the video; alone, it lists the settings of each and your own
 * togglemenu - causes escape key event for opening/closing menu, or going to a previous menu. works in binds, even in UI
 * print - print out the contents of a cvar
 * unset - unset a user created cvar

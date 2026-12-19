@@ -294,6 +294,8 @@ change to one, type its name in the console, for example:
     /vid_restart
 
 rend2 is made for newer graphics cards and needs more from them. With it,
+/rend2_preset performance, /rend2_preset balanced and /rend2_preset quality
+set it up in one go. /rend2_preset alone shows what each sets. Also with it,
 /r_terrainLit 1 and /vid_restart light the ground of maps like mp_beach and
 mp_dam as rend2 lights the rest: with its sunlight (r_forceSun 1) and
 shadows. Off by default; on night maps it makes the ground brighter than
