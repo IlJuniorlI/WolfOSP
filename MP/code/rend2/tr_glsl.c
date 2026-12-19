@@ -1031,6 +1031,19 @@ static void GLSL_InitGPUShadersRound(int startTime)
 
 	numEtcShaders++;
 
+	if (!GLSL_InitGPUShader(&tr.gammaShader, "texturecolor", attribs, qtrue, "#define USE_GAMMA\n", qtrue, fallbackShader_texturecolor_vp, fallbackShader_texturecolor_fp))
+	{
+		ri.Error(ERR_FATAL, "Could not load gamma shader!");
+	}
+
+	GLSL_InitUniforms(&tr.gammaShader);
+
+	GLSL_SetUniformInt(&tr.gammaShader, UNIFORM_TEXTUREMAP, TB_DIFFUSEMAP);
+
+	GLSL_FinishGPUShader(&tr.gammaShader);
+
+	numEtcShaders++;
+
 	for (i = 0; i < FOGDEF_COUNT; i++)
 	{
 		if ((i & FOGDEF_USE_VERTEX_ANIMATION) && (i & FOGDEF_USE_BONE_ANIMATION))
@@ -1541,6 +1554,7 @@ void GLSL_ShutdownGPUShaders(void)
 		GLSL_DeleteGPUShader(&tr.genericShader[i]);
 
 	GLSL_DeleteGPUShader(&tr.textureColorShader);
+	GLSL_DeleteGPUShader(&tr.gammaShader);
 
 	for ( i = 0; i < FOGDEF_COUNT; i++)
 		GLSL_DeleteGPUShader(&tr.fogShader[i]);

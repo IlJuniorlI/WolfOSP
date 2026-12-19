@@ -1598,7 +1598,13 @@ const void	*RB_DrawBuffer( const void *data ) {
 	if (glRefConfig.framebufferObject)
 		FBO_Bind(NULL);
 
+	// WolfOSP: without its own picture the left eye is finished here
+	if (tr.screenGamma && !tr.renderFbo && cmd->buffer == GL_BACK_RIGHT)
+		RB_Gamma();
+
 	qglDrawBuffer( cmd->buffer );
+
+	backEnd.gammaDone = qfalse;
 
 	backEnd.oldPicture = tr.renderFbo && !r_clear->integer;
 
@@ -1610,6 +1616,10 @@ const void	*RB_DrawBuffer( const void *data ) {
 
 		qglClearColor( 1, 0, 0.5, 1 );
 		qglClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT );
+	} else if ( tr.screenGamma && !tr.renderFbo ) {
+		// WolfOSP: what this frame leaves as it is would get brighter each time
+		qglClearColor( 0, 0, 0, 1 );
+		qglClear( GL_COLOR_BUFFER_BIT );
 	}
 
 	return (const void *)(cmd + 1);
@@ -1782,7 +1792,11 @@ const void	*RB_SwapBuffers( const void *data ) {
 		ri.Hunk_FreeTempMemory( stencilReadback );
 	}
 
-	if (glRefConfig.framebufferObject)
+	if (tr.screenGamma)
+	{
+		RB_Gamma();
+	}
+	else if (glRefConfig.framebufferObject)
 	{
 		if (tr.msaaResolveFbo && r_hdr->integer)
 		{

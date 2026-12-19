@@ -89,6 +89,16 @@ Cvars for simple rendering features:
 
 Cvars for HDR and tonemapping:
 
+*  `r_gamma`                        - Brightness, from 0.5 to 3.  It works at
+                                   once, on the whole picture: the game, the
+                                   HUD and the menus.  Where the card's own
+                                   gamma can't be set, or with r_ignorehwgamma 1
+                                   (gfxinfo says "GAMMA: software" then), rend2
+                                   does it itself when a picture is finished.
+                                   After changing it from 1, dark places get
+                                   finer steps with the next map or vid_restart.
+                                     1 - Unchanged. (default)
+
  * `r_hdr`                          - Do scene rendering in a framebuffer with
                                    high dynamic range.  (Less banding, and
                                    exposure changes look much better)

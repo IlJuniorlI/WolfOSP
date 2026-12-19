@@ -598,7 +598,9 @@ void FBO_BlitFromTexture(struct image_s *src, vec4_t inSrcTexCorners, vec2_t inS
 		shaderProgram = &tr.textureColorShader;
 	}
 
-	FBO_Bind(dst);
+	// WolfOSP: RB_Gamma is here without framebuffer objects too
+	if (glRefConfig.framebufferObject)
+		FBO_Bind(dst);
 
 	qglViewport( 0, 0, width, height );
 	qglScissor( 0, 0, width, height );
@@ -629,7 +631,8 @@ void FBO_BlitFromTexture(struct image_s *src, vec4_t inSrcTexCorners, vec2_t inS
 
 	RB_InstantQuad2(quadVerts, texCoords);
 
-	FBO_Bind(oldFbo);
+	if (glRefConfig.framebufferObject)
+		FBO_Bind(oldFbo);
 }
 
 void FBO_Blit(FBO_t *src, ivec4_t inSrcBox, vec2_t srcTexScale, FBO_t *dst, ivec4_t dstBox, struct shaderProgram_s *shaderProgram, vec4_t color, int blend)
