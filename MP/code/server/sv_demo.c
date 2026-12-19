@@ -312,6 +312,23 @@ static svDemoOld_t *SV_DemoListOld( const char *dir, int *num ) {
 
 /*
 ==================
+SV_DemoFindOpen
+
+A demo that this server is recording, NULL if it isn't one
+==================
+*/
+static const svDemoFile_t *SV_DemoFindOpen( const char *dir, const char *name ) {
+	char path[MAX_OSPATH + MAX_QPATH + 2];
+	const svDemoFile_t *file;
+
+	Com_sprintf( path, sizeof( path ), "%s%c%s", dir, PATH_SEP, name );
+	for ( file = svDemoOpen; file && strcmp( file->path, path ); file = file->nextOpen ) {
+	}
+	return file;
+}
+
+/*
+==================
 SV_DemoDeleteOld
 
 Deletes one of the server's demos, unless it is being recorded: by this
@@ -321,17 +338,14 @@ doesn't delete a file that is open)
 */
 static qboolean SV_DemoDeleteOld( const char *dir, const char *name ) {
 	char path[MAX_OSPATH + MAX_QPATH + 2];
-	const svDemoFile_t *file;
 #ifndef _WIN32
 	int fd;
 #endif
 
-	Com_sprintf( path, sizeof( path ), "%s%c%s", dir, PATH_SEP, name );
-	for ( file = svDemoOpen; file; file = file->nextOpen ) {
-		if ( !strcmp( file->path, path ) ) {
-			return qfalse;
-		}
+	if ( SV_DemoFindOpen( dir, name ) ) {
+		return qfalse;
 	}
+	Com_sprintf( path, sizeof( path ), "%s%c%s", dir, PATH_SEP, name );
 #ifndef _WIN32
 	fd = open( path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK );
 	if ( fd >= 0 ) {
@@ -356,6 +370,7 @@ for the next ones. Counts what is left.
 */
 static void SV_DemoClean( const char *dir, int keepDays, long long maxBytes ) {
 	const time_t now = time( NULL );
+	const svDemoFile_t *file;
 	svDemoOld_t *list;
 	int num, i, deleted = 0;
 	qboolean tooMuch;
@@ -363,6 +378,11 @@ static void SV_DemoClean( const char *dir, int keepDays, long long maxBytes ) {
 	list = SV_DemoListOld( dir, &num );
 	svDemoTotal = 0;
 	for ( i = 0; i < num; i++ ) {
+		file = SV_DemoFindOpen( dir, list[i].name );
+		if ( file ) {
+			// Windows' folders don't know the size of a file that is open
+			list[i].size = file->size;
+		}
 		svDemoTotal += list[i].size;
 	}
 	tooMuch = maxBytes && svDemoTotal > maxBytes;
