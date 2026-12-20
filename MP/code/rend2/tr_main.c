@@ -1805,6 +1805,14 @@ static void R_AddEntitySurface (int entityNum)
 			return;
 		}
 
+		// WolfOSP: the sun's last shadow map is drawn once, so the shadows of
+		// players would stay where they stood. The cgame gives every part of
+		// them, weapon and all, one origin for the light
+		if ( ( ent->e.renderfx & RF_LIGHTING_ORIGIN ) && tr.viewParms.targetFbo && tr.viewParms.targetFbo == tr.sunShadowFbo[3]
+			&& r_forceSun->integer != 2 ) {
+			return;
+		}
+
 		if ( !tr.currentModel ) {
 			R_AddDrawSurf( &entitySurface, tr.defaultShader, 0, 0, 0, 0 /*cubeMap*/  );
 		} else {

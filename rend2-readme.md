@@ -43,8 +43,9 @@ install WolfOSP as its README says.
 
 3. Enjoy.
 
-4. `/rend2_preset performance`, `/rend2_preset balanced` or
-`/rend2_preset quality` sets rend2 up in one go and restarts the video:
+4. `/rend2_preset performance`, `/rend2_preset balanced`,
+`/rend2_preset quality` or `/rend2_preset ultra` sets rend2 up in one go and
+restarts the video:
 
  * performance                      - For older graphics cards.  Looks much like
                                    the opengl1 renderer.
@@ -52,11 +53,19 @@ install WolfOSP as its README says.
                                    and real light from shots and explosions.
  * quality                          - Balanced, and smooth edges (4x), rounder
                                    curves, shadows from shots and explosions,
-                                   and finer sun shadows on maps that have
-                                   them.
+                                   and a sun (or moon) with shadows on maps
+                                   whose sky has one.
+ * ultra                            - Quality with everything at its highest:
+                                   smoother edges (8x), the largest shadow
+                                   maps, and the sun on the ground of maps like
+                                   mp_beach and mp_dam too, which is brighter
+                                   than the walls on night maps then.  For fast
+                                   graphics cards.
 
 Each also turns up again what the menu's fast settings turn down: the sky, the
-detail of models, and the colours and filter of textures.
+detail of models, and the colours and filter of textures.  All but performance
+also turn r_ext_compressed_textures 1 into 2, which looks better (not with
+r_textureEncoder 0).
 
 `/rend2_preset` alone lists the settings of each and your own.  You can change
 any of them afterwards.  They are kept, so once is enough; in an autoexec.cfg
@@ -329,12 +338,13 @@ Cvars for the sunlight and cascaded shadow maps:
 *  `r_sunlightMode`                 - Specify the method used to add sunlight to
                                    the scene.
                                      0 - No.
-                                     1 - Multiply lit areas by light scale, and
-                                         shadowed areas by ambient scale.
+                                     1 - Multiply shadowed areas by ambient
+                                         scale: shadows and rooms get darker.
                                          (default)
-                                     2 - Add light.  Looks better, but is slower
-                                         and doesn't integrate well with existing
-                                         maps.
+                                     2 - Add light.  Rooms and shadows stay as
+                                         bright as without the sun; what it
+                                         shines on gets it on top of the light
+                                         the map already has there.
 
 *  `r_shadowFilter`                 - Enable filtering shadows for a smoother
                                    look.

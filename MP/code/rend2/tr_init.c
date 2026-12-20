@@ -1310,32 +1310,37 @@ void GfxMemInfo_f( void )
 ===============
 R_Preset_f
 
-WolfOSP: rend2_preset performance|balanced|quality sets these and restarts the
-video. Gamma, overbright bits and the size of the window stay the player's
+WolfOSP: rend2_preset performance|balanced|quality|ultra sets these and
+restarts the video. Gamma, overbright bits and the size of the window stay the
+player's
 ===============
 */
 static void R_Preset_f( void ) {
-	static const char *names[] = { "performance", "balanced", "quality" };
+	static const char *names[] = { "performance", "balanced", "quality", "ultra" };
 	static const struct {
 		cvar_t **cvar;
 		const char *values[ARRAY_LEN( names )];
 	} settings[] = {
-		{ &r_hdr,                             { "0", "1", "1" } },
-		{ &r_postProcess,                     { "0", "1", "1" } },
-		{ &r_hdrLight,                        { "0", "1", "1" } },
-		{ &r_normalMapping,                   { "0", "1", "1" } },
-		{ &r_specularMapping,                 { "0", "1", "1" } },
-		{ &r_deluxeMapping,                   { "0", "1", "1" } },
-		{ &r_dlightMode,                      { "0", "1", "2" } },
-		{ &r_ext_framebuffer_multisample,     { "0", "0", "4" } },
-		{ &r_picmip,                          { "1", "0", "0" } },
-		{ &r_ext_texture_filter_anisotropic,  { "0", "1", "1" } },
-		{ &r_ext_max_anisotropy,              { "2", "16", "16" } },
-		{ &r_subdivisions,                    { "4", "4", "1" } },
-		// only maps whose sky asks for sun shadows have these
-		{ &r_sunShadows,                      { "0", "1", "1" } },
-		{ &r_shadowFilter,                    { "1", "1", "2" } },
-		{ &r_shadowMapSize,                   { "1024", "1024", "2048" } },
+		{ &r_hdr,                             { "0", "1", "1", "1" } },
+		{ &r_postProcess,                     { "0", "1", "1", "1" } },
+		{ &r_hdrLight,                        { "0", "1", "1", "1" } },
+		{ &r_normalMapping,                   { "0", "1", "1", "1" } },
+		{ &r_specularMapping,                 { "0", "1", "1", "1" } },
+		{ &r_deluxeMapping,                   { "0", "1", "1", "1" } },
+		{ &r_dlightMode,                      { "0", "1", "2", "2" } },
+		{ &r_ext_framebuffer_multisample,     { "0", "0", "4", "8" } },
+		{ &r_picmip,                          { "1", "0", "0", "0" } },
+		{ &r_ext_texture_filter_anisotropic,  { "0", "1", "1", "1" } },
+		{ &r_ext_max_anisotropy,              { "2", "16", "16", "16" } },
+		{ &r_subdivisions,                    { "4", "4", "1", "1" } },
+		// the sun and its shadows: no map we know has that sun by itself, and
+		// r_sunlightMode 1 would make every room dark with it
+		{ &r_forceSun,                        { "0", "0", "1", "1" } },
+		{ &r_sunlightMode,                    { "1", "1", "2", "2" } },
+		{ &r_terrainLit,                      { "0", "0", "0", "1" } },
+		{ &r_sunShadows,                      { "0", "1", "1", "1" } },
+		{ &r_shadowFilter,                    { "1", "1", "2", "2" } },
+		{ &r_shadowMapSize,                   { "1024", "1024", "2048", "4096" } },
 	};
 	static const struct {
 		cvar_t **cvar;
@@ -1348,7 +1353,8 @@ static void R_Preset_f( void ) {
 		{ &r_toneMap,                         "1" },
 		{ &r_autoExposure,                    "1" },
 		{ &r_dynamiclight,                    "1" },
-		{ &r_sunlightMode,                    "1" },
+		{ &r_depthPrepass,                    "1" },
+		{ &r_shadowCascadeZFar,               "1024" },
 		// the menus' fast settings turn these down, which saves next to nothing here
 		{ &r_vertexLight,                     "0" },
 		{ &r_lodbias,                         "0" },
@@ -1360,9 +1366,11 @@ static void R_Preset_f( void ) {
 		{ &r_ssao,                            "0" },
 		// these cost much and show little on the maps we know
 		{ &r_cubeMapping,                     "0" },
-		{ &r_forceSun,                        "0" },
 		{ &r_drawSunRays,                     "0" },
+		// needs textures made for it
+		{ &r_pbr,                             "0" },
 	};
+	const char *compress;
 	int i, j;
 
 	for ( i = 0; i < ARRAY_LEN( names ); i++ ) {
@@ -1372,14 +1380,15 @@ static void R_Preset_f( void ) {
 	}
 
 	if ( i == ARRAY_LEN( names ) ) {
-		ri.Printf( PRINT_ALL, "usage: rend2_preset performance|balanced|quality\n\n%-34s%-12s%-12s%-12s%s\n", "", names[0], names[1], names[2], "now" );
+		ri.Printf( PRINT_ALL, "usage: rend2_preset performance|balanced|quality|ultra\n\n%-34s%-12s%-9s%-8s%-6s%s\n", "", names[0], names[1], names[2], names[3], "now" );
 		for ( j = 0; j < ARRAY_LEN( settings ); j++ ) {
-			ri.Printf( PRINT_ALL, "%-34s%-12s%-12s%-12s%s\n", ( *settings[j].cvar )->name, settings[j].values[0], settings[j].values[1], settings[j].values[2], ( *settings[j].cvar )->string );
+			ri.Printf( PRINT_ALL, "%-34s%-12s%-9s%-8s%-6s%s\n", ( *settings[j].cvar )->name, settings[j].values[0], settings[j].values[1], settings[j].values[2], settings[j].values[3], ( *settings[j].cvar )->string );
 		}
 		ri.Printf( PRINT_ALL, "the same in all:\n" );
 		for ( j = 0; j < ARRAY_LEN( common ); j++ ) {
-			ri.Printf( PRINT_ALL, "%-34s%-36s%s\n", ( *common[j].cvar )->name, common[j].value, ( *common[j].cvar )->string );
+			ri.Printf( PRINT_ALL, "%-34s%-35s%s\n", ( *common[j].cvar )->name, common[j].value, ( *common[j].cvar )->string );
 		}
+		ri.Printf( PRINT_ALL, "all but %s turn r_ext_compressed_textures 1 into 2\n", names[0] );
 		return;
 	}
 
@@ -1390,6 +1399,15 @@ static void R_Preset_f( void ) {
 	for ( j = 0; j < ARRAY_LEN( common ); j++ ) {
 		ri.Cmd_ExecuteText( EXEC_NOW, va( "set %s %s\n", ( *common[j].cvar )->name, common[j].value ) );
 	}
+
+	// S3TC leaves blotches on dark walls, BC7 doesn't. Whether to compress at
+	// all stays the player's, it's for the memory. Without the engine's own
+	// encoder S3TC can be the better one (Mesa)
+	compress = r_ext_compressed_textures->latchedString ? r_ext_compressed_textures->latchedString : r_ext_compressed_textures->string;
+	if ( i > 0 && atoi( compress ) == 1 && ri.Cvar_VariableIntegerValue( "r_textureEncoder" ) ) {
+		ri.Cmd_ExecuteText( EXEC_NOW, "set r_ext_compressed_textures 2\n" );
+	}
+
 	ri.Cmd_ExecuteText( EXEC_APPEND, "vid_restart\n" );
 }
 
