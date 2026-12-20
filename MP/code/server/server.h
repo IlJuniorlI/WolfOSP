@@ -588,6 +588,7 @@ qboolean SV_DemoLoaded( svDemoLoad_t *load, const byte **data, int *len, const c
 byte *SV_DemoTakeLoad( svDemoLoad_t *load );
 void SV_DemoFreeLoad( svDemoLoad_t *load );
 void SV_DemoFlushFile( const char *path );
+void SV_BackgroundThread( void );
 qboolean SV_DemoIsOurName( const char *name );
 
 //

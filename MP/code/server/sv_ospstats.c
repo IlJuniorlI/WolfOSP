@@ -3037,8 +3037,8 @@ Writes data to a file of this process's own next to path (path.<pid>.tmp:
 servers may have one folder after all), then puts it in path's place: with
 replace, over a file there; without, only if there is none (errno EEXIST
 if there is). The server frame doesn't wait until it is on the disk: for a
-stats file a thread sees to that right after (SV_DemoFlushFile). A crash of
-the machine may leave one damaged or, with replace, none. A damaged
+stats file a thread sees to that right after (SV_DemoFlushFile). A crash may
+leave one damaged or, with replace, only the .tmp file. A damaged
 state.json is moved aside when it is next read (the waits it held are learnt
 again from the site's answers).
 On a failure, errno says why (on Windows too, where the moves set none).
@@ -5808,6 +5808,16 @@ static void OS_SendFrame( void ) {
 
 // the sending stops (the lock goes): a file being sent stays in the outbox
 static void OS_StopSending( void ) {
+	ospAnswer_t a;
+
+	// an answer that came since the last frame counts, or the site gets the
+	// file again
+	if ( os_posting && SV_OspCurlPoll( &a ) ) {
+		OS_Answered( &a );
+	} else if ( os_demo.posting && SV_OspCurlPoll( &a ) ) {
+		OS_DemoAnswered( &a );
+		OS_DemoOver();
+	}
 	if ( os_posting || os_demo.posting ) {
 		SV_OspCurlStop();
 		free( os_posting );

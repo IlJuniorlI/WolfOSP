@@ -97,6 +97,7 @@ written, named and deleted as the demos are, and never sent.
 #include <sched.h>
 #include <signal.h>
 #include <sys/file.h>
+#include <sys/resource.h>
 #include <sys/time.h>
 #include <unistd.h>
 #endif
@@ -222,6 +223,8 @@ static struct {
 	svDemoJob_t *head, *tail;
 	int queued;                 // bytes that wait
 	qboolean busy;              // the thread is at a job
+	qboolean flushing;          // which is to put a file through to the disk
+	qboolean ending;            // the server waits for the thread: no more of those
 	qboolean failed;            // a file of failedBatch couldn't be written
 	int failedBatch;
 	char why[DEMO_WHY_SIZE];    // the reason
@@ -893,7 +896,18 @@ static void SV_DemoDoLoad( svDemoLoad_t *load ) {
 	}
 }
 
+// (a failure is for nobody: the file is there, and is sent from the system's memory)
 static void SV_DemoDoFlush( svDemoFlush_t *flush ) {
+	qboolean ending;
+
+	SV_DemoLock();
+	ending = svDemoShared.ending;
+	svDemoShared.flushing = !ending;
+	SV_DemoUnlock();
+	if ( ending ) {
+		free( flush );
+		return;
+	}
 #ifdef _WIN32
 	// (the server may move it meanwhile)
 	HANDLE file = CreateFileA( flush->path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
@@ -912,6 +926,9 @@ static void SV_DemoDoFlush( svDemoFlush_t *flush ) {
 	}
 #endif
 	free( flush );
+	SV_DemoLock();
+	svDemoShared.flushing = qfalse;
+	SV_DemoUnlock();
 }
 
 /*
@@ -949,11 +966,32 @@ static void SV_DemoDoJob( svDemoJob_t *job ) {
 
 /*
 ==================
+SV_BackgroundThread
+
+The thread that calls this gives way to the server's on a busy machine: without
+that the system now and then runs it at once on the server's own processor, and
+the tick that gave it work waits for it. Where there is only one, and the
+server fills most of it, ticks would begin late
+==================
+*/
+void SV_BackgroundThread( void ) {
+#ifdef _WIN32
+	SetThreadPriority( GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL );
+#elif defined( __linux__ )
+	struct sched_param param = { 0 };
+
+	// 0: this thread alone, also for setpriority on Linux. 10 below the
+	// server's own, which an administrator may have set
+	sched_setscheduler( 0, SCHED_BATCH, &param );
+	setpriority( PRIO_PROCESS, 0, MIN( getpriority( PRIO_PROCESS, 0 ) + 10, 19 ) );
+#endif
+}
+
+/*
+==================
 SV_DemoWriter
 
-The thread. It stays until the program ends. On a busy machine it is to wait
-for a free processor: without that the system now and then runs it at once on
-the server's own, and the tick that gave it work waits for it.
+The thread. It stays until the program ends.
 ==================
 */
 #ifdef _WIN32
@@ -963,14 +1001,8 @@ static void *SV_DemoWriter( void *unused ) {
 #endif
 	svDemoJob_t *job;
 	int len;
-#ifdef _WIN32
-	SetThreadPriority( GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL );
-#elif defined( SCHED_BATCH )
-	struct sched_param param = { 0 };
 
-	sched_setscheduler( 0, SCHED_BATCH, &param );   // 0: this thread
-#endif
-
+	SV_BackgroundThread();
 	SV_DemoLock();
 	while ( 1 ) {
 		while ( !svDemoShared.head ) {
@@ -1091,15 +1123,23 @@ static qboolean SV_DemoQueue( svDemoJob_t *job, qboolean always ) {
 SV_DemoWaitForWriter
 
 Waits until the thread has nothing more to do, but for no longer than
-DEMO_QUIT_MSEC
+DEMO_QUIT_MSEC. Files that are only put through to the disk aren't waited for
 ==================
 */
 static qboolean SV_DemoWaitForWriter( void ) {
 	const int start = Sys_Milliseconds();
+	svDemoJob_t *job;
 	qboolean done;
 
 	SV_DemoLock();
-	while ( !( done = !svDemoShared.head && !svDemoShared.busy ) && Sys_Milliseconds() - start < DEMO_QUIT_MSEC ) {
+	svDemoShared.ending = qtrue;
+	while ( 1 ) {
+		for ( job = svDemoShared.head; job && job->type == DEMO_JOB_FLUSH; job = job->next ) {
+		}
+		done = !job && ( !svDemoShared.busy || svDemoShared.flushing );
+		if ( done || Sys_Milliseconds() - start >= DEMO_QUIT_MSEC ) {
+			break;
+		}
 #ifdef _WIN32
 		SV_DemoUnlock();
 		WaitForSingleObject( svDemoIdle, 50 );
@@ -1114,6 +1154,7 @@ static qboolean SV_DemoWaitForWriter( void ) {
 		pthread_cond_timedwait( &svDemoIdle, &svDemoLock, &until );
 #endif
 	}
+	svDemoShared.ending = qfalse;
 	SV_DemoUnlock();
 	return done;
 }

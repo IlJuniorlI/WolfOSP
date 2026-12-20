@@ -412,7 +412,7 @@ To play one, copy it to the demos folder of the game folder and use the demo com
 What it costs, measured with test players who run and shoot all the time:
 
 * Disk: the demo of the round takes about 0.35 MB a minute with 12 players and 1.6 with 62, at any sv_fps. Those of the players take about 0.5 MB a minute for each with 12 players at 40 Hz (60 MB for all in 10 minutes), 1.5 at 125, and with 62 players 1.9 at 40 Hz (1.2 GB for all in 10 minutes).
-* Server time: with both kinds about 0.1 ms of a tick that takes 1.3 ms (12 players at 40 Hz), and 0.2 of 7 ms with 62 players. Sending them to a stats site adds nothing that can be measured: it runs beside the game, also on a machine with one processor.
+* Server time: with both kinds about 0.1 ms of a tick that takes 1.3 ms (12 players at 40 Hz), and 0.2 of 7 ms with 62 players. Sending them to a stats site runs beside the game, at a lower priority. Only on a machine with a single processor that the server fills can a tick begin up to 6 ms late.
 * Memory: about 4 MB with 62 players, and while a demo is sent to a stats site, its size.
 * The players: nothing. The server sends them the same as without it.
 

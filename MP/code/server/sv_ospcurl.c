@@ -31,7 +31,6 @@ certificates).
 #include <dlfcn.h>
 #include <signal.h>
 #include <unistd.h>
-#include <sys/resource.h>
 #endif
 #include "../curl-8.24.0/include/curl/curl.h"
 #ifdef _WIN32
@@ -630,16 +629,8 @@ static void OC_Post( ocRequest_t *r ) {
 
 OC_THREAD( OC_PostThread ) {
 	ocRequest_t *r = arg;
-	// on a busy machine it waits for a free processor: also where the server
-	// fills most of a single one, its ticks begin in time
-#ifdef _WIN32
-	SetThreadPriority( GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL );
-#elif defined( __linux__ )
-	// 0: on Linux, this thread alone. 10 below the server's own, which an
-	// administrator may have set
-	setpriority( PRIO_PROCESS, 0, MIN( getpriority( PRIO_PROCESS, 0 ) + 10, 19 ) );
-#endif
 
+	SV_BackgroundThread();
 	OC_Post( r );
 	OC( curl_easy_cleanup )( r->easy );
 	r->easy = NULL;
