@@ -422,12 +422,19 @@ Players can't download the files from the server. If a web server offers the gam
 
 The server never waits for the disk: a thread of its own writes the files, in pieces of 64 KB or every 10 seconds. A server that crashes loses the last seconds of them.
 
-For programs that read the round's demo: what the game tells only the player is in fields of each player's entity (numbers 0 to 63) that the game doesn't use there:
+For programs that read the round's demo: what the game tells only the player is in fields of each player's entity (numbers 0 to 63) that RtCW and OSP don't use there. "Byte 0" is the lowest, and names like ps.leanf are those of RtCW's source. Only the health is there with other mods too.
 
 	dl_intensity    health
-	time            stamina, from 1 (none) to 101 (all of it). 0: this and the two below aren't known, as in demos from before WolfOSP 1.0.5
-	time2           the rounds in the weapon in their hands (the low 16 bits) and those they have beside these (the high 16 bits)
-	effect2Time     the server time their charge counts from. It is full when the charge time of their class (g_medicChargeTime and the like) has passed since then
+	time            byte 0: stamina, from 1 (none) to 101 (all of it); 0: not known, and neither is what follows here
+	                byte 1: how far the aim spreads, 0 to 255 (ps.aimSpreadScale)
+	                byte 2: the weapon's heat, 0 to 255 (ps.curWeapHeat)
+	time2           the rounds in the weapon in their hands (the low 16 bits) and those they have beside these (the high 16 bits), both with a sign
+	origin2[0]      how far they lean, times 8 (ps.leanf)
+	origin2[1]      what is left of a lit grenade's time, in ms; with dynamite it counts up from 5000 (ps.grenadeTimeLeft)
+	angles2[0]      the hint under the crosshair (ps.serverCursorHint)
+	angles2[2]      its value, such as how much of something is done, 0 to 255 (ps.serverCursorHintVal)
+	effect1Time     the last hit they took, from byte 0 to byte 3: ps.damageEvent, which is another with each hit, damageYaw, damagePitch, damageCount
+	effect2Time     the server time their charge counts from (ps.classWeaponTime). It is full when the charge time of their class (g_medicChargeTime and the like) has passed since then
 
 The scores are the game's own server command, scores, at the beginning, every 2 seconds and when the round is over: the number of players in it (32 at most), the score of the axis and of the allies, and 8 numbers for each player, spectators too: client number, score, ping (-1 for who still loads the map), minutes on this map, 0, powerups, class (0 soldier, 1 medic, 2 engineer, 3 lieutenant), and respawns left (-1 without a limit, -2 for who is out). With another mod than RtCW and OSP there are none.
 

@@ -50,9 +50,9 @@ it written anew for the file, and the player's own is left as it is
 - it has team chat or a private message in it (unless sv_demoTeamChat is 1)
 
 The demo of the match is nobody's: the server makes it as if one more client,
-a spectator, looked on and got everything, every player with their health,
-ammunition, stamina and charge (SV_DemoMatchPlayer), and the table of the
-scores (SV_DemoMatchScores).
+a spectator, looked on and got everything, every player with their health and
+what else only they are told (SV_DemoMatchPlayer), and the table of the scores
+(SV_DemoMatchScores).
 
 A round is what the game's gamestate cvar says it is (SV_DemoRounds). With
 the round stats (sv_ospstats.c) the demos of a round can go to the stats
@@ -121,8 +121,8 @@ written, named and deleted as the demos are, and never sent.
 #define DEMO_MATCH          MAX_CLIENTS     // the match's place in svDemos, after the players'
 #define DEMO_SHOTS          ( MAX_CLIENTS + 1 ) // for SV_DemoNewFile: the game's text file
 #define DEMO_MATCH_MSEC     50              // between its snapshots
-#define DEMO_MATCH_SCORES   2000            // and between two tables of the scores, as a player with TAB held gets them
-#define DEMO_MATCH_COMMANDS 64              // the most server commands in one of its messages
+#define DEMO_MATCH_SCORES   2000            // and between two tables of the scores
+#define DEMO_MATCH_COMMANDS 32              // the most server commands in one of its messages: RtCW keeps 64, and runs them a message later
 #define DEMO_MATCH_WAITING  1024            // and the most that wait for one
 
 // RtCW 1.41 keeps the entities of the last snapshots in 2048 places, and
@@ -1174,6 +1174,7 @@ static int svDemoRoundPart;     // the part of the newest round that was played,
 static struct {
 	int clientNum;              // whose it says it is: nobody's
 	vec3_t origin, angles;
+	qboolean knownGame;         // RtCW's or OSP's, of which it can tell more (SV_DemoMatchPlayer, SV_DemoMatchScores)
 	int nextTime;               // svs.time of the next snapshot
 	int scoresTime;             // and of the next table
 	struct {
@@ -2527,6 +2528,7 @@ static void SV_DemoMatchBegin( svDemo_t *demo, const client_t *someone ) {
 	svDemoMatch.firstCommand = 0;
 	svDemoMatch.full = qfalse;
 	svDemoMatch.nextTime = svDemoMatch.scoresTime = svs.time;
+	svDemoMatch.knownGame = !Q_stricmp( FS_GetCurrentGameDir(), BASEGAME ) || !Q_stricmp( FS_GetCurrentGameDir(), "osp" );
 
 	// a place that no player has
 	for ( i = MAX_CLIENTS - 1; i > 0 && i < sv_maxclients->integer && svs.clients[i].state != CS_FREE; i-- ) {
@@ -2549,16 +2551,12 @@ The table that TAB shows, as the game sends it to who asks for it
 ==================
 */
 static void SV_DemoMatchScores( void ) {
-	const char *game = FS_GetCurrentGameDir();
 	const playerState_t *ps, *other;
 	const client_t *cl;
 	char text[MAX_STRING_CHARS - 64], entry[128];
 	int order[MAX_CLIENTS], ranks[MAX_CLIENTS];
 	int i, j, left, num = 0;
 
-	if ( Q_stricmp( game, BASEGAME ) && Q_stricmp( game, "osp" ) ) {
-		return;     // another mod's table can have another form
-	}
 	// players by their score, then spectators, then who still loads the map
 	for ( i = 0; i < sv_maxclients->integer; i++ ) {
 		cl = &svs.clients[i];
@@ -2601,44 +2599,46 @@ static void SV_DemoMatchScores( void ) {
 ==================
 SV_DemoMatchPlayer
 
-What the game tells only the player, for who follows them in the demo, in
-fields that nothing reads of a player's entity:
-- dl_intensity: their health
-- time: their stamina, 1 (none) to 101 (all of it); 0: this and the rest isn't
-  known, as in demos from before WolfOSP 1.0.5
+What the game tells only the player, for who follows them in the demo:
+dl_intensity is their health, and with RtCW and OSP, in fields that they use
+for no player,
+- time: from the lowest byte on their stamina, 1 (none) to 101 (all of it), how
+  far their aim spreads, the heat of their weapon. 0: this and the rest isn't
+  known
 - time2: the rounds in the weapon in their hands, and from bit 16 on those
-  they have beside these
+  they have beside these, both with a sign
+- origin2: how far they lean, in eighths of a unit, and grenadeTimeLeft
+- angles2[0], angles2[2]: the hint under their crosshair, and its value
+- effect1Time: the last hit they took, from the lowest byte on damageEvent,
+  damageYaw, damagePitch and damageCount
 - effect2Time: when their charge began, classWeaponTime
-What changes all the time is first and small, as each change costs all that
-lies before it, and all its own bytes.
+What changes most often comes first, and small: each change costs its own
+bytes and a bit for every field before it.
 ==================
 */
 static void SV_DemoMatchPlayer( entityState_t *s, const playerState_t *ps ) {
-	int ammo = s->weapon, clip = s->weapon;
+	int weapon = s->weapon;
 
-	s->dl_intensity = s->time = s->time2 = s->effect2Time = 0;
-	if ( ps->clientNum != s->number || s->weapon < 0 || s->weapon >= MAX_WEAPONS ) {
-		return;     // who waits for the respawn and follows another has that one's
-	}
-	// as bg_itemlist has it (game/bg_misc.c)
-	switch ( s->weapon ) {
-	case WP_MP40:
-	case WP_STEN:
-		ammo = WP_LUGER;
-		break;
-	case WP_THOMPSON:
-		ammo = WP_COLT;
-		break;
-	case WP_SNIPERRIFLE:
-		ammo = clip = WP_MAUSER;
-		break;
-	case WP_DYNAMITE2:
-		ammo = clip = WP_DYNAMITE;
-		break;
-	}
 	s->dl_intensity = MAX( ps->stats[STAT_HEALTH], 0 );
-	s->time = 1 + (int)Com_Clamp( 0, 100, ( ps->sprintTime + 199 ) / 200 );     // the game's most is 20000
-	s->time2 = (int)Com_Clamp( 0, 32767, ps->ammoclip[clip] ) | (int)Com_Clamp( 0, 32767, ps->ammo[ammo] ) << 16;
+	// who waits for the respawn and follows another has that one's
+	if ( !svDemoMatch.knownGame || ps->clientNum != s->number || weapon < 0 || weapon >= MAX_WEAPONS ) {
+		return;
+	}
+	// whose rounds these two fire (bg_itemlist in game/bg_misc.c; SP_worldspawn gives the others their own)
+	if ( weapon == WP_SNIPERRIFLE ) {
+		weapon = WP_MAUSER;
+	} else if ( weapon == WP_DYNAMITE2 ) {
+		weapon = WP_DYNAMITE;
+	}
+	s->time = ( 1 + (int)Com_Clamp( 0, 100, ( ps->sprintTime + 199 ) / 200 ) )      // the game's most is 20000
+			  | (int)Com_Clamp( 0, 255, ps->aimSpreadScale ) << 8
+			  | (int)Com_Clamp( 0, 255, ps->curWeapHeat ) << 16;
+	s->time2 = ( ps->ammoclip[weapon] & 0xffff ) | ( ps->ammo[weapon] & 0xffff ) << 16;
+	s->origin2[0] = (int)( ps->leanf * 8 );
+	s->origin2[1] = ps->grenadeTimeLeft;
+	s->angles2[0] = ps->serverCursorHint;
+	s->angles2[2] = ps->serverCursorHintVal;
+	s->effect1Time = ( ps->damageEvent & 255 ) | ( ps->damageYaw & 255 ) << 8 | ( ps->damagePitch & 255 ) << 16 | ( ps->damageCount & 255 ) << 24;
 	s->effect2Time = ps->classWeaponTime;
 }
 
@@ -2821,7 +2821,9 @@ static void SV_DemoMatchFrame( void ) {
 		svDemoMatch.nextTime = MAX( svDemoMatch.nextTime + DEMO_MATCH_MSEC, svs.time + 1 );
 		if ( svs.time - svDemoMatch.scoresTime >= 0 ) {
 			svDemoMatch.scoresTime = svs.time + DEMO_MATCH_SCORES;
-			SV_DemoMatchScores();
+			if ( svDemoMatch.knownGame ) {
+				SV_DemoMatchScores();
+			}
 		}
 		SV_DemoMatchSnapshot( demo );
 	}
