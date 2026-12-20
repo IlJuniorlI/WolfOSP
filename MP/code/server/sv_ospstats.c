@@ -2467,8 +2467,9 @@ static int64_t OS_Cycle( const osRound_t *r, int which ) {
 ==================
 OS_AddDemos
 
-For a stats site that takes demos: which ones of the round follow ("demos"),
-and where its players died ("kills")
+For a stats site that takes demos: this server's version and how long the round
+was played, without its pauses ("wolfosp"), which demos of the round follow
+("demos"), and where its players died ("kills")
 ==================
 */
 static char os_demoUrl[MAX_CVAR_VALUE_STRING];
@@ -2478,6 +2479,14 @@ static void OS_AddDemos( const osRound_t *r, osBuilt_t *out, const char **pids )
 	osBuf_t players;
 	qboolean match;
 	int i, j;
+
+	OB_Key( &out->doc, qfalse, "wolfosp" );
+	OB_Str( &out->doc, "{" );
+	OB_KeyStr( &out->doc, qtrue, "version", PRODUCT_VERSION );
+	if ( r->roundtime > 0 ) {
+		OB_KeyInt( &out->doc, qfalse, "round_time_ms", r->roundtime );
+	}
+	OB_Str( &out->doc, "}" );
 
 	Com_Memset( &players, 0, sizeof( players ) );
 	match = r->demoPart && SV_DemoNamed( r->demoPart, NULL );
@@ -4221,8 +4230,8 @@ rtcwPro's site, which doesn't take them.
 ==================
 */
 static void OS_FindDemoUrl( void ) {
-	const int domainLen = strlen( OS_RTCWPRO_DOMAIN ), len = strcspn( os_url, "?#" );
-	int hostLen = strlen( os_urlHost );
+	const int domainLen = strlen( OS_RTCWPRO_DOMAIN );
+	int hostLen = strlen( os_urlHost ), len = strcspn( os_url, "?#" );
 
 	os_demoUrl[0] = 0;
 	while ( hostLen && os_urlHost[hostLen - 1] == '.' ) {
@@ -4230,6 +4239,9 @@ static void OS_FindDemoUrl( void ) {
 	}
 	if ( hostLen >= domainLen && !Q_stricmpn( os_urlHost + hostLen - domainLen, OS_RTCWPRO_DOMAIN, domainLen ) ) {
 		return;
+	}
+	while ( len && os_url[len - 1] == '/' ) {
+		len--;			// (.../submit/ is the same page)
 	}
 	if ( len > 7 && !strncmp( os_url + len - 7, "/submit", 7 ) ) {
 		Com_sprintf( os_demoUrl, sizeof( os_demoUrl ), "%.*s/demo", len - 7, os_url );
@@ -5719,9 +5731,7 @@ static void OS_SendNext( void ) {
 			}
 			if ( !os_demoUrl[0] ) {
 				// it waited while another site was set: this one takes no demos
-				if ( !OS_CutOff( body, &len, ", \"demos\": {\"match\": " ) ) {
-					OS_CutOff( body, &len, ", \"kills\": [[" );
-				}
+				OS_CutOff( body, &len, ", \"wolfosp\": {\"version\": " );
 			} else if ( ( len + 2 ) / 3 * 4 > OS_SITE_MAX_BODY ) {
 				OS_CutOff( body, &len, ", \"kills\": [[" );		// the site takes the round without them
 			}
