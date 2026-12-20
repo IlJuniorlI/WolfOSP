@@ -925,6 +925,8 @@ static void S_AL_PlayLoop(src_t *src)
 	}
 }
 
+static void S_AL_SrcStreamDie(srcHandle_t src);
+
 /*
 =================
 S_AL_SrcKill
@@ -937,6 +939,11 @@ static void S_AL_SrcKill(srcHandle_t src)
 	// I'm not touching it. Unlock it first.
 	if(curSource->isLocked)
 		return;
+
+	// WolfOSP: a voice ends with its source. Its stream would go on with one
+	// that another sound has by then.
+	if(curSource->isStream)
+		S_AL_SrcStreamDie(src);
 
 	// Remove the entity association
 	if(curSource->isLooping)
@@ -972,6 +979,7 @@ static void S_AL_SrcKill(srcHandle_t src)
 	curSource->isActive = qfalse;
 	curSource->isLocked = qfalse;
 	curSource->isTracking = qfalse;
+	curSource->isStream = qfalse;
 	curSource->local = qfalse;
 }
 
@@ -1621,12 +1629,13 @@ static void S_AL_AllocateStreamChannel(int stream, int entityNum)
         if(entityNum >= 0)
         {
                 // This is a stream that tracks an entity
-        	// Allocate a streamSource at normal priority
-        	cursrc = S_AL_SrcAlloc(-1, SRCPRI_ENTITY, entityNum, 0, 0);
+        	// WolfOSP: Allocate a streamSource at the priority of a shot. When all sources
+        	// are in use a loop gives way to a voice, and not a voice to the next shot.
+        	cursrc = S_AL_SrcAlloc(-1, SRCPRI_ONESHOT, entityNum, 0, 0);
         	if(cursrc < 0)
 	        	return;
 
-        	S_AL_SrcSetup(cursrc, -1, SRCPRI_ENTITY, entityNum, 0, 0, 1.0f);
+        	S_AL_SrcSetup(cursrc, -1, SRCPRI_ONESHOT, entityNum, 0, 0, 1.0f);
         	S_AL_SrcPlace(&srcList[cursrc], entityList[entityNum].origin, vec3_origin);
         	alsrc = S_AL_SrcGet(cursrc);
         	srcList[cursrc].isTracking = qtrue;
@@ -1674,6 +1683,8 @@ S_AL_FreeStreamChannel
 */
 static void S_AL_FreeStreamChannel( int stream )
 {
+	srcHandle_t src;
+
 	if ((stream < 0) || (stream >= MAX_RAW_STREAMS))
 		return;
 
@@ -1687,10 +1698,11 @@ static void S_AL_FreeStreamChannel( int stream )
 	}
 
 	// Release the output streamSource
-	S_AL_SrcUnlock(streamSourceHandles[stream]);
-	S_AL_SrcKill(streamSourceHandles[stream]);
+	src = streamSourceHandles[stream];
 	streamSources[stream] = 0;
 	streamSourceHandles[stream] = -1;
+	S_AL_SrcUnlock(src);
+	S_AL_SrcKill(src);
 }
 
 /*
@@ -1773,6 +1785,7 @@ void S_AL_RawSamples(int stream, int samples, int rate, int width, int channels,
 	{
 		qalSourcePlay( streamSources[stream] );
 		streamPlaying[stream] = qtrue;
+		srcList[streamSourceHandles[stream]].isPlaying = qtrue;
 	}
 }
 
@@ -1839,6 +1852,24 @@ void S_AL_StreamDie( int stream )
 	qalSourceStop(streamSources[stream]);
 
 	S_AL_FreeStreamChannel(stream);
+}
+
+/*
+=================
+S_AL_SrcStreamDie
+
+WolfOSP: End the stream that plays through a source
+=================
+*/
+static void S_AL_SrcStreamDie(srcHandle_t src)
+{
+	int i;
+
+	for(i = 0; i < MAX_RAW_STREAMS; i++)
+	{
+		if(streamSourceHandles[i] == src)
+			S_AL_StreamDie(i);
+	}
 }
 
 
