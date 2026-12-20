@@ -196,25 +196,6 @@ void    R_AddDrawSurfCmd( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 
 /*
 =============
-R_AddCapShadowmapCmd
-
-=============
-*/
-void	R_AddCapShadowmapCmd( int map ) {
-	capShadowmapCommand_t	*cmd;
-
-	cmd = R_GetCommandBuffer( sizeof( *cmd ) );
-	if ( !cmd ) {
-		return;
-	}
-	cmd->commandId = RC_CAPSHADOWMAP;
-
-	cmd->map = map;
-}
-
-
-/*
-=============
 R_AddPostProcessCmd
 
 =============

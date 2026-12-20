@@ -2770,11 +2770,6 @@ typedef struct
 } clearDepthCommand_t;
 
 typedef struct {
-	int commandId;
-	int map;
-} capShadowmapCommand_t;
-
-typedef struct {
 	int		commandId;
 	trRefdef_t	refdef;
 	viewParms_t	viewParms;
@@ -2797,7 +2792,6 @@ typedef enum {
 	RC_VIDEOFRAME,
 	RC_COLORMASK,
 	RC_CLEARDEPTH,
-	RC_CAPSHADOWMAP,
 	RC_POSTPROCESS,
 	RC_EXPORT_CUBEMAPS
 } renderCommand_t;
@@ -2839,7 +2833,6 @@ void RB_ExecuteRenderCommands( const void *data );
 void R_IssuePendingRenderCommands( void );
 
 void R_AddDrawSurfCmd( drawSurf_t *drawSurfs, int numDrawSurfs );
-void R_AddCapShadowmapCmd( int map );
 void R_AddPostProcessCmd (void);
 
 void RE_SetColor( const float *rgba );

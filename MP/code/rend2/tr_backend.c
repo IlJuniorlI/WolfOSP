@@ -1825,29 +1825,6 @@ const void	*RB_SwapBuffers( const void *data ) {
 
 /*
 =============
-RB_CapShadowMap
-
-=============
-*/
-const void *RB_CapShadowMap(const void *data)
-{
-	const capShadowmapCommand_t *cmd = data;
-
-	// finish any 2D drawing if needed
-	if(tess.numIndexes)
-		RB_EndSurface();
-
-	if (tr.pshadowMaps[cmd->map])
-	{
-		qglCopyTextureSubImage2DEXT(tr.pshadowMaps[cmd->map]->texnum, GL_TEXTURE_2D, 0, 0, 0, backEnd.refdef.x, glConfig.vidHeight - (backEnd.refdef.y + PSHADOW_MAP_SIZE), PSHADOW_MAP_SIZE, PSHADOW_MAP_SIZE);
-	}
-
-	return (const void *)(cmd + 1);
-}
-
-
-/*
-=============
 RB_PostProcess
 
 =============
@@ -2181,9 +2158,6 @@ void RB_ExecuteRenderCommands( const void *data ) {
 			break;
 		case RC_CLEARDEPTH:
 			data = RB_ClearDepth(data);
-			break;
-		case RC_CAPSHADOWMAP:
-			data = RB_CapShadowMap(data);
 			break;
 		case RC_POSTPROCESS:
 			data = RB_PostProcess(data);

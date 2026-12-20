@@ -2491,9 +2491,6 @@ void R_RenderPshadowMaps(const refdef_t *fd)
 			}
 
 			R_SortDrawSurfs( tr.refdef.drawSurfs + firstDrawSurf, tr.refdef.numDrawSurfs - firstDrawSurf );
-
-			if (!glRefConfig.framebufferObject)
-				R_AddCapShadowmapCmd( i );
 		}
 	}
 }
