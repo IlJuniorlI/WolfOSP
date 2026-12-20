@@ -271,6 +271,8 @@ static void S_AL_BufferUnload(sfxHandle_t sfx)
 	knownSfx[sfx].inMemory = qfalse;
 }
 
+static qboolean S_AL_SrcUsesSfx(sfxHandle_t sfx);
+
 /*
 =================
 S_AL_BufferEvict
@@ -289,7 +291,8 @@ static qboolean S_AL_BufferEvict( void )
 		if( !knownSfx[ i ].inMemory )
 			continue;
 
-		if( knownSfx[ i ].lastUsedTime < oldestTime )
+		// WolfOSP: OpenAL doesn't delete the buffer of a sound that plays
+		if( knownSfx[ i ].lastUsedTime < oldestTime && !S_AL_SrcUsesSfx( i ) )
 		{
 			oldestTime = knownSfx[ i ].lastUsedTime;
 			oldestBuffer = i;
@@ -341,6 +344,32 @@ static qboolean S_AL_GenBuffers(ALsizei numBuffers, ALuint *buffers, const char 
 	}
 
 	return qtrue;
+}
+
+/*
+=================
+S_AL_BufferData
+
+WolfOSP: Fill a sound's buffer, gives OpenAL's error. When memory runs out
+OpenAL Soft 1.24 leaves the buffer empty and reports nothing.
+=================
+*/
+static ALenum S_AL_BufferData(ALuint buffer, ALuint format, const void *data, int size, int rate)
+{
+	ALenum error;
+	ALint stored = 0;
+
+	qalBufferData(buffer, format, data, size, rate);
+	error = qalGetError();
+
+	if(error == AL_NO_ERROR && size > 0)
+	{
+		qalGetBufferi(buffer, AL_SIZE, &stored);
+		if(!stored)
+			error = AL_OUT_OF_MEMORY;
+	}
+
+	return error;
 }
 
 /*
@@ -404,12 +433,10 @@ static void S_AL_BufferLoad(sfxHandle_t sfx, qboolean cache)
 		// We have no data to buffer, so buffer silence
 		byte dummyData[ 2 ] = { 0 };
 
-		qalBufferData(curSfx->buffer, AL_FORMAT_MONO16, (void *)dummyData, 2, 22050);
+		error = S_AL_BufferData(curSfx->buffer, AL_FORMAT_MONO16, (void *)dummyData, 2, 22050);
 	}
 	else
-		qalBufferData(curSfx->buffer, format, data, info.size, info.rate);
-
-	error = qalGetError();
+		error = S_AL_BufferData(curSfx->buffer, format, data, info.size, info.rate);
 
 	// If we ran out of memory, start evicting the least recently used sounds
 	while(error == AL_OUT_OF_MEMORY)
@@ -424,8 +451,7 @@ static void S_AL_BufferLoad(sfxHandle_t sfx, qboolean cache)
 		}
 
 		// Try load it again
-		qalBufferData(curSfx->buffer, format, data, info.size, info.rate);
-		error = qalGetError();
+		error = S_AL_BufferData(curSfx->buffer, format, data, info.size, info.rate);
 	}
 
 	// Some other error condition
@@ -621,6 +647,26 @@ typedef struct sentity_s
 } sentity_t;
 
 static sentity_t entityList[MAX_GENTITIES];
+
+/*
+=================
+S_AL_SrcUsesSfx
+
+WolfOSP: Whether a source has the buffer of this sound
+=================
+*/
+static qboolean S_AL_SrcUsesSfx(sfxHandle_t sfx)
+{
+	int i;
+
+	for(i = 0; i < srcCount; i++)
+	{
+		if(srcList[i].isActive && srcList[i].sfx == sfx)
+			return qtrue;
+	}
+
+	return qfalse;
+}
 
 /*
 =================
@@ -824,14 +870,16 @@ void S_AL_SrcShutdown( void )
 			Com_DPrintf( S_COLOR_YELLOW "WARNING: Source %d was locked\n", i);
 		}
 
-		if(curSource->entity >= 0)
-			entityList[curSource->entity].srcAllocated = qfalse;
-
 		qalSourceStop(srcList[i].alSource);
 		qalDeleteSources(1, &srcList[i].alSource);
 	}
 
 	memset(srcList, 0, sizeof(srcList));
+
+	// WolfOSP: no entity has a source now. Not by curSource->entity: a sound that
+	// starts at a place of its own can have any number there.
+	for(i = 0; i < MAX_GENTITIES; i++)
+		entityList[i].srcAllocated = qfalse;
 
 	alSourcesInitialised = qfalse;
 }
@@ -925,6 +973,8 @@ static void S_AL_PlayLoop(src_t *src)
 	}
 }
 
+static void S_AL_SrcStreamDie(srcHandle_t src);
+
 /*
 =================
 S_AL_SrcKill
@@ -937,6 +987,11 @@ static void S_AL_SrcKill(srcHandle_t src)
 	// I'm not touching it. Unlock it first.
 	if(curSource->isLocked)
 		return;
+
+	// WolfOSP: a voice ends with its source. Its stream would go on with one
+	// that another sound has by then.
+	if(curSource->isStream)
+		S_AL_SrcStreamDie(src);
 
 	// Remove the entity association
 	if(curSource->isLooping)
@@ -972,6 +1027,7 @@ static void S_AL_SrcKill(srcHandle_t src)
 	curSource->isActive = qfalse;
 	curSource->isLocked = qfalse;
 	curSource->isTracking = qfalse;
+	curSource->isStream = qfalse;
 	curSource->local = qfalse;
 }
 
@@ -1621,12 +1677,13 @@ static void S_AL_AllocateStreamChannel(int stream, int entityNum)
         if(entityNum >= 0)
         {
                 // This is a stream that tracks an entity
-        	// Allocate a streamSource at normal priority
-        	cursrc = S_AL_SrcAlloc(-1, SRCPRI_ENTITY, entityNum, 0, 0);
+        	// WolfOSP: Allocate a streamSource at the priority of a shot. When all sources
+        	// are in use a loop gives way to a voice, and not a voice to the next shot.
+        	cursrc = S_AL_SrcAlloc(-1, SRCPRI_ONESHOT, entityNum, 0, 0);
         	if(cursrc < 0)
 	        	return;
 
-        	S_AL_SrcSetup(cursrc, -1, SRCPRI_ENTITY, entityNum, 0, 0, 1.0f);
+        	S_AL_SrcSetup(cursrc, -1, SRCPRI_ONESHOT, entityNum, 0, 0, 1.0f);
         	S_AL_SrcPlace(&srcList[cursrc], entityList[entityNum].origin, vec3_origin);
         	alsrc = S_AL_SrcGet(cursrc);
         	srcList[cursrc].isTracking = qtrue;
@@ -1674,6 +1731,8 @@ S_AL_FreeStreamChannel
 */
 static void S_AL_FreeStreamChannel( int stream )
 {
+	srcHandle_t src;
+
 	if ((stream < 0) || (stream >= MAX_RAW_STREAMS))
 		return;
 
@@ -1687,10 +1746,11 @@ static void S_AL_FreeStreamChannel( int stream )
 	}
 
 	// Release the output streamSource
-	S_AL_SrcUnlock(streamSourceHandles[stream]);
-	S_AL_SrcKill(streamSourceHandles[stream]);
+	src = streamSourceHandles[stream];
 	streamSources[stream] = 0;
 	streamSourceHandles[stream] = -1;
+	S_AL_SrcUnlock(src);
+	S_AL_SrcKill(src);
 }
 
 /*
@@ -1773,6 +1833,7 @@ void S_AL_RawSamples(int stream, int samples, int rate, int width, int channels,
 	{
 		qalSourcePlay( streamSources[stream] );
 		streamPlaying[stream] = qtrue;
+		srcList[streamSourceHandles[stream]].isPlaying = qtrue;
 	}
 }
 
@@ -1841,6 +1902,24 @@ void S_AL_StreamDie( int stream )
 	S_AL_FreeStreamChannel(stream);
 }
 
+/*
+=================
+S_AL_SrcStreamDie
+
+WolfOSP: End the stream that plays through a source
+=================
+*/
+static void S_AL_SrcStreamDie(srcHandle_t src)
+{
+	int i;
+
+	for(i = 0; i < MAX_RAW_STREAMS; i++)
+	{
+		if(streamSourceHandles[i] == src)
+			S_AL_StreamDie(i);
+	}
+}
+
 
 //===========================================================================
 
@@ -1880,6 +1959,7 @@ static void S_AL_MusicSourceGet( void )
 	srcList[musicSourceHandle].scaleGain = 0.0f;
 
 	// Set some musicSource parameters
+	qalSourcei (musicSource, AL_LOOPING,         AL_FALSE     );	// WolfOSP: a loop may have had it
 	qalSource3f(musicSource, AL_POSITION,        0.0, 0.0, 0.0);
 	qalSource3f(musicSource, AL_VELOCITY,        0.0, 0.0, 0.0);
 	qalSource3f(musicSource, AL_DIRECTION,       0.0, 0.0, 0.0);
@@ -2075,7 +2155,11 @@ void S_AL_StartBackgroundTrack( const char *intro, const char *loop )
 
 	// Generate the musicBuffers
 	if (!S_AL_GenBuffers(NUM_MUSIC_BUFFERS, musicBuffers, "music"))
+	{
+		S_AL_CloseMusicFiles();
+		S_AL_MusicSourceFree();
 		return;
+	}
 
 	// Queue the musicBuffers up
 	for(i = 0; i < NUM_MUSIC_BUFFERS; i++)
@@ -2178,13 +2262,15 @@ static cvar_t *s_alCapture;
 /*
 =================
 S_AL_ClearSoundBuffer
+
+WolfOSP: What has its source locked goes on: music, as in the old sound
+system, films and voices to all. Their sources mustn't be deleted under them.
 =================
 */
 static
 void S_AL_ClearSoundBuffer( void )
 {
-	S_AL_SrcShutdown( );
-	S_AL_SrcInit( );
+	S_AL_SrcShutup( );
 }
 
 /*
@@ -2200,7 +2286,8 @@ void S_AL_StopAllSounds( void )
 	S_AL_StopBackgroundTrack();
 	for (i = 0; i < MAX_RAW_STREAMS; i++)
 		S_AL_StreamDie(i);
-	S_AL_ClearSoundBuffer();
+	S_AL_SrcShutdown();
+	S_AL_SrcInit();
 }
 
 /*
@@ -2778,7 +2865,7 @@ qboolean S_AL_Init( soundInterface_t *si )
 
 	// Set up OpenAL parameters (doppler, etc)
 	qalDistanceModel(AL_LINEAR_DISTANCE_CLAMPED);	// WolfOSP: as the old sound system fades, see S_AL_SrcRange
-	qalDopplerFactor( s_alDopplerFactor->value );
+	qalDopplerFactor( s_doppler->integer ? s_alDopplerFactor->value : 0.0f );
 	qalSpeedOfSound( s_alDopplerSpeed->value );
 
 #ifdef USE_VOIP
