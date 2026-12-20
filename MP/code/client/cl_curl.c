@@ -149,6 +149,20 @@ qboolean CL_cURL_Init()
 
 /*
 =================
+CL_cURL_KeepLoaded
+
+WolfOSP: a download uses libcurl: see CL_cURL_Shutdown
+=================
+*/
+void CL_cURL_KeepLoaded( void )
+{
+#ifdef USE_CURL_DLOPEN
+	cURLKeepLoaded = qtrue;
+#endif
+}
+
+/*
+=================
 CL_cURL_Shutdown
 =================
 */
@@ -159,9 +173,9 @@ void CL_cURL_Shutdown( void )
 	// WolfOSP: not once a download used it: a thread of a name lookup it gave
 	// up on may still run in its code, and unloaded, it crashed the game when
 	// the lookup ended (libcurl 7.38 to 7.60 leave such a thread to end on
-	// its own, 7.87 and newer when CL_cURL_BeginDownload asks them to). The
-	// next download uses it as it is; a new cl_cURLLib takes effect at the
-	// next start.
+	// its own, 7.87 and newer when CL_cURL_BeginDownload or CL_WebDemoBegin
+	// asks them to). The next download uses it as it is; a new cl_cURLLib
+	// takes effect at the next start.
 	if(cURLKeepLoaded)
 		return;
 	if(cURLLib)
@@ -344,9 +358,7 @@ void CL_cURL_BeginDownload( const char *localName, const char *remoteURL )
 	// libcurl stays loaded for it (CL_cURL_Shutdown). A libcurl older than
 	// 8.20 answers CURLM_UNKNOWN_OPTION.
 	qcurl_multi_setopt(clc.downloadCURLM, CURLMOPT_QUICK_EXIT, 1L);
-#ifdef USE_CURL_DLOPEN
-	cURLKeepLoaded = qtrue;	// WolfOSP: see CL_cURL_Shutdown
-#endif
+	CL_cURL_KeepLoaded();
 	result = qcurl_multi_add_handle(clc.downloadCURLM, clc.downloadCURL);
 	if(result != CURLM_OK) {
 		qcurl_easy_cleanup(clc.downloadCURL);

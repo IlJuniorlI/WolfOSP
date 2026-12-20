@@ -73,7 +73,6 @@ static mdsBoneFrameCompressed_t    *cBonePtr, *cTBonePtr, *cOldBonePtr, *cOldTBo
 static mdsBoneInfo_t   *boneInfo, *thisBoneInfo;
 static mdsFrame_t      *frame, *torsoFrame;
 static mdsFrame_t      *oldFrame, *oldTorsoFrame;
-static int frameSize;
 static short           *sh, *sh2;
 static float           *pf;
 static vec3_t angles, tangles, torsoAxis[3], tmpAxis[3];
@@ -171,19 +170,34 @@ static float RB_ProjectRadius( float r, vec3_t location ) {
 
 /*
 =============
+R_MdsFrame
+
+WolfOSP: a frame of the model, its first for a number it doesn't have (as for
+the other kinds of models). The number can come from a demo or server
+=============
+*/
+static mdsFrame_t *R_MdsFrame( mdsHeader_t *header, int num ) {
+	int frameSize = (int) ( sizeof( mdsFrame_t ) + ( header->numBones - 1 ) * sizeof( mdsBoneFrameCompressed_t ) );
+
+	if ( num < 0 || num >= header->numFrames ) {
+		num = 0;
+	}
+	return ( mdsFrame_t * )( (byte *)header + header->ofsFrames + num * frameSize );
+}
+
+/*
+=============
 R_CullModel
 =============
 */
 static int R_CullModel( mdsHeader_t *header, trRefEntity_t *ent ) {
 	vec3_t bounds[2];
 	mdsFrame_t  *oldFrame, *newFrame;
-	int i, frameSize;
-
-	frameSize = (int) ( sizeof( mdsFrame_t ) - sizeof( mdsBoneFrameCompressed_t ) + header->numBones * sizeof( mdsBoneFrameCompressed_t ) );
+	int i;
 
 	// compute frame pointers
-	newFrame = ( mdsFrame_t * )( ( byte * ) header + header->ofsFrames + ent->e.frame * frameSize );
-	oldFrame = ( mdsFrame_t * )( ( byte * ) header + header->ofsFrames + ent->e.oldframe * frameSize );
+	newFrame = R_MdsFrame( header, ent->e.frame );
+	oldFrame = R_MdsFrame( header, ent->e.oldframe );
 
 	// cull bounding sphere ONLY if this is not an upscaled entity
 	if ( !ent->e.nonNormalizedAxes ) {
@@ -310,7 +324,7 @@ static int R_ComputeFogNum( mdsHeader_t *header, trRefEntity_t *ent ) {
 	}
 
 	// FIXME: non-normalized axis issues
-	mdsFrame = ( mdsFrame_t * )( ( byte * ) header + header->ofsFrames + ( sizeof( mdsFrame_t ) + sizeof( mdsBoneFrameCompressed_t ) * ( header->numBones - 1 ) ) * ent->e.frame );
+	mdsFrame = R_MdsFrame( header, ent->e.frame );
 	VectorAdd( ent->e.origin, mdsFrame->localOrigin, localOrigin );
 	for ( i = 1 ; i < tr.world->numfogs ; i++ ) {
 		fog = &tr.world->fogs[i];
@@ -981,17 +995,10 @@ void R_CalcBones( mdsHeader_t *header, const refEntity_t *refent, int *boneList,
 		torsoFrontlerp = 1.0f - torsoBacklerp;
 	}
 
-	frameSize = (int) ( sizeof( mdsFrame_t ) + ( header->numBones - 1 ) * sizeof( mdsBoneFrameCompressed_t ) );
-
-	frame = ( mdsFrame_t * )( (byte *)header + header->ofsFrames +
-							  refent->frame * frameSize );
-	torsoFrame = ( mdsFrame_t * )( (byte *)header + header->ofsFrames +
-								   refent->torsoFrame * frameSize );
-	// the old ones only where they count, they can be any number otherwise
-	oldFrame = !backlerp ? frame : ( mdsFrame_t * )( (byte *)header + header->ofsFrames +
-								 refent->oldframe * frameSize );
-	oldTorsoFrame = !torsoBacklerp ? torsoFrame : ( mdsFrame_t * )( (byte *)header + header->ofsFrames +
-									  refent->oldTorsoFrame * frameSize );
+	frame = R_MdsFrame( header, refent->frame );
+	torsoFrame = R_MdsFrame( header, refent->torsoFrame );
+	oldFrame = !backlerp ? frame : R_MdsFrame( header, refent->oldframe );
+	oldTorsoFrame = !torsoBacklerp ? torsoFrame : R_MdsFrame( header, refent->oldTorsoFrame );
 
 	cBoneList = frame->bones;
 	cBoneListTorso = torsoFrame->bones;

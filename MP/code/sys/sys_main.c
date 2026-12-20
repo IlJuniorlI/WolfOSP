@@ -454,6 +454,9 @@ void Sys_Error( const char *error, ... )
 	Q_vsnprintf (string, sizeof(string), error, argptr);
 	va_end (argptr);
 
+#ifndef DEDICATED
+	Sys_DemoLinkEnd( );
+#endif
 	Sys_ErrorDialog( string );
 
 	Sys_Exit( 3 );
@@ -786,16 +789,76 @@ static void Sys_AddArgument( char *commandLine, int size, const char *arg )
 
 /*
 =================
+Sys_Argument
+
+WolfOSP: the program's arguments, one a call (first its name), then NULL
+=================
+*/
+static const char *Sys_Argument( int argc, char **argv )
+{
+#ifdef _WIN32
+	// (not argv, which the client has from SDL in UTF-8)
+	return Sys_NextArgument( );
+#else
+	static int i;
+
+	return i < argc ? argv[ i++ ] : NULL;
+#endif
+}
+
+#ifndef DEDICATED
+/*
+=================
+Sys_DemoLink
+
+WolfOSP: "--demo-link wolfosp:demo/N", what a link to a demo on a web page
+starts (the Windows setup and the zips' scripts register it). The link comes
+from a web page, so nothing may follow it, and only the demo's number is
+taken from it. Nothing of it goes to Com_Init, where
+what is in front of the first + is run as a command, and what follows a ;
+too. Com_Init hasn't run yet: a game that runs already plays the demo, and
+this one ends.
+=================
+*/
+static void Sys_DemoLink( int argc, char **argv )
+{
+	static const char scheme[] = "wolfosp:demo/";
+	const char *link = Sys_Argument( argc, argv );
+	int number = 0;
+
+	if( link && !Q_strncmp( link, scheme, sizeof( scheme ) - 1 ) )
+		number = CL_WebDemoNumber( link + sizeof( scheme ) - 1 );
+
+	if( !number || Sys_Argument( argc, argv ) )
+	{
+		Sys_Dialog( DT_ERROR, "This link doesn't lead to a demo of wolfosp.com.", PRODUCT_NAME );
+		Sys_Exit( 1 );
+	}
+
+	switch( Sys_DemoLinkPass( number ) )
+	{
+		case DEMOLINK_PASSED:
+			Sys_Exit( 0 );
+
+		case DEMOLINK_FAILED:
+			Sys_Dialog( DT_ERROR, va( "WolfOSP runs already, but it doesn't answer. "
+				"To play the demo, type this in its console: /webdemo %i", number ), PRODUCT_NAME );
+			Sys_Exit( 1 );
+
+		default:
+			CL_WebDemo( number );
+	}
+}
+#endif
+
+/*
+=================
 main
 =================
 */
 int main( int argc, char **argv )
 {
-#ifdef _WIN32
 	const char *arg;
-#else
-	int   i;
-#endif
 	char  commandLine[ BIG_INFO_STRING ] = { 0 };
 
 #ifndef DEDICATED
@@ -838,26 +901,31 @@ int main( int argc, char **argv )
 #endif
 
 	Sys_ParseArgs( argc, argv );
-#ifdef _WIN32
-	// (not argv[ 0 ], which the client has from SDL in UTF-8)
-	arg = Sys_NextArgument( );
+	arg = Sys_Argument( argc, argv );
 	Sys_SetBinaryPath( Sys_Dirname( arg && *arg ? (char *)arg : argv[ 0 ] ) );
-#else
-	Sys_SetBinaryPath( Sys_Dirname( argv[ 0 ] ) );
-#endif
 	Sys_SetDefaultInstallPath( DEFAULT_BASEDIR );
 
-	// Concatenate the command line for passing to Com_Init
-#ifdef _WIN32
-	while( ( arg = Sys_NextArgument( ) ) != NULL )
-		Sys_AddArgument( commandLine, sizeof( commandLine ), arg );
-#else
-	for( i = 1; i < argc; i++ )
-		Sys_AddArgument( commandLine, sizeof( commandLine ), argv[ i ] );
+	arg = Sys_Argument( argc, argv );
+#ifndef DEDICATED
+	if( arg && !strcmp( arg, "--demo-link" ) )
+	{
+		Sys_DemoLink( argc, argv );
+		arg = NULL;
+	}
+	else
+		Sys_DemoLinkListen( );
 #endif
+
+	// Concatenate the command line for passing to Com_Init
+	for( ; arg; arg = Sys_Argument( argc, argv ) )
+		Sys_AddArgument( commandLine, sizeof( commandLine ), arg );
 
 	CON_Init( );
 	Com_Init( commandLine );
+#ifndef DEDICATED
+	if( com_dedicated->integer )
+		Sys_DemoLinkStop( );
+#endif
 	NET_Init( );
 
 	signal( SIGILL, Sys_SigHandler );

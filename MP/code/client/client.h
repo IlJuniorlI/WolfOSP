@@ -56,6 +56,13 @@ If you have questions concerning this license or the applicable additional terms
 #define QKEY_SIZE 2048
  
 #define	RETRANSMIT_TIMEOUT	3000	// time between connection packet retransmits
+// WolfOSP: the highest number of a message or command in a demo (9 days at 125
+// a second). The cgame goes through all that are left out, so a made-up demo
+// could stop the game for minutes
+#define	MAX_DEMO_NUMBER	100000000
+// and the highest server time: a server starts again at 0x70000000. At the
+// end of an int the cgame's smoke trails would go on forever
+#define	MAX_DEMO_TIME	0x71000000
 
 #define LIMBOCHAT_WIDTH		140     // NERVE - SMF
 #define LIMBOCHAT_HEIGHT	7       // NERVE - SMF
@@ -754,6 +761,7 @@ void    SCR_FillRect( float x, float y, float width, float height,
 void    SCR_DrawPic( float x, float y, float width, float height, qhandle_t hShader );
 void    SCR_DrawNamedPic( float x, float y, float width, float height, const char *picname );
 
+void	SCR_DrawStringExt( int x, int y, float size, const char *string, float *setColor, qboolean forceColor, qboolean noColorEscape );
 void	SCR_DrawBigString( int x, int y, const char *s, float alpha, qboolean noColorEscape );			// draws a string with embedded color control characters with fade
 void	SCR_DrawBigStringColor( int x, int y, const char *s, vec4_t color, qboolean noColorEscape );	// ignores embedded color control characters
 void	SCR_DrawSmallStringExt( int x, int y, const char *string, float *setColor, qboolean forceColor, qboolean noColorEscape );
@@ -776,6 +784,14 @@ void CIN_SetExtents( int handle, int x, int y, int w, int h );
 void CIN_SetLooping( int handle, qboolean loop );
 void CIN_UploadCinematic( int handle );
 void CIN_CloseAllVideos( void );
+
+//
+// cl_webdemo.c (WolfOSP)
+//
+void CL_WebDemo_f( void );
+void CL_WebDemoFrame( void );
+void CL_WebDemoDraw( void );
+void CL_WebDemoDrop( void );
 
 //
 // cl_cgame.c

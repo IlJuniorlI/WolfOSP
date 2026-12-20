@@ -771,6 +771,7 @@ fileHandle_t	FS_FCreateOpenPipeFile( const char *filename );
 // will properly create any needed paths and deal with seperater character issues
 
 fileHandle_t FS_SV_FOpenFileWrite( const char *filename );
+qboolean FS_SV_FileExists( const char *file );
 long		FS_SV_FOpenFileRead( const char *filename, fileHandle_t *fp );
 void    FS_SV_Rename( const char *from, const char *to, qboolean safe );
 long		FS_FOpenFileRead( const char *qpath, fileHandle_t *file, qboolean uniqueFILE );
@@ -1205,6 +1206,10 @@ void CL_PacketEvent( netadr_t from, msg_t *msg );
 
 void CL_ConsolePrint( char *text );
 
+// WolfOSP: demos of wolfosp.com (cl_webdemo.c)
+int CL_WebDemoNumber( const char *text );
+void CL_WebDemo( int number );
+
 void CL_MapLoading( void );
 // do a screen update before starting to load a map
 // when the server is going to load a new map, the entire hunk
@@ -1274,6 +1279,7 @@ qboolean UI_usesUniqueCDKey( void );
 //
 void IN_Init( void *windowData );
 void IN_Frame( void );
+void IN_RaiseWindow( void );
 void IN_Shutdown( void );
 void IN_Restart( void );
 
@@ -1395,6 +1401,10 @@ typedef enum
 } dialogType_t;
 
 dialogResult_t Sys_Dialog( dialogType_t type, const char *message, const char *title );
+
+int Sys_FileTime( char *path );
+int Sys_DemoLinkPoll( void );
+void Sys_DemoLinkEnd( void );
 
 void Sys_RemovePIDFile( const char *gamedir );
 void Sys_InitPIDFile( const char *gamedir );

@@ -1000,6 +1000,9 @@ void CL_ReadDemoMessage( void ) {
 	if ( buf.cursize < 0 || buf.cursize > buf.maxsize ) {
 		Com_Error( ERR_DROP, "CL_ReadDemoMessage: demoMsglen < 0 or > MAX_MSGLEN" );
 	}
+	if ( (unsigned)clc.serverMessageSequence > MAX_DEMO_NUMBER ) {
+		Com_Error( ERR_DROP, "CL_ReadDemoMessage: message %i", clc.serverMessageSequence );
+	}
 	r = FS_Read( buf.data, buf.cursize, clc.demofile );
 	if ( r != buf.cursize ) {
 		Com_Printf( S_COLOR_YELLOW "Demo file was truncated.\n" );
@@ -3403,6 +3406,8 @@ void CL_Frame( int msec ) {
 
 	CL_RestoreHud();
 
+	CL_WebDemoFrame();
+
 #ifdef USE_CURL
 	if(clc.downloadCURLM) {
 		CL_cURL_PerformDownload();
@@ -4459,6 +4464,7 @@ void CL_Init( void ) {
 	Cmd_AddCommand( "record", CL_Record_f );
 	Cmd_AddCommand( "demo", CL_PlayDemo_f );
 	Cmd_SetCommandCompletionFunc( "demo", CL_CompleteDemoName );
+	Cmd_AddCommand( "webdemo", CL_WebDemo_f );
 	Cmd_AddCommand( "cinematic", CL_PlayCinematic_f );
 	Cmd_AddCommand( "stoprecord", CL_StopRecord_f );
 	Cmd_AddCommand( "connect", CL_Connect_f );
@@ -4525,6 +4531,10 @@ CL_Shutdown
 void CL_Shutdown( char *finalmsg, qboolean disconnect, qboolean quit ) {
 	static qboolean recursive = qfalse;
 
+	if ( quit ) {
+		Sys_DemoLinkEnd();
+	}
+
 	// check whether the client is running at all.
 	if(!(com_cl_running && com_cl_running->integer))
 		return;
@@ -4541,6 +4551,7 @@ void CL_Shutdown( char *finalmsg, qboolean disconnect, qboolean quit ) {
 
 	if(disconnect)
 		CL_Disconnect(qtrue);
+	CL_WebDemoDrop();
 
 	CL_ClearMemory(qtrue);
 	CL_Snd_Shutdown();
@@ -4557,6 +4568,7 @@ void CL_Shutdown( char *finalmsg, qboolean disconnect, qboolean quit ) {
 	Cmd_RemoveCommand( "disconnect" );
 	Cmd_RemoveCommand( "record" );
 	Cmd_RemoveCommand( "demo" );
+	Cmd_RemoveCommand( "webdemo" );
 	Cmd_RemoveCommand( "cinematic" );
 	Cmd_RemoveCommand( "stoprecord" );
 	Cmd_RemoveCommand( "connect" );

@@ -355,6 +355,9 @@ void CL_ParseSnapshot( msg_t *msg ) {
 	newSnap.serverCommandNum = clc.serverCommandSequence;
 
 	newSnap.serverTime = MSG_ReadLong( msg );
+	if ( clc.demoplaying && (unsigned)newSnap.serverTime > MAX_DEMO_TIME ) {
+		Com_Error( ERR_DROP, "CL_ParseSnapshot: server time %i", newSnap.serverTime );
+	}
 
 	// if we were just unpaused, we can only *now* really let the
 	// change come into effect or the client hangs.
@@ -748,6 +751,9 @@ void CL_ParseGamestate( msg_t *msg ) {
 
 	// a gamestate always marks a server command sequence
 	clc.serverCommandSequence = MSG_ReadLong( msg );
+	if ( clc.demoplaying && (unsigned)clc.serverCommandSequence > MAX_DEMO_NUMBER ) {
+		Com_Error( ERR_DROP, "CL_ParseGamestate: command %i", clc.serverCommandSequence );
+	}
 	clc.gamestateCommandSequence = clc.serverCommandSequence;
 
 	// parse all the configstrings and baselines
@@ -791,6 +797,10 @@ void CL_ParseGamestate( msg_t *msg ) {
 	}
 
 	clc.clientNum = MSG_ReadLong( msg );
+	if ( clc.clientNum < 0 || clc.clientNum >= MAX_CLIENTS ) {
+		// WolfOSP: an index in the engine and the game modules
+		Com_Error( ERR_DROP, "CL_ParseGamestate: client number %i", clc.clientNum );
+	}
 	// read the checksum feed
 	clc.checksumFeed = MSG_ReadLong( msg );
 
@@ -1159,6 +1169,9 @@ void CL_ParseCommandString( msg_t *msg ) {
 	// see if we have already executed stored it off
 	if ( clc.serverCommandSequence >= seq ) {
 		return;
+	}
+	if ( clc.demoplaying && (unsigned)seq > MAX_DEMO_NUMBER ) {
+		Com_Error( ERR_DROP, "CL_ParseCommandString: command %i", seq );
 	}
 	clc.serverCommandSequence = seq;
 

@@ -142,6 +142,110 @@ void    CL_GetCurrentSnapshotNumber( int *snapshotNumber, int *serverTime ) {
 
 /*
 ====================
+CL_HasEvent
+
+Whether the game module runs EVENT for an entity (it takes none from es->event)
+====================
+*/
+static qboolean CL_HasEvent( const entityState_t *es, int event ) {
+	int i;
+
+	if ( es->eType == ET_EVENTS + event ) {
+		return qtrue;
+	}
+	for ( i = 0 ; i < MAX_EVENTS ; i++ ) {
+		if ( es->events[i] == event ) {
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
+/*
+====================
+CL_DropGibHead
+
+EV_GIB_HEAD ends RtCW's and OSP's cgame with a null pointer. No server sends it
+====================
+*/
+static void CL_DropGibHead( int *events ) {
+	int i;
+
+	for ( i = 0 ; i < MAX_EVENTS ; i++ ) {
+		if ( events[i] == EV_GIB_HEAD ) {
+			events[i] = EV_NONE;
+		}
+	}
+}
+
+/*
+====================
+CL_BoundSnapshot
+
+WolfOSP: a snapshot's numbers that the cgame uses as an index, or divides by,
+without a look at them, as RtCW's and OSP's do. The network has room for more
+than its arrays, which no RtCW server fills, but a made-up demo can (a click
+on a web page plays one). The cgame gets a number it can use then. What a
+field holds depends on the entity: elsewhere the same one can be a colour or
+a map's own number, so it is changed only where it is such an index.
+====================
+*/
+static void CL_BoundSnapshot( snapshot_t *snapshot ) {
+	playerState_t *ps = &snapshot->ps;
+	entityState_t *es = snapshot->entities;
+	qboolean body;
+	int i;
+
+	if ( (unsigned)ps->clientNum >= MAX_CLIENTS ) {
+		ps->clientNum = clc.clientNum;
+	}
+	if ( (unsigned)ps->weapon >= MAX_WEAPONS ) {
+		ps->weapon = 0;
+	}
+	if ( (unsigned)ps->viewlocked_entNum >= MAX_GENTITIES ) {
+		ps->viewlocked = 0;
+		ps->viewlocked_entNum = 0;
+	}
+	ps->aiChar = 0;		// as for the entities
+	CL_DropGibHead( ps->events );
+
+	for ( i = 0 ; i < snapshot->numEntities ; i++, es++ ) {
+		body = es->eType == ET_PLAYER || es->eType == ET_CORPSE;
+
+		if ( body && (unsigned)es->weapon >= MAX_WEAPONS ) {
+			es->weapon = 0;
+		}
+		if ( body && es->number >= MAX_CLIENTS ) {
+			// a live player's number is an index too. (A corpse has this always)
+			es->eFlags |= EF_DEAD;
+		}
+		if ( (unsigned)es->clientNum >= MAX_CLIENTS && ( body || es->number < MAX_CLIENTS ) ) {
+			es->clientNum = 0;
+		}
+		if ( es->otherEntityNum >= MAX_CLIENTS && CL_HasEvent( es, EV_MISSILE_HIT ) ) {
+			es->otherEntityNum = 0;
+		}
+		if ( (unsigned)es->dl_intensity >= MAX_SOUNDS && CL_HasEvent( es, EV_EXPLODE ) ) {
+			es->dl_intensity = 0;	// its sound
+		}
+		if ( es->eType == ET_TRAP && (unsigned)es->frame > 8 ) {
+			es->frame = 0;			// a flagpole has 9 animations
+		}
+		if ( es->eType == ET_EF_TESLA && ( es->time2 == 0 || es->time2 == -1 ) ) {
+			es->time2 = 1;			// a divisor (the lowest int has no result by -1)
+		}
+		// the single player game's enemies: with them an entity's number is an
+		// index for its pain. No server has them
+		es->aiChar = 0;
+		if ( es->eType == ET_EVENTS + EV_GIB_HEAD ) {
+			es->eType = ET_EVENTS;	// + EV_NONE
+		}
+		CL_DropGibHead( es->events );
+	}
+}
+
+/*
+====================
 CL_GetSnapshot
 ====================
 */
@@ -187,6 +291,7 @@ qboolean    CL_GetSnapshot( int snapshotNumber, snapshot_t *snapshot ) {
 		snapshot->entities[i] =
 			cl.parseEntities[ ( clSnap->parseEntitiesNum + i ) & ( MAX_PARSE_ENTITIES - 1 ) ];
 	}
+	CL_BoundSnapshot( snapshot );
 
 	// FIXME: configstring changes and server commands!!!
 

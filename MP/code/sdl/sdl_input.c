@@ -1277,6 +1277,24 @@ void IN_Frame( void )
 
 /*
 ===============
+IN_RaiseWindow
+
+WolfOSP: brings the game's window to the front, for a player who clicked
+something for it elsewhere
+===============
+*/
+void IN_RaiseWindow( void )
+{
+	if( !SDL_window )
+		return;
+
+	if( SDL_GetWindowFlags( SDL_window ) & SDL_WINDOW_MINIMIZED )
+		SDL_RestoreWindow( SDL_window );
+	SDL_RaiseWindow( SDL_window );
+}
+
+/*
+===============
 IN_Init
 ===============
 */

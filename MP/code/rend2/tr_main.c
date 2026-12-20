@@ -2138,6 +2138,14 @@ void R_RenderDlightShadows( void ) {
 }
 
 
+// WolfOSP: the model's first frame for a number it doesn't have, which a demo
+// or server can send. The models' own code looks at it only later
+static int R_PshadowFrame( const trRefEntity_t *ent, int numFrames )
+{
+	return ent->e.frame < 0 || ent->e.frame >= numFrames ? 0 : ent->e.frame;
+}
+
+
 void R_RenderPshadowMaps(const refdef_t *fd)
 {
 	viewParms_t		shadowParms;
@@ -2175,7 +2183,7 @@ void R_RenderPshadowMaps(const refdef_t *fd)
 			{
 				case MOD_MESH:
 				{
-					mdvFrame_t *frame = &model->mdv[0]->frames[ent->e.frame];
+					mdvFrame_t *frame = &model->mdv[0]->frames[R_PshadowFrame( ent, model->mdv[0]->numFrames )];
 
 					radius = frame->radius * scale;
 				}
@@ -2184,7 +2192,7 @@ void R_RenderPshadowMaps(const refdef_t *fd)
 				{
 					mdsHeader_t *header = model->mds;
 					int frameSize = (size_t)( &((mdsFrame_t *)0)->bones[ header->numBones ] );
-					mdsFrame_t *frame = ( mdsFrame_t * ) ( ( byte * ) header + header->ofsFrames + frameSize * ent->e.frame);
+					mdsFrame_t *frame = ( mdsFrame_t * ) ( ( byte * ) header + header->ofsFrames + frameSize * R_PshadowFrame( ent, header->numFrames ) );
 
 					radius = frame->radius;
 				}
@@ -2194,7 +2202,7 @@ void R_RenderPshadowMaps(const refdef_t *fd)
 					// FIXME: never actually tested this
 					mdrHeader_t *header = model->modelData;
 					int frameSize = (size_t)( &((mdrFrame_t *)0)->bones[ header->numBones ] );
-					mdrFrame_t *frame = ( mdrFrame_t * ) ( ( byte * ) header + header->ofsFrames + frameSize * ent->e.frame);
+					mdrFrame_t *frame = ( mdrFrame_t * ) ( ( byte * ) header + header->ofsFrames + frameSize * R_PshadowFrame( ent, header->numFrames ) );
 
 					radius = frame->radius;
 				}
@@ -2206,7 +2214,7 @@ void R_RenderPshadowMaps(const refdef_t *fd)
 					vec3_t diag;
 					float *framebounds;
 
-					framebounds = data->bounds + 6*ent->e.frame;
+					framebounds = data->bounds + 6*R_PshadowFrame( ent, data->num_frames );
 					VectorSubtract( framebounds+3, framebounds, diag );
 					radius = 0.5f * VectorLength( diag );
 				}

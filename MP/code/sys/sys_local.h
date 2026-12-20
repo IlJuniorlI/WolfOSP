@@ -71,4 +71,16 @@ void Sys_HangSignal( int sig );
 void Sys_ErrorDialog( const char *error );
 void Sys_AnsiColorPrint( const char *msg );
 
+// WolfOSP: sys_demolink.c
+typedef enum
+{
+	DEMOLINK_FIRST,
+	DEMOLINK_PASSED,
+	DEMOLINK_FAILED
+} demoLinkPass_t;
+
+demoLinkPass_t Sys_DemoLinkPass( int number );
+qboolean Sys_DemoLinkListen( void );
+void Sys_DemoLinkStop( void );
+
 qboolean Sys_PIDIsRunning( int pid );

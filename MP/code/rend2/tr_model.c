@@ -363,6 +363,8 @@ qhandle_t RE_RegisterModel( const char *name ) {
 		}
 	}
 
+	hModel = 0;		// WolfOSP: when no loader gets to it
+
 	// allocate a new model_t
 
 	if ( ( mod = R_AllocModel() ) == NULL ) {
@@ -425,6 +427,9 @@ qhandle_t RE_RegisterModel( const char *name ) {
 		if (i == orgLoader)
 			continue;
 
+		if ( strlen( localName ) + 1 + strlen( modelLoaders[ i ].ext ) >= sizeof( altName ) ) {
+			continue;	// WolfOSP: cut off, it would name a file of another kind
+		}
 		Com_sprintf( altName, sizeof (altName), "%s.%s", localName, modelLoaders[ i ].ext );
 
 		// Load
