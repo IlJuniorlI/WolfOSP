@@ -472,25 +472,40 @@ their name (NET_ServerName); its ban list, saved settings and console log the
 one it asked for (Com_ServerName, dedicated servers only). With another than
 that, as that one was taken, it doesn't find the first again the next time, or
 another server does, and shares the others with a server that asked for the
-same port. The same with a net_port that only a config sets. Once.
+same port. The same with a net_port or net_ip that only a config sets. Once.
 ================
 */
 void SV_WarnPortMoved( void ) {
 	static qboolean told;
-	const char *name = Com_ServerName(), *port = strrchr( name, '_' );
+	const char *name = Com_ServerName(), *has = NET_ServerName();
+	const char *port = strrchr( name, '_' ), *end = strrchr( has, '_' );
+	const qboolean v6 = strchr( has, '-' ) != NULL;
+	qboolean same;
+	char ip[MAX_QPATH];
 	int asked, opened;
 
 	if ( told ) {
 		return;
 	}
 	if ( !NET_PortMoved( &asked, &opened ) ) {
-		if ( !name[0] || !strcmp( NET_ServerName(), "0" ) || atoi( port ? port + 1 : name ) == opened ) {
+		// the same: an address in numbers (or none) and port; with net_ip a name
+		// or an IPv6 address, written in many ways, the port
+		same = !v6 && strspn( name, "0123456789._" ) == strlen( name ) ? !strcmp( name, has )
+			: atoi( port ? port + 1 : name ) == opened;
+		// (and nothing is said without a socket, nor of a server that has only
+		// its IPv6 one, as the IPv4 address it is named after isn't there yet)
+		if ( !name[0] || !strcmp( has, "0" ) || ( v6 && !strchr( name, '-' ) ) || same ) {
 			return;
 		}
 		told = qtrue;
-		Com_Printf( S_COLOR_YELLOW "WARNING: this server's port %i isn't the one its command line gives. Its demos, stats and "
-			"game log are kept under %s, its bans, saved settings and console log under %s, with those of any server here "
-			"whose command line gives the same. Put +set net_port %i there\n", opened, NET_ServerName(), name, opened );
+		ip[0] = '\0';
+		if ( end && !v6 ) {
+			Com_sprintf( ip, sizeof( ip ), "+set net_ip %.*s ", (int)( end - has ), has );
+		}
+		Com_Printf( S_COLOR_YELLOW "WARNING: this server's command line gives another address or port than it has. Its demos, "
+			"stats and game log are kept under %s, its bans, saved settings and console log under %s, with those of any server "
+			"here whose command line gives the same. Put %s+set %s %i there\n", has, name, ip, v6 ? "net_port6" : "net_port",
+			opened );
 		return;
 	}
 	told = qtrue;

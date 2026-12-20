@@ -679,7 +679,8 @@ to get copied, shared, or handed out by a web server for fast downloads
 folder (it says so; move the file and start the server again), warns
 about a data folder in one, and refuses a game_restart into a folder
 that holds either, its own or another server's (as "game_restart
-ospstats" would with the defaults).
+ospstats" would with the defaults), or that has no game in it: no pk3
+and no game module. Nor should another mod's folder hold a key.
 
 5.5 Player ids
 

@@ -4350,16 +4350,42 @@ static qboolean OS_HoldsData( const char *folder, int depth ) {
 
 /*
 ==================
+OS_HoldsGame
+
+Whether there is a game in that game folder: a pk3, or modules of its own.
+==================
+*/
+static qboolean OS_HoldsGame( const char *folder ) {
+	static const char *ends[] = { ".pk3", ".pk3dir", ".so", ".dll" };
+	char **names;
+	int i, j, len, endLen, num;
+	qboolean holds = qfalse;
+
+	names = OS_ListDir( folder, &num );
+	for ( i = 0; i < num && !holds; i++ ) {
+		len = strlen( names[i] );
+		for ( j = 0; j < ARRAY_LEN( ends ); j++ ) {
+			endLen = strlen( ends[j] );
+			holds = holds || ( len > endLen && !Q_stricmp( names[i] + len - endLen, ends[j] ) );
+		}
+	}
+	OS_FreeNames( names, num );
+	return holds || OS_FileExists( OS_Path( folder, "vm", "qagame.mp.qvm" ) );
+}
+
+/*
+==================
 SV_OspStatsRefusesGame
 
 Whether game_restart to game is refused, said in the console: when that
 game folder holds an API key file or a data folder, the console's exec
-(rcon's too) could read the key from it.
+(rcon's too) could read the key from it. Another server's can have any name
+(sv_ospStatsKeyFile), so a folder without a game in it is refused, too.
 ==================
 */
 qboolean SV_OspStatsRefusesGame( const char *game ) {
 	char top[MAX_OSPATH], dir[MAX_OSPATH], keyFile[MAX_OSPATH], which[MAX_OSPATH];
-	qboolean refuse;
+	qboolean refuse, hasGame;
 	int i;
 
 	// the base game's folder by its own name: none, or its name in any case
@@ -4381,18 +4407,24 @@ qboolean SV_OspStatsRefusesGame( const char *game ) {
 	// nor the folder where other servers keep theirs, if this one has another
 	refuse = !Q_stricmp( game, OS_DEFAULT_DIR ) || OS_InFolders( keyFile, &game, 1, which, sizeof( which ) )
 		|| OS_InFolders( dir, &game, 1, which, sizeof( which ) );
+	// (the one in use has been chosen before, maybe on the command line)
+	hasGame = !Q_stricmp( game, Cvar_VariableString( "fs_game" ) );
 	for ( i = 0; i < ARRAY_LEN( os_bases ) && !refuse; i++ ) {
 		const char *base = Cvar_VariableString( os_bases[i] );
 
-		Q_strncpyz( which, OS_Path( base, game, NULL ), sizeof( which ) );
-		refuse = base[0] && OS_HoldsData( which, 3 );
+		if ( base[0] ) {
+			Q_strncpyz( which, OS_Path( base, game, NULL ), sizeof( which ) );
+			refuse = OS_HoldsData( which, 3 );
+			hasGame = hasGame || OS_HoldsGame( which );
+		}
 	}
 	if ( refuse ) {
 		Com_Printf( S_COLOR_YELLOW "game_restart %s: servers keep their stats and API keys in that folder, which the "
 			"console could then read: not done\n", game );
-		return qtrue;
+	} else if ( !hasGame ) {
+		Com_Printf( S_COLOR_YELLOW "game_restart %s: there is no game in that folder, no pk3 and no module: not done\n", game );
 	}
-	return qfalse;
+	return refuse || !hasGame;
 }
 
 // the data folder, made when it is first used
