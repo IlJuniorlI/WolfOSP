@@ -122,7 +122,7 @@ written, named and deleted as the demos are, and never sent.
 #define DEMO_SHOTS          ( MAX_CLIENTS + 1 ) // for SV_DemoNewFile: the game's text file
 #define DEMO_MATCH_MSEC     50              // between its snapshots
 #define DEMO_MATCH_SCORES   2000            // and between two tables of the scores
-#define DEMO_MATCH_COMMANDS 32              // the most server commands in one of its messages: RtCW keeps 64, and runs them a message later
+#define DEMO_MATCH_COMMANDS 64              // the most server commands in one of its messages
 #define DEMO_MATCH_WAITING  1024            // and the most that wait for one
 
 // RtCW 1.41 keeps the entities of the last snapshots in 2048 places, and
@@ -2619,9 +2619,9 @@ bytes and a bit for every field before it.
 static void SV_DemoMatchPlayer( entityState_t *s, const playerState_t *ps ) {
 	int weapon = s->weapon;
 
-	if ( ps->clientNum != s->number ) {
+	if ( ps->clientNum != s->number || ( ps->pm_flags & PMF_LIMBO ) ) {
 		s->dl_intensity = 0;
-		return;     // they wait for the respawn and follow another: it is that one's
+		return;     // they wait for the respawn, and it can be that of who they follow
 	}
 	s->dl_intensity = MAX( ps->stats[STAT_HEALTH], 0 );
 	if ( !svDemoMatch.knownGame || weapon < 0 || weapon >= MAX_WEAPONS ) {
@@ -2639,8 +2639,8 @@ static void SV_DemoMatchPlayer( entityState_t *s, const playerState_t *ps ) {
 	s->time2 = ( ps->ammoclip[weapon] & 0xffff ) | ( ps->ammo[weapon] & 0xffff ) << 16;
 	s->origin2[0] = (int)( ps->leanf * 8 );
 	s->origin2[1] = ps->grenadeTimeLeft;
-	s->angles2[0] = ps->serverCursorHint;
-	s->angles2[2] = ps->serverCursorHintVal;
+	s->angles2[0] = ps->serverCursorHint & 255;         // as a player gets them
+	s->angles2[2] = ps->serverCursorHintVal & 255;
 	s->effect1Time = ( ps->damageEvent & 255 ) | ( ps->damageYaw & 255 ) << 8 | ( ps->damagePitch & 255 ) << 16 | ( ps->damageCount & 255 ) << 24;
 	s->effect2Time = ps->classWeaponTime;
 }

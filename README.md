@@ -433,7 +433,7 @@ For programs that read the round's demo: what the game tells only the player is 
 	origin2[1]      what is left of a lit grenade's time, in ms; with dynamite it counts up from 5000 (ps.grenadeTimeLeft)
 	angles2[0]      the hint under the crosshair (ps.serverCursorHint)
 	angles2[2]      its value, such as how much of something is done, 0 to 255 (ps.serverCursorHintVal)
-	effect1Time     the last hit they took, from byte 0 to byte 3: ps.damageEvent, which is another with each hit, damageYaw, damagePitch, damageCount
+	effect1Time     the last hit they took, from byte 0 to byte 3: ps.damageEvent, which is another with each hit, damageYaw, damagePitch, damageCount. With a damageCount of 0 it is no hit (all four are 0 after a respawn), and the hit that kills isn't there
 	effect2Time     the server time their charge counts from (ps.classWeaponTime). It is full when the charge time of their class (g_medicChargeTime and the like) has passed since then
 
 The scores are the game's own server command, scores, at the beginning, every 2 seconds and when the round is over: the number of players in it (32 at most), the score of the axis and of the allies, and 8 numbers for each player, spectators too: client number, score, ping (-1 for who still loads the map), minutes on this map, 0, powerups, class (0 soldier, 1 medic, 2 engineer, 3 lieutenant), and respawns left (-1 without a limit, -2 for who is out). With another mod than RtCW and OSP there are none.
