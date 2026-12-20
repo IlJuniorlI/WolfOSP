@@ -2813,7 +2813,7 @@ qboolean S_AL_Init( soundInterface_t *si )
 
 	// Set up OpenAL parameters (doppler, etc)
 	qalDistanceModel(AL_LINEAR_DISTANCE_CLAMPED);	// WolfOSP: as the old sound system fades, see S_AL_SrcRange
-	qalDopplerFactor( s_alDopplerFactor->value );
+	qalDopplerFactor( s_doppler->integer ? s_alDopplerFactor->value : 0.0f );
 	qalSpeedOfSound( s_alDopplerSpeed->value );
 
 #ifdef USE_VOIP
