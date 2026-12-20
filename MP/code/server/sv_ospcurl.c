@@ -635,7 +635,9 @@ OC_THREAD( OC_PostThread ) {
 #ifdef _WIN32
 	SetThreadPriority( GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL );
 #elif defined( __linux__ )
-	setpriority( PRIO_PROCESS, 0, 10 );	// 0: on Linux, this thread alone
+	// 0: on Linux, this thread alone. 10 below the server's own, which an
+	// administrator may have set
+	setpriority( PRIO_PROCESS, 0, MIN( getpriority( PRIO_PROCESS, 0 ) + 10, 19 ) );
 #endif
 
 	OC_Post( r );
