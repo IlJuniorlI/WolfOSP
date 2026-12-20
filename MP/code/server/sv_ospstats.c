@@ -3036,15 +3036,15 @@ OS_WriteFile
 Writes data to a file of this process's own next to path (path.<pid>.tmp:
 servers may have one folder after all), then puts it in path's place: with
 replace, over a file there; without, only if there is none (errno EEXIST
-if there is). With sync, flushed to the disk first (a stats file).
-state.json is written without: it is written after each file sent, and
-the server frame must not wait on the disk for it. A crash may then leave
-it damaged, and it is moved aside when it is next read (the waits it held
-are learnt again from the site's answers). On a failure, errno says why
-(on Windows too, where the moves set none).
+if there is). The server frame doesn't wait until it is on the disk: for a
+stats file a thread sees to that right after (SV_DemoFlushFile). A crash may
+leave one damaged or, with replace, only the .tmp file. A damaged
+state.json is moved aside when it is next read (the waits it held are learnt
+again from the site's answers).
+On a failure, errno says why (on Windows too, where the moves set none).
 ==================
 */
-static qboolean OS_WriteFile( const char *path, const char *data, int len, qboolean sync, qboolean replace ) {
+static qboolean OS_WriteFile( const char *path, const char *data, int len, qboolean replace ) {
 	char tmp[MAX_OSPATH];
 	FILE *f;
 	qboolean ok;
@@ -3066,19 +3066,12 @@ static qboolean OS_WriteFile( const char *path, const char *data, int len, qbool
 	}
 	ok = fwrite( data, 1, len, f ) == (size_t)len;
 	ok = fflush( f ) == 0 && ok;
-	if ( sync ) {
-#ifdef _WIN32
-		ok = _commit( _fileno( f ) ) == 0 && ok;
-#else
-		ok = fsync( fileno( f ) ) == 0 && ok;
-#endif
-	}
 	ok = fclose( f ) == 0 && ok;
 	if ( ok && !replace ) {
 		// put in place only if no file of that name is there (another
 		// server's may have come between)
 #ifdef _WIN32
-		if ( !MoveFileExA( tmp, path, sync ? MOVEFILE_WRITE_THROUGH : 0 ) ) {
+		if ( !MoveFileExA( tmp, path, 0 ) ) {
 			int e = OS_MoveErrno();
 
 			remove( tmp );
@@ -3100,11 +3093,16 @@ static qboolean OS_WriteFile( const char *path, const char *data, int len, qbool
 #endif
 	}
 #ifdef _WIN32
-	if ( ok && !MoveFileExA( tmp, path, MOVEFILE_REPLACE_EXISTING | ( sync ? MOVEFILE_WRITE_THROUGH : 0 ) ) ) {
+	if ( ok && !MoveFileExA( tmp, path, MOVEFILE_REPLACE_EXISTING ) ) {
 		errno = OS_MoveErrno();
 		ok = qfalse;
 	}
 #else
+	if ( ok && replace ) {
+		// (ext4 and others put a file that takes another's place through to the
+		// disk right away, and the rename can wait for that)
+		remove( path );
+	}
 	ok = ok && rename( tmp, path ) == 0;
 #endif
 	if ( !ok ) {
@@ -3117,8 +3115,8 @@ static qboolean OS_WriteFile( const char *path, const char *data, int len, qbool
 }
 
 // writes path whole, over what is there
-static qboolean OS_WriteAtomic( const char *path, const char *data, int len, qboolean sync ) {
-	return OS_WriteFile( path, data, len, sync, qtrue );
+static qboolean OS_WriteAtomic( const char *path, const char *data, int len ) {
+	return OS_WriteFile( path, data, len, qtrue );
 }
 
 static char *OS_ReadFile( const char *path, int *len );
@@ -3202,7 +3200,8 @@ static qboolean OS_Deliver( osTracker_t *tr, const osRound_t *r, const osBuilt_t
 				break;
 			}
 			path = OS_Path( tr->dir, "outbox", name );
-			if ( OS_WriteFile( path, b->doc.s, b->doc.len, qtrue, qfalse ) ) {
+			if ( OS_WriteFile( path, b->doc.s, b->doc.len, qfalse ) ) {
+				SV_DemoFlushFile( path );
 				OS_Say( tr, "%s: %d players, saved as %s%s", b->desc, b->numStats, name,
 					n > 1 ? " (another round holds its usual name)" : "" );
 				Q_strncpyz( as, name, OS_NAME_SIZE );
@@ -4720,6 +4719,8 @@ static int64_t OS_TimeOf( const ojValue_t *v ) {
 	return v->isInt ? v->i : (int64_t)v->d;
 }
 
+static osBuf_t os_stateSaved;		// what state.json holds, empty when that isn't known
+
 static void OS_LoadState( void ) {
 	char path[MAX_OSPATH], outbox[MAX_OSPATH];
 	const ojValue_t *ver, *wait, *next, *unknown;
@@ -4734,6 +4735,7 @@ static void OS_LoadState( void ) {
 	OS_NamedClear( &os_nextTry );
 	OS_NamedClear( &os_unknown );
 	os_stateChanged = qfalse;
+	OB_Free( &os_stateSaved );
 	Q_strncpyz( path, OS_Path( os_live.dir, "state.json", NULL ), sizeof( path ) );
 	text = OS_ReadFile( path, &len );
 	if ( !text ) {
@@ -4862,10 +4864,16 @@ static void OS_SaveState( void ) {
 	OB_Str( &b, "}" );
 	OS_FreeNames( names, num );
 	path = OS_Path( os_live.dir, "state.json", NULL );
-	if ( OS_WriteAtomic( path, b.s, b.len, qfalse ) ) {
+	if ( b.len == os_stateSaved.len && !memcmp( b.s, os_stateSaved.s, b.len ) ) {
+		os_stateChanged = qfalse;		// as after each round that the site took
+	} else if ( OS_WriteAtomic( path, b.s, b.len ) ) {
 		os_stateChanged = qfalse;
+		OB_Free( &os_stateSaved );
+		os_stateSaved = b;
+		return;
 	} else {
 		Com_Printf( S_COLOR_YELLOW "ospstats: cannot write %s (%s)\n", path, strerror( errno ) );
+		OB_Free( &os_stateSaved );		// the old one may be gone
 	}
 	OB_Free( &b );
 }
@@ -4918,7 +4926,7 @@ static void OS_DemosToSite( const char *round ) {
 			Com_Memset( &b, 0, sizeof( b ) );
 			OB_Str( &b, va( "site %s\n", os_demoUrl ) );
 			OB_Str( &b, end + 1 );
-			if ( !OS_WriteAtomic( path, b.s, b.len, qfalse ) ) {
+			if ( !OS_WriteAtomic( path, b.s, b.len ) ) {
 				OS_Say( NULL, S_COLOR_YELLOW "%s can't be written (%s): its demos are not sent", path, strerror( errno ) );
 			}
 			OB_Free( &b );
@@ -5253,7 +5261,7 @@ void SV_OspStatsDemo( const char *stats, const char *match, int round, qboolean 
 	}
 	Q_strncpyz( folder, OS_Path( os_dir, "demos", NULL ), sizeof( folder ) );
 	path = OS_Path( folder, va( "%.*s.txt", (int)( strlen( stats ) - strlen( ".json" ) ), stats ), NULL );
-	if ( !OS_MakeDirs( folder ) || !OS_WriteAtomic( path, text.s, text.len, qfalse ) ) {
+	if ( !OS_MakeDirs( folder ) || !OS_WriteAtomic( path, text.s, text.len ) ) {
 		Com_Printf( S_COLOR_YELLOW "ospstats: the demos of %s are not sent: %s could not be written (%s)\n", stats, path,
 			strerror( errno ) );
 	}
@@ -5485,7 +5493,9 @@ static void OS_DemoPost( void ) {
 	more[1] = headers[1];
 	more[2] = os_demo.id[0] ? headers[2] : NULL;
 	more[3] = NULL;
-	if ( SV_OspCurlStart( os_demoUrl, os_urlHost, os_urlPort, os_demo.match, key, more, (const char *)data, os_demo.len,
+	data = SV_DemoTakeLoad( os_demo.load );
+	os_demo.load = NULL;
+	if ( SV_OspCurlStart( os_demoUrl, os_urlHost, os_urlPort, os_demo.match, key, more, (char *)data, os_demo.len,
 			os_live.s.timeout, os_live.s.demoSpeed * 1024, err, sizeof( err ) ) ) {
 		os_demo.posting = qtrue;
 		Q_strncpyz( os_postKey, key, sizeof( os_postKey ) );
@@ -5739,13 +5749,11 @@ static void OS_SendNext( void ) {
 			free( body );
 			if ( !SV_OspCurlStart( os_url, os_urlHost, os_urlPort, matchId, key, NULL, b64, b64len, os_live.s.timeout,
 					0, why, sizeof( why ) ) ) {
-				free( b64 );
 				os_waitUntil = now + 60 * os_live.s.retryMinutes;
 				os_stateChanged = qtrue;
 				OS_Say( NULL, S_COLOR_YELLOW "%s not sent: %s; sending again in %d min", name, why, os_live.s.retryMinutes );
 				break;
 			}
-			free( b64 );
 			os_posting = OS_StrDup( name );
 			os_postedAt = now;
 			os_postSize = b64len;
@@ -5800,6 +5808,16 @@ static void OS_SendFrame( void ) {
 
 // the sending stops (the lock goes): a file being sent stays in the outbox
 static void OS_StopSending( void ) {
+	ospAnswer_t a;
+
+	// an answer that came since the last frame counts, or the site gets the
+	// file again
+	if ( os_posting && SV_OspCurlPoll( &a ) ) {
+		OS_Answered( &a );
+	} else if ( os_demo.posting && SV_OspCurlPoll( &a ) ) {
+		OS_DemoAnswered( &a );
+		OS_DemoOver();
+	}
 	if ( os_posting || os_demo.posting ) {
 		SV_OspCurlStop();
 		free( os_posting );
@@ -5989,6 +6007,10 @@ void SV_OspStatsGameOpen( const char *qpath, fileHandle_t f, fsMode_t mode ) {
 		OS_Own();		// another server may have left the folder
 	}
 	OS_SayDemos( &s );
+	if ( os_owner && s.send && OS_ReadKey( os_keyFile, key ) == 1 ) {
+		SV_OspCurlLoad();		// now, as it takes some ms: no round is on
+	}
+	Com_Memset( key, 0, sizeof( key ) );
 	os_logHandle = f;
 }
 
@@ -6200,7 +6222,7 @@ static void SV_OspStatsCheck_f( void ) {
 			( !s.matchDemo && !s.playerDemos ) || !os_demoUrl[0] ? "" : s.demoSpeed ? va( "at most %d KB a second", s.demoSpeed ) : "as fast as the line is" );
 	}
 	Com_Printf( "libcurl: %s\n", SV_OspCurlVersion()[0] ? SV_OspCurlVersion() : SV_OspCurlWhy()[0] ?
-		SV_OspCurlWhy() : "not loaded yet (it is when a round is first sent)" );
+		SV_OspCurlWhy() : "not loaded yet (it is when a map starts with an API key there, or a round is first sent)" );
 	Q_strncpyz( outbox, OS_Path( os_dir, "outbox", NULL ), sizeof( outbox ) );
 	names = OS_ListDir( outbox, &num );
 	for ( i = 0; i < num; i++ ) {

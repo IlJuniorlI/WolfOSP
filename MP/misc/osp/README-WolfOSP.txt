@@ -799,9 +799,9 @@ and demos into its folders of the same names.
 
 A state.json that can't be read is moved aside, as state.json.damaged, and
 started anew (the waits): a server shouldn't stop saving rounds over its
-bookkeeping. It is written without waiting for the disk, so a crash may
-leave it damaged; stats files are written to the disk before they count as
-saved.
+bookkeeping. The game never waits for the disk: a round's stats file is put
+through to it right after it was saved, state.json in the system's own time, so
+a crash of the machine may leave state.json damaged or missing.
 
 5.7 Commands
 
