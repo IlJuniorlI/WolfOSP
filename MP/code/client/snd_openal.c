@@ -348,6 +348,32 @@ static qboolean S_AL_GenBuffers(ALsizei numBuffers, ALuint *buffers, const char 
 
 /*
 =================
+S_AL_BufferData
+
+WolfOSP: Fill a sound's buffer, gives OpenAL's error. When memory runs out
+OpenAL Soft 1.24 leaves the buffer empty and reports nothing.
+=================
+*/
+static ALenum S_AL_BufferData(ALuint buffer, ALuint format, const void *data, int size, int rate)
+{
+	ALenum error;
+	ALint stored = 0;
+
+	qalBufferData(buffer, format, data, size, rate);
+	error = qalGetError();
+
+	if(error == AL_NO_ERROR && size > 0)
+	{
+		qalGetBufferi(buffer, AL_SIZE, &stored);
+		if(!stored)
+			error = AL_OUT_OF_MEMORY;
+	}
+
+	return error;
+}
+
+/*
+=================
 S_AL_BufferLoad
 =================
 */
@@ -407,12 +433,10 @@ static void S_AL_BufferLoad(sfxHandle_t sfx, qboolean cache)
 		// We have no data to buffer, so buffer silence
 		byte dummyData[ 2 ] = { 0 };
 
-		qalBufferData(curSfx->buffer, AL_FORMAT_MONO16, (void *)dummyData, 2, 22050);
+		error = S_AL_BufferData(curSfx->buffer, AL_FORMAT_MONO16, (void *)dummyData, 2, 22050);
 	}
 	else
-		qalBufferData(curSfx->buffer, format, data, info.size, info.rate);
-
-	error = qalGetError();
+		error = S_AL_BufferData(curSfx->buffer, format, data, info.size, info.rate);
 
 	// If we ran out of memory, start evicting the least recently used sounds
 	while(error == AL_OUT_OF_MEMORY)
@@ -427,8 +451,7 @@ static void S_AL_BufferLoad(sfxHandle_t sfx, qboolean cache)
 		}
 
 		// Try load it again
-		qalBufferData(curSfx->buffer, format, data, info.size, info.rate);
-		error = qalGetError();
+		error = S_AL_BufferData(curSfx->buffer, format, data, info.size, info.rate);
 	}
 
 	// Some other error condition
