@@ -271,6 +271,8 @@ static void S_AL_BufferUnload(sfxHandle_t sfx)
 	knownSfx[sfx].inMemory = qfalse;
 }
 
+static qboolean S_AL_SrcUsesSfx(sfxHandle_t sfx);
+
 /*
 =================
 S_AL_BufferEvict
@@ -289,7 +291,8 @@ static qboolean S_AL_BufferEvict( void )
 		if( !knownSfx[ i ].inMemory )
 			continue;
 
-		if( knownSfx[ i ].lastUsedTime < oldestTime )
+		// WolfOSP: OpenAL doesn't delete the buffer of a sound that plays
+		if( knownSfx[ i ].lastUsedTime < oldestTime && !S_AL_SrcUsesSfx( i ) )
 		{
 			oldestTime = knownSfx[ i ].lastUsedTime;
 			oldestBuffer = i;
@@ -621,6 +624,26 @@ typedef struct sentity_s
 } sentity_t;
 
 static sentity_t entityList[MAX_GENTITIES];
+
+/*
+=================
+S_AL_SrcUsesSfx
+
+WolfOSP: Whether a source has the buffer of this sound
+=================
+*/
+static qboolean S_AL_SrcUsesSfx(sfxHandle_t sfx)
+{
+	int i;
+
+	for(i = 0; i < srcCount; i++)
+	{
+		if(srcList[i].isActive && srcList[i].sfx == sfx)
+			return qtrue;
+	}
+
+	return qfalse;
+}
 
 /*
 =================
