@@ -70,7 +70,6 @@ uniform vec3   u_AmbientLight;
 
 #if defined(USE_PRIMARY_LIGHT) || defined(USE_SHADOWMAP)
 uniform vec4  u_PrimaryLightOrigin;
-uniform float u_PrimaryLightRadius;
 #endif
 
 varying vec4   var_TexCoords;
@@ -91,7 +90,7 @@ varying vec4   var_LightDir;
 #endif
 
 #if defined(USE_PRIMARY_LIGHT) || defined(USE_SHADOWMAP)
-varying vec4   var_PrimaryLightDir;
+varying vec3   var_PrimaryLightDir;
 #endif
 
 #if defined(USE_TCGEN)
@@ -268,8 +267,7 @@ void main()
 #endif
 
 #if defined(USE_PRIMARY_LIGHT) || defined(USE_SHADOWMAP)
-	var_PrimaryLightDir.xyz = u_PrimaryLightOrigin.xyz - (position * u_PrimaryLightOrigin.w);
-	var_PrimaryLightDir.w = u_PrimaryLightRadius * u_PrimaryLightRadius;
+	var_PrimaryLightDir = u_PrimaryLightOrigin.xyz - (position * u_PrimaryLightOrigin.w);
 #endif
 
 #if defined(USE_LIGHT) && !defined(USE_FAST_LIGHT)
