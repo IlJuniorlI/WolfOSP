@@ -1769,6 +1769,14 @@ int SV_SendQueuedPackets()
 	static int dlNextRound = 0;
 	static int dlRoundMsec = 0;		// WolfOSP: the wait that ends at dlNextRound
 	int timeVal = INT_MAX;
+	// WolfOSP: Com_Frame spins for the last of the time returned here, so that
+	// is 1 ms more than the wait. Where it sleeps to the exact millisecond it
+	// is the wait itself
+#ifdef _WIN32
+	const int spin = 1;
+#else
+	const int spin = com_dedicated->integer ? 0 : 1;
+#endif
 
 	// Send out fragmented packets now that we're idle
 	delayT = SV_SendQueuedMessages();
@@ -1787,7 +1795,7 @@ int SV_SendQueuedPackets()
 		if(deltaT > 0 && deltaT <= dlRoundMsec)
 		{
 			if(deltaT < timeVal)
-				timeVal = deltaT;
+				timeVal = deltaT + spin;
 		}
 		else
 		{
@@ -1810,8 +1818,8 @@ int SV_SendQueuedPackets()
 					// all of the bandwidth. This will result in an
 					// effective maximum rate of 1MB/s per user, but the
 					// low download window size limits this anyways.
-					if(timeVal > 2)
-						timeVal = 2;
+					if(timeVal > 1 + spin)
+						timeVal = 1 + spin;
 
 					dlNextRound = dlStart + deltaT + 1;
 				}
