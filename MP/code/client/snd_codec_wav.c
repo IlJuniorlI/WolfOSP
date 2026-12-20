@@ -183,13 +183,15 @@ static qboolean S_ReadRIFFHeader(fileHandle_t file, int length, snd_info_t *info
 		return qfalse;
 	}
 
-	// WolfOSP: no more than the file has (its length), whatever the chunk says
+	// WolfOSP: no more than the file has (its length), whatever the chunk says,
+	// and no part of a sample at the end, which OpenAL refuses the sound for
 	length -= FS_FTell( file );
 	if( info->size > length )
 	{
 		info->size = MAX( length, 0 );
 	}
 	info->samples = (info->size / info->width) / info->channels;
+	info->size = info->samples * info->width * info->channels;
 
 	return qtrue;
 }
