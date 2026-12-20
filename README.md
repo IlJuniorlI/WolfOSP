@@ -230,6 +230,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * sv_demoInfoCall (read only) - The number of the call with which the game module adds them (G_DEMO_INFO in game/g_public.h)
 * sv_forceNameUniq ( 0 ) - 2 = every player's name ends in the last 8 digits of their cl_guid (the client number without one, or with the same as another's), so no two are the same and no one can take another's; 1 = only for players with no name of their own: an empty one, WolfPlayer or UnnamedPlayer
 * sv_maxclientsPerIP ( 0 ) - How many players can be on from one address (from one /64 network with IPv6; on the LAN each computer counts for itself, on a Windows server only by its local IPv6 address), counting those still connecting and not bots; 0 = no limit. Players behind one router or VPN share an address. With 1, a player whose game crashed can have to wait until their old place times out (sv_timeout)
+* sv_snapshotThreads ( 0 ) - How many more cores (up to 7) help the server pack the snapshots for its players. With 64 players they all get theirs in about half the time; the server's work as a whole stays the same, and few players gain nothing. Only for a server whose machine has cores to spare: when another program takes a core from a helper, the server waits for it
 * sv_snapsMin ( 0 ) - Minimum snapshots per second for every client, whatever its snaps asks for; at most sv_fps
 
 * com_ansiColor - enable use of ANSI escape codes in the terminal

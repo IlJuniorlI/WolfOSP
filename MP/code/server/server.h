@@ -557,6 +557,13 @@ void SV_CvarGuardNetStats( int msec );
 void SV_PlayerViolations_f( client_t *cl );
 
 //
+// sv_threads.c (WolfOSP: helper threads)
+//
+void SV_InitThreads( void );
+int SV_Helpers( void );
+void SV_RunJobs( void ( *job )( int index ), int count );
+
+//
 // sv_demo.c (WolfOSP: demos of the players, recorded on the server)
 //
 void SV_InitDemos( void );
