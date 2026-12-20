@@ -539,6 +539,7 @@ void SV_LoadBans( void );
 void SV_MasterShutdown( void );
 
 int SV_RateMsec(client_t *client);
+int SV_RateMsecAt(client_t *client, int now);
 int SV_ClientRate( client_t *client );
 void SV_PacketSent( client_t *client, qboolean waited );
 void SV_NetStatsReceived( client_t *client, int size );

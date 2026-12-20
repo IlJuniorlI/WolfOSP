@@ -366,7 +366,7 @@ void Huff_MakeCodes( huff_t *huff ) {
 	}
 }
 
-// the tree is the one Huff_MakeCodes had
+// only for the tree given to Huff_MakeCodes
 void Huff_offsetTransmit( huff_t *huff, int ch, byte *fout, int *offset, int maxoffset ) {
 	int len = codes[ch].len;
 

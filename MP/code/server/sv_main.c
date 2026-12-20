@@ -1659,7 +1659,13 @@ a client based on its rate settings
 */
 int SV_RateMsec(client_t *client)
 {
-	int msec = SV_RateFreeTime( client ) - Sys_Milliseconds();
+	return SV_RateMsecAt( client, Sys_Milliseconds() );
+}
+
+// the same at the time now, for many clients in a row
+int SV_RateMsecAt(client_t *client, int now)
+{
+	int msec = SV_RateFreeTime( client ) - now;
 
 	return msec > 0 ? msec : 0;
 }
