@@ -101,7 +101,8 @@ mp_bin.pk3 and the mp_pakmaps) in its main/ folder. They come from your own
 RtCW: an install patched to 1.41, or the Steam or GOG version. Either unzip
 WolfOSP into that RtCW folder, whose main/ (Main/ on Windows) has them
 already, or unzip it into a folder of its own and copy the pk3 files from
-RtCW's main/ into the zip's main/.
+RtCW's main/ into the zip's main/. On Linux, rename a folder Main/ (Steam's
+and GOG's files have it) to main/ before you unzip.
 
 WolfOSP keeps its settings, downloads and logs in a home folder of its
 own, so it can sit next to RtCW or iortcw without sharing theirs:
