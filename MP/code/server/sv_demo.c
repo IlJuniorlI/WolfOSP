@@ -2692,12 +2692,15 @@ for no player,
 - effect1Time: the last hit they took, from the lowest byte on damageEvent,
   damageYaw, damagePitch and damageCount
 - effect2Time: when their charge began, classWeaponTime
+and apos.trBase, the way they look, in 32nds of a degree: the game sends whole
+degrees, and one is a player's width at 2000 units.
 What changes most often comes first, and small: each change costs its own
 bytes and a bit for every field before it.
 ==================
 */
 static void SV_DemoMatchPlayer( entityState_t *s, const playerState_t *ps ) {
 	int weapon = s->weapon;
+	int i;
 
 	if ( ps->clientNum != s->number || ( ps->pm_flags & PMF_LIMBO ) ) {
 		s->dl_intensity = 0;
@@ -2723,6 +2726,16 @@ static void SV_DemoMatchPlayer( entityState_t *s, const playerState_t *ps ) {
 	s->angles2[2] = ps->serverCursorHintVal & 255;
 	s->effect1Time = ( ps->damageEvent & 255 ) | ( ps->damageYaw & 255 ) << 8 | ( ps->damagePitch & 255 ) << 16 | ( ps->damageCount & 255 ) << 24;
 	s->effect2Time = ps->classWeaponTime;
+
+	// with these in the hand, any pitch above 0 is a throw that isn't animated (CG_FireWeapon, cgame/cg_weapons.c)
+	if ( weapon == WP_GRENADE_LAUNCHER || weapon == WP_GRENADE_PINEAPPLE || weapon == WP_DYNAMITE || weapon == WP_SMOKE_GRENADE ) {
+		return;
+	}
+	for ( i = 0; i < 2; i++ ) {
+		if ( fabs( ps->viewangles[i] - s->apos.trBase[i] ) < 1 ) {      // else the game means another way
+			s->apos.trBase[i] = (int)( ps->viewangles[i] * 32 ) / 32.0f;
+		}
+	}
 }
 
 /*
