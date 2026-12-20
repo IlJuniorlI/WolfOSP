@@ -54,7 +54,7 @@ static char binaryPath[ MAX_OSPATH ] = { 0 };
 static char installPath[ MAX_OSPATH ] = { 0 };
 
 // WolfOSP: see Sys_QuitSignal. On Windows the signals go to Sys_SigHandler, and
-// only a dedicated server's console uses this (CON_CtrlHandler)
+// only a dedicated server's console uses this, for Ctrl-C too (CON_CtrlHandler)
 volatile sig_atomic_t sys_quitSignal;
 static volatile qboolean signalcaught = qfalse;
 
@@ -933,7 +933,12 @@ int main( int argc, char **argv )
 	signal( SIGSEGV, Sys_SigHandler );
 #ifdef _WIN32
 	signal( SIGTERM, Sys_SigHandler );
+#ifndef DEDICATED
+	// (WolfOSP: for SIGINT the C library has a console handler of its own,
+	// which would get a server's Ctrl-C before CON_CtrlHandler, in a thread of
+	// Windows)
 	signal( SIGINT, Sys_SigHandler );
+#endif
 #endif	// (elsewhere Sys_PlatformInit)
 
 	while( 1 )
