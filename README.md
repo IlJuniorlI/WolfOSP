@@ -178,7 +178,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 
 * s_useOpenAL ( 1 ) - use the OpenAL sound backend if available
 * s_alPrecache ( 1 ) - cache OpenAL sounds before use
-* s_alGain ( 1.0 ) - how loud OpenAL plays, on top of s_volume and s_musicvolume; with 1.0 the sounds of the game are as loud as with the SDL backend, with 2.0 twice that (one's own sounds and those of the menus get no louder than at about 1.2 with s_volume 1 and 1.5 with 0.8)
+* s_alGain ( 1.0 ) - how loud OpenAL plays, on top of s_volume and s_musicvolume; with 1.0 sounds, music and voices are as loud as with the SDL backend, with 2.0 twice that (one's own sounds and those of the menus get no louder than at about 1.2 with s_volume 1 and 1.5 with 0.8)
 * s_alSources ( 128 ) - the total number of sources to allocate
 * s_alDopplerFactor ( 1.0 ) - the value passed to alDopplerFactor
 * s_alDopplerSpeed ( 9000 ) - the value passed to alDopplerVelocity

@@ -1014,7 +1014,7 @@ static void CL_PlayVoip(int sender, int samplecnt, const byte *data, int flags)
 	if(flags & VOIP_SPATIAL)
 	{
 		S_RawSamples(sender + MAX_CLIENTS + 1, samplecnt, 48000, 2, 1,
-	             data, 1.0f, sender);
+	             data, clc.voipGain[sender], sender);	// WolfOSP: was 1.0f
 	}
 }
 

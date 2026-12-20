@@ -598,7 +598,7 @@ typedef struct src_s
 	qboolean	isTracking;		// Is this object tracking its owner
 	qboolean	isStream;		// Is this source a stream
 
-	float		mixGain;		// WolfOSP: its share of s_alGain * s_volume: the kind of sound, a loop's volume
+	float		mixGain;		// WolfOSP: its share of s_alGain * s_volume: the kind of sound, a loop's or a voice's volume
 	int		range;			// WolfOSP: how far it is heard (S_AL_SrcRange)
 	float		scaleGain;		// Last gain value for this source. 0 if out of range.
 	
@@ -617,11 +617,16 @@ typedef struct src_s
 
 // WolfOSP: the loudness of the old sound system (snd_dma.c), which mixes a
 // sound effect at 127/256 and a loop at 90/256, and plays one's own sounds to
-// both ears in full. OpenAL plays those from the front, and OpenAL Soft's
-// stereo gives each ear 0.596 of a sound from there.
+// both ears in full. OpenAL plays those from the front, as it does music, films
+// and voices in mono, and OpenAL Soft's stereo gives each ear 0.596 of a sound
+// from there.
+#define GAIN_FRONT		0.596f
 #define GAIN_ONESHOT	( 127 / 256.0f )
 #define GAIN_LOOP		( 90 / 256.0f )
-#define GAIN_LOCAL		( GAIN_ONESHOT / 0.596f )
+#define GAIN_LOCAL		( GAIN_ONESHOT / GAIN_FRONT )
+// Streams can need a gain above 1 (in mono, with voip gain or s_alGain), where
+// OpenAL stops if not told otherwise
+#define GAIN_STREAM_MAX	16.0f
 
 static src_t srcList[MAX_SRC];
 static int srcCount = 0;
@@ -697,6 +702,22 @@ static void S_AL_Gain(ALuint source, float gainval)
 		qalSourcef(source, AL_GAIN, 0.0f);
 	else
 		qalSourcef(source, AL_GAIN, gainval);
+}
+
+/*
+=================
+S_AL_StreamGain
+
+WolfOSP: Set the gain of a stream for both ears: music, a film, a voice to all.
+Stereo plays in full, and mono comes from the front.
+=================
+*/
+static void S_AL_StreamGain(ALuint source, int channels, float volume)
+{
+	if(channels == 1)
+		volume /= GAIN_FRONT;
+
+	S_AL_Gain(source, volume * s_volume->value * s_alGain->value);
 }
 
 /*
@@ -921,6 +942,7 @@ static void S_AL_SrcSetup(srcHandle_t src, sfxHandle_t sfx, alSrcPriority_t prio
 
 	qalSourcef(curSource->alSource, AL_PITCH, 1.0f);
 	S_AL_Gain(curSource->alSource, curSource->scaleGain);
+	qalSourcef(curSource->alSource, AL_MAX_GAIN, 1.0f);	// WolfOSP: a stream may have had more
 	qalSourcei(curSource->alSource, AL_LOOPING, AL_FALSE);
 	S_AL_SrcRange(curSource, SOUND_RANGE_DEFAULT);
 }
@@ -1717,6 +1739,8 @@ static void S_AL_AllocateStreamChannel(int stream, int entityNum)
         	qalSourcei (alsrc, AL_SOURCE_RELATIVE, AL_TRUE      );
         }
 
+        qalSourcef(alsrc, AL_MAX_GAIN, GAIN_STREAM_MAX);
+
         streamSourceHandles[stream] = cursrc;
        	streamSources[stream] = alsrc;
 
@@ -1825,7 +1849,13 @@ void S_AL_RawSamples(int stream, int samples, int rate, int width, int channels,
 	if(entityNum < 0)
 	{
         	// Volume
-        	S_AL_Gain (streamSources[stream], volume * s_volume->value * s_alGain->value);
+        	S_AL_StreamGain(streamSources[stream], channels, volume);
+        }
+        else
+        {
+        	// WolfOSP: a voice from its place is as loud as the player wants it
+        	srcList[streamSourceHandles[stream]].mixGain = volume;
+        	S_AL_SrcGain(&srcList[streamSourceHandles[stream]]);
         }
 
 	// Start stream
@@ -1928,6 +1958,7 @@ static void S_AL_SrcStreamDie(srcHandle_t src)
 #define	MUSIC_BUFFER_SIZE 4096
 
 static qboolean musicPlaying = qfalse;
+static int musicChannels;
 static srcHandle_t musicSourceHandle = -1;
 static ALuint musicSource;
 static ALuint musicBuffers[NUM_MUSIC_BUFFERS];
@@ -1959,6 +1990,7 @@ static void S_AL_MusicSourceGet( void )
 	srcList[musicSourceHandle].scaleGain = 0.0f;
 
 	// Set some musicSource parameters
+	qalSourcef (musicSource, AL_MAX_GAIN,        GAIN_STREAM_MAX );
 	qalSourcei (musicSource, AL_LOOPING,         AL_FALSE     );	// WolfOSP: a loop may have had it
 	qalSource3f(musicSource, AL_POSITION,        0.0, 0.0, 0.0);
 	qalSource3f(musicSource, AL_VELOCITY,        0.0, 0.0, 0.0);
@@ -2079,6 +2111,7 @@ void S_AL_MusicProcess(ALuint b)
 	}
 
 	format = S_AL_Format(curstream->info.width, curstream->info.channels);
+	musicChannels = curstream->info.channels;
 
 	if( l == 0 )
 	{
@@ -2170,7 +2203,7 @@ void S_AL_StartBackgroundTrack( const char *intro, const char *loop )
 	qalSourceQueueBuffers(musicSource, NUM_MUSIC_BUFFERS, musicBuffers);
 
 	// Set the initial gain property
-	S_AL_Gain(musicSource, s_alGain->value * s_musicVolume->value);
+	S_AL_StreamGain(musicSource, musicChannels, s_musicVolume->value);
 	
 	// Start playing
 	qalSourcePlay(musicSource);
@@ -2213,7 +2246,8 @@ void S_AL_MusicUpdate( void )
 	}
 
 	// Set the gain property
-	S_AL_Gain(musicSource, s_alGain->value * s_musicVolume->value);
+	// WolfOSP: it follows s_volume too, as in the old sound system
+	S_AL_StreamGain(musicSource, musicChannels, s_musicVolume->value);
 }
 
 /*
