@@ -395,7 +395,7 @@ The netstats command shows, for each player, the snapshots and packets per secon
 
 The server can record two kinds of demo, each with a switch of its own. Both are off by default:
 
-* sv_autoRecordMatch 1: the whole round in one demo. It has every player in it, wherever they are, with their health, and is made for a program that shows a match from above or from any place, such as wolfosp.com's. In the game it plays too: you look on from where the map shows itself between two rounds.
+* sv_autoRecordMatch 1: the whole round in one demo. It has every player in it, wherever they are, with their health, stamina, charge and the ammunition of the weapon in their hands, and is made for a program that shows a match from above or from any place, such as wolfosp.com's. In the game it plays too: you look on from where the map shows itself between two rounds, and the scores key shows the table, with RtCW's own client files within 2 seconds. (In RtCW and OSP: in other mods it stays empty.)
 * sv_autoRecordDemo 1: a normal demo of each player, made of what the server sent them, as if they had recorded it themselves. It shows a player's game as they saw it. svrecord and svstoprecord start and stop it for one player or all at any time, also between the rounds.
 
 Voice chat is in none of them, and neither are team chat and private messages. (Known are those of RtCW, OSP, rtcwPro and shrubmod.) With sv_demoTeamChat 1 the demos of the players that begin from then on have those that the player got; the round's never has them. Bots aren't recorded: the server sends them nothing. The players are told by a line in the chat what is recorded.
@@ -411,7 +411,7 @@ To play one, copy it to the demos folder of the game folder and use the demo com
 
 What it costs, measured with test players who run and shoot all the time:
 
-* Disk: the demo of the round takes about 0.3 MB a minute with 12 players and 1.5 with 62, at any sv_fps. Those of the players take about 0.5 MB a minute for each with 12 players at 40 Hz (60 MB for all in 10 minutes), 1.5 at 125, and with 62 players 1.9 at 40 Hz (1.2 GB for all in 10 minutes).
+* Disk: the demo of the round takes about 0.35 MB a minute with 12 players and 1.6 with 62, at any sv_fps. Those of the players take about 0.5 MB a minute for each with 12 players at 40 Hz (60 MB for all in 10 minutes), 1.5 at 125, and with 62 players 1.9 at 40 Hz (1.2 GB for all in 10 minutes).
 * Server time: with both kinds about 0.1 ms of a tick that takes 1.3 ms (12 players at 40 Hz), and 0.2 of 7 ms with 62 players. Sending them to a stats site adds nothing that can be measured, but for a tick of 10 to 30 ms when the connection is made, with no round on.
 * Memory: about 4 MB with 62 players, and while a demo is sent to a stats site, its size.
 * The players: nothing. The server sends them the same as without it.
@@ -421,6 +421,22 @@ Old files are deleted when a new one begins, and when sv_demoMaxMB is reached: t
 Players can't download the files from the server. If a web server offers the game folder for downloads (sv_dlURL), make sure that it doesn't offer svdemos, above all with sv_demoTeamChat 1.
 
 The server never waits for the disk: a thread of its own writes the files, in pieces of 64 KB or every 10 seconds. A server that crashes loses the last seconds of them.
+
+For programs that read the round's demo: what the game tells only the player is in fields of each player's entity (numbers 0 to 63) that RtCW and OSP don't use there. "Byte 0" is the lowest, and names like ps.leanf are those of RtCW's source. Only the health is there with other mods too.
+
+	dl_intensity    health
+	time            byte 0: stamina, from 1 (none) to 101 (all of it); 0: not known, and neither is what follows here
+	                byte 1: how far the aim spreads, 0 to 255 (ps.aimSpreadScale)
+	                byte 2: the weapon's heat, 0 to 255 (ps.curWeapHeat)
+	time2           the rounds in the weapon in their hands (the low 16 bits) and those they have beside these (the high 16 bits), both with a sign
+	origin2[0]      how far they lean, times 8 (ps.leanf)
+	origin2[1]      what is left of a lit grenade's time, in ms; with dynamite it counts up from 5000 (ps.grenadeTimeLeft)
+	angles2[0]      the hint under the crosshair (ps.serverCursorHint)
+	angles2[2]      its value, such as how much of something is done, 0 to 255 (ps.serverCursorHintVal)
+	effect1Time     the last hit they took, from byte 0 to byte 3: ps.damageEvent, which is another with each hit, damageYaw, damagePitch, damageCount. With a damageCount of 0 it is no hit (all four are 0 after a respawn), and the hit that kills isn't there
+	effect2Time     the server time their charge counts from (ps.classWeaponTime). It is full when the charge time of their class (g_medicChargeTime and the like) has passed since then
+
+The scores are the game's own server command, scores, at the beginning, every 2 seconds and when the round is over: the number of players in it (32 at most), the score of the axis and of the allies, and 8 numbers for each player, spectators too: client number, score, ping (-1 for who still loads the map), minutes on this map, 0, powerups, class (0 soldier, 1 medic, 2 engineer, 3 lieutenant), and respawns left (-1 without a limit, -2 for who is out). With another mod than RtCW and OSP there are none.
 
 With sv_demoInfo 1 a message in the file can have lines of text behind it. A demo player stops reading a message at its end mark (svc_EOF), so it doesn't see them. Behind that mark come the lines, each ended by a line feed, then their length in bytes (2 bytes, the low one first) and the letters WOSP, with which the message ends. They belong to the time the message was sent. The lines are:
 
