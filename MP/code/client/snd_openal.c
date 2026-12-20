@@ -1970,6 +1970,7 @@ static ALuint musicBuffers[NUM_MUSIC_BUFFERS];
 static snd_stream_t *mus_stream;
 static snd_stream_t *intro_stream;
 static char s_backgroundLoop[MAX_QPATH];
+static qboolean musicDrains;	// the intro is over, and the loop waits until it has been heard
 
 static byte decode_buffer[MUSIC_BUFFER_SIZE];
 
@@ -2069,15 +2070,21 @@ void S_AL_StopBackgroundTrack( void )
 /*
 =================
 S_AL_MusicProcess
+
+Puts the next piece of the music into a buffer. qfalse: there is none now
 =================
 */
 static
-void S_AL_MusicProcess(ALuint b)
+qboolean S_AL_MusicProcess(ALuint b)
 {
 	ALenum error;
 	int l;
 	ALuint format;
 	snd_stream_t *curstream;
+	snd_info_t last;
+
+	if(musicDrains)
+		return qfalse;
 
 	S_AL_ClearError( qfalse );
 
@@ -2087,13 +2094,14 @@ void S_AL_MusicProcess(ALuint b)
 		curstream = mus_stream;
 
 	if(!curstream)
-		return;
+		return qfalse;
 
 	l = S_CodecReadStream(curstream, MUSIC_BUFFER_SIZE, decode_buffer);
 
 	// Run out data to read, start at the beginning again
 	if(l == 0)
 	{
+		last = curstream->info;
 		S_CodecCloseStream(curstream);
 
 		// the intro stream just finished playing so we don't need to reopen
@@ -2108,7 +2116,15 @@ void S_AL_MusicProcess(ALuint b)
 		if(!curstream)
 		{
 			S_AL_StopBackgroundTrack();
-			return;
+			return qfalse;
+		}
+
+		// WolfOSP: OpenAL takes no buffer of another format behind those of
+		// the intro (S_AL_MusicUpdate goes on)
+		if(curstream->info.width != last.width || curstream->info.channels != last.channels || curstream->info.rate != last.rate)
+		{
+			musicDrains = qtrue;
+			return qfalse;
 		}
 
 		l = S_CodecReadStream(curstream, MUSIC_BUFFER_SIZE, decode_buffer);
@@ -2119,21 +2135,46 @@ void S_AL_MusicProcess(ALuint b)
 
 	if( l == 0 )
 	{
-		// We have no data to buffer, so buffer silence
-		byte dummyData[ 2 ] = { 0 };
-
-		qalBufferData( b, AL_FORMAT_MONO16, (void *)dummyData, 2, 22050 );
+		// We have no data to buffer, so buffer silence: a sample of it
+		l = curstream->info.width * curstream->info.channels;
+		Com_Memset( decode_buffer, curstream->info.width == 1 ? 128 : 0, l );
 	}
-	else
-		qalBufferData(b, format, decode_buffer, l, curstream->info.rate);
+	qalBufferData(b, format, decode_buffer, l, curstream->info.rate);
 
 	if( ( error = qalGetError( ) ) != AL_NO_ERROR )
 	{
 		S_AL_StopBackgroundTrack( );
 		Com_Printf( S_COLOR_YELLOW "ERROR: while buffering data for music stream - %s\n",
 				S_AL_ErrorMsg( error ) );
-		return;
+		return qfalse;
 	}
+	return qtrue;
+}
+
+/*
+=================
+S_AL_MusicPlay
+
+WolfOSP: fills the buffers, none of which is queued, and plays them
+=================
+*/
+static
+void S_AL_MusicPlay( void )
+{
+	int i;
+
+	musicDrains = qfalse;
+	for(i = 0; i < NUM_MUSIC_BUFFERS && S_AL_MusicProcess(musicBuffers[i]); i++)
+		;
+	if(!musicPlaying)
+		return;
+	qalSourceQueueBuffers(musicSource, i, musicBuffers);
+
+	// Set the initial gain property
+	S_AL_StreamGain(musicSource, musicChannels, s_musicVolume->value);
+
+	// Start playing
+	qalSourcePlay(musicSource);
 }
 
 /*
@@ -2144,7 +2185,6 @@ S_AL_StartBackgroundTrack
 static
 void S_AL_StartBackgroundTrack( const char *intro, const char *loop )
 {
-	int i;
 	qboolean issame;
 
 	Com_DPrintf( "S_AL_StartBackgroundTrack( %s, %s )\n", intro, loop );
@@ -2198,21 +2238,8 @@ void S_AL_StartBackgroundTrack( const char *intro, const char *loop )
 		return;
 	}
 
-	// Queue the musicBuffers up
-	for(i = 0; i < NUM_MUSIC_BUFFERS; i++)
-	{
-		S_AL_MusicProcess(musicBuffers[i]);
-	}
-
-	qalSourceQueueBuffers(musicSource, NUM_MUSIC_BUFFERS, musicBuffers);
-
-	// Set the initial gain property
-	S_AL_StreamGain(musicSource, musicChannels, s_musicVolume->value);
-	
-	// Start playing
-	qalSourcePlay(musicSource);
-
 	musicPlaying = qtrue;
+	S_AL_MusicPlay();
 }
 
 /*
@@ -2234,8 +2261,10 @@ void S_AL_MusicUpdate( void )
 	{
 		ALuint b;
 		qalSourceUnqueueBuffers(musicSource, 1, &b);
-		S_AL_MusicProcess(b);
-		qalSourceQueueBuffers(musicSource, 1, &b);
+		if(S_AL_MusicProcess(b))
+			qalSourceQueueBuffers(musicSource, 1, &b);
+		else if(!musicPlaying)
+			return;
 	}
 
 	// Hitches can cause OpenAL to be starved of buffers when streaming.
@@ -2243,6 +2272,13 @@ void S_AL_MusicUpdate( void )
 	// it is no longer playing, and if there are buffers available
 	qalGetSourcei( musicSource, AL_SOURCE_STATE, &state );
 	qalGetSourcei( musicSource, AL_BUFFERS_QUEUED, &numBuffers );
+	if( musicDrains && !numBuffers )
+	{
+		qalSourceStop(musicSource);
+		qalSourcei(musicSource, AL_BUFFER, 0);
+		S_AL_MusicPlay();
+		return;
+	}
 	if( state == AL_STOPPED && numBuffers )
 	{
 		Com_DPrintf( S_COLOR_YELLOW "Restarted OpenAL music\n" );
