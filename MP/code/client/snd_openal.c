@@ -1850,6 +1850,12 @@ void S_AL_RawSamples(int stream, int samples, int rate, int width, int channels,
         	// Volume
         	S_AL_StreamGain(streamSources[stream], channels, volume);
         }
+        else
+        {
+        	// WolfOSP: a voice from its place is as loud as the player wants it
+        	srcList[streamSourceHandles[stream]].mixGain = volume;
+        	S_AL_SrcGain(&srcList[streamSourceHandles[stream]]);
+        }
 
 	// Start stream
 	if(!streamPlaying[stream])
