@@ -226,7 +226,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * sv_demoInfoCall (read only) - The number of the call with which the game module adds them, and those of its own text file (G_DEMO_INFO in game/g_public.h)
 * sv_forceNameUniq ( 0 ) - 2 = every player's name ends in the last 8 digits of their cl_guid (the client number without one, or with the same as another's), so no two are the same and no one can take another's; 1 = only for players with no name of their own: an empty one, WolfPlayer or UnnamedPlayer
 * sv_maxclientsPerIP ( 0 ) - How many players can be on from one address (from one /64 network with IPv6; on the LAN each computer counts for itself, on a Windows server only by its local IPv6 address), counting those still connecting and not bots; 0 = no limit. Players behind one router or VPN share an address. With 1, a player whose game crashed can have to wait until their old place times out (sv_timeout)
-* sv_snapshotThreads ( 0 ) - How many more cores (up to 7) help the server pack the snapshots for its players. With 64 players they all get theirs in about half the time; the server's work as a whole stays the same, and few players gain nothing. Only for a server whose machine has cores to spare: when another program takes a core from a helper, the server waits for it
+* sv_snapshotThreads ( 0 ) - How many more cores (up to 7) help the server pack the snapshots for its players. With 64 players and 3 helpers they all get theirs in a quarter less time, and the slowest rounds take about half as long; it costs more processor time (79% of a core instead of 57% on an AMD EPYC 7302). 1 helper gains little, and few players gain nothing. Only for a server whose machine has cores to spare: when another program takes a core from a helper, the server waits for it
 * sv_snapsMin ( 0 ) - Minimum snapshots per second for every client, whatever its snaps asks for; at most sv_fps
 
 * com_ansiColor - enable use of ANSI escape codes in the terminal
@@ -385,7 +385,7 @@ Recommended settings for 125 Hz:
 
 Bandwidth: each player gets up to sv_fps snapshots a second, and each holds the players and objects in their view. Measured with 12 players moving in view: about 40-46 KB/s for each player at 125 Hz, 12.5 at 40 and 6.4 at 20; with 63 in view, 184 KB/s at 125 Hz, 61 at 40 and 31 at 20. The server's upload is the sum over its players. Each player sends up to 125 packets a second, about 7.5 KB/s.
 
-Server CPU: with test players that run about, shoot and send 125 packets a second each, on one core of an AMD EPYC 7302 and Linux, the server used 9% of the core with 12 players at 40 Hz, 15% with 12 at 125 and 53% with 64 at 40. An empty server uses under 1%.
+Server CPU: with test players that run about, shoot and send 125 packets a second each, on one core of an AMD EPYC 7302 and Linux, the server used 11% of the core with 12 players at 40 Hz, 33% with 32, 59% with 64, and 63% with 64 at 125, where a rate of 90000 held them to 74 snapshots a second. An empty server uses under 1%.
 
 Round trip: the server compresses each snapshot against one the player has acknowledged, out of the last 32 it sent. When a player's round trip is longer than about 29 snapshots (about 230 ms at 125 snapshots a second, 725 ms at 40, 1.45 s at 20), every snapshot goes out whole, at about twice the size (85 KB/s instead of 46 with 12 players in view); a player whose rate can't carry that gets fewer snapshots.
 
