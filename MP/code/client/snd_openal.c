@@ -2132,7 +2132,11 @@ void S_AL_StartBackgroundTrack( const char *intro, const char *loop )
 
 	// Generate the musicBuffers
 	if (!S_AL_GenBuffers(NUM_MUSIC_BUFFERS, musicBuffers, "music"))
+	{
+		S_AL_CloseMusicFiles();
+		S_AL_MusicSourceFree();
 		return;
+	}
 
 	// Queue the musicBuffers up
 	for(i = 0; i < NUM_MUSIC_BUFFERS; i++)
