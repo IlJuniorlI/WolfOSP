@@ -2547,7 +2547,8 @@ static void SV_DemoMatchBegin( svDemo_t *demo, const client_t *someone ) {
 SV_DemoMatchScores
 
 The table that TAB shows, as the game sends it to who asks for it
-(DeathmatchScoreboardMessage, game/g_cmds.c), but with everybody's class
+(DeathmatchScoreboardMessage, game/g_cmds.c), but with everybody's class, the
+engine's pings, and the minutes since they came, not since they took a side
 ==================
 */
 static void SV_DemoMatchScores( void ) {
