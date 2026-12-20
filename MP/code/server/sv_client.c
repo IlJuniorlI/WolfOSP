@@ -2072,8 +2072,7 @@ static void SV_UserMove( client_t *cl, msg_t *msg, qboolean delta ) {
 	// for that next snapshot, up to the whole snapshot interval. Only a
 	// message whose send time is still kept counts; an older one would
 	// land on the slot of a newer message and read as a short ping.
-	if ( cl->messageAcknowledge < cl->netchan.outgoingSequence
-		 && cl->messageAcknowledge > cl->netchan.outgoingSequence - PING_BACKUP
+	if ( cl->messageAcknowledge > cl->netchan.outgoingSequence - PING_BACKUP
 		 && cl->pingAcked[ cl->messageAcknowledge & PING_MASK ] == -1 ) {
 		cl->pingAcked[ cl->messageAcknowledge & PING_MASK ] = svs.time;
 		if ( cl->messageAcknowledge > cl->pingNewestAck ) {
