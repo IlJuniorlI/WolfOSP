@@ -2619,9 +2619,12 @@ bytes and a bit for every field before it.
 static void SV_DemoMatchPlayer( entityState_t *s, const playerState_t *ps ) {
 	int weapon = s->weapon;
 
+	if ( ps->clientNum != s->number ) {
+		s->dl_intensity = 0;
+		return;     // they wait for the respawn and follow another: it is that one's
+	}
 	s->dl_intensity = MAX( ps->stats[STAT_HEALTH], 0 );
-	// who waits for the respawn and follows another has that one's
-	if ( !svDemoMatch.knownGame || ps->clientNum != s->number || weapon < 0 || weapon >= MAX_WEAPONS ) {
+	if ( !svDemoMatch.knownGame || weapon < 0 || weapon >= MAX_WEAPONS ) {
 		return;
 	}
 	// whose rounds these two fire (bg_itemlist in game/bg_misc.c; SP_worldspawn gives the others their own)
