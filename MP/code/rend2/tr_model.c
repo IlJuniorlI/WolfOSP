@@ -2141,6 +2141,8 @@ R_ModelInit
 void R_ModelInit( void ) {
 	model_t     *mod;
 
+	R_ClearBoneSets();
+
 	// leave a space for NULL model
 	tr.numModels = 0;
 
