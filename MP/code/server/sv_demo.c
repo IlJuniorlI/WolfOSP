@@ -2549,14 +2549,14 @@ The table that TAB shows, as the game sends it to who asks for it
 ==================
 */
 static void SV_DemoMatchScores( void ) {
-	const char *game = Cvar_VariableString( "fs_game" );
+	const char *game = FS_GetCurrentGameDir();
 	const playerState_t *ps, *other;
 	const client_t *cl;
 	char text[MAX_STRING_CHARS - 64], entry[128];
 	int order[MAX_CLIENTS], ranks[MAX_CLIENTS];
 	int i, j, left, num = 0;
 
-	if ( game[0] && Q_stricmp( game, BASEGAME ) && Q_stricmp( game, "osp" ) ) {
+	if ( Q_stricmp( game, BASEGAME ) && Q_stricmp( game, "osp" ) ) {
 		return;     // another mod's table can have another form
 	}
 	// players by their score, then spectators, then who still loads the map
@@ -2587,7 +2587,7 @@ static void SV_DemoMatchScores( void ) {
 			left = -2;
 		}
 		Com_sprintf( entry, sizeof( entry ), " %i %i %i %i 0 %i %i %i", order[i], ps->persistant[PERS_SCORE],
-					 cl->state < CS_ACTIVE ? -1 : MIN( cl->ping, 999 ), ( svs.time - cl->lastConnectTime ) / 60000,
+					 cl->state < CS_ACTIVE ? -1 : MIN( cl->ping, 999 ), MIN( svs.time - cl->lastConnectTime, sv.time ) / 60000,
 					 SV_GentityNum( order[i] )->s.powerups, ps->stats[STAT_PLAYER_CLASS], left );
 		if ( strlen( text ) + strlen( entry ) >= sizeof( text ) ) {
 			break;
@@ -2616,8 +2616,7 @@ lies before it, and all its own bytes.
 static void SV_DemoMatchPlayer( entityState_t *s, const playerState_t *ps ) {
 	int ammo = s->weapon, clip = s->weapon;
 
-	s->dl_intensity = MAX( ps->stats[STAT_HEALTH], 0 );
-	s->time = s->time2 = s->effect2Time = 0;
+	s->dl_intensity = s->time = s->time2 = s->effect2Time = 0;
 	if ( ps->clientNum != s->number || s->weapon < 0 || s->weapon >= MAX_WEAPONS ) {
 		return;     // who waits for the respawn and follows another has that one's
 	}
@@ -2637,6 +2636,7 @@ static void SV_DemoMatchPlayer( entityState_t *s, const playerState_t *ps ) {
 		ammo = clip = WP_DYNAMITE;
 		break;
 	}
+	s->dl_intensity = MAX( ps->stats[STAT_HEALTH], 0 );
 	s->time = 1 + (int)Com_Clamp( 0, 100, ( ps->sprintTime + 199 ) / 200 );     // the game's most is 20000
 	s->time2 = (int)Com_Clamp( 0, 32767, ps->ammoclip[clip] ) | (int)Com_Clamp( 0, 32767, ps->ammo[ammo] ) << 16;
 	s->effect2Time = ps->classWeaponTime;

@@ -395,7 +395,7 @@ The netstats command shows, for each player, the snapshots and packets per secon
 
 The server can record two kinds of demo, each with a switch of its own. Both are off by default:
 
-* sv_autoRecordMatch 1: the whole round in one demo. It has every player in it, wherever they are, with their health, stamina, charge and the ammunition of the weapon in their hands, and is made for a program that shows a match from above or from any place, such as wolfosp.com's. In the game it plays too: you look on from where the map shows itself between two rounds, and the scores key shows the table (in RtCW and OSP, not in other mods).
+* sv_autoRecordMatch 1: the whole round in one demo. It has every player in it, wherever they are, with their health, stamina, charge and the ammunition of the weapon in their hands, and is made for a program that shows a match from above or from any place, such as wolfosp.com's. In the game it plays too: you look on from where the map shows itself between two rounds, and the scores key shows the table, with RtCW's own client files within 2 seconds. (In RtCW and OSP: in other mods it stays empty.)
 * sv_autoRecordDemo 1: a normal demo of each player, made of what the server sent them, as if they had recorded it themselves. It shows a player's game as they saw it. svrecord and svstoprecord start and stop it for one player or all at any time, also between the rounds.
 
 Voice chat is in none of them, and neither are team chat and private messages. (Known are those of RtCW, OSP, rtcwPro and shrubmod.) With sv_demoTeamChat 1 the demos of the players that begin from then on have those that the player got; the round's never has them. Bots aren't recorded: the server sends them nothing. The players are told by a line in the chat what is recorded.
@@ -429,7 +429,7 @@ For programs that read the round's demo: what the game tells only the player is 
 	time2           the rounds in the weapon in their hands (the low 16 bits) and those they have beside these (the high 16 bits)
 	effect2Time     the server time their charge counts from. It is full when the charge time of their class (g_medicChargeTime and the like) has passed since then
 
-The scores are the game's own server command, scores, at the beginning, every 2 seconds and when the round is over: the number of players, the score of the axis and of the allies, and 8 numbers for each player: client number, score, ping, minutes played, 0, powerups, class, and respawns left (-1 without a limit, -2 for who is out).
+The scores are the game's own server command, scores, at the beginning, every 2 seconds and when the round is over: the number of players in it (32 at most), the score of the axis and of the allies, and 8 numbers for each player, spectators too: client number, score, ping (-1 for who still loads the map), minutes on this map, 0, powerups, class (0 soldier, 1 medic, 2 engineer, 3 lieutenant), and respawns left (-1 without a limit, -2 for who is out). With another mod than RtCW and OSP there are none.
 
 With sv_demoInfo 1 a message in the file can have lines of text behind it. A demo player stops reading a message at its end mark (svc_EOF), so it doesn't see them. Behind that mark come the lines, each ended by a line feed, then their length in bytes (2 bytes, the low one first) and the letters WOSP, with which the message ends. They belong to the time the message was sent. The lines are:
 
