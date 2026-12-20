@@ -159,6 +159,10 @@ takes over the bans and settings by itself; a script that reads the old
 files needs the new names. And sv_banFile is a file in the game folder: one
 with .. in its name, which 1.0.4 read but never wrote, isn't read any more.
 
+OpenAL, the sound system in use unless s_useOpenAL is 0, now plays as loud as
+the other one. If you had raised s_alGain because it was faint, set it back:
+/s_alGain 1.
+
 OSP 0.9.6's modules are in osp-bin12.pk3: copy it to your download site, too,
 if you have one (sv_dlURL). WolfOSP uses only the newest OSP release's
 osp-bin, so an older one can stay: a server doesn't ask its players for it.
