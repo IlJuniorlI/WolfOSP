@@ -3494,6 +3494,20 @@ void Com_Frame( void ) {
 		
 		if(com_busyWait->integer || timeVal < spinMsec)
 			NET_Sleep(0);
+#ifndef _WIN32
+		// WolfOSP: a server sleeps until the millisecond in which the next
+		// thing is due, instead of looking at the clock over and over for
+		// the last of them. A packet that comes in still wakes it
+		else if(com_dedicated->integer)
+		{
+			int wake = Sys_Milliseconds() + timeVal;
+
+			if(wake - com_frameTime > minMsec)
+				wake = com_frameTime + minMsec;
+
+			NET_SleepUsec(Sys_UsecUntil(wake));
+		}
+#endif
 		else
 			NET_Sleep(timeVal - spinMsec);
 	} while(Com_TimeVal(minMsec));
