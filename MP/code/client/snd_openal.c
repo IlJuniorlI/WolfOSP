@@ -1911,6 +1911,7 @@ static void S_AL_MusicSourceGet( void )
 	srcList[musicSourceHandle].scaleGain = 0.0f;
 
 	// Set some musicSource parameters
+	qalSourcei (musicSource, AL_LOOPING,         AL_FALSE     );	// WolfOSP: a loop may have had it
 	qalSource3f(musicSource, AL_POSITION,        0.0, 0.0, 0.0);
 	qalSource3f(musicSource, AL_VELOCITY,        0.0, 0.0, 0.0);
 	qalSource3f(musicSource, AL_DIRECTION,       0.0, 0.0, 0.0);
