@@ -124,6 +124,9 @@ static SOCKET	multicast6_socket = INVALID_SOCKET;
 static struct ipv6_mreq curgroup;
 // And the currently bound address.
 static struct sockaddr_in6 boundto;
+// WolfOSP: for NET_ServerName and NET_PortMoved
+static char serverName[NET_ADDRSTRMAXLEN + 8];
+static int askedPort, openedPort;
 
 #ifndef IF_NAMESIZE
   #define IF_NAMESIZE 16
@@ -1375,6 +1378,85 @@ static void NET_GetLocalAddress( void ) {
 
 /*
 ====================
+NET_NameServer
+
+WolfOSP: the sockets are open, or couldn't be: what the server's own files
+and folders are called from now on. asked: the port it wanted.
+====================
+*/
+static void NET_NameServer( int asked ) {
+	const SOCKET s = ip_socket != INVALID_SOCKET ? ip_socket : ip6_socket;
+	struct sockaddr_storage addr;
+	socklen_t len = sizeof( addr );
+	char text[NET_ADDRSTRMAXLEN], *p;
+	int port;
+	qboolean any;
+
+	if ( s == INVALID_SOCKET || getsockname( s, (struct sockaddr *)&addr, &len ) == SOCKET_ERROR ) {
+		serverName[0] = '\0';
+		openedPort = 0;
+		return;
+	}
+	if ( addr.ss_family == AF_INET6 ) {
+		port = ntohs( ( (struct sockaddr_in6 *)&addr )->sin6_port );
+		any = qfalse;       // (one with IPv4 can have the same port)
+	} else {
+		port = ntohs( ( (struct sockaddr_in *)&addr )->sin_port );
+		any = ( (struct sockaddr_in *)&addr )->sin_addr.s_addr == htonl( INADDR_ANY );
+	}
+	if ( asked != openedPort ) {
+		askedPort = asked;      // (if not, it may be what NET_OpenIP put into net_port the last time)
+	}
+	openedPort = port;
+
+	Sys_SockaddrToString( text, sizeof( text ), (struct sockaddr *)&addr );
+	for ( p = text; *p && *p != '%'; p++ ) {
+		if ( *p == ':' ) {
+			*p = '-';
+		}
+	}
+	*p = '\0';
+	if ( any || !text[0] ) {
+		Com_sprintf( serverName, sizeof( serverName ), "%i", port );
+	} else {
+		// ("0::1" is "::1", and no command takes it for an option)
+		Com_sprintf( serverName, sizeof( serverName ), "%s%s_%i", text[0] == '-' ? "0" : "", text, port );
+	}
+}
+
+/*
+====================
+NET_ServerName
+
+WolfOSP: the name for files and folders that servers run from one folder are
+not to share: the port the server has, 27960, and before it the address if it
+is on that one only (net_ip), 203.0.113.5_27960. Two servers can have the
+same port only if both have an address. It is the address that was bound, in
+numbers, as net_ip can be a name. An IPv6 one has '-' for ':', which can't be
+in a file's name on Windows; a server without IPv4 always has it: 0--_27960
+is any. Without a socket it is 0, which no server that can be joined has.
+====================
+*/
+const char *NET_ServerName( void ) {
+	return serverName[0] ? serverName : "0";
+}
+
+/*
+====================
+NET_PortMoved
+
+WolfOSP: whether the server has another port than it asked for, as that one
+was taken
+====================
+*/
+qboolean NET_PortMoved( int *asked, int *opened ) {
+	*asked = askedPort;
+	*opened = openedPort;
+	return serverName[0] && askedPort != openedPort;
+}
+
+/*
+====================
 NET_OpenIP
 ====================
 */
@@ -1435,6 +1517,8 @@ void NET_OpenIP( void ) {
 		if(ip_socket == INVALID_SOCKET)
 			Com_Printf( "WARNING: Couldn't bind to a v4 ip address.\n");
 	}
+
+	NET_NameServer(ip_socket != INVALID_SOCKET ? port : port6);
 }
 
 
@@ -1583,6 +1667,7 @@ void NET_Config( qboolean enableNetworking ) {
 			socks_socket = INVALID_SOCKET;
 		}
 		
+		serverName[0] = '\0';       // WolfOSP: NET_OpenIP names it anew
 	}
 
 	if( start )

@@ -100,7 +100,7 @@ written, named and deleted as the demos are, and never sent.
 #include <unistd.h>
 #endif
 
-#define DEMO_DIR            "svdemos"       // in the game folder of the home path
+#define DEMO_DIR            "svdemos"       // in the game folder of the home path, with a folder for each server in it
 #define DEMO_PIECE_SIZE     ( 64 * 1024 )   // what the thread gets at a time: two messages at least
 #define DEMO_PIECE_MSEC     10000           // and after this long, so that a crash loses no more
 #define DEMO_MAX_QUEUED     ( 32 << 20 )    // the most that waits for the disk; the game's text gives way at half of it
@@ -169,7 +169,9 @@ typedef struct {
 typedef struct svDemoFile_s {
 	svDemoJob_t end;            // the job that ends it
 	char home[MAX_OSPATH];      // the game folder in the home path
-	char dir[MAX_OSPATH];       // DEMO_DIR in it
+	char top[MAX_OSPATH];       // DEMO_DIR in it
+	char dir[MAX_OSPATH];       // and this server's folder in that
+	char folder[MAX_QPATH + 16];    // the same for the console: svdemos/27960
 	char name[MAX_QPATH];       // the file's, without its extension
 	char ext[16];
 	int batch;                  // svDemoBatch it was made in
@@ -216,6 +218,7 @@ static struct {
 	int failedBatch;
 	char why[DEMO_WHY_SIZE];    // the reason
 	int deleted;                // old files since the server last asked
+	char folder[MAX_QPATH + 16];    // and from where, for the console
 	int keepDays;               // the settings
 	long long maxBytes;
 } svDemoShared;
@@ -642,6 +645,7 @@ static qboolean SV_DemoHasRoom( const svDemoFile_t *file, int len ) {
 	SV_DemoLock();
 	keepDays = svDemoShared.keepDays;
 	maxBytes = svDemoShared.maxBytes;
+	Q_strncpyz( svDemoShared.folder, file->folder, sizeof( svDemoShared.folder ) );
 	SV_DemoUnlock();
 
 	if ( strcmp( svDemoTotalDir, file->dir )
@@ -674,7 +678,7 @@ static qboolean SV_DemoCreate( svDemoFile_t *file, int len ) {
 	char why[DEMO_WHY_SIZE];
 	int i, err;
 
-	if ( !Sys_Mkdir( file->home ) || !Sys_Mkdir( file->dir ) ) {
+	if ( !Sys_Mkdir( file->home ) || !Sys_Mkdir( file->top ) || !Sys_Mkdir( file->dir ) ) {
 		Com_sprintf( why, sizeof( why ), "the folder %.180s can't be made", file->dir );
 		SV_DemoWriteFailed( file, why );
 		return qfalse;
@@ -686,7 +690,7 @@ static qboolean SV_DemoCreate( svDemoFile_t *file, int len ) {
 		if ( i == 1 ) {
 			Com_sprintf( file->path, sizeof( file->path ), "%s%c%s%s", file->dir, PATH_SEP, file->name, file->ext );
 		} else {
-			// another server's, in the same folder
+			// another server's, in the same folder (one with the same port in another container, say)
 			Com_sprintf( file->path, sizeof( file->path ), "%s%c%s-%i%s", file->dir, PATH_SEP, file->name, i, file->ext );
 		}
 #ifdef _WIN32
@@ -1601,6 +1605,7 @@ once there is something to write. NULL, with the reason, when that can't be.
 static svDemoFile_t *SV_DemoNewFile( int slot, const char **why ) {
 	svDemoFile_t *file;
 
+	SV_WarnPortMoved();
 	if ( !svDemoWriterOn ) {
 		svDemoWriterOn = SV_DemoStartWriter();
 		if ( !svDemoWriterOn ) {
@@ -1618,7 +1623,9 @@ static svDemoFile_t *SV_DemoNewFile( int slot, const char **why ) {
 	file->match = slot == DEMO_MATCH;
 	file->text = slot == DEMO_SHOTS;
 	Q_strncpyz( file->home, FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), "", "" ), sizeof( file->home ) );
-	Q_strncpyz( file->dir, FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), "", DEMO_DIR ), sizeof( file->dir ) );
+	Q_strncpyz( file->top, FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), "", DEMO_DIR ), sizeof( file->top ) );
+	Com_sprintf( file->folder, sizeof( file->folder ), "%s/%s", DEMO_DIR, NET_ServerName() );
+	Q_strncpyz( file->dir, FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), "", file->folder ), sizeof( file->dir ) );
 	SV_DemoFileName( slot, file->name, sizeof( file->name ) );
 	if ( file->text ) {
 		Q_strncpyz( file->ext, DEMO_SHOTS_EXT, sizeof( file->ext ) );
@@ -1652,9 +1659,9 @@ static qboolean SV_DemoStart( const client_t *cl, svDemo_t *demo ) {
 	demo->file = file;
 	demo->state = DEMO_RUNNING;
 	if ( demo->asked ) {
-		Com_Printf( "Recording %s" S_COLOR_WHITE " to %s/%s%s\n", cl->name, DEMO_DIR, file->name, file->ext );
+		Com_Printf( "Recording %s" S_COLOR_WHITE " to %s/%s%s\n", cl->name, file->folder, file->name, file->ext );
 	} else {
-		Com_DPrintf( "Recording %s" S_COLOR_WHITE " to %s/%s%s\n", cl ? cl->name : "the match", DEMO_DIR, file->name, file->ext );
+		Com_DPrintf( "Recording %s" S_COLOR_WHITE " to %s/%s%s\n", cl ? cl->name : "the match", file->folder, file->name, file->ext );
 	}
 	return qtrue;
 }
@@ -2930,7 +2937,7 @@ What the thread has to say
 ==================
 */
 static void SV_DemoNews( void ) {
-	char why[DEMO_WHY_SIZE];
+	char why[DEMO_WHY_SIZE], folder[MAX_QPATH + 16];
 	qboolean failed, current = qfalse;
 	int deleted;
 
@@ -2946,10 +2953,11 @@ static void SV_DemoNews( void ) {
 	}
 	deleted = svDemoShared.deleted;
 	svDemoShared.deleted = 0;
+	Q_strncpyz( folder, svDemoShared.folder, sizeof( folder ) );
 	SV_DemoUnlock();
 
 	if ( deleted ) {
-		Com_Printf( "%i old file%s deleted from %s (sv_demoKeepDays, sv_demoMaxMB)\n", deleted, deleted == 1 ? "" : "s", DEMO_DIR );
+		Com_Printf( "%i old file%s deleted from %s (sv_demoKeepDays, sv_demoMaxMB)\n", deleted, deleted == 1 ? "" : "s", folder );
 	}
 	if ( current ) {
 		// (the demos may have ended before, and only the game's text went on)
@@ -3098,6 +3106,9 @@ void SV_DemoMapStart( void ) {
 	for ( i = 0; i < MAX_CLIENTS; i++ ) {
 		svDemos[i].refused = qfalse;
 	}
+	if ( sv_autoRecordDemo->integer || sv_autoRecordMatch->integer ) {
+		SV_WarnPortMoved();
+	}
 }
 
 /*
@@ -3149,7 +3160,7 @@ static void SV_DemoList( void ) {
 		}
 		size = 0;
 		if ( demo->state == DEMO_RUNNING ) {
-			what = va( S_COLOR_GREEN "%s/%s%s", DEMO_DIR, demo->file->name, demo->file->ext );
+			what = va( S_COLOR_GREEN "%s/%s%s", demo->file->folder, demo->file->name, demo->file->ext );
 			size = demo->size >> 10;
 		} else if ( SV_DemoWanted( cl, demo ) ) {
 			what = "once the player is in the game";
@@ -3162,12 +3173,13 @@ static void SV_DemoList( void ) {
 	}
 	demo = &svDemos[DEMO_MATCH];
 	if ( demo->state == DEMO_RUNNING ) {
-		Com_Printf( "   the match         %9i " S_COLOR_GREEN "%s/%s%s\n", demo->size >> 10, DEMO_DIR, demo->file->name, demo->file->ext );
+		Com_Printf( "   the match         %9i " S_COLOR_GREEN "%s/%s%s\n", demo->size >> 10, demo->file->folder, demo->file->name, demo->file->ext );
 	} else if ( sv_autoRecordMatch->integer ) {
 		Com_Printf( "   the match                   once a round begins\n" );
 	}
 	if ( svDemoShots.file ) {
-		Com_Printf( "   the shots         %9i " S_COLOR_GREEN "%s/%s%s\n", svDemoShots.size >> 10, DEMO_DIR, svDemoShots.file->name, svDemoShots.file->ext );
+		Com_Printf( "   the shots         %9i " S_COLOR_GREEN "%s/%s%s\n", svDemoShots.size >> 10, svDemoShots.file->folder, svDemoShots.file->name,
+			svDemoShots.file->ext );
 	}
 	if ( svDemoFailed ) {
 		Com_Printf( S_COLOR_YELLOW "No more demos in this round: %s\n", svDemoWhy );
@@ -3218,13 +3230,13 @@ static void SV_DemoCommand( qboolean record ) {
 		demo = SV_DemoOfClient( cl );
 		if ( record ) {
 			if ( demo->state == DEMO_RUNNING && only ) {
-				Com_Printf( "%s" S_COLOR_WHITE " is recorded already, to %s/%s%s\n", cl->name, DEMO_DIR, demo->file->name, demo->file->ext );
+				Com_Printf( "%s" S_COLOR_WHITE " is recorded already, to %s/%s%s\n", cl->name, demo->file->folder, demo->file->name, demo->file->ext );
 			}
 			demo->asked = qtrue;
 			demo->refused = qfalse;
 		} else {
 			if ( demo->state == DEMO_RUNNING ) {
-				Com_Printf( "Stopped %s/%s%s\n", DEMO_DIR, demo->file->name, demo->file->ext );
+				Com_Printf( "Stopped %s/%s%s\n", demo->file->folder, demo->file->name, demo->file->ext );
 			}
 			demo->refused = qtrue;
 			demo->told &= DEMO_TOLD_MATCH | DEMO_TOLD_MATCH_SENT;
@@ -3253,17 +3265,19 @@ SV_InitDemos
 ==================
 */
 void SV_InitDemos( void ) {
-	sv_autoRecordDemo = Cvar_Get( "sv_autoRecordDemo", "0", CVAR_ARCHIVE );
+	// (none is archived: the file that keeps those is one for all servers run
+	// from a folder, so one's settings would turn up on the others)
+	sv_autoRecordDemo = Cvar_Get( "sv_autoRecordDemo", "0", 0 );
 	Cvar_CheckRange( sv_autoRecordDemo, 0, 1, qtrue );
-	sv_autoRecordMatch = Cvar_Get( "sv_autoRecordMatch", "0", CVAR_ARCHIVE );
+	sv_autoRecordMatch = Cvar_Get( "sv_autoRecordMatch", "0", 0 );
 	Cvar_CheckRange( sv_autoRecordMatch, 0, 1, qtrue );
-	sv_demoTeamChat = Cvar_Get( "sv_demoTeamChat", "0", CVAR_ARCHIVE );
+	sv_demoTeamChat = Cvar_Get( "sv_demoTeamChat", "0", 0 );
 	Cvar_CheckRange( sv_demoTeamChat, 0, 1, qtrue );
-	sv_demoInfo = Cvar_Get( "sv_demoInfo", "0", CVAR_ARCHIVE );
+	sv_demoInfo = Cvar_Get( "sv_demoInfo", "0", 0 );
 	Cvar_CheckRange( sv_demoInfo, 0, 1, qtrue );
-	sv_demoKeepDays = Cvar_Get( "sv_demoKeepDays", "30", CVAR_ARCHIVE );
+	sv_demoKeepDays = Cvar_Get( "sv_demoKeepDays", "30", 0 );
 	Cvar_CheckRange( sv_demoKeepDays, 0, 3650, qtrue );
-	sv_demoMaxMB = Cvar_Get( "sv_demoMaxMB", "10240", CVAR_ARCHIVE );
+	sv_demoMaxMB = Cvar_Get( "sv_demoMaxMB", "10240", 0 );
 	Cvar_CheckRange( sv_demoMaxMB, 0, 16 << 20, qtrue );
 	// the number of the game module's call (game/g_public.h)
 	Cvar_Get( "sv_demoInfoCall", va( "%i", G_DEMO_INFO ), CVAR_ROM );

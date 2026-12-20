@@ -3023,7 +3023,7 @@ static int OS_MoveErrno( void ) {
 OS_WriteFile
 
 Writes data to a file of this process's own next to path (path.<pid>.tmp:
-servers may share the data folder), then puts it in path's place: with
+servers may have one folder after all), then puts it in path's place: with
 replace, over a file there; without, only if there is none (errno EEXIST
 if there is). With sync, flushed to the disk first (a stats file).
 state.json is written without: it is written after each file sent, and
@@ -3038,7 +3038,7 @@ static qboolean OS_WriteFile( const char *path, const char *data, int len, qbool
 	FILE *f;
 	qboolean ok;
 
-	// the process's own (two servers may share the data folder); a path too
+	// the process's own (two servers may have one folder); a path too
 	// long for it would be cut, down to the path itself
 	if ( strlen( path ) + 16 >= sizeof( tmp ) ) {
 		errno = ENAMETOOLONG;
@@ -3167,9 +3167,9 @@ static qboolean OS_Deliver( osTracker_t *tr, const osRound_t *r, const osBuilt_t
 		return qfalse;
 	}
 	// A file of that name in the outbox, or sent already: the same round
-	// when it holds the same, and otherwise another (a server that shares
-	// the data folder can end a round of a match that began in the same
-	// second on the same map), which goes under the next free name
+	// when it holds the same, and otherwise another (from a server with the
+	// same folder, of a match that began in the same second on the same map),
+	// which goes under the next free name
 	for ( n = 1; n <= OS_NAMES; n++ ) {
 		if ( n == 1 ) {
 			Q_strncpyz( name, b->name, sizeof( name ) );
@@ -3599,16 +3599,22 @@ static const ojValue_t *OJ_Get( const ojValue_t *obj, const char *key ) {
 
 THE DATA FOLDER
 
+Each server has one of its own in sv_ospStatsDir, with the name
+NET_ServerName gives it, and its own API key in there, so that servers run
+from one home folder share nothing. 1.0.3 and 1.0.4 kept all in
+sv_ospStatsDir itself, for all servers: what is left there is the admin's to
+move, as nobody else knows whose it is (OS_SayOldData).
+
 outbox/ (stats files waiting to be sent; one that can't be is set aside
 there as .rejected, .toolarge, .bad or .unknown), sent/ (sent files, kept for
 sv_ospStatsKeepSentDays days), state.json and ospstats.lock: ospstats.py's
-data_dir, files and formats, so a server can take over an ospstats.py's data
-folder, outbox and all (its links.json is not read: players' stats go under
+data_dir, files and formats, so an ospstats.py's data folder can become a
+server's, outbox and all (its links.json is not read: players' stats go under
 their OSP id, never a cl_guid).
 
 One server sends from a data folder: the one that holds its ospstats.lock;
-it also keeps sent/. Another server using the
-same folder (two servers run by one user share the default one) saves its
+it also keeps sent/. Another server with the same folder after all (the same
+port in two containers that share the home folder) saves its
 rounds in the outbox and leaves them to that one, and takes the lock over
 at a map start once it is free. ospstats.py takes the same lock, so an
 ospstats.py still running on the folder keeps it, and sends the rounds.
@@ -3860,7 +3866,10 @@ static int os_lineLen;
 static qboolean os_lineTooLong;
 // fixed at the first map start (OS_FixPaths)
 static qboolean os_fixed;
-static char os_dir[MAX_OSPATH];					// the data folder
+static char os_top[MAX_OSPATH];					// sv_ospStatsDir, with the servers' data folders in it
+static char os_dir[MAX_OSPATH];					// this server's
+static char os_name[MAX_QPATH];					// its name
+static char os_nameNow[MAX_QPATH];				// and the one the server has now, when last looked at
 static char os_url[MAX_CVAR_VALUE_STRING];		// where rounds are sent
 static char os_urlHost[MAX_CVAR_VALUE_STRING];	// its host
 static int os_urlPort;							// and port
@@ -4228,12 +4237,12 @@ static void OS_FindDemoUrl( void ) {
 ==================
 OS_FixPaths
 
-The data folder (sv_ospStatsDir, in fs_homepath unless it is a full path),
-the stats site's address (sv_ospStatsUrl) and the API key's file
-(sv_ospStatsKeyFile, in the data folder unless it is a full path) are
-fixed at the first map start, or at an ospstats command before it; a
-later change takes effect when the server starts again. So rcon can't
-send the key, or another file, to another address.
+The data folder (the server's own in sv_ospStatsDir, which is in fs_homepath
+unless it is a full path), the stats site's address (sv_ospStatsUrl) and the
+API key's file (sv_ospStatsKeyFile, in the data folder unless it is a full
+path) are fixed at the first map start, or at an ospstats command before it;
+a later change takes effect when the server starts again. So rcon can't
+send the key, or another file, to another address, or use another server's.
 ==================
 */
 static qboolean OS_FullPath( const char *p ) {
@@ -4242,16 +4251,17 @@ static qboolean OS_FullPath( const char *p ) {
 
 // the data folder and the key's file the cvars name now (by name: a config
 // may run game_restart before the server registers them)
-static void OS_ResolvePaths( char *dir, int dirSize, char *keyFile, int keyFileSize ) {
+static void OS_ResolvePaths( char *top, int topSize, char *dir, int dirSize, char *keyFile, int keyFileSize ) {
 	const char *d, *k;
 
 	d = Cvar_VariableString( "sv_ospStatsDir" );
 	d = d[0] ? d : "ospstats";
 	if ( OS_FullPath( d ) ) {
-		Q_strncpyz( dir, d, dirSize );
+		Q_strncpyz( top, d, topSize );
 	} else {
-		Com_sprintf( dir, dirSize, "%s%c%s", Cvar_VariableString( "fs_homepath" ), PATH_SEP, d );
+		Com_sprintf( top, topSize, "%s%c%s", Cvar_VariableString( "fs_homepath" ), PATH_SEP, d );
 	}
+	Q_strncpyz( dir, OS_Path( top, NET_ServerName(), NULL ), dirSize );
 	k = Cvar_VariableString( "sv_ospStatsKeyFile" );
 	k = k[0] ? k : "api_key.txt";
 	if ( OS_FullPath( k ) ) {
@@ -4277,14 +4287,24 @@ static void OS_FixPaths( void ) {
 				}
 			}
 		}
+		// (0: no network, so no one plays)
+		if ( sv_ospStats->integer && strcmp( os_nameNow, NET_ServerName() ) && strcmp( NET_ServerName(), "0" ) ) {
+			Q_strncpyz( os_nameNow, NET_ServerName(), sizeof( os_nameNow ) );
+			if ( strcmp( os_nameNow, os_name ) ) {
+				Com_Printf( S_COLOR_YELLOW "ospstats: the server has another address or port now (%s): its data folder "
+					"stays %s until it starts again\n", os_nameNow, os_dir );
+			}
+		}
 		return;
 	}
 	os_fixed = qtrue;
+	Q_strncpyz( os_name, NET_ServerName(), sizeof( os_name ) );
+	Q_strncpyz( os_nameNow, os_name, sizeof( os_nameNow ) );
 	for ( i = 0; i < 3; i++ ) {
 		Q_strncpyz( os_fixedCvars[i], cvars[i]->string, sizeof( os_fixedCvars[i] ) );
 		cvars[i]->modified = qfalse;
 	}
-	OS_ResolvePaths( os_dir, sizeof( os_dir ), os_keyFile, sizeof( os_keyFile ) );
+	OS_ResolvePaths( os_top, sizeof( os_top ), os_dir, sizeof( os_dir ), os_keyFile, sizeof( os_keyFile ) );
 	Q_strncpyz( os_url, sv_ospStatsUrl->string[0] ? sv_ospStatsUrl->string : OS_DEFAULT_URL, sizeof( os_url ) );
 	if ( OS_CheckUrl( os_url, os_urlHost, sizeof( os_urlHost ), &os_urlPort, os_urlWhy, sizeof( os_urlWhy ) ) ) {
 		OS_FindDemoUrl();
@@ -4301,7 +4321,7 @@ game folder holds the API key file or the data folder, the console's exec
 ==================
 */
 qboolean SV_OspStatsRefusesGame( const char *game ) {
-	char dir[MAX_OSPATH], keyFile[MAX_OSPATH], which[MAX_OSPATH];
+	char top[MAX_OSPATH], dir[MAX_OSPATH], keyFile[MAX_OSPATH], which[MAX_OSPATH];
 
 	// the base game's folder by its own name: none, or its name in any case
 	// (FS_Startup takes "MAIN" as main, and the base game is com_basegame's)
@@ -4317,7 +4337,7 @@ qboolean SV_OspStatsRefusesGame( const char *game ) {
 		Q_strncpyz( dir, os_dir, sizeof( dir ) );
 		Q_strncpyz( keyFile, os_keyFile, sizeof( keyFile ) );
 	} else {
-		OS_ResolvePaths( dir, sizeof( dir ), keyFile, sizeof( keyFile ) );
+		OS_ResolvePaths( top, sizeof( top ), dir, sizeof( dir ), keyFile, sizeof( keyFile ) );
 	}
 	if ( OS_InFolders( keyFile, &game, 1, which, sizeof( which ) )
 			|| OS_InFolders( dir, &game, 1, which, sizeof( which ) ) ) {
@@ -4450,19 +4470,19 @@ static qboolean OS_Pending( char **names, int num, const char *name ) {
 ==================
 OS_ReadKey
 
-The API key, from its file, read at each send (a new key needs no
+The API key, from a file, read at each send (a new key needs no
 restart): 1, 0 when there is none (no file, or nothing in it), -1 when it
 holds a space or a character that isn't printable ASCII (ospstats'
 API_KEY_CHARS), or is too long. Whitespace around it, and a UTF-8 BOM, are
 not part of it. The key is never printed.
 ==================
 */
-static int OS_ReadKey( char *key ) {
+static int OS_ReadKey( const char *path, char *key ) {
 	char *text;
 	int len, start, end, i, state = 1;
 
 	key[0] = 0;
-	text = OS_ReadFile( os_keyFile, &len );
+	text = OS_ReadFile( path, &len );
 	if ( !text ) {
 		return 0;
 	}
@@ -4952,13 +4972,67 @@ static void OS_SayKey( int state ) {
 	const char *outbox = OS_Path( os_live.dir, "outbox", NULL );
 
 	if ( state == 0 ) {
-		Com_Printf( "ospstats: no API key in %s: rounds are kept in %s and not sent\n", os_keyFile, outbox );
+		Com_Printf( S_COLOR_YELLOW "ospstats: no API key in %s: rounds are kept in %s and not sent\n", os_keyFile, outbox );
 	} else if ( state < 0 ) {
 		Com_Printf( S_COLOR_YELLOW "ospstats: the API key in %s holds a space or a character that isn't printable "
 			"ASCII, or is longer than %d characters; check it. Rounds are kept in %s and not sent\n",
 			os_keyFile, OS_MAX_KEY, outbox );
 	} else {
 		Com_Printf( "ospstats: API key found in %s; sending\n", os_keyFile );
+	}
+}
+
+/*
+==================
+OS_CheckKey
+
+Reads the key, and says it in the console when its file holds something else
+than the last time (a key at first: so that isn't said)
+==================
+*/
+static int OS_CheckKey( char *key ) {
+	const int state = OS_ReadKey( os_keyFile, key );
+
+	if ( state != os_keyState ) {
+		OS_SayKey( state );
+		os_keyState = state;
+	}
+	return state;
+}
+
+/*
+==================
+OS_SayOldData
+
+Says what sv_ospStatsDir itself still holds. 1.0.3 and 1.0.4 kept the key and
+the rounds of all servers there; it is left as it is, since sending a round
+with another server's key would put it under that one's name.
+==================
+*/
+static void OS_SayOldData( void ) {
+	char key[OS_MAX_KEY + 1];
+	const char *k = os_fixedCvars[2];
+	char **names;
+	int num, i, rounds = 0;
+	qboolean hasKey = qfalse;
+
+	k = k[0] ? k : "api_key.txt";
+	if ( !OS_FullPath( k ) ) {
+		hasKey = OS_ReadKey( OS_Path( os_top, k, NULL ), key ) != 0;
+		Com_Memset( key, 0, sizeof( key ) );
+	}
+	names = OS_ListDir( OS_Path( os_top, "outbox", NULL ), &num );
+	for ( i = 0; i < num; i++ ) {
+		rounds += OS_IsJsonName( names[i] );
+	}
+	OS_FreeNames( names, num );
+	if ( hasKey || rounds ) {
+		Com_Printf( S_COLOR_YELLOW "ospstats: %s%s%s in %s not used: each server has a folder of its own there now, this "
+			"one %s. While no server runs, move what is this server's into it: %s%sstate.json and the files in outbox, sent "
+			"and demos\n",
+			hasKey ? "the API key" : "", hasKey && rounds ? " and " : "",
+			rounds ? va( "%d round(s) waiting to be sent", rounds ) : "",
+			va( "%s %s", os_top, hasKey && !rounds ? "is" : "are" ), os_dir, hasKey ? k : "", hasKey ? ", " : "" );
 	}
 }
 
@@ -4981,7 +5055,6 @@ static qboolean OS_Due( const char *name, int64_t now, int64_t top ) {
 // holds a key (in key), and libcurl is there
 static qboolean OS_CanSend( char *key, const char *outbox ) {
 	char game[MAX_OSPATH];
-	int state;
 
 	if ( OS_InGameFolder( os_keyFile, game, sizeof( game ) ) ) {
 		if ( !os_toldKeyPlace ) {
@@ -4993,12 +5066,7 @@ static qboolean OS_CanSend( char *key, const char *outbox ) {
 		}
 		return qfalse;
 	}
-	state = OS_ReadKey( key );
-	if ( state != os_keyState ) {
-		OS_SayKey( state );
-		os_keyState = state;
-	}
-	if ( state != 1 ) {
+	if ( OS_CheckKey( key ) != 1 ) {
 		return qfalse;
 	}
 	if ( !SV_OspCurlLoad() ) {
@@ -5315,7 +5383,7 @@ static void OS_DemoPost( void ) {
 		OS_DemoOver();
 		return;
 	}
-	if ( OS_ReadKey( key ) != 1 ) {
+	if ( OS_ReadKey( os_keyFile, key ) != 1 ) {
 		OS_DemoOver();
 		return;
 	}
@@ -5571,8 +5639,7 @@ static void OS_SendNext( void ) {
 				continue;
 			}
 			if ( !os_demoUrl[0] ) {
-				// it waited while another site was set, or another server saved it
-				// for its own: this one takes no demos
+				// it waited while another site was set: this one takes no demos
 				if ( !OS_CutOff( body, &len, ", \"demos\": {\"match\": " ) ) {
 					OS_CutOff( body, &len, ", \"kills\": [[" );
 				}
@@ -5792,6 +5859,8 @@ to write, stats follow it (sv_ospStats 1): a map start or restart.
 ==================
 */
 void SV_OspStatsGameOpen( const char *qpath, fileHandle_t f, fsMode_t mode ) {
+	static qboolean told;
+	char key[OS_MAX_KEY + 1];
 	osSettings_t s;
 
 	if ( !f || ( mode != FS_WRITE && mode != FS_APPEND && mode != FS_APPEND_SYNC ) ) {
@@ -5817,6 +5886,15 @@ void SV_OspStatsGameOpen( const char *qpath, fileHandle_t f, fsMode_t mode ) {
 		os_liveOn = qtrue;
 		os_toldShared = qfalse;
 		OS_Own();
+		if ( !told ) {
+			told = qtrue;
+			SV_WarnPortMoved();
+			OS_SayOldData();
+			if ( s.send ) {
+				OS_CheckKey( key );
+				Com_Memset( key, 0, sizeof( key ) );
+			}
+		}
 	} else {
 		os_live.s = s;
 		OS_Own();		// another server may have left the folder
@@ -6007,9 +6085,10 @@ static void SV_OspStatsCheck_f( void ) {
 	Com_Printf( "data folder: %s%s\n", os_dir, os_owner ? " (this server sends from it)" :
 		os_liveOn ? " (another server sends from it)" : "" );
 	Com_Printf( "stats site: %s%s%s\n", os_url, os_urlWhy[0] ? ": it " : "", os_urlWhy );
-	keyState = OS_ReadKey( key );
+	keyState = OS_ReadKey( os_keyFile, key );
 	keyLen = strlen( key );
 	Com_Memset( key, 0, sizeof( key ) );
+	OS_SayOldData();
 	Com_Printf( "API key: %s, in %s\n", keyState > 0 ? va( "set, %d characters, hidden", keyLen ) : keyState == 0 ?
 		"not set" : "holds a space or a character that isn't printable ASCII, or is too long", os_keyFile );
 	if ( OS_ReadSettings( &s ) ) {
