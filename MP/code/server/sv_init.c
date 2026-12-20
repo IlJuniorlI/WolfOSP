@@ -472,14 +472,25 @@ their name (NET_ServerName); its ban list, saved settings and console log the
 one it asked for (Com_ServerName, dedicated servers only). With another than
 that, as that one was taken, it doesn't find the first again the next time, or
 another server does, and shares the others with a server that asked for the
-same port. Once.
+same port. The same with a net_port that only a config sets. Once.
 ================
 */
 void SV_WarnPortMoved( void ) {
 	static qboolean told;
+	const char *name = Com_ServerName(), *port = strrchr( name, '_' );
 	int asked, opened;
 
-	if ( told || !NET_PortMoved( &asked, &opened ) ) {
+	if ( told ) {
+		return;
+	}
+	if ( !NET_PortMoved( &asked, &opened ) ) {
+		if ( !name[0] || !strcmp( NET_ServerName(), "0" ) || atoi( port ? port + 1 : name ) == opened ) {
+			return;
+		}
+		told = qtrue;
+		Com_Printf( S_COLOR_YELLOW "WARNING: this server's port %i isn't the one its command line gives. Its demos, stats and "
+			"game log are kept under %s, its bans, saved settings and console log under %s, with those of any server here "
+			"whose command line gives the same. Put +set net_port %i there\n", opened, NET_ServerName(), name, opened );
 		return;
 	}
 	told = qtrue;

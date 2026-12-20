@@ -152,6 +152,13 @@ home folder (4.), where no zip replaces them.
 A server that sends round stats (5.) needs one more step: its API key and
 its rounds go into a folder of its own (5.6).
 
+A server on another port than 27960, or with a net_ip, also when it is the
+only one, has new names for its logs, ban list, saved settings and process
+id file, with the port in them ("Several servers on one machine", 4.). It
+takes over the bans and settings by itself; a script that reads the old
+files needs the new names. And sv_banFile is a file in the game folder: one
+with .. in its name, which 1.0.4 read but never wrote, isn't read any more.
+
 OSP 0.9.6's modules are in osp-bin12.pk3: copy it to your download site, too,
 if you have one (sv_dlURL). WolfOSP uses only the newest OSP release's
 osp-bin, so an older one can stay: a server doesn't ask its players for it.
@@ -527,9 +534,10 @@ Good to know:
   - Servers in containers with one home folder and the same port share all
     these files: give each a home folder or a port of its own.
   - For one ban list on purpose, give sv_banFile the same other name on each
-    server. A server reads the file when it starts and at rehashbans, and
-    writes its whole list at each change: so change it on one server only,
-    then run rehashbans on the others.
+    server (a file in the game folder, without ..). A server reads the file
+    when it starts and at rehashbans, and writes its whole list at each
+    change: so change it on one server only, then run rehashbans on the
+    others.
   - The game's list of servers on the local network asks ports 27960 to
     27963 only, and the question may not reach a server with a net_ip.
     Players can join those with /connect or from the internet list.
@@ -666,7 +674,8 @@ to get copied, shared, or handed out by a web server for fast downloads
 (sv_dlURL). So the server sends no round with a key file kept in a game
 folder (it says so; move the file and start the server again), warns
 about a data folder in one, and refuses a game_restart into a folder
-that holds either (as "game_restart ospstats" would with the defaults).
+that holds either, its own or another server's (as "game_restart
+ospstats" would with the defaults).
 
 5.5 Player ids
 
