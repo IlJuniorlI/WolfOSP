@@ -151,7 +151,8 @@ keep or share anything.
 typedef enum {
 	DEMO_JOB_WRITE,             // a piece
 	DEMO_JOB_END,               // the end of a file
-	DEMO_JOB_LOAD               // read a demo that goes to the stats site
+	DEMO_JOB_LOAD,              // read a demo that goes to the stats site
+	DEMO_JOB_FLUSH              // put a file through to the disk
 } svDemoJobType_t;
 
 typedef struct svDemoJob_s {
@@ -165,6 +166,11 @@ typedef struct {
 	svDemoJob_t job;
 	byte data[DEMO_PIECE_SIZE];
 } svDemoPiece_t;
+
+typedef struct {
+	svDemoJob_t job;
+	char path[MAX_OSPATH];
+} svDemoFlush_t;
 
 // a demo's file. The server makes it, and it is the thread's from the first
 // job on (the names stay as they are, so the server may read them)
@@ -887,6 +893,27 @@ static void SV_DemoDoLoad( svDemoLoad_t *load ) {
 	}
 }
 
+static void SV_DemoDoFlush( svDemoFlush_t *flush ) {
+#ifdef _WIN32
+	// (the server may move it meanwhile)
+	HANDLE file = CreateFileA( flush->path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+		OPEN_EXISTING, 0, NULL );
+
+	if ( file != INVALID_HANDLE_VALUE ) {
+		FlushFileBuffers( file );
+		CloseHandle( file );
+	}
+#else
+	int fd = open( flush->path, O_WRONLY | O_CLOEXEC );
+
+	if ( fd >= 0 ) {
+		fsync( fd );
+		close( fd );
+	}
+#endif
+	free( flush );
+}
+
 /*
 ==================
 SV_DemoDoJob
@@ -901,6 +928,9 @@ static void SV_DemoDoJob( svDemoJob_t *job ) {
 		return;
 	case DEMO_JOB_LOAD:
 		SV_DemoDoLoad( (svDemoLoad_t *)job );
+		return;
+	case DEMO_JOB_FLUSH:
+		SV_DemoDoFlush( (svDemoFlush_t *)job );
 		return;
 	case DEMO_JOB_WRITE:
 		break;
@@ -3000,8 +3030,8 @@ static void SV_DemoSettle( qboolean last ) {
 SV_DemoLoad
 
 Has the thread read a demo to send it, without the lines of text. NULL when
-that can't be. Then SV_DemoLoaded says when it is there, and SV_DemoFreeLoad
-ends it at any time.
+that can't be. Then SV_DemoLoaded says when it is there; SV_DemoTakeLoad gives
+its bytes away, to be freed with free, and SV_DemoFreeLoad ends it at any time.
 ==================
 */
 svDemoLoad_t *SV_DemoLoad( const char *path, int maxBytes ) {
@@ -3040,6 +3070,14 @@ qboolean SV_DemoLoaded( svDemoLoad_t *load, const byte **data, int *len, const c
 	return qtrue;
 }
 
+// (only once it is there)
+byte *SV_DemoTakeLoad( svDemoLoad_t *load ) {
+	byte *data = load->data;
+
+	free( load );
+	return data;
+}
+
 void SV_DemoFreeLoad( svDemoLoad_t *load ) {
 	qboolean done;
 
@@ -3050,6 +3088,29 @@ void SV_DemoFreeLoad( svDemoLoad_t *load ) {
 	if ( done ) {
 		free( load->data );
 		free( load );
+	}
+}
+
+/*
+==================
+SV_DemoFlushFile
+
+Has the thread see to it that a file that was just written is on the disk, also
+after a power cut: the server doesn't wait for that. Without the thread the
+system does it in its own time
+==================
+*/
+void SV_DemoFlushFile( const char *path ) {
+	svDemoFlush_t *flush;
+
+	if ( !svDemoWriterOn ) {
+		svDemoWriterOn = SV_DemoStartWriter();
+	}
+	flush = svDemoWriterOn ? calloc( 1, sizeof( *flush ) ) : NULL;
+	if ( flush ) {
+		Q_strncpyz( flush->path, path, sizeof( flush->path ) );
+		flush->job.type = DEMO_JOB_FLUSH;
+		SV_DemoQueue( &flush->job, qtrue );
 	}
 }
 

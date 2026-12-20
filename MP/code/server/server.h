@@ -585,7 +585,9 @@ void SV_DemoSendRound( int part, const char *stats, const char *match, int round
 typedef struct svDemoLoad_s svDemoLoad_t;
 svDemoLoad_t *SV_DemoLoad( const char *path, int maxBytes );
 qboolean SV_DemoLoaded( svDemoLoad_t *load, const byte **data, int *len, const char **why, qboolean *again );
+byte *SV_DemoTakeLoad( svDemoLoad_t *load );
 void SV_DemoFreeLoad( svDemoLoad_t *load );
+void SV_DemoFlushFile( const char *path );
 qboolean SV_DemoIsOurName( const char *name );
 
 //
@@ -620,7 +622,7 @@ qboolean SV_OspCurlLoad( void );
 const char *SV_OspCurlWhy( void );
 const char *SV_OspCurlVersion( void );
 qboolean SV_OspCurlStart( const char *url, const char *host, int port, const char *matchId, const char *key,
-	const char *const *demo, const char *body, int len, int timeout, int speed, char *err, int errSize );
+	const char *const *demo, char *body, int len, int timeout, int speed, char *err, int errSize );
 qboolean SV_OspCurlPoll( ospAnswer_t *a );
 void SV_OspCurlStop( void );
 
