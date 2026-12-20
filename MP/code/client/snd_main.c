@@ -506,6 +506,25 @@ void S_StopMusic_f( void )
 
 /*
 =================
+S_SayNoPlace
+
+WolfOSP: all places for the names of sounds are taken, and they are free again
+only when the sound system starts anew. Said once until then
+=================
+*/
+static qboolean s_saidNoPlace;
+
+void S_SayNoPlace( const char *name )
+{
+	if( s_saidNoPlace )
+		return;
+
+	s_saidNoPlace = qtrue;
+	Com_Printf( S_COLOR_YELLOW "WARNING: too many different sounds: %s and other new ones aren't played until snd_restart\n", name );
+}
+
+/*
+=================
 S_Init
 =================
 */
@@ -513,6 +532,8 @@ void S_Init( void )
 {
 	cvar_t		*cv;
 	qboolean	started = qfalse;
+
+	s_saidNoPlace = qfalse;
 
 	Com_Printf( "------ Initializing Sound ------\n" );
 

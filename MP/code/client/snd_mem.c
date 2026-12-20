@@ -46,6 +46,7 @@ static	sndBuffer	*buffer = NULL;
 static	sndBuffer	*freelist = NULL;
 static	int inUse = 0;
 static	int totalInUse = 0;
+static	int numBuffers = 0;
 
 short *sfxScratchBuffer = NULL;
 sfx_t *sfxScratchPointer = NULL;
@@ -84,6 +85,7 @@ void SND_setup(void) {
 	scs = (cv->integer*1536);
 
 	buffer = malloc(scs*sizeof(sndBuffer) );
+	numBuffers = scs;
 	// allocate the stack based hunk allocator
 	sfxScratchBuffer = malloc(SND_CHUNK_SIZE * sizeof(short) * 4);	//Hunk_Alloc(SND_CHUNK_SIZE * sizeof(short) * 4);
 	sfxScratchPointer = NULL;
@@ -235,6 +237,14 @@ qboolean S_LoadSound( sfx_t *sfx )
 
 	if ( info.rate != 22050 ) {
 		Com_DPrintf(S_COLOR_YELLOW "WARNING: %s is not a 22kHz audio file\n", sfx->soundName);
+	}
+
+	// WolfOSP: SND_malloc throws the other sounds out until this one fits, and
+	// waited for ever with one that never does, as at a rate of 1 Hz
+	if ( (double)info.samples / info.rate * dma.speed * info.channels > ( numBuffers - 2.0 ) * SND_CHUNK_SIZE ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: %s is too long for the sound memory (com_soundMegs), it isn't played\n", sfx->soundName );
+		Hunk_FreeTempMemory( data );
+		return qfalse;
 	}
 
 	samples = Hunk_AllocateTempMemory(info.channels * info.samples * sizeof(short) * 2);

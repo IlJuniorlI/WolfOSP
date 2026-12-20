@@ -262,6 +262,7 @@ void S_AdpcmGetSamples(sndBuffer *chunk, short *to);
 #define SENTINEL_MULAW_FOUR_BIT_RUN 126
 
 void S_FreeOldestSound( void );
+void S_SayNoPlace( const char *name );
 
 #define	NXStream byte
 

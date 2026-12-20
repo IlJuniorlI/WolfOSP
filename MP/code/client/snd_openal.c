@@ -157,6 +157,7 @@ static sfxHandle_t default_sfx;
 S_AL_BufferFindFree
 
 Find a free handle
+WolfOSP: -1 when all are taken, which a demo's or server's made-up names can do
 =================
 */
 static sfxHandle_t S_AL_BufferFindFree( void )
@@ -174,8 +175,6 @@ static sfxHandle_t S_AL_BufferFindFree( void )
 		}
 	}
 
-	// Shit...
-	Com_Error(ERR_FATAL, "S_AL_BufferFindFree: No free sound handles");
 	return -1;
 }
 
@@ -222,6 +221,11 @@ static sfxHandle_t S_AL_BufferFind(const char *filename)
 		alSfx_t *ptr;
 
 		sfx = S_AL_BufferFindFree();
+		if(sfx == -1)
+		{
+			S_SayNoPlace(filename);
+			return default_sfx;
+		}
 
 		// Clear and copy the filename over
 		ptr = &knownSfx[sfx];

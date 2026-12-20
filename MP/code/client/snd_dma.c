@@ -312,8 +312,10 @@ static sfx_t *S_FindName( const char *name ) {
 	}
 
 	if (i == s_numSfx) {
+		// WolfOSP: no error, a demo's or server's made-up names can do that
 		if (s_numSfx == MAX_SFX) {
-			Com_Error (ERR_FATAL, "S_FindName: out of sfx_t");
+			S_SayNoPlace( name );
+			return NULL;
 		}
 		s_numSfx++;
 	}
