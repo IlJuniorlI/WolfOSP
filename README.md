@@ -387,7 +387,7 @@ Recommended settings for 125 Hz:
 
 Bandwidth: each player gets up to sv_fps snapshots a second, and each holds the players and objects in their view. Measured with 12 players moving in view: about 40-46 KB/s for each player at 125 Hz, 12.5 at 40 and 6.4 at 20; with 63 in view, 184 KB/s at 125 Hz, 61 at 40 and 31 at 20. The server's upload is the sum over its players. Each player sends up to 125 packets a second, about 7.5 KB/s.
 
-Server CPU: in a test with 64 players in view of one another (63 test dummies and one real client), on one core of an AMD EPYC 7302, the server used 6.4% of the core at 20 Hz, 13.6% at 40 and 26% at 125. The dummies don't run movement or send packets, so a server full of real players needs more.
+Server CPU: with test players that run about, shoot and send 125 packets a second each, on one core of an AMD EPYC 7302 and Linux, the server used 9% of the core with 12 players at 40 Hz, 15% with 12 at 125 and 53% with 64 at 40. An empty server uses under 1%.
 
 Round trip: the server compresses each snapshot against one the player has acknowledged, out of the last 32 it sent. When a player's round trip is longer than about 29 snapshots (about 230 ms at 125 snapshots a second, 725 ms at 40, 1.45 s at 20), every snapshot goes out whole, at about twice the size (85 KB/s instead of 46 with 12 players in view); a player whose rate can't carry that gets fewer snapshots.
 
