@@ -847,16 +847,16 @@ void S_AL_SrcShutdown( void )
 			Com_DPrintf( S_COLOR_YELLOW "WARNING: Source %d was locked\n", i);
 		}
 
-		// WolfOSP: only loops have a place in entityList, and a sound that starts at a
-		// place of its own can have any number as its entity
-		if(curSource->isLooping)
-			entityList[curSource->entity].srcAllocated = qfalse;
-
 		qalSourceStop(srcList[i].alSource);
 		qalDeleteSources(1, &srcList[i].alSource);
 	}
 
 	memset(srcList, 0, sizeof(srcList));
+
+	// WolfOSP: no entity has a source now. Not by curSource->entity: a sound that
+	// starts at a place of its own can have any number there.
+	for(i = 0; i < MAX_GENTITIES; i++)
+		entityList[i].srcAllocated = qfalse;
 
 	alSourcesInitialised = qfalse;
 }
@@ -2240,8 +2240,8 @@ static cvar_t *s_alCapture;
 =================
 S_AL_ClearSoundBuffer
 
-WolfOSP: Music and films go on, as in the old sound system. Their sources
-mustn't be deleted under them.
+WolfOSP: What has its source locked goes on: music, as in the old sound
+system, films and voices to all. Their sources mustn't be deleted under them.
 =================
 */
 static
