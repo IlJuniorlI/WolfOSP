@@ -928,6 +928,7 @@ void SV_Init( void ) {
 	SV_InitCvarGuard();
 	SV_InitOspStats();
 	SV_InitDemos();
+	SV_InitThreads();
 	Cvar_Get( "sv_netcaps", NETCAPS, CVAR_SERVERINFO | CVAR_ROM );
 
 	sv_banFile = Cvar_Get("sv_banFile", "serverbans.dat", CVAR_ARCHIVE);

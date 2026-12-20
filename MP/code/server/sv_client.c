@@ -1351,15 +1351,18 @@ Return the shortest time interval for sending next packet to client
 int SV_SendQueuedMessages(void)
 {
 	int i, retval = -1, nextFragT;
+	int now = Sys_Milliseconds();
 	client_t *cl;
 	
 	for(i=0; i < sv_maxclients->integer; i++)
 	{
 		cl = &svs.clients[i];
 		
-		if(cl->state)
+		// WolfOSP: only those who have something waiting. The others' rate
+		// only kept Com_Frame's wait loop, which calls this, from sleeping
+		if(cl->state && (cl->netchan.unsentFragments || cl->netchan_start_queue))
 		{
-			nextFragT = SV_RateMsec(cl);
+			nextFragT = SV_RateMsecAt(cl, now);
 
 			if(!nextFragT)
 				nextFragT = SV_Netchan_TransmitNextFragment(cl);

@@ -798,6 +798,83 @@ void SV_SendMessageToClient(msg_t *msg, client_t *client, qboolean waited)
 }
 
 
+// WolfOSP: a snapshot on its way to a client
+typedef struct {
+	client_t *client;
+	int lastframe;          // SV_DeltaFrames
+	int snapshotBit;        // where it begins in msg
+	int begun;              // Sys_Milliseconds(), right after the look at the rate
+	msg_t msg;
+	byte data[MAX_MSGLEN];
+} snapshotJob_t;
+
+/*
+=======================
+SV_BeginSnapshot
+
+Builds the snapshot and begins its message. qfalse for a bot, which is sent
+nothing.
+=======================
+*/
+static qboolean SV_BeginSnapshot( snapshotJob_t *job, client_t *client ) {
+	// build the snapshot
+	SV_BuildClientSnapshot( client );
+
+	// bots need to have their snapshots build, but
+	// the query them directly without needing to be sent
+	if ( client->gentity && client->gentity->r.svFlags & SVF_BOT ) {
+		return qfalse;
+	}
+
+	client->netStats.snapshots++;
+	if ( client->rateDelayed ) {
+		client->netStats.lateSnapshots++;
+	}
+
+	job->client = client;
+	job->begun = Sys_Milliseconds();
+	MSG_Init( &job->msg, job->data, sizeof( job->data ) );
+	job->msg.allowoverflow = qtrue;
+
+	// NOTE, MRE: all server->client messages now acknowledge
+	// let the client know which reliable clientCommands we have received
+	MSG_WriteLong( &job->msg, client->lastClientCommand );
+
+	// (re)send any reliable server commands
+	SV_UpdateServerCommandsToClient( client, &job->msg );
+	job->snapshotBit = job->msg.bit;
+	return qtrue;
+}
+
+/*
+=======================
+SV_FinishSnapshot
+
+Sends the snapshot, once SV_WriteSnapshotToClient has written it
+=======================
+*/
+static void SV_FinishSnapshot( snapshotJob_t *job ) {
+	client_t *client = job->client;
+
+	// WolfOSP: into the player's demo, if the server records one
+	SV_DemoSnapshot( client, &job->msg, job->snapshotBit, job->lastframe );
+
+#ifdef USE_VOIP
+	SV_WriteVoipToClient( client, &job->msg );
+#endif
+
+	// check for overflow
+	if ( job->msg.overflowed ) {
+		Com_Printf( "WARNING: msg overflowed for %s\n", client->name );
+		MSG_Clear( &job->msg );
+	}
+
+	SV_SendMessageToClient( &job->msg, client, client->rateDelayed );
+
+	sv.bpsTotalBytes += job->msg.cursize;            // NERVE - SMF - net debugging
+	sv.ubpsTotalBytes += job->msg.uncompsize / 8;    // NERVE - SMF - net debugging
+}
+
 /*
 =======================
 SV_SendClientSnapshot
@@ -807,57 +884,18 @@ Also called by SV_FinalMessage
 =======================
 */
 void SV_SendClientSnapshot( client_t *client ) {
-	byte msg_buf[MAX_MSGLEN];
-	msg_t msg;
-	int lastframe, snapshotBit;
+	snapshotJob_t job;
 
-	// build the snapshot
-	SV_BuildClientSnapshot( client );
-
-	// bots need to have their snapshots build, but
-	// the query them directly without needing to be sent
-	if ( client->gentity && client->gentity->r.svFlags & SVF_BOT ) {
+	if ( !SV_BeginSnapshot( &job, client ) ) {
 		return;
 	}
 
-	client->netStats.snapshots++;
-	if ( client->rateDelayed ) {
-		client->netStats.lateSnapshots++;
-	}
-
-	MSG_Init( &msg, msg_buf, sizeof( msg_buf ) );
-	msg.allowoverflow = qtrue;
-
-	// NOTE, MRE: all server->client messages now acknowledge
-	// let the client know which reliable clientCommands we have received
-	MSG_WriteLong( &msg, client->lastClientCommand );
-
-	// (re)send any reliable server commands
-	SV_UpdateServerCommandsToClient( client, &msg );
-	snapshotBit = msg.bit;
-
 	// send over all the relevant entityState_t
 	// and the playerState_t
-	lastframe = SV_DeltaFrames( client );
-	SV_WriteSnapshotToClient( client, &msg, lastframe );
+	job.lastframe = SV_DeltaFrames( client );
+	SV_WriteSnapshotToClient( client, &job.msg, job.lastframe );
 
-	// WolfOSP: into the player's demo, if the server records one
-	SV_DemoSnapshot( client, &msg, snapshotBit, lastframe );
-
-#ifdef USE_VOIP
-	SV_WriteVoipToClient( client, &msg );
-#endif
-
-	// check for overflow
-	if ( msg.overflowed ) {
-		Com_Printf( "WARNING: msg overflowed for %s\n", client->name );
-		MSG_Clear( &msg );
-	}
-
-	SV_SendMessageToClient( &msg, client, client->rateDelayed );
-
-	sv.bpsTotalBytes += msg.cursize;            // NERVE - SMF - net debugging
-	sv.ubpsTotalBytes += msg.uncompsize / 8;    // NERVE - SMF - net debugging
+	SV_FinishSnapshot( &job );
 }
 
 
@@ -905,12 +943,45 @@ static int SV_ClientSnapshotMsec( const client_t *cl ) {
 
 /*
 =======================
+SV_SnapshotSent
+
+When the client's next one is due
+=======================
+*/
+static void SV_SnapshotSent( client_t *c ) {
+	int interval;
+
+	// keep to the snapshotMsec schedule when the server tick doesn't
+	// divide it (8 ms ticks would otherwise turn 50 ms into 56 ms);
+	// start over after a delay instead of catching up in a burst
+	interval = c->snapshotMsec * com_timescale->value;
+	if ( c->lastSnapshotTime > 0 && !c->rateDelayed && interval > 0
+		&& svs.time - c->lastSnapshotTime < 2 * interval ) {
+		c->lastSnapshotTime += interval;
+	} else {
+		c->lastSnapshotTime = svs.time;
+	}
+	c->rateDelayed = qfalse;
+}
+
+// WolfOSP: the snapshots of this frame, when other cores help to pack them
+static snapshotJob_t snapshotJobs[MAX_CLIENTS];
+
+static void SV_PackSnapshot( int index ) {
+	snapshotJob_t *job = &snapshotJobs[index];
+
+	SV_WriteSnapshotToClient( job->client, &job->msg, job->lastframe );
+}
+
+/*
+=======================
 SV_SendClientMessages
 =======================
 */
 
 void SV_SendClientMessages( void ) {
-	int i, msec, interval;
+	int i, msec, numJobs = 0;
+	const qboolean helped = SV_Helpers() > 0;
 	client_t    *c;
 	int numclients = 0;         // NERVE - SMF - net debugging
 
@@ -967,19 +1038,29 @@ void SV_SendClientMessages( void ) {
 		}
 
 		// generate and send a new message
-		SV_SendClientSnapshot(c);
-
-		// keep to the snapshotMsec schedule when the server tick doesn't
-		// divide it (8 ms ticks would otherwise turn 50 ms into 56 ms);
-		// start over after a delay instead of catching up in a burst
-		interval = c->snapshotMsec * com_timescale->value;
-		if ( c->lastSnapshotTime > 0 && !c->rateDelayed && interval > 0
-			&& svs.time - c->lastSnapshotTime < 2 * interval ) {
-			c->lastSnapshotTime += interval;
-		} else {
-			c->lastSnapshotTime = svs.time;
+		if ( !helped ) {
+			SV_SendClientSnapshot( c );
+		} else if ( SV_BeginSnapshot( &snapshotJobs[numJobs], c ) ) {
+			numJobs++;
+			continue;
 		}
-		c->rateDelayed = qfalse;
+		SV_SnapshotSent( c );
+	}
+
+	// with all of them built nothing they are packed from changes any more
+	// (only now is it known what has rolled off svs.snapshotEntities)
+	if ( numJobs ) {
+		for ( i = 0; i < numJobs; i++ ) {
+			snapshotJobs[i].lastframe = SV_DeltaFrames( snapshotJobs[i].client );
+		}
+		SV_RunJobs( SV_PackSnapshot, numJobs );
+		for ( i = 0; i < numJobs; i++ ) {
+			c = snapshotJobs[i].client;
+			c->rateLooked = qtrue;      // see SV_RateSent
+			c->rateLookTime = snapshotJobs[i].begun;
+			SV_FinishSnapshot( &snapshotJobs[i] );
+			SV_SnapshotSent( c );
+		}
 	}
 
 	// NERVE - SMF - net debugging

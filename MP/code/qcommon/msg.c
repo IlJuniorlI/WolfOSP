@@ -43,8 +43,6 @@ Handles byte ordering and avoids alignment errors
 ==============================================================================
 */
 
-int oldsize = 0;
-
 void MSG_initHuffman( void );
 
 void MSG_Init( msg_t *buf, byte *data, int length ) {
@@ -109,8 +107,6 @@ bit functions
 // negative bit values include signs
 void MSG_WriteBits( msg_t *msg, int value, int bits ) {
 	int i;
-
-	oldsize += bits;
 
 	msg->uncompsize += bits;            // NERVE - SMF - net debugging
 
@@ -666,7 +662,6 @@ void MSG_WriteDeltaUsercmdKey( msg_t *msg, int key, usercmd_t *from, usercmd_t *
 		 from->mpSetup == to->mpSetup &&            // NERVE - SMF
 		 from->identClient == to->identClient ) {   // NERVE - SMF
 		MSG_WriteBits( msg, 0, 1 );                 // no change
-		oldsize += 7;
 		return;
 	}
 	key ^= to->serverTime;
@@ -924,8 +919,6 @@ void MSG_WriteDeltaEntity( msg_t *msg, struct entityState_s *from, struct entity
 
 	MSG_WriteByte( msg, lc );   // # of changes
 
-	oldsize += numFields;
-
 	for ( i = 0, field = entityStateFields ; i < lc ; i++, field++ ) {
 		fromF = ( int * )( (byte *)from + field->offset );
 		toF = ( int * )( (byte *)to + field->offset );
@@ -944,7 +937,6 @@ void MSG_WriteDeltaEntity( msg_t *msg, struct entityState_s *from, struct entity
 
 			if ( fullFloat == 0.0f ) {
 				MSG_WriteBits( msg, 0, 1 );
-				oldsize += FLOAT_INT_BITS;
 			} else {
 				MSG_WriteBits( msg, 1, 1 );
 				if ( trunc == fullFloat && trunc + FLOAT_INT_BIAS >= 0 &&
@@ -1269,8 +1261,6 @@ void MSG_WriteDeltaPlayerstate( msg_t *msg, struct playerState_s *from, struct p
 
 	MSG_WriteByte( msg, lc );   // # of changes
 
-	oldsize += numFields - lc;
-
 	for ( i = 0, field = playerStateFields ; i < lc ; i++, field++ ) {
 		fromF = ( int * )( (byte *)from + field->offset );
 		toF = ( int * )( (byte *)to + field->offset );
@@ -1396,7 +1386,6 @@ void MSG_WriteDeltaPlayerstate( msg_t *msg, struct playerState_s *from, struct p
 		}
 	} else {
 		MSG_WriteBits( msg, 0, 1 ); // no change to any
-		oldsize += 4;
 	}
 
 
@@ -2024,6 +2013,7 @@ void MSG_initHuffman( void ) {
 			Huff_addRef( &msgHuff, (byte)i );           /* Do update */
 		}
 	}
+	Huff_MakeCodes( &msgHuff );
 }
 
 //===========================================================================

@@ -1686,13 +1686,19 @@ Sleeps msec or until something happens on the network
 */
 void NET_Sleep(int msec)
 {
+	NET_SleepUsec(msec * 1000);
+}
+
+// the same in microseconds, which Windows rounds up to milliseconds
+void NET_SleepUsec(int usec)
+{
 	struct timeval timeout;
 	fd_set fdr;
 	int retval;
 	SOCKET highestfd = INVALID_SOCKET;
 
-	if(msec < 0)
-		msec = 0;
+	if(usec < 0)
+		usec = 0;
 
 	FD_ZERO(&fdr);
 
@@ -1714,13 +1720,13 @@ void NET_Sleep(int msec)
 	if(highestfd == INVALID_SOCKET)
 	{
 		// windows ain't happy when select is called without valid FDs
-		SleepEx(msec, 0);
+		SleepEx((usec + 999) / 1000, 0);
 		return;
 	}
 #endif
 
-	timeout.tv_sec = msec/1000;
-	timeout.tv_usec = (msec%1000)*1000;
+	timeout.tv_sec = usec/1000000;
+	timeout.tv_usec = usec%1000000;
 
 	retval = select(highestfd + 1, &fdr, NULL, NULL, &timeout);
 

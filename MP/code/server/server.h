@@ -275,6 +275,8 @@ typedef struct client_s {
 	int rateStart;                      // Sys_Milliseconds() the last packet's time on the line counts from
 	int rateUnits;                      // its bytes * 1000 (plus a carried fraction of a ms), to divide by the rate
 	qboolean rateCredited;              // rateStart is when the line was free, not the send (SV_RateSent)
+	qboolean rateLooked;                // the packet being sent counts from rateLookTime, not from its send
+	int rateLookTime;                   // Sys_Milliseconds() when its rate was looked at
 	int timeoutCount;                   // must timeout a few frames in a row so debugging doesn't break
 	clientSnapshot_t frames[PACKET_BACKUP];     // updates can be delta'd from here
 	int ping;
@@ -539,6 +541,7 @@ void SV_LoadBans( void );
 void SV_MasterShutdown( void );
 
 int SV_RateMsec(client_t *client);
+int SV_RateMsecAt(client_t *client, int now);
 int SV_ClientRate( client_t *client );
 void SV_PacketSent( client_t *client, qboolean waited );
 void SV_NetStatsReceived( client_t *client, int size );
@@ -554,6 +557,13 @@ void SV_CvarGuardFrame( void );
 void SV_CvarGuardDropped( client_t *cl );
 void SV_CvarGuardNetStats( int msec );
 void SV_PlayerViolations_f( client_t *cl );
+
+//
+// sv_threads.c (WolfOSP: helper threads)
+//
+void SV_InitThreads( void );
+int SV_Helpers( void );
+void SV_RunJobs( void ( *job )( int index ), int count );
 
 //
 // sv_demo.c (WolfOSP: demos of the players, recorded on the server)

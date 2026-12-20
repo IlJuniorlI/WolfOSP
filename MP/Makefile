@@ -1938,6 +1938,7 @@ Q3OBJ = \
   $(B)/client/sv_cvarguard.o \
   $(B)/client/sv_client.o \
   $(B)/client/sv_demo.o \
+  $(B)/client/sv_threads.o \
   $(B)/client/sv_ospstats.o \
   $(B)/client/sv_ospcurl.o \
   $(B)/client/sv_game.o \
@@ -2659,6 +2660,7 @@ Q3DOBJ = \
   $(B)/ded/sv_bot.o \
   $(B)/ded/sv_client.o \
   $(B)/ded/sv_demo.o \
+  $(B)/ded/sv_threads.o \
   $(B)/ded/sv_ccmds.o \
   $(B)/ded/sv_cvarguard.o \
   $(B)/ded/sv_game.o \

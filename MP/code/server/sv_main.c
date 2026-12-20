@@ -1659,7 +1659,13 @@ a client based on its rate settings
 */
 int SV_RateMsec(client_t *client)
 {
-	int msec = SV_RateFreeTime( client ) - Sys_Milliseconds();
+	return SV_RateMsecAt( client, Sys_Milliseconds() );
+}
+
+// the same at the time now, for many clients in a row
+int SV_RateMsecAt(client_t *client, int now)
+{
+	int msec = SV_RateFreeTime( client ) - now;
 
 	return msec > 0 ? msec : 0;
 }
@@ -1694,11 +1700,16 @@ Every other packet counts from its send time, as do those sent before
 the line was free or later than a frame after: an idle client saves up
 no burst, a client whose snapshots are never held back has every
 packet counted from its send, and the average stays within the rate.
+
+Snapshots that helper threads pack (sv_snapshotThreads) go out together,
+after all are packed. For these the look at the rate takes the place of the
+send in all of this: the next look comes a frame after that one, and the
+time spent packing would seem to be time on the line.
 ====================
 */
 static void SV_RateSent( client_t *client, qboolean waited )
 {
-	int sent = client->netchan.lastSentTime;
+	int sent = client->rateLooked ? client->rateLookTime : client->netchan.lastSentTime;
 	int rate = SV_ScaledRate( client );
 	int freeTime = client->rateStart + client->rateUnits / rate;
 	int late = sent - freeTime;
@@ -1713,6 +1724,7 @@ static void SV_RateSent( client_t *client, qboolean waited )
 		client->rateCredited = qfalse;
 	}
 	client->rateUnits = units;
+	client->rateLooked = qfalse;
 }
 
 /*
@@ -1763,6 +1775,14 @@ int SV_SendQueuedPackets()
 	static int dlNextRound = 0;
 	static int dlRoundMsec = 0;		// WolfOSP: the wait that ends at dlNextRound
 	int timeVal = INT_MAX;
+	// WolfOSP: Com_Frame spins for the last of the time returned here, so that
+	// is 1 ms more than the wait. Where it sleeps to the exact millisecond it
+	// is the wait itself
+#ifdef _WIN32
+	const int spin = 1;
+#else
+	const int spin = com_dedicated->integer ? 0 : 1;
+#endif
 
 	// Send out fragmented packets now that we're idle
 	delayT = SV_SendQueuedMessages();
@@ -1781,7 +1801,7 @@ int SV_SendQueuedPackets()
 		if(deltaT > 0 && deltaT <= dlRoundMsec)
 		{
 			if(deltaT < timeVal)
-				timeVal = deltaT + 1;
+				timeVal = deltaT + spin;
 		}
 		else
 		{
@@ -1804,8 +1824,8 @@ int SV_SendQueuedPackets()
 					// all of the bandwidth. This will result in an
 					// effective maximum rate of 1MB/s per user, but the
 					// low download window size limits this anyways.
-					if(timeVal > 2)
-						timeVal = 2;
+					if(timeVal > 1 + spin)
+						timeVal = 1 + spin;
 
 					dlNextRound = dlStart + deltaT + 1;
 				}

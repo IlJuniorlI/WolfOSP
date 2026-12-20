@@ -191,6 +191,22 @@ int Sys_Milliseconds (void)
 }
 
 /*
+================
+Sys_UsecUntil
+
+The microseconds until Sys_Milliseconds returns msec
+================
+*/
+int Sys_UsecUntil (int msec)
+{
+	struct timespec tp;
+
+	clock_gettime( CLOCK_MONOTONIC, &tp );
+
+	return (msec - ((tp.tv_sec - sys_timeBase)*1000 + tp.tv_nsec/1000000))*1000 - tp.tv_nsec%1000000/1000;
+}
+
+/*
 ==================
 Sys_RandomBytes
 ==================

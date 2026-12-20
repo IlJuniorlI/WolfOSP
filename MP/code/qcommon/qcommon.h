@@ -231,6 +231,7 @@ qboolean    NET_GetLoopPacket( netsrc_t sock, netadr_t *net_from, msg_t *net_mes
 void		NET_JoinMulticast6(void);
 void		NET_LeaveMulticast6(void);
 void        NET_Sleep( int msec );
+void        NET_SleepUsec( int usec );
 
 
 //----(SA)	increased for larger submodel entity counts
@@ -1306,6 +1307,9 @@ void    Sys_Print( const char *msg );
 // Sys_Milliseconds should only be used for profiling purposes,
 // any game related timing information should come from event timestamps
 int     Sys_Milliseconds( void );
+#ifndef _WIN32
+int     Sys_UsecUntil( int msec );
+#endif
 
 qboolean Sys_RandomBytes( byte *string, int len );
 
@@ -1427,6 +1431,7 @@ int     Huff_Receive( node_t *node, int *ch, byte *fin );
 void    Huff_transmit( huff_t *huff, int ch, byte *fout, int maxoffset );
 void    Huff_offsetReceive( node_t *node, int *ch, byte *fin, int *offset, int maxoffset );
 void    Huff_offsetTransmit( huff_t *huff, int ch, byte *fout, int *offset, int maxoffset );
+void    Huff_MakeCodes( huff_t *huff );
 void    Huff_putBit( int bit, byte *fout, int *offset );
 int     Huff_getBit( byte *fout, int *offset );
 

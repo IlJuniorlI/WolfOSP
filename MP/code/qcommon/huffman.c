@@ -37,13 +37,11 @@ If you have questions concerning this license or the applicable additional terms
 static int bloc = 0;
 
 void Huff_putBit( int bit, byte *fout, int *offset ) {
-	bloc = *offset;
-	if ( ( bloc & 7 ) == 0 ) {
-		fout[( bloc >> 3 )] = 0;
+	if ( ( *offset & 7 ) == 0 ) {
+		fout[( *offset >> 3 )] = 0;
 	}
-	fout[( bloc >> 3 )] |= bit << ( bloc & 7 );
-	bloc++;
-	*offset = bloc;
+	fout[( *offset >> 3 )] |= bit << ( *offset & 7 );
+	( *offset )++;
 }
 
 int Huff_getBloc( void ) {
@@ -308,20 +306,16 @@ void Huff_offsetReceive( node_t *node, int *ch, byte *fin, int *offset, int maxo
 }
 
 /* Send the prefix code for this node */
-static void send( node_t *node, node_t *child, byte *fout, int maxoffset ) {
+static void send( node_t *node, node_t *child, byte *fout, int *offset, int maxoffset ) {
 	if ( node->parent ) {
-		send( node->parent, node, fout, maxoffset );
+		send( node->parent, node, fout, offset, maxoffset );
 	}
 	if ( child ) {
-		if ( bloc >= maxoffset ) {
-			bloc = maxoffset + 1;
+		if ( *offset >= maxoffset ) {
+			*offset = maxoffset + 1;
 			return;
 		}
-		if ( node->right == child ) {
-			add_bit( 1, fout );
-		} else {
-			add_bit( 0, fout );
-		}
+		Huff_putBit( node->right == child, fout, offset );
 	}
 }
 
@@ -335,14 +329,57 @@ void Huff_transmit( huff_t *huff, int ch, byte *fout, int maxoffset ) {
 			add_bit( (char)( ( ch >> i ) & 0x1 ), fout );
 		}
 	} else {
-		send( huff->loc[ch], NULL, fout, maxoffset );
+		send( huff->loc[ch], NULL, fout, &bloc, maxoffset );
 	}
 }
 
+/*
+WolfOSP: the codes of a tree that doesn't change any more, as bits ready to
+write. Messages take a byte's code from here instead of going up and down the
+tree for it, which was a fifth of a full server's time
+*/
+static struct {
+	unsigned int bits;      // the first to write is the lowest
+	int len;                // 0: too long for the table
+} codes[256];
+
+void Huff_MakeCodes( huff_t *huff ) {
+	int ch, len;
+	unsigned int bits;
+	node_t *node;
+
+	for ( ch = 0; ch < 256; ch++ ) {
+		bits = 0;
+		len = 0;
+		for ( node = huff->loc[ch]; node && node->parent; node = node->parent ) {
+			bits = ( bits << 1 ) | ( node->parent->right == node );
+			len++;
+		}
+		codes[ch].bits = bits;
+		codes[ch].len = len <= 25 ? len : 0;
+	}
+}
+
+// only for the tree given to Huff_MakeCodes. Several threads may be here at
+// once (sv_threads.c), so no bloc
 void Huff_offsetTransmit( huff_t *huff, int ch, byte *fout, int *offset, int maxoffset ) {
-	bloc = *offset;
-	send( huff->loc[ch], NULL, fout, maxoffset );
-	*offset = bloc;
+	int len = codes[ch].len;
+
+	if ( len && *offset + len <= maxoffset ) {
+		int used = *offset & 7;
+		unsigned int bits = codes[ch].bits << used;
+
+		fout += *offset >> 3;
+		*offset += len;
+		*fout = used ? *fout | bits : bits;
+		for ( len += used - 8; len > 0; len -= 8 ) {
+			bits >>= 8;
+			*++fout = bits;
+		}
+		return;
+	}
+
+	send( huff->loc[ch], NULL, fout, offset, maxoffset );
 }
 
 void Huff_Decompress( msg_t *mbuf, int offset ) {
@@ -390,8 +427,6 @@ void Huff_Decompress( msg_t *mbuf, int offset ) {
 	mbuf->cursize = cch + offset;
 	Com_Memcpy( mbuf->data + offset, seq, cch );
 }
-
-extern int oldsize;
 
 void Huff_Compress( msg_t *mbuf, int offset ) {
 	int i, ch, size;
