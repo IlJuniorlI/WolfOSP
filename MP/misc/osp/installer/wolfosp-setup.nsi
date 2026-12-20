@@ -1638,8 +1638,9 @@ FunctionEnd
 ; Documents\WolfOSP, WolfOSP's home folder (sys_win32.c
 ; Sys_DefaultHomePath: CSIDL_PERSONAL\WolfOSP): the player's settings and
 ; configs, OSP player id (osp\ospkey.dat, README 5.5) and CD key (rtcwkey),
-; downloaded maps, HD packs, demos, screenshots, a server's logs and
-; stats, which every WolfOSP of this Windows user uses. The player
+; downloaded maps, HD packs, demos, screenshots, a server's logs, stats
+; and API key (ospstats\PORT\api_key.txt, README 5.4), which every WolfOSP
+; of this Windows user uses. The player
 ; chooses whether it goes too (No by default, and a silent uninstall keeps
 ; it); it goes to the Recycle Bin, so that it can be brought back. $0: the
 ; folder Windows' entry for WolfOSP named before this uninstall, another
@@ -1735,7 +1736,7 @@ Function un.RemoveHome
   ${If} $8 != ""
     StrCpy $1 "$1$\r$\n$\r$\nRtCW files are in it too, which may be your only copy: $8"
   ${EndIf}
-  MessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "Remove $DOCUMENTS\WolfOSP as well? It holds what every WolfOSP of yours keeps: settings and configs, your OSP player id (without it your stats on the site start over) and CD key, downloaded maps, HD packs, demos, screenshots, a server's logs, stats and stats-site key.$1$\r$\n$\r$\nYes moves it to the Recycle Bin. No keeps it, for a later WolfOSP." /SD IDNO IDYES home_remove
+  MessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "Remove $DOCUMENTS\WolfOSP as well? It holds what every WolfOSP of yours keeps: settings and configs, your OSP player id (without it your stats on the site start over) and CD key, downloaded maps, HD packs, demos, screenshots, a server's logs, stats and the stats site's API key.$1$\r$\n$\r$\nYes moves it to the Recycle Bin. No keeps it, for a later WolfOSP." /SD IDNO IDYES home_remove
   DetailPrint "$DOCUMENTS\WolfOSP is kept."
   Return
 home_remove:

@@ -84,7 +84,7 @@ files into RtCW's. Then it:
   - lets a click on a demo on wolfosp.com play it in WolfOSP, for your
     Windows user ("Demos from wolfosp.com", 3.), unless you untick "Play
     demos from wolfosp.com"; run again unticked, it takes this folder's
-    away.
+    link away.
 
 Installed over an earlier WolfOSP, it replaces that one's files as
 unzipping over it does, osp/wolfosp-server.cfg and OSP's sample configs
@@ -101,9 +101,9 @@ there:
     be your only copy. It keeps them without asking when another program
     (RtCW, for example) is in the folder.
   - whether to move Documents\WolfOSP to the Recycle Bin too, with your
-    settings, OSP player id (5.5), downloads, HD packs and a server's
-    stats key (5.6). It doesn't ask when another WolfOSP is installed in
-    that folder.
+    settings, OSP player id (5.5), downloads, HD packs and a server's API
+    key for the stats site (5.4). It doesn't ask when another WolfOSP is
+    installed in that folder.
 The installer isn't signed, so Windows may warn before it starts it ("More
 info", then "Run anyway").
 
