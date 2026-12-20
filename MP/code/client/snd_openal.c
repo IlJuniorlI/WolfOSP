@@ -2209,13 +2209,15 @@ static cvar_t *s_alCapture;
 /*
 =================
 S_AL_ClearSoundBuffer
+
+WolfOSP: Music and films go on, as in the old sound system. Their sources
+mustn't be deleted under them.
 =================
 */
 static
 void S_AL_ClearSoundBuffer( void )
 {
-	S_AL_SrcShutdown( );
-	S_AL_SrcInit( );
+	S_AL_SrcShutup( );
 }
 
 /*
@@ -2231,7 +2233,8 @@ void S_AL_StopAllSounds( void )
 	S_AL_StopBackgroundTrack();
 	for (i = 0; i < MAX_RAW_STREAMS; i++)
 		S_AL_StreamDie(i);
-	S_AL_ClearSoundBuffer();
+	S_AL_SrcShutdown();
+	S_AL_SrcInit();
 }
 
 /*
