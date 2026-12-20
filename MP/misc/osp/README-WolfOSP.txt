@@ -146,6 +146,9 @@ brings its own osp/wolfosp-server.cfg, OSP sample configs and start scripts:
 if you changed them, save yours first, or keep your configs in the server's
 home folder (4.), where no zip replaces them.
 
+A server that sends round stats (5.) needs one more step: its API key and
+its rounds go into a folder of its own (5.6).
+
 OSP 0.9.6's modules are in osp-bin12.pk3: copy it to your download site, too,
 if you have one (sv_dlURL). WolfOSP uses only the newest OSP release's
 osp-bin, so an older one can stay: a server doesn't ask its players for it.
@@ -453,7 +456,8 @@ documents, poison kills.
   - An API key for rtcwPro's stats site. Ask rtcwPro's maintainers: the
     rounds go into their database, so it's their call. Tell them the exact
     server name you'll use (sv_ospStatsServerName) and ask them to add the
-    server: the site keeps servers by name. Without a key the rounds are
+    server: the site keeps servers by name. Each server needs a key of its
+    own, also when several run on one machine. Without a key the rounds are
     saved and wait in the server's data folder (5.6).
   - Linux: the 32-bit libcurl (2.). Without it the server says so, and keeps
     its rounds until it can send them. Windows: nothing (it is built in).
@@ -487,12 +491,14 @@ there, before the first map loads:
     sv_ospStatsMinPlayers    least players with an id for a round to be sent
                              (default 6; the site keeps no round under 5)
     sv_ospStatsMinRoundSecs  shorter rounds are not sent (default 60)
-    sv_ospStatsDir           the data folder (default "ospstats", in the home
-                             folder: ~/.WolfOSP/ospstats or
+    sv_ospStatsDir           the folder that holds the server's data folder
+                             (5.6; default "ospstats", in the home folder:
+                             ~/.WolfOSP/ospstats or
                              Documents\WolfOSP\ospstats);
                              a full path, or a path in the home folder
     sv_ospStatsKeyFile       the API key's file (default "api_key.txt", in the
-                             data folder); a full path, or a path in it
+                             server's data folder); a full path, or a path in
+                             it
     sv_ospStatsSend          0 to save rounds and send none (they wait in the
                              outbox and go once it is 1)
     sv_ospStatsRetryMinutes  how long to wait after the site didn't take a
@@ -517,14 +523,16 @@ is fixed.
 
 5.4 The API key
 
-Put the key, and nothing else, in the key file (default
-<data folder>/api_key.txt). It is never a cvar, so rcon and the game can't
-read it, and the server never prints it (an answer from the site that
-holds it has it replaced by ***). The file is read each time a file is
-sent: a new key takes effect without a restart. On Linux keep the file
-readable by the server's user only:
+Put the key, and nothing else, in the key file: api_key.txt in the
+server's data folder (5.6), so ~/.WolfOSP/ospstats/27960/api_key.txt or
+Documents\WolfOSP\ospstats\27960\api_key.txt for a server on port 27960
+(make the folder if the server hasn't yet). It is never a cvar, so rcon and
+the game can't read it, and the server never prints it (an answer from the
+site that holds it has it replaced by ***). The file is read each time a
+file is sent: a new key takes effect without a restart. On Linux keep the
+file readable by the server's user only:
 
-    chmod 600 ~/.WolfOSP/ospstats/api_key.txt
+    chmod 600 ~/.WolfOSP/ospstats/27960/api_key.txt
 
 Don't put the data folder or the key file in a game folder (main, osp or
 another mod's). Players can't download them from WolfOSP (4.), but the
@@ -560,11 +568,20 @@ round it didn't see.
 
 5.6 The data folder
 
+Each server has a data folder of its own in sv_ospStatsDir, named after its
+port: ospstats/27960. One that has an address of its own (net_ip) has that in
+the name too: ospstats/203.0.113.5_27960. ospstats_check says which it is,
+and so does the console as the first map loads, when round stats are on.
+(With IPv6 only, net_enabled 2, the address is always in it, with - for each
+colon: ospstats/0--_27960 for any address.) In it are:
+
+    api_key.txt    the API key (5.4)
     outbox/        rounds waiting to be sent, and files set aside (below)
     sent/          sent rounds, kept sv_ospStatsKeepSentDays from when sent
     state.json     when to send again, after the site asked to wait or didn't
                    answer, and how often a file got an answer that wasn't
                    the site's (below)
+    demos/         for a site that takes demos: which ones are still to go
     ospstats.lock  held by the server that sends from the folder
     replay/        ospstats_replay's files (5.7), never sent
 
@@ -597,11 +614,48 @@ Files set aside, in outbox/, not sent again:
 
 To send one again, rename it back to NAME (ending in .json).
 
-Several servers may share one data folder (the same sv_ospStatsDir): each
-saves its rounds in it, and the one that holds the lock sends them all;
-when it quits, another takes over at its next map start. (Two rounds of
-the same file name, from matches that started in the same second on the
-same map, are both kept: the second as NAME.2.json.)
+Several servers on one machine: start each with a net_port of its own, and
+each has its folder, with its own key in it, and sends its own rounds:
+
+    ./wolfosp-server.sh +set net_port 27960      ospstats/27960/api_key.txt
+    ./wolfosp-server.sh +set net_port 27961      ospstats/27961/api_key.txt
+
+On a machine with two addresses, two servers can have the same port, each
+with a net_ip:
+
+    ./wolfosp-server.sh +set net_ip 203.0.113.5
+                                     ospstats/203.0.113.5_27960/api_key.txt
+    ./wolfosp-server.sh +set net_ip 203.0.113.6
+                                     ospstats/203.0.113.6_27960/api_key.txt
+
+The other settings are each server's own too, such as the site
+(sv_ospStatsUrl) and how fast demos go there (sv_ospStatsDemoSpeed): two
+servers that send at once take twice that.
+
+Up to 1.0.4 all was in ospstats (sv_ospStatsDir) itself, for all servers. The
+server takes nothing from there, as it can't know whose it is, and says in the console
+what it found: a key there isn't used, and rounds that wait there aren't
+sent. Its new rounds wait in its own folder until that has a key. So after
+the upgrade, with the server off (27960 is its port, or its address and
+port, as above):
+
+    cd ~/.WolfOSP/ospstats
+    mkdir -p 27960/outbox 27960/sent
+    mv api_key.txt state.json 27960/
+    mv outbox/* 27960/outbox/
+    mv sent/* 27960/sent/
+
+(mv says so when there is no such file: that's fine.) The waiting rounds
+then go to the site once. If several servers used the folder, all of it goes
+to the one whose key it is, as the site had their rounds with that key, too;
+each of the others needs a key of its own (5.2).
+
+The same when a server gets another port or address: what is in the old
+folder stays there, and isn't sent until a server has that port again. With
+the server off, rename the folder, ospstats/27960 to ospstats/27970. If there
+is an ospstats/27970 already, as the server has run on that port, move the
+files into it instead: api_key.txt and state.json, and those in outbox, sent
+and demos into its folders of the same names.
 
 A state.json that can't be read is moved aside, as state.json.damaged, and
 started anew (the waits): a server shouldn't stop saving rounds over its
@@ -645,9 +699,25 @@ players), or why not; and for each file, whether it was sent.
     answers for it. Windows: the server may need to reach the certificate
     authorities' revocation lists (outgoing HTTP, port 80).
 
+"the API key and 3 round(s) waiting to be sent in ... are not used ..."
+    They are from before 1.0.5. Move them into the server's folder (5.6).
+
+"this server asked for port 27960, got 27961, and keeps its demos and stats
+in folders called 27961 ..."
+    Another program had the port. The server's folders go by the port it
+    has, so give it a free one (+set net_port) on its command line. Rounds
+    it saved meanwhile wait in ospstats/27961 (5.6).
+
+"the server has another address or port now ..."
+    The network was started again with another net_port or net_ip. The round
+    stats stay in the folder they were in until the server starts again
+    (5.6).
+
 "another server sends from the data folder ..."
-    Another server holds the folder's lock (5.6). This server saves its
-    rounds there and leaves the sending to it.
+    Another server holds the folder's lock (5.6): one with the same folder
+    and the same port, so in a container of its own, for example. This
+    server saves its rounds there and leaves the sending to it, with its
+    key. Give each server another port, or another folder.
 
 "... not sent: N players with a player id (sv_ospStatsMinPlayers ...)"
     Too few players with an id. Lower sv_ospStatsMinPlayers only if the site

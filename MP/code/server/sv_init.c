@@ -465,6 +465,28 @@ void SV_TouchCGameDLL( void ) {
 
 /*
 ================
+SV_WarnPortMoved
+
+WolfOSP: what is kept in folders with the server's name (NET_ServerName) is
+kept by its port: with one that was only free by chance it isn't found the
+next time, or is another server's. Once.
+================
+*/
+void SV_WarnPortMoved( void ) {
+	static qboolean told;
+	int asked, opened;
+
+	if ( told || !NET_PortMoved( &asked, &opened ) ) {
+		return;
+	}
+	told = qtrue;
+	Com_Printf( S_COLOR_YELLOW "WARNING: this server asked for port %i, got %i, and keeps its demos and stats in folders "
+		"called %s. Started in another order, servers would get each other's folders: give each one a net_port of its "
+		"own on its command line\n", asked, opened, NET_ServerName() );
+}
+
+/*
+================
 SV_SpawnServer
 
 Change the server to a new map, taking all connected
