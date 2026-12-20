@@ -72,6 +72,12 @@ uniform vec3   u_AmbientLight;
 uniform vec4  u_PrimaryLightOrigin;
 #endif
 
+uniform int    u_FogType; // WolfOSP: 1 = linear, 2 = exponential, 0 = none
+uniform vec4   u_FogDistance;
+uniform vec4   u_FogDepth;
+
+varying float  var_Fog;
+
 varying vec4   var_TexCoords;
 
 varying vec4   var_Color;
@@ -212,6 +218,15 @@ void main()
 #endif
 
 	gl_Position = u_ModelViewProjectionMatrix * vec4(position, 1.0);
+
+	// WolfOSP: the same as CalcFog in fogpass_vp.glsl
+	float fogDist = dot(vec4(position, 1.0), u_FogDistance);
+	if (u_FogType == 1)
+		var_Fog = 1.0 - (u_FogDepth.y - fogDist) / (u_FogDepth.y - u_FogDepth.x);
+	else if (u_FogType == 2)
+		var_Fog = 1.0 - exp(-u_FogDepth.z * fogDist);
+	else
+		var_Fog = 0.0;
 
 #if defined(USE_MODELMATRIX)
 	position  = (u_ModelMatrix * vec4(position, 1.0)).xyz;

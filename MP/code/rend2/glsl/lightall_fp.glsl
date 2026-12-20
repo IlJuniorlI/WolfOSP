@@ -50,6 +50,11 @@ uniform vec4      u_CubeMapInfo;
 
 uniform int       u_AlphaTest;
 
+uniform int       u_FogType;
+uniform vec3      u_FogColor;
+
+varying float     var_Fog;
+
 varying vec4      var_TexCoords;
 
 varying vec4      var_Color;
@@ -584,4 +589,17 @@ void main()
 #endif
 
 	gl_FragColor.a = alpha;
+
+	// WolfOSP: the fog, with the same result as blending RB_FogPass over this.
+	// Without r_hdr the picture holds nothing above white, so both are cut off
+	// first. The alpha changes too: some glass and water blends with it
+	if (u_FogType != 0)
+	{
+		vec4 fog = vec4(u_FogColor, var_Fog);
+  #if defined(CLAMP_BEFORE_FOG)
+		fog = clamp(fog, 0.0, 1.0);
+		gl_FragColor = clamp(gl_FragColor, 0.0, 1.0);
+  #endif
+		gl_FragColor = mix(gl_FragColor, fog, fog.a);
+	}
 }

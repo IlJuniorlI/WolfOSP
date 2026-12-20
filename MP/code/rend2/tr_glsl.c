@@ -127,6 +127,8 @@ static uniformInfo_t uniformsInfo[] =
 	{ "u_FogDepth",     GLSL_VEC4 },
 	{ "u_FogEyeT",      GLSL_FLOAT },
 	{ "u_FogColorMask", GLSL_VEC4 },
+	{ "u_FogType",      GLSL_INT },
+	{ "u_FogColor",     GLSL_VEC3 },
 
 	{ "u_ModelMatrix",               GLSL_MAT16 },
 	{ "u_ModelViewProjectionMatrix", GLSL_MAT16 },
@@ -1259,6 +1261,10 @@ static void GLSL_InitGPUShadersRound(int startTime)
 
 		if (tr.lightmapBits)
 			Q_strcat(extradefines, 1024, "#define USE_HDR_LIGHT\n");
+
+		// WolfOSP: the picture has no room above white, see lightall_fp.glsl
+		if (!r_hdr->integer || !glRefConfig.framebufferObject || !glRefConfig.textureFloat)
+			Q_strcat(extradefines, 1024, "#define CLAMP_BEFORE_FOG\n");
 
 		if (!GLSL_InitGPUShader(&tr.lightallShader[i], "lightall", attribs, qtrue, extradefines, qtrue, fallbackShader_lightall_vp, fallbackShader_lightall_fp))
 		{
