@@ -164,7 +164,7 @@ with open(os.path.join(work, 'uninstall.nsh'), 'w', newline='\r\n') as out:
     out.write('; uninstaller: FUNC called with $R0 each one\'s path in the folder\n')
     out.write('!macro WOLFOSP_FILES FUNC\n')
     # and what earlier releases had, which an upgrade leaves there
-    old = ['osp/osp-bin09.pk3', 'osp/osp-bin10.pk3', 'osp/osp-bin11.pk3']
+    old = ['osp/osp-bin09.pk3', 'osp/osp-bin10.pk3', 'osp/osp-bin11.pk3', 'osp/osp-bin12.pk3']
     for p in files + [p for p in old if p not in files]:
         out.write('  StrCpy $R0 "%s"\n  Call ${FUNC}\n' % win(p))
     out.write('!macroend\n')
