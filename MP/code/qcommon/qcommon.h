@@ -1035,6 +1035,10 @@ qboolean	Com_IsVoipTarget(uint8_t *voipTargets, int voipTargetsSize, int clientN
 
 void        Com_StartupVariable( const char *match );
 qboolean	Com_WriteConfigToFile( const char *filename );
+const char	*Com_ServerName( void );
+const char	*Com_ServerFile( const char *file, const char *server );
+const char	*Com_ConfigFile( void );
+void		Com_ExecConfig( int exec_when );
 void        Com_SetRecommended( void );
 // checks for and removes command line "+set var arg" constructs
 // if match is NULL, all set commands will be executed, otherwise

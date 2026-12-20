@@ -3925,7 +3925,7 @@ static qboolean OS_ReadSettings( osSettings_t *s ) {
 			Com_Printf( S_COLOR_YELLOW "ospstats: %s was set with seta, so the server keeps it in %s and would use "
 				"it at every start, whoever set it. Set it with set in the server's config, and take its seta line "
 				"out of that file while the server is stopped\n", fixed[i]->name,
-				FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), game[0] ? game : com_basegame->string, Q3CONFIG_CFG ) );
+				FS_BuildOSPath( Cvar_VariableString( "fs_homepath" ), game[0] ? game : com_basegame->string, Com_ConfigFile() ) );
 			return qfalse;
 		}
 	}
@@ -6007,7 +6007,7 @@ const char *SV_OspStatsPlayerId( int clientNum ) {
 SV_OspStatsReplay_f
 
 ospstats_replay <log>: reads a finished g_log file (a path in the game's
-folders, as g_log) as the server would have read it, but a line at each
+folders; g_log itself: this server's) as the server would have read it, but a line at each
 line break (the file no longer shows which came inside one game write,
 which the server reads as a space), and saves its rounds in the data
 folder's replay/outbox, which is never sent. Changes nothing of the
@@ -6018,7 +6018,7 @@ static void SV_OspStatsReplay_f( void ) {
 	osTracker_t tr;
 	osSettings_t s;
 	fileHandle_t f;
-	char *buf, *line;
+	char *buf, *line, name[MAX_OSPATH];
 	int len, n, lineLen = 0;
 	qboolean tooLong = qfalse;
 
@@ -6029,13 +6029,17 @@ static void SV_OspStatsReplay_f( void ) {
 	if ( !OS_ReadSettings( &s ) ) {
 		return;
 	}
-	len = FS_FOpenFileRead( Cmd_Argv( 1 ), &f, qtrue );
+	Q_strncpyz( name, Cmd_Argv( 1 ), sizeof( name ) );
+	if ( !Q_stricmp( name, Cvar_VariableString( "g_log" ) ) ) {
+		Q_strncpyz( name, SV_GameLogFile( name ), sizeof( name ) );
+	}
+	len = FS_FOpenFileRead( name, &f, qtrue );
 	if ( !f ) {
-		Com_Printf( S_COLOR_YELLOW "ospstats replay: cannot read %s\n", Cmd_Argv( 1 ) );
+		Com_Printf( S_COLOR_YELLOW "ospstats replay: cannot read %s\n", name );
 		return;
 	}
 	OS_InitTracker( &tr, "ospstats replay", OS_Path( OS_DataDir(), "replay", NULL ), &s );
-	OS_Say( &tr, "reading %s (%d bytes); rounds go to %s", Cmd_Argv( 1 ), len, OS_Path( tr.dir, "outbox", NULL ) );
+	OS_Say( &tr, "reading %s (%d bytes); rounds go to %s", name, len, OS_Path( tr.dir, "outbox", NULL ) );
 	buf = OS_Alloc( 65536 );
 	line = OS_Alloc( OS_MAX_LINE );
 	while ( ( n = FS_Read( buf, 65536, f ) ) > 0 ) {

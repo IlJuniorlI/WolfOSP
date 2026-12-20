@@ -302,6 +302,37 @@ static int  FloatAsInt( float f ) {
 
 /*
 ====================
+SV_GameLogFile
+
+WolfOSP: the file the game's log goes to on this server when g_log is NAME:
+osp_match.log is osp_match_27961.log (Com_ServerFile), as servers run from one
+folder mostly have the same g_log, and wrote into one file. Its port is the
+one it has, which two that run at once can't share. Said once.
+====================
+*/
+const char *SV_GameLogFile( const char *name ) {
+#ifdef DEDICATED
+	static char file[MAX_QPATH], said[MAX_QPATH];
+	const char *own = Com_ServerFile( name, NET_ServerName() );
+
+	if ( strlen( own ) >= sizeof( file ) ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: the name g_log has is too long to add this server's port to it (%s): "
+			"servers with the same g_log write into one file\n", NET_ServerName() );
+		return name;
+	}
+	Q_strncpyz( file, own, sizeof( file ) );
+	if ( strcmp( file, name ) && strcmp( file, said ) ) {
+		Q_strncpyz( said, file, sizeof( said ) );
+		Com_Printf( "The game's log (g_log) is %s on this server\n", file );
+	}
+	return file;
+#else
+	return name;
+#endif
+}
+
+/*
+====================
 SV_GameSystemCalls
 
 The module is making a system call
@@ -349,7 +380,14 @@ intptr_t SV_GameSystemCalls( intptr_t *args ) {
 
 	case G_FS_FOPEN_FILE:
 		{
-			int len = FS_FOpenFileByMode( VMA( 1 ), VMA( 2 ), args[3] );
+			// WolfOSP: its log (g_log) is this server's own
+			const char *name = VMA( 1 );
+			int len;
+
+			if ( name && args[3] != FS_READ && !Q_stricmp( name, Cvar_VariableString( "g_log" ) ) ) {
+				name = SV_GameLogFile( name );
+			}
+			len = FS_FOpenFileByMode( name, VMA( 2 ), args[3] );
 
 			// WolfOSP: round stats follow the game's g_log file
 			if ( VMA( 2 ) ) {
