@@ -1700,11 +1700,16 @@ Every other packet counts from its send time, as do those sent before
 the line was free or later than a frame after: an idle client saves up
 no burst, a client whose snapshots are never held back has every
 packet counted from its send, and the average stays within the rate.
+
+Snapshots that helper threads pack (sv_snapshotThreads) go out together,
+after all are packed. For these the look at the rate takes the place of the
+send in all of this: the next look comes a frame after that one, and the
+time spent packing would seem to be time on the line.
 ====================
 */
 static void SV_RateSent( client_t *client, qboolean waited )
 {
-	int sent = client->netchan.lastSentTime;
+	int sent = client->rateLooked ? client->rateLookTime : client->netchan.lastSentTime;
 	int rate = SV_ScaledRate( client );
 	int freeTime = client->rateStart + client->rateUnits / rate;
 	int late = sent - freeTime;
@@ -1719,6 +1724,7 @@ static void SV_RateSent( client_t *client, qboolean waited )
 		client->rateCredited = qfalse;
 	}
 	client->rateUnits = units;
+	client->rateLooked = qfalse;
 }
 
 /*

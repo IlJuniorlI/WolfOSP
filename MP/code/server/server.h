@@ -275,6 +275,8 @@ typedef struct client_s {
 	int rateStart;                      // Sys_Milliseconds() the last packet's time on the line counts from
 	int rateUnits;                      // its bytes * 1000 (plus a carried fraction of a ms), to divide by the rate
 	qboolean rateCredited;              // rateStart is when the line was free, not the send (SV_RateSent)
+	qboolean rateLooked;                // the packet being sent counts from rateLookTime, not from its send
+	int rateLookTime;                   // Sys_Milliseconds() when its rate was looked at
 	int timeoutCount;                   // must timeout a few frames in a row so debugging doesn't break
 	clientSnapshot_t frames[PACKET_BACKUP];     // updates can be delta'd from here
 	int ping;

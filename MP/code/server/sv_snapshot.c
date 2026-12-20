@@ -1056,13 +1056,9 @@ void SV_SendClientMessages( void ) {
 		SV_RunJobs( SV_PackSnapshot, numJobs );
 		for ( i = 0; i < numJobs; i++ ) {
 			c = snapshotJobs[i].client;
+			c->rateLooked = qtrue;      // see SV_RateSent
+			c->rateLookTime = snapshotJobs[i].begun;
 			SV_FinishSnapshot( &snapshotJobs[i] );
-			// it counts from the look at the rate (SV_RateSent): from the
-			// send, which waits for the packing of all, the line could
-			// still seem busy when the next one is due
-			if ( !c->rateCredited ) {
-				c->rateStart = snapshotJobs[i].begun;
-			}
 			SV_SnapshotSent( c );
 		}
 	}
