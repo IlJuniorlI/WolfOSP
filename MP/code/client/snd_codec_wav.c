@@ -133,7 +133,7 @@ S_ReadRIFFHeader
 static qboolean S_ReadRIFFHeader(fileHandle_t file, int length, snd_info_t *info)
 {
 	char dump[16];
-	int bits;
+	int bits, format;
 	int fmtlen = 0;
 
 	// skip the riff wav header
@@ -147,12 +147,19 @@ static qboolean S_ReadRIFFHeader(fileHandle_t file, int length, snd_info_t *info
 	}
 
 	// Save the parameters
-	FGetLittleShort(file); // wav_format
+	format = FGetLittleShort(file);
 	info->channels = FGetLittleShort(file);
 	info->rate = FGetLittleLong(file);
 	FGetLittleLong(file);
 	FGetLittleShort(file);
 	bits = FGetLittleShort(file);
+
+	// WolfOSP: only PCM (mu-law, A-law and the like were noise)
+	if( format != 1 && format != 0xFFFE )
+	{
+		Com_Printf( S_COLOR_YELLOW "ERROR: WAV format %i is not supported\n", format );
+		return qfalse;
+	}
 
 	if( bits != 8 && bits != 16 )
 	{
@@ -307,6 +314,9 @@ int S_WAV_CodecReadStream(snd_stream_t *stream, int bytes, void *buffer)
 	if(bytes > remaining)
 		bytes = remaining;
 	bytes = FS_Read(buffer, bytes, stream->file);
+	// WolfOSP: a read cut short in a sample (a damaged file) gives whole ones only,
+	// as OpenAL takes no other
+	bytes -= bytes % (stream->info.width * stream->info.channels);
 	if(bytes <= 0)
 		return 0;
 	stream->pos += bytes;

@@ -1325,8 +1325,9 @@ void S_Base_RawSamples( int stream, int samples, int rate, int width, int s_chan
 				break;
 			dst = s_rawend[stream]&(MAX_RAW_SAMPLES-1);
 			s_rawend[stream]++;
-			rawsamples[dst].left = ((char *)data)[src*2] * intVolumeLeft;
-			rawsamples[dst].right = ((char *)data)[src*2+1] * intVolumeRight;
+			// WolfOSP: 8 bit samples are unsigned, as below
+			rawsamples[dst].left = (((byte *)data)[src*2]-128) * intVolumeLeft;
+			rawsamples[dst].right = (((byte *)data)[src*2+1]-128) * intVolumeRight;
 		}
 	}
 	else if (s_channels == 1 && width == 1)
