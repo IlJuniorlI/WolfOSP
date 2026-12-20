@@ -84,7 +84,7 @@ files into RtCW's. Then it:
   - lets a click on a demo on wolfosp.com play it in WolfOSP, for your
     Windows user ("Demos from wolfosp.com", 3.), unless you untick "Play
     demos from wolfosp.com"; run again unticked, it takes this folder's
-    link away.
+    demo links away.
 
 Installed over an earlier WolfOSP, it replaces that one's files as
 unzipping over it does, osp/wolfosp-server.cfg and OSP's sample configs

@@ -1639,9 +1639,9 @@ FunctionEnd
 ; Sys_DefaultHomePath: CSIDL_PERSONAL\WolfOSP): the player's settings and
 ; configs, OSP player id (osp\ospkey.dat, README 5.5) and CD key (rtcwkey),
 ; downloaded maps, HD packs, demos, screenshots, a server's logs, stats
-; and API key (ospstats\PORT\api_key.txt, README 5.4), which every WolfOSP
-; of this Windows user uses. The player
-; chooses whether it goes too (No by default, and a silent uninstall keeps
+; and API key (by default ospstats\<port>\api_key.txt, README 5.4 and
+; 5.6), which every WolfOSP of this Windows user uses. The player chooses
+; whether it goes too (No by default, and a silent uninstall keeps
 ; it); it goes to the Recycle Bin, so that it can be brought back. $0: the
 ; folder Windows' entry for WolfOSP named before this uninstall, another
 ; install's when it isn't this one's, or ""
