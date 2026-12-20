@@ -1735,7 +1735,7 @@ Function un.RemoveHome
   ${If} $8 != ""
     StrCpy $1 "$1$\r$\n$\r$\nRtCW files are in it too, which may be your only copy: $8"
   ${EndIf}
-  MessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "Remove $DOCUMENTS\WolfOSP as well? It holds what every WolfOSP of yours keeps: settings and configs, your OSP player id (without it your stats on the site start over) and CD key, downloaded maps, HD packs, demos, screenshots, a server's logs and stats.$1$\r$\n$\r$\nYes moves it to the Recycle Bin. No keeps it, for a later WolfOSP." /SD IDNO IDYES home_remove
+  MessageBox MB_ICONQUESTION|MB_YESNO|MB_DEFBUTTON2 "Remove $DOCUMENTS\WolfOSP as well? It holds what every WolfOSP of yours keeps: settings and configs, your OSP player id (without it your stats on the site start over) and CD key, downloaded maps, HD packs, demos, screenshots, a server's logs, stats and stats-site key.$1$\r$\n$\r$\nYes moves it to the Recycle Bin. No keeps it, for a later WolfOSP." /SD IDNO IDYES home_remove
   DetailPrint "$DOCUMENTS\WolfOSP is kept."
   Return
 home_remove:

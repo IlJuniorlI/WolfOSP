@@ -81,6 +81,10 @@ files into RtCW's. Then it:
     texture packs, the ones it downloads and those there already
     (r_ext_compressed_textures 2, 3.), and for the sound pack sets 44 kHz
     when OpenAL is off (s_khz 44 with s_useOpenAL 0, 3.).
+  - lets a click on a demo on wolfosp.com play it in WolfOSP, for your
+    Windows user ("Demos from wolfosp.com", 3.), unless you untick "Play
+    demos from wolfosp.com"; run again unticked, it takes this folder's
+    away.
 
 Installed over an earlier WolfOSP, it replaces that one's files as
 unzipping over it does, osp/wolfosp-server.cfg and OSP's sample configs
@@ -89,15 +93,17 @@ home folder (4.). Your WolfOSP settings stay unless you choose others,
 and are checked in the same way, r_mode question included; when that
 changes them, the config as it was is kept as a .bak file (above).
 Quit WolfOSP before it installs (it asks you to).
-The uninstaller removes WolfOSP's files. Then it asks two things, and No,
-the default, keeps what is there:
+The uninstaller removes WolfOSP's files, and the demo links when they lead
+to this folder. Then it asks two things, and No, the default, keeps what is
+there:
   - whether to move the RtCW files the installer copied to the Recycle
     Bin too. If you don't have the RtCW they came from any more, they may
     be your only copy. It keeps them without asking when another program
     (RtCW, for example) is in the folder.
   - whether to move Documents\WolfOSP to the Recycle Bin too, with your
-    settings, OSP player id (5.5), downloads and HD packs (it doesn't ask
-    when another WolfOSP is installed in that folder).
+    settings, OSP player id (5.5), downloads, HD packs and a server's
+    stats key (5.6). It doesn't ask when another WolfOSP is installed in
+    that folder.
 The installer isn't signed, so Windows may warn before it starts it ("More
 info", then "Run anyway").
 
