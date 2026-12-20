@@ -2024,6 +2024,7 @@ void MSG_initHuffman( void ) {
 			Huff_addRef( &msgHuff, (byte)i );           /* Do update */
 		}
 	}
+	Huff_MakeCodes( &msgHuff );
 }
 
 //===========================================================================

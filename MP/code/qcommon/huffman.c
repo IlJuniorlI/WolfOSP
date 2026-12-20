@@ -339,7 +339,51 @@ void Huff_transmit( huff_t *huff, int ch, byte *fout, int maxoffset ) {
 	}
 }
 
+/*
+WolfOSP: the codes of a tree that doesn't change any more, as bits ready to
+write. Messages take a byte's code from here instead of going up and down the
+tree for it, which was a fifth of a full server's time
+*/
+static struct {
+	unsigned int bits;      // the first to write is the lowest
+	int len;                // 0: too long for the table
+} codes[256];
+
+void Huff_MakeCodes( huff_t *huff ) {
+	int ch, len;
+	unsigned int bits;
+	node_t *node;
+
+	for ( ch = 0; ch < 256; ch++ ) {
+		bits = 0;
+		len = 0;
+		for ( node = huff->loc[ch]; node && node->parent; node = node->parent ) {
+			bits = ( bits << 1 ) | ( node->parent->right == node );
+			len++;
+		}
+		codes[ch].bits = bits;
+		codes[ch].len = len <= 25 ? len : 0;
+	}
+}
+
+// the tree is the one Huff_MakeCodes had
 void Huff_offsetTransmit( huff_t *huff, int ch, byte *fout, int *offset, int maxoffset ) {
+	int len = codes[ch].len;
+
+	if ( len && *offset + len <= maxoffset ) {
+		int used = *offset & 7;
+		unsigned int bits = codes[ch].bits << used;
+
+		fout += *offset >> 3;
+		*offset += len;
+		*fout = used ? *fout | bits : bits;
+		for ( len += used - 8; len > 0; len -= 8 ) {
+			bits >>= 8;
+			*++fout = bits;
+		}
+		return;
+	}
+
 	bloc = *offset;
 	send( huff->loc[ch], NULL, fout, maxoffset );
 	*offset = bloc;
