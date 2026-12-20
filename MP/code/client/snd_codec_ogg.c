@@ -316,9 +316,17 @@ snd_stream_t *S_OGG_CodecOpenStream(const char *filename)
 	stream->info.rate = OGGInfo->rate;
 	stream->info.width = OGG_SAMPLEWIDTH;
 	stream->info.channels = OGGInfo->channels;
-	stream->info.samples = numSamples;
-	stream->info.size = stream->info.samples * stream->info.channels * stream->info.width;
 	stream->info.dataofs = 0;
+	if(!S_CodecUtilLength(&stream->info, numSamples, filename))
+	{
+		ov_clear(vf);
+
+		Z_Free(vf);
+
+		S_CodecUtilClose(&stream);
+
+		return NULL;
+	}
 
 	// We use stream->pos for the file pointer in the compressed ogg file 
 	stream->pos = 0;
@@ -451,7 +459,7 @@ void *S_OGG_CodecLoad(const char *filename, snd_info_t *info)
 
 	// allocate a buffer
 	// this buffer must be free-ed by the caller of this function
-    	buffer = Hunk_AllocateTempMemory(info->size);
+	buffer = S_CodecUtilAlloc(info->size, filename);
 	if(!buffer)
 	{
 		S_OGG_CodecCloseStream(stream);
@@ -472,6 +480,10 @@ void *S_OGG_CodecLoad(const char *filename, snd_info_t *info)
 	}
 
 	S_OGG_CodecCloseStream(stream);
+
+	// WolfOSP: shorter than it claims, the rest of the buffer is no sound
+	info->samples = bytesRead / (info->width * info->channels);
+	info->size = info->samples * info->width * info->channels;
 	
 	return buffer;
 }

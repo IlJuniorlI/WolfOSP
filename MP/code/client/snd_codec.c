@@ -282,3 +282,44 @@ void S_CodecUtilClose(snd_stream_t **stream)
 	Z_Free(*stream);
 	*stream = NULL;
 }
+
+/*
+=================
+S_CodecUtilLength
+
+WolfOSP: puts a compressed file's length, in samples for each channel, and its
+size once read into info; qfalse if the file's numbers can't be right: past an
+int the size was a small or negative one, and the length still the big one
+=================
+*/
+qboolean S_CodecUtilLength(snd_info_t *info, double samples, const char *filename)
+{
+	if(info->channels < 1 || info->rate < 1 || samples < 0 || samples * info->channels * info->width > INT_MAX)
+	{
+		Com_Printf( S_COLOR_YELLOW "WARNING: %s: not a possible length, rate or number of channels\n", filename );
+		return qfalse;
+	}
+
+	info->samples = samples;
+	info->size = info->samples * info->channels * info->width;
+	return qtrue;
+}
+
+/*
+=================
+S_CodecUtilAlloc
+
+WolfOSP: memory for a sound that is read whole, or NULL: without enough of it
+Hunk_AllocateTempMemory ends the game, for a file that may only claim to be long
+=================
+*/
+void *S_CodecUtilAlloc(int size, const char *filename)
+{
+	if(size < 0 || size > Hunk_MemoryRemaining() - 1024)
+	{
+		Com_Printf( S_COLOR_YELLOW "WARNING: %s is too big to load: %i KB\n", filename, size / 1024 );
+		return NULL;
+	}
+
+	return Hunk_AllocateTempMemory(size);
+}

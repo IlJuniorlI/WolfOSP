@@ -1698,7 +1698,7 @@ void S_UpdateBackgroundTrack( void ) {
 	byte	raw[30000];		// just enough to fit in a mac stack frame
 	int		fileBytes;
 	int		r;
-	int		end, idle = 0;
+	int		end, idle = 0, loops = 0;
 
 	if(!s_backgroundStream) {
 		return;
@@ -1752,6 +1752,7 @@ void S_UpdateBackgroundTrack( void ) {
 				S_OpenBackgroundStream( s_backgroundLoop );
 				if(!s_backgroundStream)
 					return;
+				loops++;
 			}
 			else
 			{
@@ -1763,10 +1764,11 @@ void S_UpdateBackgroundTrack( void ) {
 		// WolfOSP: a file without sound, or of a kind S_Base_RawSamples doesn't
 		// know (24 bit, over 2 channels), never fills the buffer: the game hung
 		// here. (Twice without a sample is the end of a file, then its start.)
+		// And one of a few samples fills it by being opened again and again.
 		idle = s_rawend[0] == end ? idle + 1 : 0;
-		if ( idle > 3 ) {
-			Com_Printf( S_COLOR_YELLOW "WARNING: the music can't be played: no sound in it, or not 8 or 16 bit with one or two "
-				"channels (it has %i bit, %i)\n", s_backgroundStream->info.width * 8, s_backgroundStream->info.channels );
+		if ( idle > 3 || loops > 16 ) {
+			Com_Printf( S_COLOR_YELLOW "WARNING: the music can't be played: hardly any sound in it, or not 8 or 16 bit with one or "
+				"two channels (it has %i bit, %i)\n", s_backgroundStream->info.width * 8, s_backgroundStream->info.channels );
 			S_Base_StopBackgroundTrack();
 			return;
 		}

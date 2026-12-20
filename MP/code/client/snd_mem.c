@@ -247,8 +247,6 @@ qboolean S_LoadSound( sfx_t *sfx )
 		return qfalse;
 	}
 
-	samples = Hunk_AllocateTempMemory(info.channels * info.samples * sizeof(short) * 2);
-
 	sfx->lastTimeUsed = Com_Milliseconds()+1;
 
 	// each of these compression schemes works just fine
@@ -258,10 +256,13 @@ qboolean S_LoadSound( sfx_t *sfx )
 	// sound in as needed
 
 	if( info.channels == 1 && sfx->soundCompressed == qtrue) {
+		// (WolfOSP: for what ResampleSfxRaw makes of it, and only here)
+		samples = Hunk_AllocateTempMemory( ( (int)( (double)info.samples / info.rate * dma.speed ) + 2 ) * sizeof( short ) );
 		sfx->soundCompressionMethod = 1;
 		sfx->soundData = NULL;
 		sfx->soundLength = ResampleSfxRaw( samples, info.channels, info.rate, info.width, info.samples, data + info.dataofs );
 		S_AdpcmEncodeSound(sfx, samples);
+		Hunk_FreeTempMemory(samples);
 #if 0
 	} else if (info.channels == 1 && info.samples>(SND_CHUNK_SIZE*16) && info.width >1) {
 		sfx->soundCompressionMethod = 3;
@@ -282,7 +283,6 @@ qboolean S_LoadSound( sfx_t *sfx )
 
 	sfx->soundChannels = info.channels;
 	
-	Hunk_FreeTempMemory(samples);
 	Hunk_FreeTempMemory(data);
 
 	return qtrue;

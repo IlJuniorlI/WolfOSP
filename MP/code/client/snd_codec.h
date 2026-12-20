@@ -79,6 +79,8 @@ int S_CodecReadStream(snd_stream_t *stream, int bytes, void *buffer);
 // Util functions (used by codecs)
 snd_stream_t *S_CodecUtilOpen(const char *filename, snd_codec_t *codec);
 void S_CodecUtilClose(snd_stream_t **stream);
+qboolean S_CodecUtilLength(snd_info_t *info, double samples, const char *filename);
+void *S_CodecUtilAlloc(int size, const char *filename);
 
 // WAV Codec
 extern snd_codec_t wav_codec;

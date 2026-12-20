@@ -130,7 +130,7 @@ static void S_ByteSwapRawSamples( int samples, int width, int s_channels, const 
 S_ReadRIFFHeader
 =================
 */
-static qboolean S_ReadRIFFHeader(fileHandle_t file, snd_info_t *info)
+static qboolean S_ReadRIFFHeader(fileHandle_t file, int length, snd_info_t *info)
 {
 	char dump[16];
 	int bits;
@@ -182,6 +182,13 @@ static qboolean S_ReadRIFFHeader(fileHandle_t file, snd_info_t *info)
 		Com_Printf( S_COLOR_YELLOW "ERROR: Couldn't find \"data\" chunk\n");
 		return qfalse;
 	}
+
+	// WolfOSP: no more than the file has (its length), whatever the chunk says
+	length -= FS_FTell( file );
+	if( info->size > length )
+	{
+		info->size = MAX( length, 0 );
+	}
 	info->samples = (info->size / info->width) / info->channels;
 
 	return qtrue;
@@ -207,16 +214,17 @@ void *S_WAV_CodecLoad(const char *filename, snd_info_t *info)
 {
 	fileHandle_t file;
 	void *buffer;
+	int length;
 
 	// Try to open the file
-	FS_FOpenFileRead(filename, &file, qtrue);
+	length = FS_FOpenFileRead(filename, &file, qtrue);
 	if(!file)
 	{
 		return NULL;
 	}
 
 	// Read the RIFF header
-	if(!S_ReadRIFFHeader(file, info))
+	if(!S_ReadRIFFHeader(file, length, info))
 	{
 		FS_FCloseFile(file);
 		Com_Printf( S_COLOR_YELLOW "ERROR: Incorrect/unsupported format in \"%s\"\n",
@@ -225,7 +233,7 @@ void *S_WAV_CodecLoad(const char *filename, snd_info_t *info)
 	}
 
 	// Allocate some memory
-	buffer = Hunk_AllocateTempMemory(info->size);
+	buffer = S_CodecUtilAlloc(info->size, filename);
 	if(!buffer)
 	{
 		FS_FCloseFile(file);
@@ -258,7 +266,7 @@ snd_stream_t *S_WAV_CodecOpenStream(const char *filename)
 		return NULL;
 
 	// Read the RIFF header
-	if(!S_ReadRIFFHeader(rv->file, &rv->info))
+	if(!S_ReadRIFFHeader(rv->file, rv->length, &rv->info))
 	{
 		S_CodecUtilClose(&rv);
 		return NULL;
