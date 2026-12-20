@@ -50,8 +50,9 @@ it written anew for the file, and the player's own is left as it is
 - it has team chat or a private message in it (unless sv_demoTeamChat is 1)
 
 The demo of the match is nobody's: the server makes it as if one more client,
-a spectator, looked on and got everything, every player with their health
-(SV_DemoMatchSnapshot).
+a spectator, looked on and got everything, every player with their health,
+ammunition, stamina and charge (SV_DemoMatchPlayer), and the table of the
+scores (SV_DemoMatchScores).
 
 A round is what the game's gamestate cvar says it is (SV_DemoRounds). With
 the round stats (sv_ospstats.c) the demos of a round can go to the stats
@@ -120,6 +121,7 @@ written, named and deleted as the demos are, and never sent.
 #define DEMO_MATCH          MAX_CLIENTS     // the match's place in svDemos, after the players'
 #define DEMO_SHOTS          ( MAX_CLIENTS + 1 ) // for SV_DemoNewFile: the game's text file
 #define DEMO_MATCH_MSEC     50              // between its snapshots
+#define DEMO_MATCH_SCORES   2000            // and between two tables of the scores, as a player with TAB held gets them
 #define DEMO_MATCH_COMMANDS 64              // the most server commands in one of its messages
 #define DEMO_MATCH_WAITING  1024            // and the most that wait for one
 
@@ -1173,6 +1175,7 @@ static struct {
 	int clientNum;              // whose it says it is: nobody's
 	vec3_t origin, angles;
 	int nextTime;               // svs.time of the next snapshot
+	int scoresTime;             // and of the next table
 	struct {
 		char *text;
 		int time;               // svs.time it came
@@ -2354,6 +2357,7 @@ static void SV_DemoRounds( void ) {
 		if ( !playing ) {
 			svDemoRound.state = DEMO_ROUND_OVER;
 			svDemoRound.time = svs.time;
+			svDemoMatch.scoresTime = svs.time;
 		}
 		return;
 	case DEMO_ROUND_OVER:
@@ -2522,7 +2526,7 @@ static void SV_DemoMatchBegin( svDemo_t *demo, const client_t *someone ) {
 	SV_DemoMatchForget( -1 );
 	svDemoMatch.firstCommand = 0;
 	svDemoMatch.full = qfalse;
-	svDemoMatch.nextTime = svs.time;
+	svDemoMatch.nextTime = svDemoMatch.scoresTime = svs.time;
 
 	// a place that no player has
 	for ( i = MAX_CLIENTS - 1; i > 0 && i < sv_maxclients->integer && svs.clients[i].state != CS_FREE; i-- ) {
@@ -2538,11 +2542,113 @@ static void SV_DemoMatchBegin( svDemo_t *demo, const client_t *someone ) {
 
 /*
 ==================
+SV_DemoMatchScores
+
+The table that TAB shows, as the game sends it to who asks for it
+(DeathmatchScoreboardMessage, game/g_cmds.c), but with everybody's class
+==================
+*/
+static void SV_DemoMatchScores( void ) {
+	const char *game = Cvar_VariableString( "fs_game" );
+	const playerState_t *ps, *other;
+	const client_t *cl;
+	char text[MAX_STRING_CHARS - 64], entry[128];
+	int order[MAX_CLIENTS], ranks[MAX_CLIENTS];
+	int i, j, left, num = 0;
+
+	if ( game[0] && Q_stricmp( game, BASEGAME ) && Q_stricmp( game, "osp" ) ) {
+		return;     // another mod's table can have another form
+	}
+	// players by their score, then spectators, then who still loads the map
+	for ( i = 0; i < sv_maxclients->integer; i++ ) {
+		cl = &svs.clients[i];
+		if ( cl->state < CS_CONNECTED ) {
+			continue;
+		}
+		ps = SV_GameClientNum( i );
+		ranks[i] = cl->state < CS_ACTIVE ? 2 : atoi( Info_ValueForKey( sv.configstrings[CS_PLAYERS + i], "t" ) ) == TEAM_SPECTATOR;
+		for ( j = num++; j > 0; j-- ) {
+			other = SV_GameClientNum( order[j - 1] );
+			if ( ranks[order[j - 1]] < ranks[i]
+				 || ( ranks[order[j - 1]] == ranks[i] && other->persistant[PERS_SCORE] >= ps->persistant[PERS_SCORE] ) ) {
+				break;
+			}
+			order[j] = order[j - 1];
+		}
+		order[j] = i;
+	}
+
+	text[0] = '\0';
+	for ( i = 0; i < num && i < 32; i++ ) {     // more don't fit, nor does the game send them
+		cl = &svs.clients[order[i]];
+		ps = SV_GameClientNum( order[i] );
+		left = ps->persistant[PERS_RESPAWNS_LEFT];
+		if ( !left && ( ( ps->pm_flags & PMF_LIMBO ) || ( svDemoRound.state == DEMO_ROUND_OVER && ps->stats[STAT_HEALTH] <= 0 ) ) ) {
+			left = -2;
+		}
+		Com_sprintf( entry, sizeof( entry ), " %i %i %i %i 0 %i %i %i", order[i], ps->persistant[PERS_SCORE],
+					 cl->state < CS_ACTIVE ? -1 : MIN( cl->ping, 999 ), ( svs.time - cl->lastConnectTime ) / 60000,
+					 SV_GentityNum( order[i] )->s.powerups, ps->stats[STAT_PLAYER_CLASS], left );
+		if ( strlen( text ) + strlen( entry ) >= sizeof( text ) ) {
+			break;
+		}
+		Q_strcat( text, sizeof( text ), entry );
+	}
+	SV_DemoMatchCommand( NULL, va( "scores %i %i %i%s", i, atoi( sv.configstrings[CS_SCORES1] ), atoi( sv.configstrings[CS_SCORES2] ), text ) );
+}
+
+/*
+==================
+SV_DemoMatchPlayer
+
+What the game tells only the player, for who follows them in the demo, in
+fields that nothing reads of a player's entity:
+- dl_intensity: their health
+- time: their stamina, 1 (none) to 101 (all of it); 0: this and the rest isn't
+  known, as in demos from before WolfOSP 1.0.5
+- time2: the rounds in the weapon in their hands, and from bit 16 on those
+  they have beside these
+- effect2Time: when their charge began, classWeaponTime
+What changes all the time is first and small, as each change costs all that
+lies before it, and all its own bytes.
+==================
+*/
+static void SV_DemoMatchPlayer( entityState_t *s, const playerState_t *ps ) {
+	int ammo = s->weapon, clip = s->weapon;
+
+	s->dl_intensity = MAX( ps->stats[STAT_HEALTH], 0 );
+	s->time = s->time2 = s->effect2Time = 0;
+	if ( ps->clientNum != s->number || s->weapon < 0 || s->weapon >= MAX_WEAPONS ) {
+		return;     // who waits for the respawn and follows another has that one's
+	}
+	// as bg_itemlist has it (game/bg_misc.c)
+	switch ( s->weapon ) {
+	case WP_MP40:
+	case WP_STEN:
+		ammo = WP_LUGER;
+		break;
+	case WP_THOMPSON:
+		ammo = WP_COLT;
+		break;
+	case WP_SNIPERRIFLE:
+		ammo = clip = WP_MAUSER;
+		break;
+	case WP_DYNAMITE2:
+		ammo = clip = WP_DYNAMITE;
+		break;
+	}
+	s->time = 1 + (int)Com_Clamp( 0, 100, ( ps->sprintTime + 199 ) / 200 );     // the game's most is 20000
+	s->time2 = (int)Com_Clamp( 0, 32767, ps->ammoclip[clip] ) | (int)Com_Clamp( 0, 32767, ps->ammo[ammo] ) << 16;
+	s->effect2Time = ps->classWeaponTime;
+}
+
+/*
+==================
 SV_DemoMatchEntities
 
 All that players see, whoever sees it now, at most this many: the players
-first, with their health, which the game doesn't send (in dl_intensity,
-which players don't use), then what matters most
+first, with what the game doesn't send of them (SV_DemoMatchPlayer), then
+what matters most
 ==================
 */
 static int SV_DemoMatchEntities( entityState_t *to, int most ) {
@@ -2588,7 +2694,7 @@ static int SV_DemoMatchEntities( entityState_t *to, int most ) {
 		to[num] = SV_GentityNum( e )->s;
 		to[num].number = e;
 		if ( e < sv_maxclients->integer ) {
-			to[num].dl_intensity = MAX( SV_GameClientNum( e )->stats[STAT_HEALTH], 0 );
+			SV_DemoMatchPlayer( &to[num], SV_GameClientNum( e ) );
 		}
 		num++;
 	}
@@ -2713,6 +2819,10 @@ static void SV_DemoMatchFrame( void ) {
 	}
 	if ( svs.time - svDemoMatch.nextTime >= 0 ) {
 		svDemoMatch.nextTime = MAX( svDemoMatch.nextTime + DEMO_MATCH_MSEC, svs.time + 1 );
+		if ( svs.time - svDemoMatch.scoresTime >= 0 ) {
+			svDemoMatch.scoresTime = svs.time + DEMO_MATCH_SCORES;
+			SV_DemoMatchScores();
+		}
 		SV_DemoMatchSnapshot( demo );
 	}
 }
