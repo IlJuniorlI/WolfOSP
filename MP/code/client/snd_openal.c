@@ -598,7 +598,7 @@ typedef struct src_s
 	qboolean	isTracking;		// Is this object tracking its owner
 	qboolean	isStream;		// Is this source a stream
 
-	float		mixGain;		// WolfOSP: its share of s_alGain * s_volume: the kind of sound, a loop's volume
+	float		mixGain;		// WolfOSP: its share of s_alGain * s_volume: the kind of sound, a loop's or a voice's volume
 	int		range;			// WolfOSP: how far it is heard (S_AL_SrcRange)
 	float		scaleGain;		// Last gain value for this source. 0 if out of range.
 	
@@ -624,7 +624,8 @@ typedef struct src_s
 #define GAIN_ONESHOT	( 127 / 256.0f )
 #define GAIN_LOOP		( 90 / 256.0f )
 #define GAIN_LOCAL		( GAIN_ONESHOT / GAIN_FRONT )
-// Streams in mono need a gain above 1, where OpenAL stops if not told otherwise
+// Streams can need a gain above 1 (in mono, with voip gain or s_alGain), where
+// OpenAL stops if not told otherwise
 #define GAIN_STREAM_MAX	16.0f
 
 static src_t srcList[MAX_SRC];
