@@ -163,7 +163,11 @@ static int LAN_AddServer( int source, const char *name, const char *address ) {
 		break;
 	}
 	if ( servers && *count < max ) {
-		NET_StringToAdr( address, &adr, NA_UNSPEC );
+		if ( !NET_StringToAdr( address, &adr, NA_UNSPEC ) ) {
+			// stored, it would be a server nobody can join or delete
+			Com_Printf( S_COLOR_YELLOW "There is no server address in \"%s\"\n", address );
+			return 0;
+		}
 		for ( i = 0; i < *count; i++ ) {
 			if ( NET_CompareAdr( servers[i].adr, adr ) ) {
 				break;
