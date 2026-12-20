@@ -243,7 +243,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * com_gamename - Gamename sent to master server in getservers[Ext] query and infoResponse "gamename" infostring value. Also used for filtering local network games.
 * com_protocol - Specify protocol version number for the current protocol, see "Network protocols" section below (startup only)
 
-* sv_banFile - Name of the file that is used for storing the server bans. serverbans.dat is serverbans_27961.dat for a dedicated server on port 27961, see "Several servers on one machine"; any other name is used as it is. Blank lines and ones starting with # are skipped; banaddr, bandel and the others write the file anew from the bans it holds, without them, so keep notes elsewhere
+* sv_banFile - Name of the file that is used for storing the server bans. serverbans.dat is serverbans_27961.dat for a dedicated server on port 27961, see "Several servers on one machine"; any other name is used as it is, in the game folder (one with .. isn't). Blank lines and ones starting with # are skipped; banaddr, bandel and the others write the file anew from the bans it holds, without them, so keep notes elsewhere
 * sv_netcaps (read only) - What the server supports, published in its serverinfo: 1 = sv_fps above 20, 2 = cvar rules, 4 = WolfOSP, an engine made for OSP
 
 * net_ip6 - IPv6 address to bind to

@@ -860,6 +860,30 @@ static const char *SV_BanFile(void)
 
 /*
 ==================
+SV_HasBanFile
+
+WolfOSP: whether there is a ban file to read and write: none without a name,
+nor with one that leads out of the game folder. Whoever has rcon can set it,
+but not read or write every file of the server's user.
+==================
+*/
+static qboolean SV_HasBanFile(void)
+{
+	if(!sv_banFile->string || !*sv_banFile->string)
+		return qfalse;
+
+	if(strstr(sv_banFile->string, "..") || strstr(sv_banFile->string, "::"))
+	{
+		Com_Printf(S_COLOR_YELLOW "WARNING: sv_banFile %s isn't a file in the game folder: no bans are read from it or saved in it\n",
+			sv_banFile->string);
+		return qfalse;
+	}
+
+	return qtrue;
+}
+
+/*
+==================
 SV_LoadBans
 
 Load saved bans from file.
@@ -880,7 +904,7 @@ void SV_LoadBans(void)
 	
 	serverBansCount = 0;
 	
-	if(!sv_banFile->string || !*sv_banFile->string)
+	if(!SV_HasBanFile())
 		return;
 
 	Q_strncpyz(file, SV_BanFile(), sizeof(file));
@@ -967,7 +991,8 @@ void SV_LoadBans(void)
 			if((strcmp(kind, "0") && strcmp(kind, "1")) || !*addr ||
 			   !Sys_StringToNumericAdr(addr, &serverBans[index].ip))
 			{
-				Com_Printf(S_COLOR_YELLOW "WARNING: %s, line %d, holds no ban: %.63s\n", file, line, curpos);
+				// (without its text: the file can be any in the game folder)
+				Com_Printf(S_COLOR_YELLOW "WARNING: %s, line %d, holds no ban\n", file, line);
 				continue;
 			}
 
@@ -1031,7 +1056,7 @@ static void SV_WriteBans(void)
 	char filepath[MAX_OSPATH];
 	qboolean isNew;
 	
-	if(!sv_banFile->string || !*sv_banFile->string)
+	if(!SV_HasBanFile())
 		return;
 	
 	if(FS_DiskFull())
