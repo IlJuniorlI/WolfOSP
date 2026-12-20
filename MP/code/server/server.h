@@ -560,8 +560,17 @@ void SV_CvarGuardNetStats( int msec );
 void SV_PlayerViolations_f( client_t *cl );
 
 //
-// sv_threads.c (WolfOSP: helper threads)
+// sv_threads.c (WolfOSP: the server's threads)
 //
+#ifdef _WIN32
+typedef unsigned ( __stdcall *svThread_t )( void *arg );
+#define SV_THREAD( name )       static unsigned __stdcall name( void *arg )
+#else
+typedef void *( *svThread_t )( void *arg );
+#define SV_THREAD( name )       static void *name( void *arg )
+#endif
+qboolean SV_StartThread( svThread_t run, void *arg, int stackSize );
+void SV_BackgroundThread( void );
 void SV_InitThreads( void );
 int SV_Helpers( void );
 void SV_RunJobs( void ( *job )( int index ), int count );
@@ -588,7 +597,6 @@ qboolean SV_DemoLoaded( svDemoLoad_t *load, const byte **data, int *len, const c
 byte *SV_DemoTakeLoad( svDemoLoad_t *load );
 void SV_DemoFreeLoad( svDemoLoad_t *load );
 void SV_DemoFlushFile( const char *path );
-void SV_BackgroundThread( void );
 qboolean SV_DemoIsOurName( const char *name );
 
 //

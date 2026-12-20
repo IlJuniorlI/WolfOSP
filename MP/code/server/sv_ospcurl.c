@@ -29,13 +29,10 @@ certificates).
 #endif
 #else
 #include <dlfcn.h>
-#include <signal.h>
 #include <unistd.h>
 #endif
 #include "../curl-8.24.0/include/curl/curl.h"
-#ifdef _WIN32
-#include <process.h>		// (winsock2.h and ws2tcpip.h come with curl.h)
-#else
+#ifndef _WIN32				// (winsock2.h and ws2tcpip.h come with curl.h)
 #include <pthread.h>
 #include <sys/types.h>
 #include <sys/socket.h>
@@ -125,44 +122,6 @@ or returns a buffer all share (va).
 
 =============================================================================
 */
-
-#ifdef _WIN32
-typedef unsigned ( __stdcall *ocThread_t )( void *arg );
-#define OC_THREAD( name )	static unsigned __stdcall name( void *arg )
-#else
-typedef void *( *ocThread_t )( void *arg );
-#define OC_THREAD( name )	static void *name( void *arg )
-#endif
-
-static qboolean OC_StartThread( ocThread_t run, void *arg ) {
-#ifdef _WIN32
-	HANDLE h = (HANDLE)_beginthreadex( NULL, 0, run, arg, 0, NULL );
-
-	if ( h ) {
-		CloseHandle( h );
-	}
-	return h != 0;
-#else
-	pthread_t t;
-	pthread_attr_t attr;
-	sigset_t blocked, before;
-	qboolean started;
-
-	pthread_attr_init( &attr );
-	pthread_attr_setdetachstate( &attr, PTHREAD_CREATE_DETACHED );
-	// the signals to quit are the server's
-	sigfillset( &blocked );
-	sigdelset( &blocked, SIGSEGV );
-	sigdelset( &blocked, SIGBUS );
-	sigdelset( &blocked, SIGFPE );
-	sigdelset( &blocked, SIGILL );
-	pthread_sigmask( SIG_SETMASK, &blocked, &before );
-	started = pthread_create( &t, &attr, run, arg ) == 0;
-	pthread_sigmask( SIG_SETMASK, &before, NULL );
-	pthread_attr_destroy( &attr );
-	return started;
-#endif
-}
 
 static void OC_Sleep( int ms ) {
 #ifdef _WIN32
@@ -276,7 +235,7 @@ static void OC_LookUp( ocLookup_t *l ) {
 	OC_Release( l );
 }
 
-OC_THREAD( OC_LookUpThread ) {
+SV_THREAD( OC_LookUpThread ) {
 	OC_LookUp( arg );
 	return 0;
 }
@@ -295,7 +254,7 @@ static ocLookup_t *OC_StartLookUp( const char *host ) {
 #else
 	pthread_mutex_init( &l->lock, NULL );
 #endif
-	if ( !OC_StartThread( OC_LookUpThread, l ) ) {
+	if ( !SV_StartThread( OC_LookUpThread, l, 0 ) ) {
 		l->refs = 1;
 		OC_Release( l );
 		return NULL;
@@ -627,7 +586,7 @@ static void OC_Post( ocRequest_t *r ) {
 	OC( curl_multi_remove_handle )( r->multi, r->easy );
 }
 
-OC_THREAD( OC_PostThread ) {
+SV_THREAD( OC_PostThread ) {
 	ocRequest_t *r = arg;
 
 	SV_BackgroundThread();
@@ -747,7 +706,7 @@ qboolean SV_OspCurlStart( const char *url, const char *host, int port, const cha
 	r->refs = 2;
 	OC_ADD( oc_threads, 1 );
 	oc_used = qtrue;
-	if ( !OC_StartThread( OC_PostThread, r ) ) {
+	if ( !SV_StartThread( OC_PostThread, r, 0 ) ) {
 		OC_ADD( oc_threads, -1 );
 		r->refs = 1;
 		OC_Free( r );

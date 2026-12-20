@@ -28,7 +28,11 @@ If you have questions concerning this license or the applicable additional terms
 
 /*
 =============================================================================
-WolfOSP: helper threads, for work that can be split among cores
+WolfOSP: the server's threads
+
+SV_StartThread starts them all: those that write the demos (sv_demo.c) and
+send files to a stats site (sv_ospcurl.c), and the helpers here, for work that
+can be split among cores.
 
 SV_RunJobs does a number of jobs on the server's thread and on up to
 sv_snapshotThreads helpers, and returns when all of them are done. The
@@ -44,8 +48,9 @@ So far the players' snapshots are packed this way (SV_SendClientMessages).
 */
 
 #ifdef __linux__
-#define _GNU_SOURCE     // sched_getaffinity
+#define _GNU_SOURCE     // sched_getaffinity, SCHED_BATCH
 #include <sched.h>
+#include <sys/resource.h>
 #endif
 #include "server.h"
 #ifdef _WIN32
@@ -96,6 +101,70 @@ static sem_t svHelpWake, svHelpDone;
 
 /*
 ==================
+SV_StartThread
+
+Starts a thread that nobody waits for, with a stack of so many bytes, 0 for
+the system's own
+==================
+*/
+qboolean SV_StartThread( svThread_t run, void *arg, int stackSize ) {
+#ifdef _WIN32
+	uintptr_t thread = _beginthreadex( NULL, stackSize, run, arg, 0, NULL );
+
+	if ( thread ) {
+		CloseHandle( (HANDLE)thread );
+	}
+	return thread != 0;
+#else
+	pthread_t thread;
+	pthread_attr_t attr;
+	sigset_t blocked, before;
+	qboolean started;
+
+	// the signals to quit are the server's
+	sigfillset( &blocked );
+	sigdelset( &blocked, SIGSEGV );
+	sigdelset( &blocked, SIGBUS );
+	sigdelset( &blocked, SIGFPE );
+	sigdelset( &blocked, SIGILL );
+	pthread_sigmask( SIG_SETMASK, &blocked, &before );
+	pthread_attr_init( &attr );
+	if ( stackSize ) {
+		pthread_attr_setstacksize( &attr, stackSize );
+	}
+	pthread_attr_setdetachstate( &attr, PTHREAD_CREATE_DETACHED );
+	started = pthread_create( &thread, &attr, run, arg ) == 0;
+	pthread_attr_destroy( &attr );
+	pthread_sigmask( SIG_SETMASK, &before, NULL );
+	return started;
+#endif
+}
+
+/*
+==================
+SV_BackgroundThread
+
+The thread that calls this gives way to the server's on a busy machine: without
+that the system now and then runs it at once on the server's own processor, and
+the tick that gave it work waits for it. Where there is only one, and the
+server fills most of it, ticks would begin late
+==================
+*/
+void SV_BackgroundThread( void ) {
+#ifdef _WIN32
+	SetThreadPriority( GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL );
+#elif defined( __linux__ )
+	struct sched_param param = { 0 };
+
+	// 0: this thread alone, also for setpriority on Linux. 10 below the
+	// server's own, which an administrator may have set
+	sched_setscheduler( 0, SCHED_BATCH, &param );
+	setpriority( PRIO_PROCESS, 0, MIN( getpriority( PRIO_PROCESS, 0 ) + 10, 19 ) );
+#endif
+}
+
+/*
+==================
 SV_TakeJobs
 
 Does jobs until none is left to take
@@ -119,52 +188,12 @@ static void SV_TakeJobs( void ) {
 	Unlock();
 }
 
-#ifdef _WIN32
-static unsigned __stdcall SV_Helper( void *unused ) {
-#else
-static void *SV_Helper( void *unused ) {
-#endif
+SV_THREAD( SV_Helper ) {
 	while ( 1 ) {
 		Wait( svHelpWake );
 		SV_TakeJobs();
 	}
 	return 0;
-}
-
-/*
-==================
-SV_StartHelper
-==================
-*/
-static qboolean SV_StartHelper( void ) {
-#ifdef _WIN32
-	uintptr_t thread = _beginthreadex( NULL, 256 * 1024, SV_Helper, NULL, 0, NULL );
-
-	if ( thread ) {
-		CloseHandle( (HANDLE)thread );
-	}
-	return thread != 0;
-#else
-	pthread_t thread;
-	pthread_attr_t attr;
-	sigset_t blocked, before;
-	qboolean started;
-
-	// the signals to quit are the server's
-	sigfillset( &blocked );
-	sigdelset( &blocked, SIGSEGV );
-	sigdelset( &blocked, SIGBUS );
-	sigdelset( &blocked, SIGFPE );
-	sigdelset( &blocked, SIGILL );
-	pthread_sigmask( SIG_SETMASK, &blocked, &before );
-	pthread_attr_init( &attr );
-	pthread_attr_setstacksize( &attr, 256 * 1024 );
-	pthread_attr_setdetachstate( &attr, PTHREAD_CREATE_DETACHED );
-	started = pthread_create( &thread, &attr, SV_Helper, NULL ) == 0;
-	pthread_attr_destroy( &attr );
-	pthread_sigmask( SIG_SETMASK, &before, NULL );
-	return started;
-#endif
 }
 
 /*
@@ -237,7 +266,7 @@ int SV_Helpers( void ) {
 	// one that waits for another's core would only hold the server up
 	wanted = MIN( wanted, cores - 1 );
 	while ( svHelp.helpers < wanted && !failed ) {
-		if ( SV_StartHelper() ) {
+		if ( SV_StartThread( SV_Helper, NULL, 256 * 1024 ) ) {
 			svHelp.helpers++;
 		} else {
 			Com_Printf( S_COLOR_YELLOW "WARNING: sv_snapshotThreads: can't start a thread, going on with %i\n", svHelp.helpers );

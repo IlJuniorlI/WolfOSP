@@ -79,7 +79,6 @@ written, named and deleted as the demos are, and never sent.
 
 // (this file's stat and readdir only: files and disks over 2 GB)
 #define _FILE_OFFSET_BITS 64
-#define _GNU_SOURCE             // SCHED_BATCH
 
 #include "server.h"
 #include <errno.h>
@@ -89,15 +88,11 @@ written, named and deleted as the demos are, and never sent.
 #include <sys/stat.h>
 #ifdef _WIN32
 #include <windows.h>
-#include <process.h>
 #include <io.h>
 #else
 #include <dirent.h>
 #include <pthread.h>
-#include <sched.h>
-#include <signal.h>
 #include <sys/file.h>
-#include <sys/resource.h>
 #include <sys/time.h>
 #include <unistd.h>
 #endif
@@ -233,6 +228,7 @@ static struct {
 	int keepDays;               // the settings
 	long long maxBytes;
 } svDemoShared;
+static qboolean svDemoWriterOn;    // the thread runs (the server's thread only)
 
 #ifdef _WIN32
 static CRITICAL_SECTION svDemoLock;
@@ -966,39 +962,12 @@ static void SV_DemoDoJob( svDemoJob_t *job ) {
 
 /*
 ==================
-SV_BackgroundThread
-
-The thread that calls this gives way to the server's on a busy machine: without
-that the system now and then runs it at once on the server's own processor, and
-the tick that gave it work waits for it. Where there is only one, and the
-server fills most of it, ticks would begin late
-==================
-*/
-void SV_BackgroundThread( void ) {
-#ifdef _WIN32
-	SetThreadPriority( GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL );
-#elif defined( __linux__ )
-	struct sched_param param = { 0 };
-
-	// 0: this thread alone, also for setpriority on Linux. 10 below the
-	// server's own, which an administrator may have set
-	sched_setscheduler( 0, SCHED_BATCH, &param );
-	setpriority( PRIO_PROCESS, 0, MIN( getpriority( PRIO_PROCESS, 0 ) + 10, 19 ) );
-#endif
-}
-
-/*
-==================
 SV_DemoWriter
 
 The thread. It stays until the program ends.
 ==================
 */
-#ifdef _WIN32
-static unsigned __stdcall SV_DemoWriter( void *unused ) {
-#else
-static void *SV_DemoWriter( void *unused ) {
-#endif
+SV_THREAD( SV_DemoWriter ) {
 	svDemoJob_t *job;
 	int len;
 
@@ -1037,49 +1006,22 @@ static void *SV_DemoWriter( void *unused ) {
 /*
 ==================
 SV_DemoStartWriter
+
+Whether the thread runs, which this starts the first time
 ==================
 */
 static qboolean SV_DemoStartWriter( void ) {
-	static qboolean started;
+	if ( !svDemoWriterOn ) {
 #ifdef _WIN32
-	uintptr_t thread;
-
-	if ( started ) {
-		return qtrue;
-	}
-	if ( !svDemoWake ) {
-		InitializeCriticalSection( &svDemoLock );
-		svDemoWake = CreateEventA( NULL, FALSE, FALSE, NULL );
-		svDemoIdle = CreateEventA( NULL, FALSE, FALSE, NULL );
-	}
-	thread = _beginthreadex( NULL, 256 * 1024, SV_DemoWriter, NULL, 0, NULL );
-	if ( thread ) {
-		CloseHandle( (HANDLE)thread );
-		started = qtrue;
-	}
-#else
-	pthread_t thread;
-	pthread_attr_t attr;
-	sigset_t blocked, before;
-
-	if ( started ) {
-		return qtrue;
-	}
-	// the signals to quit are the server's
-	sigfillset( &blocked );
-	sigdelset( &blocked, SIGSEGV );
-	sigdelset( &blocked, SIGBUS );
-	sigdelset( &blocked, SIGFPE );
-	sigdelset( &blocked, SIGILL );
-	pthread_sigmask( SIG_SETMASK, &blocked, &before );
-	pthread_attr_init( &attr );
-	pthread_attr_setstacksize( &attr, 256 * 1024 );
-	pthread_attr_setdetachstate( &attr, PTHREAD_CREATE_DETACHED );
-	started = pthread_create( &thread, &attr, SV_DemoWriter, NULL ) == 0;
-	pthread_attr_destroy( &attr );
-	pthread_sigmask( SIG_SETMASK, &before, NULL );
+		if ( !svDemoWake ) {
+			InitializeCriticalSection( &svDemoLock );
+			svDemoWake = CreateEventA( NULL, FALSE, FALSE, NULL );
+			svDemoIdle = CreateEventA( NULL, FALSE, FALSE, NULL );
+		}
 #endif
-	return started;
+		svDemoWriterOn = SV_StartThread( SV_DemoWriter, NULL, 256 * 1024 );
+	}
+	return svDemoWriterOn;
 }
 
 /*
@@ -1213,7 +1155,6 @@ typedef struct {
 } svDemo_t;
 
 static svDemo_t svDemos[MAX_CLIENTS + 1];
-static qboolean svDemoWriterOn;
 static qboolean svDemoUsed;     // svDemos has something in it
 static qboolean svDemoClosed;   // the server ends
 static int svDemoBatch = 1;     // goes up with each round and map, and as svrecord tries again
@@ -1681,12 +1622,9 @@ static svDemoFile_t *SV_DemoNewFile( int slot, const char **why ) {
 	svDemoFile_t *file;
 
 	SV_WarnPortMoved();
-	if ( !svDemoWriterOn ) {
-		svDemoWriterOn = SV_DemoStartWriter();
-		if ( !svDemoWriterOn ) {
-			*why = "the thread that writes the files can't be started";
-			return NULL;
-		}
+	if ( !SV_DemoStartWriter() ) {
+		*why = "the thread that writes the files can't be started";
+		return NULL;
 	}
 	file = calloc( 1, sizeof( *file ) );
 	if ( !file ) {
@@ -3091,11 +3029,8 @@ its bytes away, to be freed with free, and SV_DemoFreeLoad ends it at any time.
 svDemoLoad_t *SV_DemoLoad( const char *path, int maxBytes ) {
 	svDemoLoad_t *load;
 
-	if ( !svDemoWriterOn ) {
-		svDemoWriterOn = SV_DemoStartWriter();
-		if ( !svDemoWriterOn ) {
-			return NULL;
-		}
+	if ( !SV_DemoStartWriter() ) {
+		return NULL;
 	}
 	load = calloc( 1, sizeof( *load ) );
 	if ( !load ) {
@@ -3155,12 +3090,8 @@ system does it in its own time
 ==================
 */
 void SV_DemoFlushFile( const char *path ) {
-	svDemoFlush_t *flush;
+	svDemoFlush_t *flush = SV_DemoStartWriter() ? calloc( 1, sizeof( *flush ) ) : NULL;
 
-	if ( !svDemoWriterOn ) {
-		svDemoWriterOn = SV_DemoStartWriter();
-	}
-	flush = svDemoWriterOn ? calloc( 1, sizeof( *flush ) ) : NULL;
 	if ( flush ) {
 		Q_strncpyz( flush->path, path, sizeof( flush->path ) );
 		flush->job.type = DEMO_JOB_FLUSH;
