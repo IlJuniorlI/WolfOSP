@@ -383,7 +383,7 @@ Recommended settings for 125 Hz:
 	set sv_snapsMin 125     // a snapshot every tick for every player, whatever their snaps
 	set sv_minRate 90000    // every snapshot with up to about 30 players in view
 
-Bandwidth: each player gets up to sv_fps snapshots a second, and each holds the players and objects in their view. Measured with 12 players moving in view: about 40-46 KB/s for each player at 125 Hz, 12.5 at 40 and 6.4 at 20; with 63 in view, 184 KB/s at 125 Hz, 61 at 40 and 31 at 20. The server's upload is the sum over its players. Each player sends up to 125 packets a second, about 7.5 KB/s.
+Bandwidth: each player gets up to sv_fps snapshots a second, and each holds the players and objects in their view. Measured with 12 players moving in view: about 40-46 KB/s for each player at 125 Hz, 12.5 at 40 and 6.4 at 20; with 63 in view, 184 KB/s at 125 Hz, 61 at 40 and 31 at 20. In a round, not everyone is in view all the time: with OSP on mp_beach, everyone on the run and firing, a player got on average 10 KB/s at 40 Hz and 30 at 125 with 12 players, 23 and 65 with 32, and 39 and 78 with 62 (78 is all that a rate of 90000 lets through). The server's upload is the sum over its players. Each player sends up to 125 packets a second, about 7.5 KB/s.
 
 Server CPU: with test players that run about, shoot and send 125 packets a second each, on one core of an AMD EPYC 7302 and Linux, the server used 11% of the core with 12 players at 40 Hz, 33% with 32, 59% with 64, and 63% with 64 at 125, where a rate of 90000 held them to 74 snapshots a second. An empty server uses under 1%.
 
@@ -411,7 +411,7 @@ To play one, copy it to the demos folder of the game folder and use the demo com
 
 What it costs, measured with test players who run and shoot all the time:
 
-* Disk: the demo of the round takes about 0.35 MB a minute with 12 players and 1.6 with 62, at any sv_fps. Those of the players take about 0.5 MB a minute for each with 12 players at 40 Hz (60 MB for all in 10 minutes), 1.5 at 125, and with 62 players 1.9 at 40 Hz (1.2 GB for all in 10 minutes).
+* Disk: the demo of the round takes about 0.35 MB a minute with 12 players and 1.8 with 62, at any sv_fps. Those of the players take about 0.5 MB a minute for each with 12 players at 40 Hz (60 MB for all in 10 minutes), 1.5 at 125, and with 62 players 1.9 at 40 Hz (1.2 GB for all in 10 minutes).
 * Server time: with both kinds about 0.1 ms of a tick that takes 1.3 ms (12 players at 40 Hz), and 0.2 of 7 ms with 62 players. Sending them to a stats site adds nothing that can be measured, but for a tick of 10 to 30 ms when the connection is made, with no round on.
 * Memory: about 4 MB with 62 players, and while a demo is sent to a stats site, its size.
 * The players: nothing. The server sends them the same as without it.
