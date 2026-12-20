@@ -52,6 +52,7 @@ float, so they come out the same whatever the FPU or the compiler flags.
 #define OS_ID_MARK			"05900590"	// every public OSP id starts with it, and no cl_guid the server logs
 #define OS_MAX_LINE			65536		// a longer log line is not read (no line OSP writes comes near)
 #define OS_DEFAULT_DIR		"ospstats"		// sv_ospStatsDir's, in the home folder
+#define OS_DEFAULT_KEY		"api_key.txt"	// sv_ospStatsKeyFile's, in the server's data folder
 #define OS_DEFAULT_URL		"https://rtcwproapi.donkanator.com/submit"	// rtcwPro's stats site, as ospstats'
 #define OS_RTCWPRO_DOMAIN	"donkanator.com"	// it takes no demos, and gets nothing that isn't in its own format
 #define OS_MAX_SPOTS		2000		// kills told with their places, per round
@@ -4057,8 +4058,9 @@ Whether path is in one of the game folders games[] under one of the
 folders the game reads (which gets that game folder's path).
 ==================
 */
+static const char *os_bases[] = { "fs_basepath", "fs_homepath", "fs_steampath", "fs_gogpath", "fs_apppath" };
+
 static qboolean OS_InFolders( const char *path, const char **games, int numGames, char *which, int size ) {
-	static const char *bases[] = { "fs_basepath", "fs_homepath", "fs_steampath", "fs_gogpath", "fs_apppath" };
 	char forms[2][MAX_OSPATH], folder[MAX_OSPATH], folderForms[2][MAX_OSPATH];
 	qboolean have[2], folderHave[2];
 	int i, j, k, len;
@@ -4067,8 +4069,8 @@ static qboolean OS_InFolders( const char *path, const char **games, int numGames
 	if ( !have[0] && !have[1] ) {
 		return qfalse;
 	}
-	for ( i = 0; i < ARRAY_LEN( bases ); i++ ) {
-		const char *base = Cvar_VariableString( bases[i] );
+	for ( i = 0; i < ARRAY_LEN( os_bases ); i++ ) {
+		const char *base = Cvar_VariableString( os_bases[i] );
 
 		if ( !base[0] ) {
 			continue;
@@ -4264,7 +4266,7 @@ static void OS_ResolvePaths( char *top, int topSize, char *dir, int dirSize, cha
 	}
 	Q_strncpyz( dir, OS_Path( top, NET_ServerName(), NULL ), dirSize );
 	k = Cvar_VariableString( "sv_ospStatsKeyFile" );
-	k = k[0] ? k : "api_key.txt";
+	k = k[0] ? k : OS_DEFAULT_KEY;
 	if ( OS_FullPath( k ) ) {
 		Q_strncpyz( keyFile, k, keyFileSize );
 	} else {
@@ -4314,15 +4316,51 @@ static void OS_FixPaths( void ) {
 
 /*
 ==================
+OS_HoldsData
+
+Whether a server, this or another, keeps its data in that folder or up to
+DEPTH folders below it: one with a key file or a server's lock in it. Others
+can have any sv_ospStatsDir ("stats/a" is stats/a/27961 for one), and up to
+1.0.4 it had no folder for each server in it.
+==================
+*/
+static qboolean OS_HoldsData( const char *folder, int depth ) {
+	char below[MAX_OSPATH];
+	char **names;
+	int i, num;
+	qboolean holds;
+
+	if ( OS_FileExists( OS_Path( folder, OS_DEFAULT_KEY, NULL ) ) || OS_FileExists( OS_Path( folder, "ospstats.lock", NULL ) ) ) {
+		return qtrue;
+	}
+	if ( !depth ) {
+		return qfalse;
+	}
+	holds = qfalse;
+	names = OS_ListDir( folder, &num );     // (none if it isn't a folder)
+	for ( i = 0; i < num && !holds; i++ ) {
+		if ( strlen( folder ) + strlen( names[i] ) + 1 < sizeof( below ) ) {
+			Q_strncpyz( below, OS_Path( folder, names[i], NULL ), sizeof( below ) );
+			holds = OS_HoldsData( below, depth - 1 );
+		}
+	}
+	OS_FreeNames( names, num );
+	return holds;
+}
+
+/*
+==================
 SV_OspStatsRefusesGame
 
 Whether game_restart to game is refused, said in the console: when that
-game folder holds the API key file or the data folder, the console's exec
+game folder holds an API key file or a data folder, the console's exec
 (rcon's too) could read the key from it.
 ==================
 */
 qboolean SV_OspStatsRefusesGame( const char *game ) {
 	char top[MAX_OSPATH], dir[MAX_OSPATH], keyFile[MAX_OSPATH], which[MAX_OSPATH];
+	qboolean refuse;
+	int i;
 
 	// the base game's folder by its own name: none, or its name in any case
 	// (FS_Startup takes "MAIN" as main, and the base game is com_basegame's)
@@ -4341,15 +4379,17 @@ qboolean SV_OspStatsRefusesGame( const char *game ) {
 		OS_ResolvePaths( top, sizeof( top ), dir, sizeof( dir ), keyFile, sizeof( keyFile ) );
 	}
 	// nor the folder where other servers keep theirs, if this one has another
-	if ( !Q_stricmp( game, OS_DEFAULT_DIR ) ) {
-		Com_Printf( S_COLOR_YELLOW "game_restart %s: servers keep their API keys in that folder, which the console could "
-			"then read: not done\n", game );
-		return qtrue;
+	refuse = !Q_stricmp( game, OS_DEFAULT_DIR ) || OS_InFolders( keyFile, &game, 1, which, sizeof( which ) )
+		|| OS_InFolders( dir, &game, 1, which, sizeof( which ) );
+	for ( i = 0; i < ARRAY_LEN( os_bases ) && !refuse; i++ ) {
+		const char *base = Cvar_VariableString( os_bases[i] );
+
+		Q_strncpyz( which, OS_Path( base, game, NULL ), sizeof( which ) );
+		refuse = base[0] && OS_HoldsData( which, 3 );
 	}
-	if ( OS_InFolders( keyFile, &game, 1, which, sizeof( which ) )
-			|| OS_InFolders( dir, &game, 1, which, sizeof( which ) ) ) {
-		Com_Printf( S_COLOR_YELLOW "game_restart %s: the game folder %s holds the stats uploader's data folder or API key "
-			"file, which the console could then read: not done\n", game, which );
+	if ( refuse ) {
+		Com_Printf( S_COLOR_YELLOW "game_restart %s: servers keep their stats and API keys in that folder, which the "
+			"console could then read: not done\n", game );
 		return qtrue;
 	}
 	return qfalse;
@@ -5023,7 +5063,7 @@ static void OS_SayOldData( void ) {
 	int num, i, rounds = 0;
 	qboolean hasKey = qfalse;
 
-	k = k[0] ? k : "api_key.txt";
+	k = k[0] ? k : OS_DEFAULT_KEY;
 	if ( !OS_FullPath( k ) ) {
 		hasKey = OS_ReadKey( OS_Path( os_top, k, NULL ), key ) != 0;
 		Com_Memset( key, 0, sizeof( key ) );
@@ -6165,7 +6205,7 @@ void SV_InitOspStats( void ) {
 	sv_ospStatsMinRoundSecs = Cvar_Get( "sv_ospStatsMinRoundSecs", "60", 0 );
 	sv_ospStatsKeepSentDays = Cvar_Get( "sv_ospStatsKeepSentDays", "30", 0 );
 	sv_ospStatsUrl = Cvar_Get( "sv_ospStatsUrl", OS_DEFAULT_URL, 0 );
-	sv_ospStatsKeyFile = Cvar_Get( "sv_ospStatsKeyFile", "api_key.txt", 0 );
+	sv_ospStatsKeyFile = Cvar_Get( "sv_ospStatsKeyFile", OS_DEFAULT_KEY, 0 );
 	sv_ospStatsSend = Cvar_Get( "sv_ospStatsSend", "1", 0 );
 	sv_ospStatsTimeout = Cvar_Get( "sv_ospStatsTimeout", "30", 0 );
 	sv_ospStatsRetryMinutes = Cvar_Get( "sv_ospStatsRetryMinutes", "10", 0 );
