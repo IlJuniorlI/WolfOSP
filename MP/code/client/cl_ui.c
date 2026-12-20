@@ -55,7 +55,7 @@ LAN_LoadCachedServers
 ====================
 */
 void LAN_LoadCachedServers( void ) {
-	int size;
+	int size, i, num;
 	fileHandle_t fileIn;
 
 	cls.numglobalservers = cls.numfavoriteservers = 0;
@@ -65,9 +65,18 @@ void LAN_LoadCachedServers( void ) {
 		FS_Read( &cls.numglobalservers, sizeof( int ), fileIn );
 		FS_Read( &cls.numfavoriteservers, sizeof( int ), fileIn );
 		FS_Read( &size, sizeof( int ), fileIn );
-		if ( size == sizeof( cls.globalServers ) + sizeof( cls.favoriteServers ) ) {
+		if ( size == sizeof( cls.globalServers ) + sizeof( cls.favoriteServers )
+			&& cls.numglobalservers >= 0 && cls.numglobalservers <= MAX_GLOBAL_SERVERS
+			&& cls.numfavoriteservers >= 0 && cls.numfavoriteservers <= MAX_OTHER_SERVERS ) {
 			FS_Read( &cls.globalServers, sizeof( cls.globalServers ), fileIn );
 			FS_Read( &cls.favoriteServers, sizeof( cls.favoriteServers ), fileIn );
+			// leave out those an older version stored without an address
+			num = cls.numfavoriteservers;
+			for ( i = cls.numfavoriteservers = 0; i < num; i++ ) {
+				if ( cls.favoriteServers[i].adr.type != NA_BAD ) {
+					cls.favoriteServers[cls.numfavoriteservers++] = cls.favoriteServers[i];
+				}
+			}
 		} else {
 			cls.numglobalservers = cls.numfavoriteservers = 0;
 			cls.numGlobalServerAddresses = 0;
