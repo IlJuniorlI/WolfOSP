@@ -443,7 +443,7 @@ It is for the round only, as the demos are: the call returns 1 from at most 5 se
 	end                 the last one
 	stopped             or this: no more could be written, and the console says why
 
-Without one of the last two the server crashed, or was ended while the disk didn't keep up, or the disk had no room for that word either. When the disk is too slow for the demos, they stop, but this file goes on with what there is room for. After the disk was full it stops with them, until the next round, map or svrecord. What comes after a svrecord that tries again, or after 1 GB, is in a second file, with -2 behind shots. The engine adds nothing about the players to it and never sends it anywhere.
+Without one of the last two the server crashed, or was ended while the disk didn't keep up, or the disk had no room for that word either. When the disk is too slow for the demos, they stop, but this file goes on with what there is room for. After the disk was full it stops with them, until the next round, map or svrecord. What comes after a svrecord that tries again, or after 1 GB, is in a second file, with -2 behind shots. The engine adds nothing about the players to it and never sends it anywhere. 1000 lines of 240 characters a second take 0.02 to 0.03 ms of a tick at 40 Hz, and 14 MB a minute.
 
 ###### Round stats for rtcwPro's site (sv_ospStats)
 
