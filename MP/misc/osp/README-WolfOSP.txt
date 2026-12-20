@@ -628,7 +628,7 @@ there, before the first map loads:
                              server's data folder); a full path, or a path in
                              it
     sv_ospStatsSend          0 to save rounds and send none (they wait in the
-                             outbox and go once it is 1)
+                             outbox and go once it is 1, without their demos)
     sv_ospStatsRetryMinutes  how long to wait after the site didn't take a
                              file (default 10)
     sv_ospStatsKeepSentDays  how long to keep copies of sent rounds (default

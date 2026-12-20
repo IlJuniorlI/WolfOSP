@@ -76,7 +76,6 @@ static const char *oc_libs[] = { "libcurl.so.4", "libcurl-gnutls.so.4", "libcurl
 #endif
 
 #define OC_KEEP		2000		// bytes of the answer kept (ospstats reads as much)
-#define OC_DEMO_ANSWER	120		// seconds a site may check a demo before it answers (wolfosp.com: up to 105)
 
 static qboolean oc_loaded;
 static char oc_why[256];		// why libcurl can't be used, once it was tried
@@ -613,7 +612,7 @@ when it didn't start, and is freed with it (free).
 
 demo: for a demo, its headers, NULL after the last. It goes no faster than
 speed bytes a second (0: no limit), and timeout is how long it may stand still:
-at least OC_DEMO_ANSWER, as the site checks a demo before it answers.
+at least OSPCURL_DEMO_ANSWER, as the site checks a demo before it answers.
 ==================
 */
 qboolean SV_OspCurlStart( const char *url, const char *host, int port, const char *matchId, const char *key,
@@ -683,7 +682,7 @@ qboolean SV_OspCurlStart( const char *url, const char *host, int port, const cha
 		// demos share one. A line that takes less than 10 KB a second (or half
 		// the speed it may have) isn't one for demos
 		const int slowest = speed && speed < 20 * 1024 ? speed / 2 : 10 * 1024;
-		const int still = MAX( timeout, OC_DEMO_ANSWER );
+		const int still = MAX( timeout, OSPCURL_DEMO_ANSWER );
 
 		r->extra = ( len / slowest + still - timeout ) * 1000;
 		OC( curl_easy_setopt )( e, CURLOPT_CONNECTTIMEOUT, (long)timeout );

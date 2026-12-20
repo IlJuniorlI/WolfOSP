@@ -6207,8 +6207,9 @@ static void SV_OspStatsCheck_f( void ) {
 	Com_Printf( "API key: %s, in %s\n", keyState > 0 ? va( "set, %d characters, hidden", keyLen ) : keyState == 0 ?
 		"not set" : "holds a space or a character that isn't printable ASCII, or is too long", os_keyFile );
 	if ( OS_ReadSettings( &s ) ) {
-		Com_Printf( "send: %s; timeout %d s; retry after %d min; sent files kept %d days%s\n", s.send ? "yes" : "no",
-			s.timeout, s.retryMinutes, s.keepSentDays, s.keepSentDays ? "" : " (0: kept)" );
+		Com_Printf( "send: %s; timeout %d s%s; retry after %d min; sent files kept %d days%s\n", s.send ? "yes" : "no",
+			s.timeout, ( s.matchDemo || s.playerDemos ) && s.timeout < OSPCURL_DEMO_ANSWER ?
+			va( " (a demo's answer: %d)", OSPCURL_DEMO_ANSWER ) : "", s.retryMinutes, s.keepSentDays, s.keepSentDays ? "" : " (0: kept)" );
 		Com_Printf( "server name: %s\n", s.serverName[0] ? s.serverName : "(the game's sv_hostname)" );
 		Com_Printf( "server address: %s\n", s.serverIp[0] ? s.serverIp : "(not set)" );
 		Com_Printf( "server country: %s\n", s.country[0] ? s.country : "(not set)" );
