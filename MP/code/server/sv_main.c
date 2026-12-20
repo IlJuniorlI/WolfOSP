@@ -1787,7 +1787,7 @@ int SV_SendQueuedPackets()
 		if(deltaT > 0 && deltaT <= dlRoundMsec)
 		{
 			if(deltaT < timeVal)
-				timeVal = deltaT + 1;
+				timeVal = deltaT;
 		}
 		else
 		{
