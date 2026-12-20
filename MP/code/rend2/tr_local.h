@@ -1801,7 +1801,7 @@ typedef struct {
 
 	float					identityLight;		// 1.0 / ( 1 << overbrightBits )
 	int						identityLightByte;	// identityLight * 255
-	int						overbrightBits;		// r_overbrightBits->integer, but set to 0 if no hw gamma
+	int						overbrightBits;		// r_overBrightBits->integer, 0 to 2 and not above r_mapOverBrightBits
 
 	float					screenGamma;			// WolfOSP: the power RB_Gamma brightens with, 0 for none
 
