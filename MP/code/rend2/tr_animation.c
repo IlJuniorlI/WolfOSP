@@ -107,10 +107,10 @@ typedef struct {
 } boneSet_t;
 
 static boneSet_t boneSets[MAX_BONE_SETS], *boneSet;
-static qboolean useSSE2;
 static unsigned int boneSetKeys[MAX_BONE_SETS];     // 0: not used yet
 
 #ifdef MDS_SSE2
+static qboolean useSSE2;
 #ifdef __i386__
 #define mdsSSE2     SDL_HasSSE2()
 #else
@@ -851,6 +851,17 @@ void R_CalcBoneLerp( mdsHeader_t *header, const refEntity_t *refent, int boneNum
 
 /*
 ==============
+R_ClearBoneSets
+
+For a new map: another model can lie where the one of a set was
+==============
+*/
+void R_ClearBoneSets( void ) {
+	memset( boneSetKeys, 0, sizeof( boneSetKeys ) );
+}
+
+/*
+==============
 R_FindBoneSet
 
 Makes the bones worked out so far for a model in this pose the ones in use,
@@ -981,9 +992,10 @@ void R_CalcBones( mdsHeader_t *header, const refEntity_t *refent, int *boneList,
 							  refent->frame * frameSize );
 	torsoFrame = ( mdsFrame_t * )( (byte *)header + header->ofsFrames +
 								   refent->torsoFrame * frameSize );
-	oldFrame = ( mdsFrame_t * )( (byte *)header + header->ofsFrames +
+	// the old ones only where they count, they can be any number otherwise
+	oldFrame = !backlerp ? frame : ( mdsFrame_t * )( (byte *)header + header->ofsFrames +
 								 refent->oldframe * frameSize );
-	oldTorsoFrame = ( mdsFrame_t * )( (byte *)header + header->ofsFrames +
+	oldTorsoFrame = !torsoBacklerp ? torsoFrame : ( mdsFrame_t * )( (byte *)header + header->ofsFrames +
 									  refent->oldTorsoFrame * frameSize );
 
 	cBoneList = frame->bones;
@@ -1250,7 +1262,7 @@ void RB_SurfaceAnim( mdsSurface_t *surface ) {
 				qglEnd();
 
 				// connect to our parent if it's valid
-				if ( validBones[boneInfo[*boneRefs].parent] ) {
+				if ( boneInfo[*boneRefs].parent >= 0 && validBones[boneInfo[*boneRefs].parent] ) {
 					qglLineWidth( 2 );
 					qglBegin( GL_LINES );
 					qglColor3f( .6,.6,.6 );

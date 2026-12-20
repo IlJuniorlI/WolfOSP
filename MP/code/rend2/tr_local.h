@@ -2611,6 +2611,7 @@ ANIMATED MODELS
 */
 
 void R_AddAnimSurfaces( trRefEntity_t *ent );
+void R_ClearBoneSets( void );
 void RB_SurfaceAnim( mdsSurface_t *surfType );
 int R_GetBoneTag( orientation_t *outTag, mdsHeader_t *mds, int startTagIndex, const refEntity_t *refent, const char *tagName );
 void R_MDRAddAnimSurfaces( trRefEntity_t *ent );

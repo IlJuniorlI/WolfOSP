@@ -35,15 +35,19 @@ SSE2 (mdsSSE2); tr_animation.c has the same in plain C.
 The results are the same but for the last bits of the floats.
 */
 
-#if defined( __GNUC__ ) && ( defined( __i386__ ) || defined( __x86_64__ ) )
+// clang doesn't know the pragmas below: with it only where all of the build has SSE2
+#if defined( __GNUC__ ) && ( defined( __i386__ ) || defined( __x86_64__ ) ) && ( !defined( __clang__ ) || defined( __SSE2__ ) )
 #define MDS_SSE2
 
 #ifdef __i386__
 // for the rest of this file, and before the header, whose functions can only be
-// inlined where the same holds
+// inlined where the same holds: nothing may include that one before this file
+// does (the build stops then)
 #pragma GCC push_options
 #pragma GCC target( "sse2,fpmath=sse" )
-// the stack aligned, as it needn't be where a 32-bit program calls this
+// the stack aligned, as it needn't be where a 32-bit program calls this. It also
+// makes the compiler keep to the usual way of passing floats, which the callers,
+// without SSE2, need
 #define MDS_SSE2_FUNC static __attribute__(( force_align_arg_pointer, noinline ))
 #else
 #define MDS_SSE2_FUNC static
