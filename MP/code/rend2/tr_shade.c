@@ -1789,6 +1789,18 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 
 			if (r_sunlightMode->integer && (backEnd.viewParms.flags & VPF_USESUNLIGHT) && (pStage->glslShaderIndex & LIGHTDEF_LIGHTTYPE_MASK))
 			{
+				vec3_t sunCol;
+
+				// WolfOSP: with r_hdrLight or r_overBrightBits 2 lightmaps have
+				// light of up to four times white. Where there is less, a sun of
+				// more than four times glares. The snooper scope has no lightmaps,
+				// and the sun of r_forceSun 2 has its own strength
+				VectorCopy(backEnd.refdef.sunCol, sunCol);
+				if (r_mapOverBrightBits->integer > 2 && r_forceSun->integer != 2
+					&& (tr.lightmapBits + tr.overbrightBits < 2 || (pStage->glslShaderIndex & LIGHTDEF_LIGHTTYPE_MASK) != LIGHTDEF_USE_LIGHTMAP
+						|| tess.shader->lightmapIndex < 0 || (backEnd.refdef.rdflags & RDF_SNOOPERVIEW)))
+					VectorScale(sunCol, 0.5f, sunCol);
+
 				// FIXME: screenShadowImage is NULL if no framebuffers
 				if (tr.screenShadowImage)
 					GL_BindToTMU(tr.screenShadowImage, TB_SHADOWMAP);
@@ -1797,14 +1809,14 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 				{
 					vec3_t color;
 
-					color[0] = backEnd.refdef.sunCol[0] * backEnd.refdef.sunCol[0];
-					color[1] = backEnd.refdef.sunCol[1] * backEnd.refdef.sunCol[1];
-					color[2] = backEnd.refdef.sunCol[2] * backEnd.refdef.sunCol[2];
+					color[0] = sunCol[0] * sunCol[0];
+					color[1] = sunCol[1] * sunCol[1];
+					color[2] = sunCol[2] * sunCol[2];
 					GLSL_SetUniformVec3(sp, UNIFORM_PRIMARYLIGHTCOLOR, color);
 				}
 				else
 				{
-					GLSL_SetUniformVec3(sp, UNIFORM_PRIMARYLIGHTCOLOR, backEnd.refdef.sunCol);
+					GLSL_SetUniformVec3(sp, UNIFORM_PRIMARYLIGHTCOLOR, sunCol);
 				}
 				GLSL_SetUniformVec4(sp, UNIFORM_PRIMARYLIGHTORIGIN,  backEnd.refdef.sunDir);
 			}

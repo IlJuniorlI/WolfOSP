@@ -451,7 +451,9 @@ void RE_BeginScene(const refdef_t *fd)
 	}
 	else
 	{
-		float scale = (1 << r_mapOverBrightBits->integer) / 255.0f;
+		// WolfOSP: at most eight times, or the sun glares. Above four times
+		// RB_IterateStagesGeneric takes half of it where the map's light is weaker
+		float scale = (1 << MIN( r_mapOverBrightBits->integer, 3 )) / 255.0f;
 
 		if (r_forceSun->integer)
 			VectorScale(tr.sunLight, scale * r_forceSunLightScale->value, tr.refdef.sunCol);
@@ -609,8 +611,15 @@ void RE_RenderScene( const refdef_t *fd ) {
 	}
 
 	// playing with even more shadows
-	// WolfOSP: the same condition for making them and for using them (below)
-	sunShadows = glRefConfig.framebufferObject && r_sunlightMode->integer && r_depthPrepass->integer && !( fd->rdflags & RDF_NOWORLDMODEL ) && (r_forceSun->integer || tr.sunShadows);
+	// WolfOSP: the same condition for making them and for using them (below).
+	// Not for the sky room: that took some 5 % of the frame time, and the
+	// pictures looked the same without
+	sunShadows = glRefConfig.framebufferObject && r_sunlightMode->integer && r_depthPrepass->integer && !( fd->rdflags & ( RDF_NOWORLDMODEL | RDF_SKYBOXPORTAL ) ) && (r_forceSun->integer || tr.sunShadows);
+	// WolfOSP: a black sun adds nothing (five of the stock maps have no
+	// q3map_sun), while r_sunlightMode 1 darkens its shadows all the same and
+	// r_forceSun 2 brings its own
+	if (r_sunlightMode->integer == 2 && r_forceSun->integer != 2 && VectorCompare(tr.refdef.sunCol, vec3_origin))
+		sunShadows = qfalse;
 	if(sunShadows)
 	{
 		FBO_InitSunShadows();

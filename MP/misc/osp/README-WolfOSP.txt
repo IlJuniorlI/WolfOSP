@@ -294,12 +294,13 @@ change to one, type its name in the console, for example:
     /vid_restart
 
 rend2 is made for newer graphics cards and needs more from them. With it,
-/rend2_preset performance, /rend2_preset balanced and /rend2_preset quality
-set it up in one go. /rend2_preset alone shows what each sets. Also with it,
-/r_terrainLit 1 and /vid_restart light the ground of maps like mp_beach and
-mp_dam as rend2 lights the rest: with its sunlight (r_forceSun 1) and
-shadows. Off by default; on night maps it makes the ground brighter than
-the walls.
+/rend2_preset performance, balanced, quality or ultra sets it up in one go.
+/rend2_preset alone shows what each sets. quality and ultra also give the
+maps a sun (or moon) with shadows, where the map's sky has one; without a
+preset that is /r_forceSun 1, /r_sunlightMode 2 and /vid_restart. Only ultra,
+or /r_terrainLit 1 and /vid_restart, also lights the ground of maps like
+mp_beach and mp_dam with it, which makes that ground brighter than the walls
+on night maps. All of this is off by default.
 
 vulkan draws the game as opengl1 does, through Vulkan 1.2 instead of OpenGL,
 and needs a graphics card and driver with Vulkan 1.2 (most cards from about
