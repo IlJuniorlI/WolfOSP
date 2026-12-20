@@ -307,17 +307,21 @@ SV_GameLogFile
 WolfOSP: the file the game's log goes to on this server when g_log is NAME:
 osp_match.log is osp_match_27961.log (Com_ServerFile), as servers run from one
 folder mostly have the same g_log, and wrote into one file. Its port is the
-one it has, which two that run at once can't share. Said once.
+one it has, which two that run at once can't share. Each is said once.
 ====================
 */
 const char *SV_GameLogFile( const char *name ) {
 #ifdef DEDICATED
 	static char file[MAX_QPATH], said[MAX_QPATH];
+	static qboolean saidLong;
 	const char *own = Com_ServerFile( name, NET_ServerName() );
 
 	if ( strlen( own ) >= sizeof( file ) ) {
-		Com_Printf( S_COLOR_YELLOW "WARNING: the name g_log has is too long to add this server's port to it (%s): "
-			"servers with the same g_log write into one file\n", NET_ServerName() );
+		if ( !saidLong ) {
+			Com_Printf( S_COLOR_YELLOW "WARNING: the name g_log has is too long to add this server's port to it (%s): "
+				"servers with the same g_log write into one file\n", NET_ServerName() );
+			saidLong = qtrue;
+		}
 		return name;
 	}
 	Q_strncpyz( file, own, sizeof( file ) );

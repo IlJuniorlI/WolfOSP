@@ -51,6 +51,7 @@ float, so they come out the same whatever the FPU or the compiler flags.
 #define OS_MATCH_GAP		( 3 * 3600 )	// most seconds between a stopwatch match's two rounds
 #define OS_ID_MARK			"05900590"	// every public OSP id starts with it, and no cl_guid the server logs
 #define OS_MAX_LINE			65536		// a longer log line is not read (no line OSP writes comes near)
+#define OS_DEFAULT_DIR		"ospstats"		// sv_ospStatsDir's, in the home folder
 #define OS_DEFAULT_URL		"https://rtcwproapi.donkanator.com/submit"	// rtcwPro's stats site, as ospstats'
 #define OS_RTCWPRO_DOMAIN	"donkanator.com"	// it takes no demos, and gets nothing that isn't in its own format
 #define OS_MAX_SPOTS		2000		// kills told with their places, per round
@@ -4255,7 +4256,7 @@ static void OS_ResolvePaths( char *top, int topSize, char *dir, int dirSize, cha
 	const char *d, *k;
 
 	d = Cvar_VariableString( "sv_ospStatsDir" );
-	d = d[0] ? d : "ospstats";
+	d = d[0] ? d : OS_DEFAULT_DIR;
 	if ( OS_FullPath( d ) ) {
 		Q_strncpyz( top, d, topSize );
 	} else {
@@ -4338,6 +4339,12 @@ qboolean SV_OspStatsRefusesGame( const char *game ) {
 		Q_strncpyz( keyFile, os_keyFile, sizeof( keyFile ) );
 	} else {
 		OS_ResolvePaths( top, sizeof( top ), dir, sizeof( dir ), keyFile, sizeof( keyFile ) );
+	}
+	// nor the folder where other servers keep theirs, if this one has another
+	if ( !Q_stricmp( game, OS_DEFAULT_DIR ) ) {
+		Com_Printf( S_COLOR_YELLOW "game_restart %s: servers keep their API keys in that folder, which the console could "
+			"then read: not done\n", game );
+		return qtrue;
 	}
 	if ( OS_InFolders( keyFile, &game, 1, which, sizeof( which ) )
 			|| OS_InFolders( dir, &game, 1, which, sizeof( which ) ) ) {
@@ -5028,8 +5035,8 @@ static void OS_SayOldData( void ) {
 	OS_FreeNames( names, num );
 	if ( hasKey || rounds ) {
 		Com_Printf( S_COLOR_YELLOW "ospstats: %s%s%s in %s not used: each server has a folder of its own there now, this "
-			"one %s. While no server runs, move what is this server's into it: %s%sstate.json and the files in outbox, sent "
-			"and demos\n",
+			"one %s. While no server runs, move what is this server's into it: %s%sstate.json and the files in outbox and "
+			"sent\n",
 			hasKey ? "the API key" : "", hasKey && rounds ? " and " : "",
 			rounds ? va( "%d round(s) waiting to be sent", rounds ) : "",
 			va( "%s %s", os_top, hasKey && !rounds ? "is" : "are" ), os_dir, hasKey ? k : "", hasKey ? ", " : "" );
@@ -6149,7 +6156,7 @@ SV_InitOspStats
 */
 void SV_InitOspStats( void ) {
 	sv_ospStats = Cvar_Get( "sv_ospStats", "0", 0 );
-	sv_ospStatsDir = Cvar_Get( "sv_ospStatsDir", "ospstats", 0 );
+	sv_ospStatsDir = Cvar_Get( "sv_ospStatsDir", OS_DEFAULT_DIR, 0 );
 	sv_ospStatsServerName = Cvar_Get( "sv_ospStatsServerName", "", 0 );
 	sv_ospStatsServerIp = Cvar_Get( "sv_ospStatsServerIp", "", 0 );
 	sv_ospStatsCountry = Cvar_Get( "sv_ospStatsCountry", "", 0 );
