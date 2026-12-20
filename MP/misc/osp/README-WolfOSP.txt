@@ -640,7 +640,10 @@ there, before the first map loads:
                              1 to send the demo of the whole round, too (4.;
                              default 0), to a site that takes demos:
                              rtcwPro's doesn't. One over 64 MB isn't sent
-                             (about half an hour with 62 players)
+                             (about 45 minutes of a player's game with 12
+                             players at sv_fps 125). Only match servers (3
+                             or 6 a team) may send demos to wolfosp.com: a
+                             public server's key sends none
     sv_ospStatsSendPlayerDemos
                              1 to send the demos of the players (default 0)
     sv_ospStatsDemoSpeed     the most that sending demos takes, in KB a second

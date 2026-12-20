@@ -3870,6 +3870,8 @@ SETTINGS AND THE LIVE SERVER
 */
 
 static qboolean os_liveOn;			// os_live follows the game's log
+static qboolean os_publicKey;		// the API key is a public server's on wolfosp.com, which may send no demos (when the map loaded)
+#define OS_PUBLIC_KEY		"wo_pub_"
 static fileHandle_t os_logHandle;	// the game's g_log file, 0 none
 static char os_line[OS_MAX_LINE];	// a line the game is writing
 static int os_lineLen;
@@ -5225,7 +5227,7 @@ Whether demos of the match, or of the players, go to the stats site
 ==================
 */
 qboolean SV_OspStatsSendsDemos( qboolean match ) {
-	return os_liveOn && os_live.s.send && os_demoUrl[0] && ( match ? os_live.s.matchDemo : os_live.s.playerDemos );
+	return os_liveOn && os_live.s.send && os_demoUrl[0] && !os_publicKey && ( match ? os_live.s.matchDemo : os_live.s.playerDemos );
 }
 
 const char *SV_OspStatsDemoHost( void ) {
@@ -5483,6 +5485,14 @@ static void OS_DemoPost( void ) {
 		return;
 	}
 	if ( OS_ReadKey( os_keyFile, key ) != 1 ) {
+		OS_DemoOver();
+		return;
+	}
+	if ( !Q_strncmp( key, OS_PUBLIC_KEY, strlen( OS_PUBLIC_KEY ) ) ) {
+		// the site would read it all, and keep nothing
+		Com_Memset( key, 0, sizeof( key ) );
+		OS_Say( NULL, S_COLOR_YELLOW "%s not sent: the API key is a public server's, which may send no demos", os_demo.file );
+		OS_DropDemo( qfalse );
 		OS_DemoOver();
 		return;
 	}
@@ -5936,6 +5946,8 @@ static void OS_SayDemos( const osSettings_t *s ) {
 	if ( which && s->send && !os_urlWhy[0] ) {
 		if ( !os_demoUrl[0] ) {
 			why = 1;
+		} else if ( os_publicKey ) {
+			why = 16;
 		} else {
 			why |= s->matchDemo && !Cvar_VariableIntegerValue( "sv_autoRecordMatch" ) ? 2 : 0;
 			why |= s->playerDemos && !Cvar_VariableIntegerValue( "sv_autoRecordDemo" ) ? 4 : 0;
@@ -5950,6 +5962,9 @@ static void OS_SayDemos( const osSettings_t *s ) {
 	}
 	if ( ( why & ~told ) & 4 ) {
 		Com_Printf( S_COLOR_YELLOW "ospstats: no demos of the players to send: sv_autoRecordDemo is 0\n" );
+	}
+	if ( ( why & ~told ) & 16 ) {
+		Com_Printf( S_COLOR_YELLOW "ospstats: demos are not sent: the API key is a public server's (only match servers may send demos)\n" );
 	}
 	if ( ( why & ~told ) & 8 ) {
 		Com_Printf( S_COLOR_YELLOW "ospstats: the players' demos are not sent: they have team chat in them (sv_demoTeamChat 1)\n" );
@@ -6006,11 +6021,13 @@ void SV_OspStatsGameOpen( const char *qpath, fileHandle_t f, fsMode_t mode ) {
 		os_live.s = s;
 		OS_Own();		// another server may have left the folder
 	}
-	OS_SayDemos( &s );
+	os_publicKey = qfalse;
 	if ( os_owner && s.send && OS_ReadKey( os_keyFile, key ) == 1 ) {
+		os_publicKey = !Q_strncmp( key, OS_PUBLIC_KEY, strlen( OS_PUBLIC_KEY ) );
 		SV_OspCurlLoad();		// now, as it takes some ms: no round is on
 	}
 	Com_Memset( key, 0, sizeof( key ) );
+	OS_SayDemos( &s );
 	os_logHandle = f;
 }
 
@@ -6221,6 +6238,9 @@ static void SV_OspStatsCheck_f( void ) {
 		Com_Printf( "demos: of the match %s, of the players %s%s%s\n", s.matchDemo ? "yes" : "no", s.playerDemos ? "yes" : "no",
 			!s.matchDemo && !s.playerDemos ? "" : os_demoUrl[0] ? va( "; to %s, ", os_demoUrl ) : "; this site takes none",
 			( !s.matchDemo && !s.playerDemos ) || !os_demoUrl[0] ? "" : s.demoSpeed ? va( "at most %d KB a second", s.demoSpeed ) : "as fast as the line is" );
+		if ( ( s.matchDemo || s.playerDemos ) && os_demoUrl[0] && os_publicKey ) {
+			Com_Printf( "  but none: the API key is a public server's\n" );
+		}
 	}
 	Com_Printf( "libcurl: %s\n", SV_OspCurlVersion()[0] ? SV_OspCurlVersion() : SV_OspCurlWhy()[0] ?
 		SV_OspCurlWhy() : "not loaded yet (it is when a map starts with an API key there, or a round is first sent)" );
