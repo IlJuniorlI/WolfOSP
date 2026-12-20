@@ -627,7 +627,7 @@ typedef struct {
 	int textLen;
 } ospAnswer_t;
 
-#define OSPCURL_DEMO_ANSWER	120		// seconds a site may check a demo before it answers (wolfosp.com: up to 105)
+#define OSPCURL_DEMO_ANSWER	120		// seconds a site may check a demo before it answers (wolfosp.com: up to 120)
 qboolean SV_OspCurlLoad( void );
 const char *SV_OspCurlWhy( void );
 const char *SV_OspCurlVersion( void );

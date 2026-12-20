@@ -1700,8 +1700,9 @@ frame's commands
 static void R_SortDrawSurfs( int firstDrawSurf ) {
 	drawSurf_t      *drawSurfs = tr.refdef.drawSurfs + firstDrawSurf;
 	// if the frame overflowed MAX_DRAWSURFS, the index wrapped around: this
-	// view's last surfaces overwrote the first ones of the frame's earlier
-	// views, and only those before the end of the array are sorted here
+	// view's last surfaces overwrote the frame's first ones (an earlier view's,
+	// or this view's own), and only those before the end of the array are
+	// sorted here
 	int numDrawSurfs = MIN( tr.refdef.numDrawSurfs, MAX_DRAWSURFS ) - firstDrawSurf;
 	shader_t        *shader;
 	int fogNum;
