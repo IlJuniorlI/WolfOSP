@@ -638,7 +638,8 @@ there, before the first map loads:
     sv_ospStatsSendMatchDemo
                              1 to send the demo of the whole round, too (4.;
                              default 0), to a site that takes demos:
-                             rtcwPro's doesn't
+                             rtcwPro's doesn't. One over 16 MB isn't sent
+                             (about 9 minutes with 62 players)
     sv_ospStatsSendPlayerDemos
                              1 to send the demos of the players (default 0)
     sv_ospStatsDemoSpeed     the most that sending demos takes, in KB a second
@@ -812,12 +813,12 @@ a crash of the machine may leave state.json damaged or missing.
         until when) or were set aside.
 
     ospstats_replay <log file>
-        Reads a finished log in the osp folder (under the name g_log has, it
-        reads this server's own, with the port added: 4.)
-        as the server would have, and saves its rounds in the data folder's
-        replay/outbox, never sent: to see what a log would give, or what
-        the console says about its rounds. It changes nothing of the
-        server's own.
+        Reads a finished log in the osp folder as the server would have, and
+        saves its rounds in the data folder's replay/outbox, never sent: to
+        see what a log would give, or what the console says about its
+        rounds. Given g_log's name, it reads this server's own log, the one
+        with the port in its name (4.). It changes nothing of the server's
+        own.
 
 The console says, for each round, whether it was saved (and with how many
 players), or why not; and for each file, whether it was sent.

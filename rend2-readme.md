@@ -63,9 +63,9 @@ restarts the video:
                                    graphics cards.
 
 Each also turns up again what the menu's fast settings turn down: the sky, the
-detail of models, and the colours and filter of textures.  All but performance
-also turn r_ext_compressed_textures 1 into 2, which looks better (not with
-r_textureEncoder 0).
+light, the detail of models, and the colours and filter of textures.  All but
+performance also turn r_ext_compressed_textures 1 into 2, which looks better
+(not with r_textureEncoder 0).
 
 `/rend2_preset` alone lists the settings of each and your own.  You can change
 any of them afterwards.  They are kept, so once is enough; in an autoexec.cfg
