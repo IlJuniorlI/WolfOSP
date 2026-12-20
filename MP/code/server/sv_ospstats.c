@@ -6225,7 +6225,7 @@ static void SV_OspStatsCheck_f( void ) {
 		"not set" : "holds a space or a character that isn't printable ASCII, or is too long", os_keyFile );
 	if ( OS_ReadSettings( &s ) ) {
 		Com_Printf( "send: %s; timeout %d s%s; retry after %d min; sent files kept %d days%s\n", s.send ? "yes" : "no",
-			s.timeout, ( s.matchDemo || s.playerDemos ) && os_demoUrl[0] && s.timeout < OSPCURL_DEMO_ANSWER ?
+			s.timeout, ( s.matchDemo || s.playerDemos ) && os_demoUrl[0] && !os_publicKey && s.timeout < OSPCURL_DEMO_ANSWER ?
 			va( " (a demo's answer: %d)", OSPCURL_DEMO_ANSWER ) : "", s.retryMinutes, s.keepSentDays, s.keepSentDays ? "" : " (0: kept)" );
 		Com_Printf( "server name: %s\n", s.serverName[0] ? s.serverName : "(the game's sv_hostname)" );
 		Com_Printf( "server address: %s\n", s.serverIp[0] ? s.serverIp : "(not set)" );
