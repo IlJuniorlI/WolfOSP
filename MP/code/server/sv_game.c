@@ -1095,19 +1095,12 @@ void SV_SendMoveSpeedsToGame( int entnum, char *text ) {
 ====================
 SV_GetTag
 
-  return qfalse if unable to retrieve tag information for this client
+  WolfOSP: always qfalse, so the game builds every head box from the player's own state
+  (G_BuildHead, IsHeadShot), on a listen server as on a dedicated one. RtCW asked the host's
+  client instead, for the head of the model it draws: a guest's headshots were judged where
+  the host's screen had the head at that moment, which the antilag couldn't move back.
 ====================
 */
-extern qboolean CL_GetTag( int clientNum, char *tagname, orientation_t * or );
-
 qboolean SV_GetTag( int clientNum, char *tagname, orientation_t *or ) {
-#ifndef DEDICATED // TTimo: dedicated only binary defines DEDICATED
-	if ( com_dedicated->integer ) {
-		return qfalse;
-	}
-
-	return CL_GetTag( clientNum, tagname, or );
-#else
 	return qfalse;
-#endif
 }
