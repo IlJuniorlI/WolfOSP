@@ -634,12 +634,13 @@ there, before the first map loads:
     sv_ospStatsKeepSentDays  how long to keep copies of sent rounds (default
                              30; 0 keeps them)
     sv_ospStatsTimeout       seconds a request may take (default 30); for a
-                             demo, how long its sending may stand still
+                             demo, how long its sending may stand still (at
+                             least 120: the site checks it before it answers)
     sv_ospStatsSendMatchDemo
                              1 to send the demo of the whole round, too (4.;
                              default 0), to a site that takes demos:
-                             rtcwPro's doesn't. One over 16 MB isn't sent
-                             (about 9 minutes with 62 players)
+                             rtcwPro's doesn't. One over 64 MB isn't sent
+                             (about half an hour with 62 players)
     sv_ospStatsSendPlayerDemos
                              1 to send the demos of the players (default 0)
     sv_ospStatsDemoSpeed     the most that sending demos takes, in KB a second

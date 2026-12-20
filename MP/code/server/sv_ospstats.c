@@ -5196,7 +5196,7 @@ how long (sv_demoKeepDays, sv_demoMaxMB).
 =============================================================================
 */
 
-#define OS_DEMO_MAX_BYTES	( 16 * 1024 * 1024 )	// what the site takes
+#define OS_DEMO_MAX_BYTES	( 64 * 1024 * 1024 )	// what the site takes
 #define OS_DEMO_UNKNOWN	5		// so often the site may not know its round before that counts as a try
 #define OS_DEMO_TRIES		8		// then a demo is given up (one digit: OS_DemoTries)
 

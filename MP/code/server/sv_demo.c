@@ -3005,6 +3005,14 @@ static void SV_DemoSettle( qboolean last ) {
 		if ( !ready && !last ) {
 			continue;
 		}
+		// the round's own first: a site that is full for the day keeps that one
+		for ( j = 1; j < num && files[j]->id[0]; j++ ) {
+		}
+		if ( j < num ) {
+			file = files[j];
+			memmove( files + 1, files, j * sizeof( files[0] ) );
+			files[0] = file;
+		}
 		for ( j = 0; j < num; j++ ) {
 			slash = strrchr( files[j]->path, PATH_SEP );
 			SV_OspStatsDemo( svDemoSends[i].stats, svDemoSends[i].match, svDemoSends[i].round, j == num - 1,
