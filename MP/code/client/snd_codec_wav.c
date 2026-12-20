@@ -66,7 +66,9 @@ static int S_ReadChunkInfo(fileHandle_t f, char *name)
 		return -1;
 
 	len = FGetLittleLong(f);
-	if( len < 0 ) {
+	// (WolfOSP: INT_MAX is negative once S_FindRIFFChunk has made it even, and
+	// a skip back to the start of a pk3's file finds the chunk again, for ever)
+	if( len < 0 || len == INT_MAX ) {
 		Com_Printf( S_COLOR_YELLOW "WARNING: Negative chunk length\n" );
 		return -1;
 	}

@@ -1007,7 +1007,7 @@ void S_Base_AddLoopingSound( int entityNum, const vec3_t origin, const vec3_t ve
 	}
 
 	if ( !sfx->soundLength ) {
-		Com_Error( ERR_DROP, "%s has length 0", sfx->soundName );
+		return;		// WolfOSP: an empty file (it ended the game: "has length 0"); OpenAL is silent, too
 	}
 
 	VectorCopy( origin, loopSounds[entityNum].origin );
@@ -1089,7 +1089,7 @@ void S_Base_AddRealLoopingSound( int entityNum, const vec3_t origin, const vec3_
 	}
 
 	if ( !sfx->soundLength ) {
-		Com_Error( ERR_DROP, "%s has length 0", sfx->soundName );
+		return;		// WolfOSP: an empty file (it ended the game: "has length 0"); OpenAL is silent, too
 	}
 	VectorCopy( origin, loopSounds[entityNum].origin );
 	VectorCopy( velocity, loopSounds[entityNum].velocity );
@@ -1698,6 +1698,7 @@ void S_UpdateBackgroundTrack( void ) {
 	byte	raw[30000];		// just enough to fit in a mac stack frame
 	int		fileBytes;
 	int		r;
+	int		end, idle = 0;
 
 	if(!s_backgroundStream) {
 		return;
@@ -1715,6 +1716,7 @@ void S_UpdateBackgroundTrack( void ) {
 
 	while ( s_rawend[0] < s_soundtime + MAX_RAW_SAMPLES ) {
 		bufferSamples = MAX_RAW_SAMPLES - (s_rawend[0] - s_soundtime);
+		end = s_rawend[0];
 
 		// decide how much data needs to be read from the file
 		fileSamples = bufferSamples * s_backgroundStream->info.rate / dma.speed;
@@ -1758,6 +1760,16 @@ void S_UpdateBackgroundTrack( void ) {
 			}
 		}
 
+		// WolfOSP: a file without sound, or of a kind S_Base_RawSamples doesn't
+		// know (24 bit, over 2 channels), never fills the buffer: the game hung
+		// here. (Twice without a sample is the end of a file, then its start.)
+		idle = s_rawend[0] == end ? idle + 1 : 0;
+		if ( idle > 3 ) {
+			Com_Printf( S_COLOR_YELLOW "WARNING: the music can't be played: no sound in it, or not 8 or 16 bit with one or two "
+				"channels (it has %i bit, %i)\n", s_backgroundStream->info.width * 8, s_backgroundStream->info.channels );
+			S_Base_StopBackgroundTrack();
+			return;
+		}
 	}
 }
 
