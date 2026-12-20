@@ -365,7 +365,7 @@ With the zip, run wolfosp-demo-links.cmd (Windows) or
 ./wolfosp-demo-links.sh (Linux; it needs xdg-utils) once, and again after
 you moved the folder. The .cmd asks whether to set it up or take it away;
 ./wolfosp-demo-links.sh remove takes it away. Your browser asks before it
-opens WolfOSP the first time.
+opens WolfOSP, unless you let it always do so for wolfosp.com.
 
 The demos are kept in the home folder's osp/demos/wolfosp/, the last 20 of
 them: copy one you want to keep to osp/demos/. You need the map a demo was
