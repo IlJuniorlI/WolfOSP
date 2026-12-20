@@ -226,7 +226,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * sv_demoInfoCall (read only) - The number of the call with which the game module adds them, and those of its own text file (G_DEMO_INFO in game/g_public.h)
 * sv_forceNameUniq ( 0 ) - 2 = every player's name ends in the last 8 digits of their cl_guid (the client number without one, or with the same as another's), so no two are the same and no one can take another's; 1 = only for players with no name of their own: an empty one, WolfPlayer or UnnamedPlayer
 * sv_maxclientsPerIP ( 0 ) - How many players can be on from one address (from one /64 network with IPv6; on the LAN each computer counts for itself, on a Windows server only by its local IPv6 address), counting those still connecting and not bots; 0 = no limit. Players behind one router or VPN share an address. With 1, a player whose game crashed can have to wait until their old place times out (sv_timeout)
-* sv_snapshotThreads ( 0 ) - How many more cores (up to 7) help the server pack the snapshots for its players. With 64 players and 3 helpers they all get theirs in a quarter less time, and the slowest rounds take about half as long; it costs more processor time (79% of a core instead of 57% on an AMD EPYC 7302). 1 helper gains little, and few players gain nothing. Only for a server whose machine has cores to spare: when another program takes a core from a helper, the server waits for it
+* sv_snapshotThreads ( 0 ) - (dedicated servers only) How many more cores (up to 7) help the server pack the snapshots for its players. With 64 players and 3 helpers they all get theirs in a quarter less time, and the slowest rounds take about half as long; it costs more processor time (79% of a core instead of 57% on an AMD EPYC 7302). 1 helper gains little, and few players gain nothing. Only for a server whose machine has cores to spare: when another program takes a core from a helper, the server waits for it
 * sv_snapsMin ( 0 ) - Minimum snapshots per second for every client, whatever its snaps asks for; at most sv_fps
 
 * com_ansiColor - enable use of ANSI escape codes in the terminal
@@ -463,6 +463,10 @@ Without one of the last two the server crashed, or was ended while the disk didn
 ###### Several servers on one machine
 
 Dedicated servers can run from one folder, each with a net_port (or net_ip) of its own on the command line. Each has its own files, with its port in their names: on port 27961 wolfconfig_server_27961.cfg (saved settings, RtCW's bans), serverbans_27961.dat (sv_banFile, unless it has another name), rtcwconsole_27961.log (logfile), WolfOSP_server_27961.pid, and the game's log, whose name the engine makes from g_log (osp_match.log is osp_match_27961.log). With a net_ip, and always with IPv6 only (net_enabled 2 on the command line), the address is in it too: serverbans_203.0.113.5_27960.dat. Otherwise a server on port 27960 has the names without a port, but svdemos/27960 and ospstats/27960. Up to 1.0.4 all had the same files: a server on another port takes over the bans and settings from them at its first start, and leaves them as they are. See MP/misc/osp/README-WolfOSP.txt, "Several servers on one machine".
+
+###### A server that nobody is on
+
+After 12 hours on one map, once nobody has been on for 10 minutes, the server loads the map again ("Nobody is on: loading ... again to set the clock back" in its console): its clock begins at 0 then, and the effects of a mod stay exact. The map rotation goes on from where it was.
 
 ###### Round stats for rtcwPro's site (sv_ospStats)
 

@@ -3381,8 +3381,8 @@ SV_InitDemos
 ==================
 */
 void SV_InitDemos( void ) {
-	// (none is archived: the file that keeps those is one for all servers run
-	// from a folder, so one's settings would turn up on the others)
+	// (none is archived, like the stats uploader's: a line taken out of the
+	// server's config counts at the next start)
 	sv_autoRecordDemo = Cvar_Get( "sv_autoRecordDemo", "0", 0 );
 	Cvar_CheckRange( sv_autoRecordDemo, 0, 1, qtrue );
 	sv_autoRecordMatch = Cvar_Get( "sv_autoRecordMatch", "0", 0 );

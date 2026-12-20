@@ -48,7 +48,7 @@ remove)
 	if [ ! -e "$file" ]; then
 		say "Nothing to take away."
 	elif ! grep -qxF "Exec=$exec" "$file"; then
-		say "$file is of a WolfOSP in another folder: run its own script." >&2
+		say "$file is of a WolfOSP in another folder: run its own script. If that folder is gone, run this one without \"remove\" first." >&2
 		exit 1
 	else
 		rm -f "$file" || exit 1

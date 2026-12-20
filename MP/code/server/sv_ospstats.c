@@ -5288,7 +5288,7 @@ static int64_t OS_DemoFailed( const char *why ) {
 ==================
 OS_DemoAnswered
 
-What the site's answer to a demo means (the website's docs/DEMO-PLAN.md)
+What the site's answer to a demo means
 ==================
 */
 static void OS_DemoAnswered( const ospAnswer_t *a ) {

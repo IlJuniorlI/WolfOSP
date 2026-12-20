@@ -377,8 +377,9 @@ for example ./wolfosp-server.sh +set net_port 27961.
 
 The configs:
 
-  - osp/wolfosp-server.cfg: the stats uploader's settings (5.); they
-    must be set before the first map loads.
+  - osp/wolfosp-server.cfg: the settings of the stats uploader (5.), which
+    must be set before the first map loads, and of the demos the server
+    records (below).
   - OSP's sample configs (osp/stopwatch-pub-server.cfg,
     osp/stopwatch-comp-server.cfg): hostname, passwords, sv_fps 40, the
     cvar rules (sv_cvar), g_log, the map rotation and OSP's own settings.
@@ -448,6 +449,27 @@ user the game files belong to, never as root):
 
 (The server ends with 1 when it is told to, by systemctl stop or kill, and
 with 2 or 3 after a crash or an error, when systemd starts it again.)
+
+Demos recorded by the server
+
+The server can record every round by itself. Both kinds are off by default
+and have a line in osp/wolfosp-server.cfg:
+
+    sv_autoRecordMatch 1     the whole round in one demo, with every player
+    sv_autoRecordDemo 1      a demo of each player, as they saw it
+
+svrecord and svstoprecord (with a player, a client number or all) start and
+stop the second kind at any time. The players are told in the chat what is
+recorded. Voice chat is in none of them, and neither are team chat and
+private messages (with sv_demoTeamChat 1 the players' demos have those that
+the player got).
+
+The files are in the server's home folder, in a folder for its port, with
+OSP osp/svdemos/27960/; to play one, copy it to a game's osp/demos/ folder.
+They are deleted after 30 days (sv_demoKeepDays) and when the folder gets to
+10 GB (sv_demoMaxMB). A round of 10 minutes with 12 players takes about 4 MB
+as a whole and 60 MB for the demos of all players. The server can send them
+to a stats site that takes demos (5.3). The source's README.md has the rest.
 
 Several servers on one machine
 
@@ -598,10 +620,19 @@ there, before the first map loads:
                              file (default 10)
     sv_ospStatsKeepSentDays  how long to keep copies of sent rounds (default
                              30; 0 keeps them)
-    sv_ospStatsTimeout       seconds a request may take (default 30)
+    sv_ospStatsTimeout       seconds a request may take (default 30); for a
+                             demo, how long its sending may stand still
+    sv_ospStatsSendMatchDemo
+                             1 to send the demo of the whole round, too (4.;
+                             default 0), to a site that takes demos:
+                             rtcwPro's doesn't
+    sv_ospStatsSendPlayerDemos
+                             1 to send the demos of the players (default 0)
+    sv_ospStatsDemoSpeed     the most that sending demos takes, in KB a second
+                             (default 500; 0: no limit)
     sv_ospStatsUrl           the site's address, filled in. Set it only to
-                             test, in quotes: https://, or http:// to this
-                             machine only
+                             test or for another site, in quotes: https://, or
+                             http:// to this machine only
 
 The server reads them at every map start, so a change takes effect at the
 next map or map_restart. sv_ospStatsDir, sv_ospStatsKeyFile and
