@@ -45,11 +45,11 @@ never installed.
     retail-copy DIR MAIN LIST
         Copies the pak files of DIR that WolfOSP can use into MAIN, and
         writes the names of those it copied to LIST, one a line (not those
-        MAIN had already, nor those it replaced there: the uninstaller
-        removes what is listed, and only that). RtCW 1.41's file in MAIN
-        is never replaced. Exit
-        status: 0 all copied or there, 1 some missing or of no use, 2 some
-        could not be copied, 3 no RtCW files in DIR (none copied).
+        MAIN had already: the uninstaller offers to remove what is listed,
+        and only that). RtCW 1.41's file in MAIN is never replaced; another
+        version there is kept beside the copy, as NAME.bak. Exit status: 0
+        all copied or there, 1 some missing or of no use, 2 some could not
+        be copied, 3 no RtCW files in DIR (none copied).
     cfgcheck IN OUT REPORT [--compress] [--hdsound] [--mode FILE] [--native]
         Checks a player's config (wolfconfig_mp.cfg) for WolfOSP, line by
         line, and writes it to OUT: a setting WolfOSP doesn't take is set to
@@ -1059,10 +1059,27 @@ static int Cmd_Retail( const char *reportPath, const char *dir ) {
 	return fatal ? 2 : warn ? 1 : 0;
 }
 
+// a name for what DEST is now: DEST.bak, or DEST.2.bak on when that is taken
+static char *BackupName( const char *dest ) {
+	size_t size = strlen( dest ) + 16;
+	char *bak = malloc( size );
+	int i;
+
+	if ( !bak ) {
+		Die( "out of memory" );
+	}
+	snprintf( bak, size, "%s.bak", dest );
+	for ( i = 2; U_Kind( bak ) != 0 && i < 1000; i++ ) {
+		snprintf( bak, size, "%s.%d.bak", dest, i );
+	}
+	return bak;
+}
+
 // copies the pak SRC to DEST through DEST.tmp, which must have the
-// checksum SUM before it replaces what DEST is (a file there stays when
-// the copy is not right); 0, or -1 with ERR
-static int CopyFile_( const char *src, const char *dest, int64_t size, uint32_t sum, char *err, size_t errSize ) {
+// checksum SUM before it takes DEST's place. A file there already is
+// renamed to *BAK then (allocated, NULL when there was none), and stays
+// where it is when the copy is not right; 0, or -1 with ERR
+static int CopyFile_( const char *src, const char *dest, int64_t size, uint32_t sum, char **bak, char *err, size_t errSize ) {
 	char *tmp = malloc( strlen( dest ) + 5 );
 	FILE *in, *out;
 	static unsigned char buf[1 << 20];
@@ -1072,6 +1089,7 @@ static int CopyFile_( const char *src, const char *dest, int64_t size, uint32_t 
 	uint32_t copySum;
 	char sumErr[512];
 
+	*bak = NULL;
 	if ( !tmp ) {
 		Die( "out of memory" );
 	}
@@ -1116,9 +1134,24 @@ static int CopyFile_( const char *src, const char *dest, int64_t size, uint32_t 
 		free( tmp );
 		return -1;
 	}
-	if ( U_Rename( tmp, dest ) ) {
+	if ( U_Kind( dest ) == 2 ) {
+		*bak = BackupName( dest );
+		if ( U_Rename( dest, *bak ) ) {
+			free( *bak );
+			*bak = NULL;
+		}
+	}
+	// (a file there still is one that could not be renamed)
+	if ( U_Kind( dest ) != 0 || U_Rename( tmp, dest ) ) {
 		U_Remove( tmp );
 		snprintf( err, errSize, "can't replace %s", dest );
+		if ( *bak ) {
+			if ( U_Rename( *bak, dest ) ) {
+				snprintf( err, errSize, "can't write %s, and what was there is now %s", dest, *bak );
+			}
+			free( *bak );
+			*bak = NULL;
+		}
 		free( tmp );
 		return -1;
 	}
@@ -1143,11 +1176,10 @@ static int Cmd_RetailCopy( const char *dir, const char *destMain, const char *li
 	}
 	CheckRetail( main, st );
 	for ( i = 0; i < ARRAY_LEN( retailPaks ); i++ ) {
-		char *dest, err[512];
+		char *dest, *bak, err[512];
 		uint32_t sum;
 		FILE *f;
 		int64_t size;
-		int existed;
 
 		if ( st[i].state == PAK_MISSING ) {
 			skipped++;
@@ -1169,9 +1201,6 @@ static int Cmd_RetailCopy( const char *dir, const char *destMain, const char *li
 			free( dest );
 			continue;
 		}
-		// one there before, another version, is replaced but not listed:
-		// the uninstaller removes only what this setup brought
-		existed = U_Kind( dest ) == 2;
 		f = U_Open( st[i].path, "rb" );
 		size = f ? U_Size( f ) : -1;
 		if ( f ) {
@@ -1182,12 +1211,14 @@ static int Cmd_RetailCopy( const char *dir, const char *destMain, const char *li
 		} else {
 			Say( "  %s (%.1f MB)\n", retailPaks[i].name, size / 1048576.0 );
 		}
-		if ( size < 0 || CopyFile_( st[i].path, dest, size, st[i].checksum, err, sizeof( err ) ) ) {
-			Say( "  %s: %s%s\n", retailPaks[i].name, size < 0 ? "can't read it" : err, existed ? " (the one there before is kept)" : "" );
+		if ( size < 0 || CopyFile_( st[i].path, dest, size, st[i].checksum, &bak, err, sizeof( err ) ) ) {
+			Say( "  %s: %s%s\n", retailPaks[i].name, size < 0 ? "can't read it" : err, U_Kind( dest ) == 2 ? " (the one there before is kept)" : "" );
 			failed++;
-		} else if ( existed ) {
-			Say( "  %s: the one there before is replaced (the uninstaller removes it only if an earlier run of this setup copied the one before)\n", retailPaks[i].name );
 		} else {
+			if ( bak ) {
+				Say( "  %s: the one there before, not RtCW 1.41's, is now %s\n", retailPaks[i].name, BaseName( bak ) );
+				free( bak );
+			}
 			T_Printf( &list, "%s\r\n", retailPaks[i].name );
 		}
 		free( dest );
