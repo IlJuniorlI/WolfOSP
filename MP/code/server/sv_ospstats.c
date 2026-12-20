@@ -3038,8 +3038,9 @@ servers may have one folder after all), then puts it in path's place: with
 replace, over a file there; without, only if there is none (errno EEXIST
 if there is). The server frame doesn't wait until it is on the disk: for a
 stats file a thread sees to that right after (SV_DemoFlushFile). A crash of
-the machine may leave one damaged. Such a state.json is moved aside when it
-is next read (the waits it held are learnt again from the site's answers).
+the machine may leave one damaged or, with replace, none. A damaged
+state.json is moved aside when it is next read (the waits it held are learnt
+again from the site's answers).
 On a failure, errno says why (on Windows too, where the moves set none).
 ==================
 */
@@ -4872,6 +4873,7 @@ static void OS_SaveState( void ) {
 		return;
 	} else {
 		Com_Printf( S_COLOR_YELLOW "ospstats: cannot write %s (%s)\n", path, strerror( errno ) );
+		OB_Free( &os_stateSaved );		// the old one may be gone
 	}
 	OB_Free( &b );
 }

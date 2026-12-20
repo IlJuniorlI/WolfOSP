@@ -29,9 +29,9 @@ certificates).
 #endif
 #else
 #include <dlfcn.h>
-#include <sched.h>
 #include <signal.h>
 #include <unistd.h>
+#include <sys/resource.h>
 #endif
 #include "../curl-8.24.0/include/curl/curl.h"
 #ifdef _WIN32
@@ -109,6 +109,7 @@ static ocRequest_t *oc_request;	// the one under way
 static CURLM *oc_multi;			// between two requests: the last one's
 static int oc_threads;			// requests' threads that run
 static int oc_quit;				// the program ends
+static qboolean oc_used;			// a request was started (the server's thread only)
 
 // refs, over, dropped, oc_threads and oc_quit are read and written by both sides
 #define OC_GET( v )			__atomic_load_n( &( v ), __ATOMIC_ACQUIRE )
@@ -326,8 +327,8 @@ static void OC_AtExit( void ) {
 	for ( i = 0; i < 100 && OC_GET( oc_threads ); i++ ) {
 		OC_Sleep( 10 );
 	}
-	if ( i ) {
-		OC_Sleep( 10 );		// it has counted itself out, and ends
+	if ( oc_used ) {
+		OC_Sleep( 10 );		// the last one has counted itself out, maybe just now, and ends
 	}
 }
 
@@ -539,7 +540,8 @@ static qboolean OC_FindHost( ocRequest_t *r ) {
 		}
 	}
 	// libcurl takes these, not its own lookup: an older entry for the
-	// host is dropped first (one given this way never expires)
+	// host is dropped first (one given this way never expires). Com_sprintf
+	// prints when it cuts, which this thread may not; entry holds the longest.
 	Com_sprintf( entry, sizeof( entry ), "-%s:%d", r->host, r->port );
 	r->resolve = OC_Add( NULL, entry, &ok );
 	Com_sprintf( entry, sizeof( entry ), "%s:%d:%s", r->host, r->port, addrs );
@@ -628,14 +630,12 @@ static void OC_Post( ocRequest_t *r ) {
 
 OC_THREAD( OC_PostThread ) {
 	ocRequest_t *r = arg;
-	// on a busy machine it waits for a free processor, as the one that writes
-	// the demos does (SV_DemoWriter)
+	// on a busy machine it waits for a free processor: also where the server
+	// fills most of a single one, its ticks begin in time
 #ifdef _WIN32
 	SetThreadPriority( GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL );
-#elif defined( SCHED_BATCH )
-	struct sched_param param = { 0 };
-
-	sched_setscheduler( 0, SCHED_BATCH, &param );	// 0: this thread
+#elif defined( __linux__ )
+	setpriority( PRIO_PROCESS, 0, 10 );	// 0: on Linux, this thread alone
 #endif
 
 	OC_Post( r );
@@ -753,6 +753,7 @@ qboolean SV_OspCurlStart( const char *url, const char *host, int port, const cha
 
 	r->refs = 2;
 	OC_ADD( oc_threads, 1 );
+	oc_used = qtrue;
 	if ( !OC_StartThread( OC_PostThread, r ) ) {
 		OC_ADD( oc_threads, -1 );
 		r->refs = 1;
