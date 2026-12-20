@@ -974,6 +974,7 @@ static void ForwardDlight( void ) {
 		// where they aren't rendered
 		GL_State( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHFUNC_EQUAL );
 		GLSL_SetUniformInt(sp, UNIFORM_ALPHATEST, 0);
+		GLSL_SetUniformInt(sp, UNIFORM_FOGTYPE, 0);
 
 		GLSL_SetUniformMat4(sp, UNIFORM_MODELMATRIX, backEnd.or.transformMatrix);
 
@@ -1125,6 +1126,35 @@ static glfog_t *RB_WolfFog( void ) {
 	}
 
 	return glfogNum > FOG_NONE ? &glfogsettings[FOG_CURRENT] : NULL;
+}
+
+/*
+===================
+RB_HasWolfFog
+
+WolfOSP: true for an opaque surface that gets the RTCW fog, all its stages at once
+===================
+*/
+static qboolean RB_HasWolfFog( const shaderCommands_t *input )
+{
+	int stage;
+
+	if ( !r_wolffog->integer || !input->shader->fogPass || input->shader->sort > SS_OPAQUE ) {
+		return qfalse;
+	}
+
+	if ( !input->shader->noFog ) {
+		return qtrue;
+	}
+
+	// make sure at least one stage has fog
+	for ( stage = 0; stage < MAX_SHADER_STAGES && input->xstages[stage]; stage++ ) {
+		if ( input->xstages[stage]->isFogged ) {
+			return qtrue;
+		}
+	}
+
+	return qfalse;
 }
 
 /*
@@ -1293,12 +1323,29 @@ static void RB_SetCull( cullType_t cullType )
 
 /*
 ===================
+RB_OneSolidStage
+
+WolfOSP: true for what lightall draws solid and in one go, so that it can mix
+the RTCW fog in (RB_StageFog)
+===================
+*/
+static qboolean RB_OneSolidStage( const shaderCommands_t *input )
+{
+	const shaderStage_t *pStage = input->xstages[0];
+
+	return input->shader->numUnfoggedPasses == 1 && pStage->glslShaderGroup == tr.lightallShader
+		&& ( pStage->stateBits & ( GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS | GLS_DEPTHTEST_DISABLE | GLS_DEPTHMASK_TRUE ) ) == GLS_DEPTHMASK_TRUE;
+}
+
+/*
+===================
 RB_QueueFog
 
-WolfOSP: the RTCW fog of the world's opaque surfaces is drawn together, by
-RB_DrawQueuedFog, rather than after each batch: the pass draws only where the
-surface is what is seen (GLS_DEPTHFUNC_EQUAL), so it can wait for the others.
-Returns false for a batch whose fog can't.
+WolfOSP: the RTCW fog of the world's opaque surfaces, where lightall can't mix
+it in (RB_StageFog), is drawn together, by RB_DrawQueuedFog, rather
+than after each batch: the pass draws only where the surface is what is seen
+(GLS_DEPTHFUNC_EQUAL), so it can wait for the others. Returns false for a batch
+whose fog can't.
 ===================
 */
 static qboolean RB_QueueFog( const shaderCommands_t *input )
@@ -1309,6 +1356,12 @@ static qboolean RB_QueueFog( const shaderCommands_t *input )
 
 	if (!input->useWorldVao || backEnd.currentEntity != &tr.worldEntity || shader->fogPass != FP_EQUAL
 		|| shader->numDeforms || shader->polygonOffset)
+		return qfalse;
+
+	// has a pass only if RB_StageFog couldn't mix the fog in, as while a light
+	// shines on it: if that waited, it would also go on a later surface at the
+	// same depth, which has its own fog already
+	if (RB_OneSolidStage(input))
 		return qfalse;
 
 	if (queue->ranges.num + input->worldRanges.num > MAX_WORLD_RANGES)
@@ -1396,7 +1449,50 @@ static qboolean RB_MultipliesPicture( const shaderStage_t *pStage ) {
 		|| ( pStage->stateBits & GLS_DSTBLEND_BITS ) == GLS_DSTBLEND_SRC_COLOR;
 }
 
-static void RB_IterateStagesGeneric( shaderCommands_t *input )
+/*
+===================
+RB_StageFog
+
+WolfOSP: the RTCW fog that lightall mixes in as it draws the surface, or NULL if
+there is none or RB_FogPass has to paint it over, as it does if something else
+goes on the surface before its fog, like dynamic lights
+===================
+*/
+static glfog_t *RB_StageFog( const shaderCommands_t *input )
+{
+	if ( !RB_HasWolfFog( input ) || backEnd.projection2D || ( tr.refdef.rdflags & RDF_SNOOPERVIEW ) ) {
+		return NULL;
+	}
+
+	if ( !RB_OneSolidStage( input ) || input->fogNum || input->pshadowBits ) {
+		return NULL;
+	}
+
+	// the pass also goes on the holes in a sky, as all of it has the same depth
+	if ( input->shader->isSky && ( input->xstages[0]->stateBits & GLS_ATEST_BITS ) ) {
+		return NULL;
+	}
+
+	// the world's surfaces have the bits of lights that don't exist set too
+	if ( input->dlightBits & ( ( 1ULL << backEnd.refdef.num_dlights ) - 1 ) ) {
+		return NULL;
+	}
+
+	// blended while it fades out
+	if ( backEnd.currentEntity && backEnd.currentEntity->e.fadeStartTime
+		&& backEnd.currentEntity->e.fadeStartTime <= tr.refdef.time ) {
+		return NULL;
+	}
+
+	// the pictures of cube maps have no room above white, also with r_hdr
+	if ( tr.renderCubeFbo && glState.currentFBO == tr.renderCubeFbo ) {
+		return NULL;
+	}
+
+	return RB_WolfFog();
+}
+
+static void RB_IterateStagesGeneric( shaderCommands_t *input, glfog_t *stageFog )
 {
 	int stage;
 	
@@ -1503,6 +1599,8 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 
 			sp = &pStage->glslShaderGroup[index];
 
+			glFog = stageFog;
+
 			backEnd.pc.c_lightallDraws++;
 		}
 		else
@@ -1563,6 +1661,12 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 			GLSL_SetUniformVec4(sp, UNIFORM_FOGDISTANCE, fogDistanceVector);
 			GLSL_SetUniformVec4(sp, UNIFORM_FOGDEPTH, fogDepthVector);
 			GLSL_SetUniformFloat(sp, UNIFORM_FOGEYET, eyeT);
+		}
+
+		// only lightall has these two
+		GLSL_SetUniformInt(sp, UNIFORM_FOGTYPE, !glFog ? 0 : glFog->mode == GL_LINEAR ? 1 : 2);
+		if ( glFog ) {
+			GLSL_SetUniformVec3(sp, UNIFORM_FOGCOLOR, glFog->color);
 		}
 
 		if ((pStage->stateBits & GLS_ATEST_BITS) == GLS_ATEST_GT_0)
@@ -2033,6 +2137,7 @@ void RB_StageIteratorGeneric( void )
 {
 	shaderCommands_t *input;
 	unsigned int vertexAttribs = 0;
+	glfog_t *stageFog;
 
 	input = &tess;
 	
@@ -2083,7 +2188,7 @@ void RB_StageIteratorGeneric( void )
 	//
 	if (backEnd.depthFill)
 	{
-		RB_IterateStagesGeneric( input );
+		RB_IterateStagesGeneric( input, NULL );
 
 		//
 		// reset polygon offset
@@ -2120,7 +2225,8 @@ void RB_StageIteratorGeneric( void )
 	//
 	// call shader function
 	//
-	RB_IterateStagesGeneric( input );
+	stageFog = RB_StageFog( input );
+	RB_IterateStagesGeneric( input, stageFog );
 
 	//
 	// pshadows!
@@ -2158,33 +2264,9 @@ void RB_StageIteratorGeneric( void )
 	// RTCW fog
 	// may not match original RTCW fog, since that's done per stage
 	//
-	if ( r_wolffog->integer && tess.shader->fogPass && tess.shader->sort <= SS_OPAQUE )
+	if ( !stageFog && RB_HasWolfFog( input ) && !RB_QueueFog( input ) )
 	{
-		int stage, stageFog = 0;
-
-		if ( tess.shader->noFog ) {
-			// make sure at least one stage has fog
-			for ( stage = 0; stage < MAX_SHADER_STAGES; stage++ )
-			{
-				shaderStage_t *pStage = tess.xstages[stage];
-
-				if ( !pStage )
-				{
-					break;
-				}
-
-				if (pStage->isFogged)
-				{
-					stageFog = 1;
-					break;
-				}
-			}
-		}
-
-		if ( ( !tess.shader->noFog || stageFog ) && !RB_QueueFog( input ) )
-		{
-			RB_FogPass(1);
-		}
+		RB_FogPass(1);
 	}
 
 	//

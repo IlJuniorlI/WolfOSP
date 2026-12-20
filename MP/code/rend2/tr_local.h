@@ -775,6 +775,8 @@ typedef enum
 	UNIFORM_FOGDEPTH,
 	UNIFORM_FOGEYET,
 	UNIFORM_FOGCOLORMASK,
+	UNIFORM_FOGTYPE,
+	UNIFORM_FOGCOLOR,
 
 	UNIFORM_MODELMATRIX,
 	UNIFORM_MODELVIEWPROJECTIONMATRIX,
@@ -798,7 +800,6 @@ typedef enum
 	UNIFORM_PRIMARYLIGHTORIGIN,
 	UNIFORM_PRIMARYLIGHTCOLOR,
 	UNIFORM_PRIMARYLIGHTAMBIENT,
-	UNIFORM_PRIMARYLIGHTRADIUS,
 
 	UNIFORM_CUBEMAPINFO,
 
@@ -1666,7 +1667,7 @@ typedef struct {
 	qboolean    colorMask[4];
 	qboolean    depthFill;
 
-	// WolfOSP: the world's fog to be drawn, of each cull type
+	// WolfOSP: the world's fog passes to be drawn, of each cull type
 	fogQueue_t  fogQueue[CT_TWO_SIDED + 1];
 } backEndState_t;
 

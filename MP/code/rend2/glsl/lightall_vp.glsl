@@ -70,8 +70,13 @@ uniform vec3   u_AmbientLight;
 
 #if defined(USE_PRIMARY_LIGHT) || defined(USE_SHADOWMAP)
 uniform vec4  u_PrimaryLightOrigin;
-uniform float u_PrimaryLightRadius;
 #endif
+
+uniform int    u_FogType; // WolfOSP: 1 = linear, 2 = exponential, 0 = none
+uniform vec4   u_FogDistance;
+uniform vec4   u_FogDepth;
+
+varying float  var_Fog;
 
 varying vec4   var_TexCoords;
 
@@ -91,7 +96,7 @@ varying vec4   var_LightDir;
 #endif
 
 #if defined(USE_PRIMARY_LIGHT) || defined(USE_SHADOWMAP)
-varying vec4   var_PrimaryLightDir;
+varying vec3   var_PrimaryLightDir;
 #endif
 
 #if defined(USE_TCGEN)
@@ -214,6 +219,15 @@ void main()
 
 	gl_Position = u_ModelViewProjectionMatrix * vec4(position, 1.0);
 
+	// WolfOSP: the same as CalcFog in fogpass_vp.glsl
+	float fogDist = dot(vec4(position, 1.0), u_FogDistance);
+	if (u_FogType == 1)
+		var_Fog = 1.0 - (u_FogDepth.y - fogDist) / (u_FogDepth.y - u_FogDepth.x);
+	else if (u_FogType == 2)
+		var_Fog = 1.0 - exp(-u_FogDepth.z * fogDist);
+	else
+		var_Fog = 0.0;
+
 #if defined(USE_MODELMATRIX)
 	position  = (u_ModelMatrix * vec4(position, 1.0)).xyz;
 	normal    = (u_ModelMatrix * vec4(normal,   0.0)).xyz;
@@ -268,8 +282,7 @@ void main()
 #endif
 
 #if defined(USE_PRIMARY_LIGHT) || defined(USE_SHADOWMAP)
-	var_PrimaryLightDir.xyz = u_PrimaryLightOrigin.xyz - (position * u_PrimaryLightOrigin.w);
-	var_PrimaryLightDir.w = u_PrimaryLightRadius * u_PrimaryLightRadius;
+	var_PrimaryLightDir = u_PrimaryLightOrigin.xyz - (position * u_PrimaryLightOrigin.w);
 #endif
 
 #if defined(USE_LIGHT) && !defined(USE_FAST_LIGHT)

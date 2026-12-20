@@ -50,6 +50,11 @@ uniform vec4      u_CubeMapInfo;
 
 uniform int       u_AlphaTest;
 
+uniform int       u_FogType;
+uniform vec3      u_FogColor;
+
+varying float     var_Fog;
+
 varying vec4      var_TexCoords;
 
 varying vec4      var_Color;
@@ -68,7 +73,7 @@ varying vec4      var_LightDir;
 #endif
 
 #if defined(USE_PRIMARY_LIGHT) || defined(USE_SHADOWMAP)
-varying vec4      var_PrimaryLightDir;
+varying vec3      var_PrimaryLightDir;
 #endif
 
 #if defined(USE_DLIGHT_SHADOW)
@@ -402,7 +407,7 @@ void main()
 	float shadowValue = texture2D(u_ShadowMap, shadowTex).r;
 
 	// surfaces not facing the light are always shadowed
-	shadowValue *= clamp(dot(N, var_PrimaryLightDir.xyz), 0.0, 1.0);
+	shadowValue *= clamp(dot(N, var_PrimaryLightDir), 0.0, 1.0);
 
     #if defined(SHADOWMAP_MODULATE)
 	lightColor *= shadowValue * (1.0 - u_PrimaryLightAmbient.r) + u_PrimaryLightAmbient.r;
@@ -532,7 +537,7 @@ void main()
 	vec3 L2, H2;
 	float NL2, EH2, NH2;
 
-	L2 = var_PrimaryLightDir.xyz;
+	L2 = var_PrimaryLightDir;
 
 	// enable when point lights are supported as primary lights
 	//sqrLightDist = dot(L2, L2);
@@ -584,4 +589,17 @@ void main()
 #endif
 
 	gl_FragColor.a = alpha;
+
+	// WolfOSP: the fog, with the same result as blending RB_FogPass over this.
+	// Without r_hdr the picture holds nothing above white, so both are cut off
+	// first. The alpha changes too: some glass and water blends with it
+	if (u_FogType != 0)
+	{
+		vec4 fog = vec4(u_FogColor, var_Fog);
+  #if defined(CLAMP_BEFORE_FOG)
+		fog = clamp(fog, 0.0, 1.0);
+		gl_FragColor = clamp(gl_FragColor, 0.0, 1.0);
+  #endif
+		gl_FragColor = mix(gl_FragColor, fog, fog.a);
+	}
 }
