@@ -803,6 +803,7 @@ typedef struct {
 	client_t *client;
 	int lastframe;          // SV_DeltaFrames
 	int snapshotBit;        // where it begins in msg
+	int begun;              // Sys_Milliseconds(), right after the look at the rate
 	msg_t msg;
 	byte data[MAX_MSGLEN];
 } snapshotJob_t;
@@ -831,6 +832,7 @@ static qboolean SV_BeginSnapshot( snapshotJob_t *job, client_t *client ) {
 	}
 
 	job->client = client;
+	job->begun = Sys_Milliseconds();
 	MSG_Init( &job->msg, job->data, sizeof( job->data ) );
 	job->msg.allowoverflow = qtrue;
 
@@ -1053,8 +1055,15 @@ void SV_SendClientMessages( void ) {
 		}
 		SV_RunJobs( SV_PackSnapshot, numJobs );
 		for ( i = 0; i < numJobs; i++ ) {
+			c = snapshotJobs[i].client;
 			SV_FinishSnapshot( &snapshotJobs[i] );
-			SV_SnapshotSent( snapshotJobs[i].client );
+			// it counts from the look at the rate (SV_RateSent): from the
+			// send, which waits for the packing of all, the line could
+			// still seem busy when the next one is due
+			if ( !c->rateCredited ) {
+				c->rateStart = snapshotJobs[i].begun;
+			}
+			SV_SnapshotSent( c );
 		}
 	}
 

@@ -43,6 +43,10 @@ So far the players' snapshots are packed this way (SV_SendClientMessages).
 =============================================================================
 */
 
+#ifdef __linux__
+#define _GNU_SOURCE     // sched_getaffinity
+#include <sched.h>
+#endif
 #include "server.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -60,6 +64,7 @@ So far the players' snapshots are packed this way (SV_SendClientMessages).
 #define MIN_JOBS        4
 
 static cvar_t *sv_snapshotThreads;
+extern cvar_t *cl_shownet;
 
 // under svHelpLock, but for helpers, which is the server's thread's own
 static struct {
@@ -164,6 +169,39 @@ static qboolean SV_StartHelper( void ) {
 
 /*
 ==================
+SV_Cores
+
+How many cores the server may use: it can be held to some of the machine's
+(taskset, containers)
+==================
+*/
+static int SV_Cores( void ) {
+#ifdef _WIN32
+	DWORD_PTR ours, all;
+	int cores = 0;
+
+	if ( !GetProcessAffinityMask( GetCurrentProcess(), &ours, &all ) ) {
+		return 1;
+	}
+	for ( ; ours; ours &= ours - 1 ) {
+		cores++;
+	}
+	return cores;
+#else
+#ifdef __linux__
+	cpu_set_t set;
+
+	// this fails where the machine has more cores than fit in the set
+	if ( !sched_getaffinity( 0, sizeof( set ), &set ) ) {
+		return CPU_COUNT( &set );
+	}
+#endif
+	return sysconf( _SC_NPROCESSORS_ONLN );
+#endif
+}
+
+/*
+==================
 SV_Helpers
 
 How many helpers SV_RunJobs has, after starting those that are missing. A
@@ -175,23 +213,25 @@ int SV_Helpers( void ) {
 	static int cores;
 	int wanted = com_dedicated->integer ? sv_snapshotThreads->integer : 0;
 
-	if ( wanted <= 0 ) {
+	// with cl_shownet the message code prints what it packs, which only the
+	// server's thread may
+	if ( wanted <= 0 || ( cl_shownet && cl_shownet->integer ) ) {
 		return 0;
 	}
 	if ( !ready ) {
+		cores = SV_Cores();
 #ifdef _WIN32
-		SYSTEM_INFO info;
-
-		GetSystemInfo( &info );
-		cores = info.dwNumberOfProcessors;
 		InitializeCriticalSection( &svHelpLock );
 		svHelpWake = CreateSemaphoreA( NULL, 0, 0x7fffffff, NULL );
 		svHelpDone = CreateSemaphoreA( NULL, 0, 1, NULL );
 		failed = !svHelpWake || !svHelpDone;
 #else
-		cores = sysconf( _SC_NPROCESSORS_ONLN );
+		// macOS has no semaphores of this kind
 		failed = sem_init( &svHelpWake, 0, 0 ) || sem_init( &svHelpDone, 0, 0 );
 #endif
+		if ( failed ) {
+			Com_Printf( S_COLOR_YELLOW "WARNING: sv_snapshotThreads doesn't work on this system\n" );
+		}
 		ready = qtrue;
 	}
 	// one that waits for another's core would only hold the server up
