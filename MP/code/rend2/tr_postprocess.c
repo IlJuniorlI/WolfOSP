@@ -83,7 +83,10 @@ void RB_ToneMap(FBO_t *hdrFbo, ivec4_t hdrBox, FBO_t *ldrFbo, ivec4_t ldrBox, in
 	color[0] =
 	color[1] =
 	color[2] = pow(2, r_cameraExposure->value - autoExposure); //exp2(r_cameraExposure->value);
-	color[3] = 1.0f;
+
+	// WolfOSP: the dither, for the rounding to 8 bits. With more bits RB_Gamma
+	// does that, and would make a pattern of it in dark places
+	color[3] = tr.screenGamma && ldrFbo->colorImage[0]->internalFormat != GL_RGBA8 ? 0.0f : 1.0f;
 
 	if (autoExposure)
 		GL_BindToTMU(tr.calcLevelsImage,  TB_LEVELSMAP);
@@ -480,4 +483,49 @@ void RB_GaussianBlur(FBO_t *srcFbo, FBO_t *dstFbo, float blur)
 		color[3] = factor;
 		FBO_Blit(tr.textureScratchFbo[0], srcBox, NULL, dstFbo, dstBox, NULL, color, GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA);
 	}
+}
+
+/*
+=============
+RB_Gamma
+
+WolfOSP: puts the finished picture on the screen with r_gamma, the HUD and the
+menus too, when the card's own gamma isn't used. r_gamma went into the textures
+before, but not into the light on them.
+=============
+*/
+void RB_Gamma(void)
+{
+	vec4_t corners, color;
+
+	if (tr.msaaResolveFbo)
+	{
+		FBO_FastBlit(tr.renderFbo, NULL, tr.msaaResolveFbo, NULL, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	}
+	else if (!tr.renderFbo)
+	{
+		// it was drawn on the screen itself: a copy to read from
+		GLint buffer;
+
+		if (glRefConfig.framebufferObject)
+			FBO_Bind(NULL);
+
+		qglGetIntegerv(GL_DRAW_BUFFER, &buffer);
+		qglReadBuffer(buffer);
+		qglCopyTextureSubImage2DEXT(tr.renderImage->texnum, GL_TEXTURE_2D, 0, 0, 0, 0, 0, glConfig.vidWidth, glConfig.vidHeight);
+		qglReadBuffer(GL_BACK);
+	}
+
+	// not only the last eye's colors of the red-blue glasses
+	if (r_anaglyphMode->integer)
+		qglColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+
+	VectorSet4(corners, 0, 0, 1, 1);
+	VectorSet4(color, tr.screenGamma, tr.screenGamma, tr.screenGamma, 1);
+	FBO_BlitFromTexture(tr.renderImage, corners, NULL, NULL, NULL, &tr.gammaShader, color, GLS_DEPTHTEST_DISABLE);
+
+	// screenshots are read from the screen, as after FBO_FastBlit
+	if (glRefConfig.framebufferObject)
+		FBO_Bind(NULL);
+	backEnd.gammaDone = qtrue;
 }

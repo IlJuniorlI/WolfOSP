@@ -1465,6 +1465,8 @@ void R_Init( void ) {
 
 	InitOpenGL();
 
+	R_InitFlareQueries();
+
 	R_InitImages();
 
 	R_InitShaders();
@@ -1508,6 +1510,7 @@ void RE_Shutdown( qboolean destroyWindow ) {
 	if ( tr.registered ) {
 		R_IssuePendingRenderCommands();
 		R_DeleteTextures();
+		R_DeleteFlareQueries();
 	}
 
 	R_DoneFreeType();

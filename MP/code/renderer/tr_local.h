@@ -42,6 +42,7 @@ QGL_1_1_PROCS;
 QGL_1_1_FIXED_FUNCTION_PROCS;
 QGL_DESKTOP_1_1_PROCS;
 QGL_DESKTOP_1_1_FIXED_FUNCTION_PROCS;
+QGL_ARB_occlusion_query_PROCS;
 QGL_3_0_PROCS;
 #undef GLE
 
@@ -1132,6 +1133,7 @@ extern qboolean  textureFilterAnisotropic;
 extern int       maxAnisotropy;
 extern float     displayAspect;
 extern qboolean  haveClampToEdge;
+extern qboolean  haveOcclusionQuery;         // for the flares, opengl1 only
 
 //
 // cvars
@@ -1542,6 +1544,8 @@ FLARES
 */
 
 void R_ClearFlares( void );
+void R_InitFlareQueries( void );
+void R_DeleteFlareQueries( void );
 
 void RB_AddFlare( void *surface, int fogNum, vec3_t point, vec3_t color, float scale, vec3_t normal, int id, qboolean visible );    //----(SA)	added scale.  added id.  added visible
 void RB_AddDlightFlares( void );

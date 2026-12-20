@@ -26,7 +26,8 @@ float FilmicTonemap(float x)
 
 void main()
 {
-	vec4 color = texture2D(u_TextureMap, var_TexCoords) * u_Color;
+	vec4 color = texture2D(u_TextureMap, var_TexCoords);
+	color.rgb *= u_Color.rgb;
 
 #if defined(USE_PBR)
 	color.rgb *= color.rgb;
@@ -51,7 +52,8 @@ void main()
 #endif
 
 	// add a bit of dither to reduce banding
-	color.rgb += vec3(1.0/510.0 * mod(gl_FragCoord.x + gl_FragCoord.y, 2.0) - 1.0/1020.0);
+	// (WolfOSP: not with u_Color.a 0, see RB_ToneMap)
+	color.rgb += vec3(1.0/510.0 * mod(gl_FragCoord.x + gl_FragCoord.y, 2.0) - 1.0/1020.0) * u_Color.a;
 
 	gl_FragColor = color;
 }

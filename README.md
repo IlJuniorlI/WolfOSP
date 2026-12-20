@@ -269,6 +269,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * r_allowSoftwareGL ( 0 ) - vulkan only: 1 = also use a Vulkan driver that draws on the CPU (lavapipe), which is slow. It isn't saved, and applies after vid_restart
 * r_ext_texture_filter_anisotropic - anisotropic texture filtering
 * r_ext_compressed_textures ( 0 ) - compress textures: 1 = S3TC, 2 = BC7, which looks better, if the graphics card has it. It applies after vid_restart
+* r_gamma - rend2 applies it to the finished picture, HUD and menus included, when the card's own gamma isn't used (r_ignorehwgamma 1, or it can't be set). It works at once
 * r_hdrLight ( 0 ) - rend2 only: 1 = show the light of the maps at its full strength, so floors and walls near lamps and fires are up to four times as strong as white. It needs r_hdr 1 and applies after vid_restart
 * r_textureCache ( 1 ) - keep the compressed textures (r_ext_compressed_textures) in the home folder's texcache folder, so later loads take them from there instead of compressing them again; 0 = off
 * r_textureCacheMB ( 2048 ) - the most the texture cache holds, in MB (64 to 65536); the files used longest ago go first. All game folders share the cache, but each has its own setting. It stops filling when the disk has less than 256 MB free
@@ -723,6 +724,6 @@ RTCW source. It also has work from:
   * ET: Legacy (https://www.etlegacy.com): a limit on the messages that wait to be sent to a client (560812cc, by RNGesus);
     sounds that now come from another pk3 are loaded again (a2510aaa, by JoAllg)
   * ioquake3 (https://ioquake3.org): a message filled to its last bit counts as overflowed (1e309787); the light of the maps at its full strength in rend2 (the idea, from its r_floatLightmap)
-  * quake3e (https://github.com/ec-/Quake3e): a client can't acknowledge messages that weren't sent yet; a server that nobody is on sets its clock back after 12 hours (a3d0a71); sv_maxclientsPerIP (dd54330); the light glows of rend2 don't have the game wait for the card (the idea, from its Vulkan renderer)
+  * quake3e (https://github.com/ec-/Quake3e): a client can't acknowledge messages that weren't sent yet; a server that nobody is on sets its clock back after 12 hours (a3d0a71); sv_maxclientsPerIP (dd54330); the light glows of opengl1 and rend2 don't have the game wait for the card (the idea, from its Vulkan renderer)
   * Unity (https://unity.com): the lower limit in rend2's formula for shine, which keeps players from flaring up white at some angles
   * WolfPro (https://github.com/snappas/WolfPro): frames on Windows start evenly (Com_FrameSleepUntil, by snappas); the clock set back as in quake3e; sv_maxclientsPerIP

@@ -1655,6 +1655,7 @@ typedef struct {
 	trRefEntity_t	*currentEntity;
 	qboolean	skyRenderedThisView;	// flag for drawing sun
 	qboolean	oldPicture;				// WolfOSP: tr.renderFbo still has the last frame
+	qboolean	gammaDone;				// WolfOSP: RB_Gamma has changed what is read back
 
 	qboolean	projection2D;	// if qtrue, drawstretchpic doesn't need to change modes
 	byte		color2D[4];
@@ -1786,6 +1787,7 @@ typedef struct {
 	shaderProgram_t down4xShader;
 	shaderProgram_t bokehShader;
 	shaderProgram_t tonemapShader;
+	shaderProgram_t gammaShader;
 	shaderProgram_t calclevels4xShader[2];
 	shaderProgram_t shadowmaskShader;
 	shaderProgram_t ssaoShader;
@@ -1800,6 +1802,8 @@ typedef struct {
 	float					identityLight;		// 1.0 / ( 1 << overbrightBits )
 	int						identityLightByte;	// identityLight * 255
 	int						overbrightBits;		// r_overbrightBits->integer, but set to 0 if no hw gamma
+
+	float					screenGamma;			// WolfOSP: the power RB_Gamma brightens with, 0 for none
 
 	// WolfOSP: r_hdrLight: how many of the r_mapOverBrightBits the lightmaps get
 	// when they're drawn, and not when they're loaded

@@ -49,10 +49,16 @@ static	image_t*		hashTable[FILE_HASH_SIZE];
 
 /*
 ** R_GammaCorrect
+**
+** For pixels read back, which don't have what the card or RB_Gamma does later
+** (WolfOSP: RB_Gamma's are in them already once it has done the frame)
 */
 void R_GammaCorrect( byte *buffer, int bufSize ) {
 	int i;
 
+	if ( !glConfig.deviceSupportsGamma && ( !tr.screenGamma || backEnd.gammaDone ) ) {
+		return;
+	}
 	for ( i = 0; i < bufSize; i++ ) {
 		buffer[i] = s_gammatable[buffer[i]];
 	}
@@ -1269,53 +1275,20 @@ Scale up the pixel values in a texture to increase the
 lighting range
 ================
 */
-void R_LightScaleTexture (byte *in, int inwidth, int inheight, qboolean only_gamma )
+void R_LightScaleTexture (byte *in, int inwidth, int inheight )
 {
-	if ( only_gamma )
+	int		i, c;
+	byte	*p;
+
+	p = (byte *)in;
+
+	c = inwidth*inheight;
+
+	for (i=0 ; i<c ; i++, p+=4)
 	{
-		if ( !glConfig.deviceSupportsGamma )
-		{
-			int		i, c;
-			byte	*p;
-
-			p = (byte *)in;
-
-			c = inwidth*inheight;
-			for (i=0 ; i<c ; i++, p+=4)
-			{
-				p[0] = s_gammatable[p[0]];
-				p[1] = s_gammatable[p[1]];
-				p[2] = s_gammatable[p[2]];
-			}
-		}
-	}
-	else
-	{
-		int		i, c;
-		byte	*p;
-
-		p = (byte *)in;
-
-		c = inwidth*inheight;
-
-		if ( glConfig.deviceSupportsGamma )
-		{
-			for (i=0 ; i<c ; i++, p+=4)
-			{
-				p[0] = s_intensitytable[p[0]];
-				p[1] = s_intensitytable[p[1]];
-				p[2] = s_intensitytable[p[2]];
-			}
-		}
-		else
-		{
-			for (i=0 ; i<c ; i++, p+=4)
-			{
-				p[0] = s_gammatable[s_intensitytable[p[0]]];
-				p[1] = s_gammatable[s_intensitytable[p[1]]];
-				p[2] = s_gammatable[s_intensitytable[p[2]]];
-			}
-		}
+		p[0] = s_intensitytable[p[0]];
+		p[1] = s_intensitytable[p[1]];
+		p[2] = s_intensitytable[p[2]];
 	}
 }
 
@@ -2442,9 +2415,10 @@ static qboolean Upload32(byte *data, int x, int y, int width, int height, GLenum
 				}
 			}
 
-			// This corresponds to what the OpenGL1 renderer does.
-			if (!(flags & IMGFLAG_NOLIGHTSCALE) && (scaled || mipmap))
-				R_LightScaleTexture(data, width, height, !mipmap);
+			// WolfOSP: opengl1 puts r_gamma in too when the card's isn't used;
+			// here that's done to the finished picture (RB_Gamma)
+			if (!(flags & IMGFLAG_NOLIGHTSCALE) && mipmap)
+				R_LightScaleTexture(data, width, height);
 		}
 
 		if (glRefConfig.swizzleNormalmap && (type == IMGTYPE_NORMAL || type == IMGTYPE_NORMALHEIGHT))
@@ -2732,11 +2706,11 @@ void *R_ImageMalloc( const char *name, int size ) {
 R_ImageChangedOnUpload
 
 WolfOSP: whether Upload32 changes the pixels of an RGBA image of TYPE and
-FLAGS: r_greyscale, and R_LightScaleTexture's r_intensity and the gamma it
-applies when the card's gamma can't be set. A DDS's blocks get none of that,
-so for such an image R_LoadImage takes the DDS only when the image has no
-other file: a DDS beside an image's TGA or JPEG (a map made for RtCW has
-those, which 1.41 needs) looked darker or brighter than the rest of the map.
+FLAGS: r_greyscale, and R_LightScaleTexture's r_intensity. A DDS's blocks get
+none of that, so for such an image R_LoadImage takes the DDS only when the
+image has no other file: a DDS beside an image's TGA or JPEG (a map made for
+RtCW has those, which 1.41 needs) looked darker or brighter than the rest of
+the map.
 =================
 */
 static qboolean R_ImageChangedOnUpload( imgType_t type, imgFlags_t flags ) {
@@ -2748,14 +2722,11 @@ static qboolean R_ImageChangedOnUpload( imgType_t type, imgFlags_t flags ) {
 	if ( r_greyscale->value ) {
 		return qtrue;
 	}
-	if ( flags & IMGFLAG_NOLIGHTSCALE ) {
+	if ( ( flags & IMGFLAG_NOLIGHTSCALE ) || !( flags & IMGFLAG_MIPMAP ) ) {
 		return qfalse;
 	}
-	// r_intensity only on mipmapped images; the gamma on the others too,
-	// when Upload32 resamples them, which isn't known before loading
 	for ( i = 0; i < 256; i++ ) {
-		if ( ( ( flags & IMGFLAG_MIPMAP ) && s_intensitytable[i] != i ) ||
-			 ( !glConfig.deviceSupportsGamma && s_gammatable[i] != i ) ) {
+		if ( s_intensitytable[i] != i ) {
 			return qtrue;
 		}
 	}
@@ -3268,13 +3239,10 @@ static qboolean R_TexCacheKey( texCacheKey_t *key, const char *name, const image
 	TCK_String( key, r_greyscale->string );
 	TCK_String( key, r_colorMipLevels->string );
 	TCK_String( key, r_parallaxMapping->string );
-	TCK_Int( key, glConfig.deviceSupportsGamma );
+	// (was whether the card's gamma is used, which kept r_gamma out of the
+	// pixels; now it always stays out, and the images kept that way stay good)
+	TCK_Int( key, qtrue );
 	TCK_Add( key, s_intensitytable, sizeof( s_intensitytable ) );
-	// (as R_LightScaleTexture: with the card's gamma r_gamma leaves the
-	// pixels alone)
-	if ( !glConfig.deviceSupportsGamma ) {
-		TCK_Add( key, s_gammatable, sizeof( s_gammatable ) );
-	}
 	return !key->full;
 }
 
@@ -3728,8 +3696,10 @@ void R_CreateBuiltinImages( void ) {
 
 		tr.renderImage = R_CreateImage("_render", NULL, width, height, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, hdrFormat);
 
+		// WolfOSP: the tone mapped picture goes through it, and when RB_Gamma
+		// brightens that, 8 bits are too few for dark places
 		if (r_shadowBlur->integer || r_hdr->integer)
-			tr.screenScratchImage = R_CreateImage("screenScratch", NULL, width, height, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, rgbFormat);
+			tr.screenScratchImage = R_CreateImage("screenScratch", NULL, width, height, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, tr.screenGamma ? hdrFormat : rgbFormat);
 
 		if (r_shadowBlur->integer || r_ssao->integer)
 			tr.hdrDepthImage = R_CreateImage("*hdrDepth", NULL, width, height, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_R32F);
@@ -3779,6 +3749,11 @@ void R_CreateBuiltinImages( void ) {
 		{
 			tr.renderCubeImage = R_CreateImage("*renderCube", NULL, r_cubemapSize->integer, r_cubemapSize->integer, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MIPMAP | IMGFLAG_CUBEMAP, rgbFormat);
 		}
+	}
+	else if (!glConfig.deviceSupportsGamma)
+	{
+		// WolfOSP: for RB_Gamma
+		tr.renderImage = R_CreateImage("_render", NULL, glConfig.vidWidth, glConfig.vidHeight, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_RGBA8);
 	}
 }
 
@@ -3853,6 +3828,9 @@ void R_SetColorMappings( void ) {
 	{
 		GLimp_SetGamma( s_gammatable, s_gammatable, s_gammatable );
 	}
+
+	// WolfOSP: or rend2 does it
+	tr.screenGamma = !glConfig.deviceSupportsGamma && g != 1 ? 1.0f / g : 0;
 }
 
 /*
