@@ -28,6 +28,15 @@ If you have questions concerning this license or the applicable additional terms
 
 
 #include "tr_local.h"
+#include "../renderer/tr_mds_sse2.h"
+
+#ifdef MDS_SSE2
+#ifdef USE_LOCAL_HEADERS
+#	include "SDL.h"
+#else
+#	include <SDL.h>
+#endif
+#endif
 
 /*
 
@@ -55,18 +64,19 @@ static int indexes;
 static int baseIndex, baseVertex, oldIndexes;
 static int numVerts;
 static mdsVertex_t     *v;
-static mdsBoneFrame_t bones[MDS_MAX_BONES], rawBones[MDS_MAX_BONES], oldBones[MDS_MAX_BONES];
-static char validBones[MDS_MAX_BONES];
-static char newBones[ MDS_MAX_BONES ];
-static mdsBoneFrame_t  *bonePtr, *bone, *parentBone;
+static mdsBoneFrame_t  *bones;
+static char            *validBones;
+static int newBones[ MDS_MAX_BONES ], numNewBones;
+static mdsBoneFrame_t  *bonePtr, *bone;
+static vec3_t          *parentOffset;
 static mdsBoneFrameCompressed_t    *cBonePtr, *cTBonePtr, *cOldBonePtr, *cOldTBonePtr, *cBoneList, *cOldBoneList, *cBoneListTorso, *cOldBoneListTorso;
-static mdsBoneInfo_t   *boneInfo, *thisBoneInfo, *parentBoneInfo;
+static mdsBoneInfo_t   *boneInfo, *thisBoneInfo;
 static mdsFrame_t      *frame, *torsoFrame;
 static mdsFrame_t      *oldFrame, *oldTorsoFrame;
 static int frameSize;
 static short           *sh, *sh2;
 static float           *pf;
-static vec3_t angles, tangles, torsoParentOffset, torsoAxis[3], tmpAxis[3];
+static vec3_t angles, tangles, torsoAxis[3], tmpAxis[3];
 static float           *tempVert;
 static int16_t         *tempNormal;
 static vec3_t vec, v2, dir;
@@ -75,13 +85,38 @@ static int render_count;
 static float lodRadius, lodScale;
 static int             *collapse_map, *pCollapseMap;
 static int collapse[ MDS_MAX_VERTS ], *pCollapse;
-static int p0, p1, p2;
 static qboolean isTorso, fullTorso;
 static vec4_t m1[4], m2[4];
 // static  vec4_t m3[4], m4[4]; // TTimo unused
 // static  vec4_t tmp1[4], tmp2[4]; // TTimo unused
 static vec3_t t;
-static refEntity_t lastBoneEntity;
+
+// WolfOSP: the bones of the models drawn last, each in its pose. A player has
+// several surfaces, which are drawn between those of the others (sorted by
+// shader), and more than once a frame with shadows or a depth pass: with the
+// bones of one model only they were worked out again for nearly every surface
+#define MAX_BONE_SETS   128
+
+typedef struct {
+	refEntity_t ent;
+	const mdsHeader_t *header;
+	char valid[MDS_MAX_BONES];
+	vec3_t torsoParentOffset;
+	vec3_t offsets[MDS_MAX_BONES];      // where the bones are before the torso turns
+	mdsBoneFrame_t bones[MDS_MAX_BONES];
+} boneSet_t;
+
+static boneSet_t boneSets[MAX_BONE_SETS], *boneSet;
+static qboolean useSSE2;
+static unsigned int boneSetKeys[MAX_BONE_SETS];     // 0: not used yet
+
+#ifdef MDS_SSE2
+#ifdef __i386__
+#define mdsSSE2     SDL_HasSSE2()
+#else
+#define mdsSSE2     qtrue
+#endif
+#endif
 
 static int totalrv, totalrt, totalv, totalt;    //----(SA)
 
@@ -534,9 +569,7 @@ void R_CalcBone( mdsHeader_t *header, const refEntity_t *refent, int boneNum ) {
 	if ( thisBoneInfo->torsoWeight ) {
 		cTBonePtr = &cBoneListTorso[boneNum];
 		isTorso = qtrue;
-		if ( thisBoneInfo->torsoWeight == 1.0f ) {
-			fullTorso = qtrue;
-		}
+		fullTorso = thisBoneInfo->torsoWeight == 1.0f;
 	} else {
 		isTorso = qfalse;
 		fullTorso = qfalse;
@@ -546,13 +579,7 @@ void R_CalcBone( mdsHeader_t *header, const refEntity_t *refent, int boneNum ) {
 	bonePtr = &bones[ boneNum ];
 
 	// we can assume the parent has already been uncompressed for this frame + lerp
-	if ( thisBoneInfo->parent >= 0 ) {
-		parentBone = &bones[ thisBoneInfo->parent ];
-		parentBoneInfo = &boneInfo[ thisBoneInfo->parent ];
-	} else {
-		parentBone = NULL;
-		parentBoneInfo = NULL;
-	}
+	parentOffset = thisBoneInfo->parent >= 0 ? &boneSet->offsets[ thisBoneInfo->parent ] : NULL;
 
 #ifdef HIGH_PRECISION_BONES
 	// rotation
@@ -600,7 +627,7 @@ void R_CalcBone( mdsHeader_t *header, const refEntity_t *refent, int boneNum ) {
 	AnglesToAxis( angles, bonePtr->matrix );
 
 	// translation
-	if ( parentBone ) {
+	if ( parentOffset ) {
 
 #ifdef HIGH_PRECISION_BONES
 		if ( fullTorso ) {
@@ -608,7 +635,7 @@ void R_CalcBone( mdsHeader_t *header, const refEntity_t *refent, int boneNum ) {
 			angles[1] = cTBonePtr->ofsAngles[1];
 			angles[2] = 0;
 			LocalAngleVector( angles, vec );
-			LocalVectorMA( parentBone->translation, thisBoneInfo->parentDist, vec, bonePtr->translation );
+			LocalVectorMA( *parentOffset, thisBoneInfo->parentDist, vec, bonePtr->translation );
 		} else {
 
 			angles[0] = cBonePtr->ofsAngles[0];
@@ -624,10 +651,10 @@ void R_CalcBone( mdsHeader_t *header, const refEntity_t *refent, int boneNum ) {
 
 				// blend the angles together
 				SLerp_Normal( vec, v2, thisBoneInfo->torsoWeight, vec );
-				LocalVectorMA( parentBone->translation, thisBoneInfo->parentDist, vec, bonePtr->translation );
+				LocalVectorMA( *parentOffset, thisBoneInfo->parentDist, vec, bonePtr->translation );
 
 			} else {    // legs bone
-				LocalVectorMA( parentBone->translation, thisBoneInfo->parentDist, vec, bonePtr->translation );
+				LocalVectorMA( *parentOffset, thisBoneInfo->parentDist, vec, bonePtr->translation );
 			}
 		}
 #else
@@ -635,7 +662,7 @@ void R_CalcBone( mdsHeader_t *header, const refEntity_t *refent, int boneNum ) {
 			sh = (short *)cTBonePtr->ofsAngles; pf = angles;
 			*( pf++ ) = SHORT2ANGLE( *( sh++ ) ); *( pf++ ) = SHORT2ANGLE( *( sh++ ) ); *( pf++ ) = 0;
 			LocalAngleVector( angles, vec );
-			LocalVectorMA( parentBone->translation, thisBoneInfo->parentDist, vec, bonePtr->translation );
+			LocalVectorMA( *parentOffset, thisBoneInfo->parentDist, vec, bonePtr->translation );
 		} else {
 
 			sh = (short *)cBonePtr->ofsAngles; pf = angles;
@@ -650,10 +677,10 @@ void R_CalcBone( mdsHeader_t *header, const refEntity_t *refent, int boneNum ) {
 
 				// blend the angles together
 				SLerp_Normal( vec, v2, thisBoneInfo->torsoWeight, vec );
-				LocalVectorMA( parentBone->translation, thisBoneInfo->parentDist, vec, bonePtr->translation );
+				LocalVectorMA( *parentOffset, thisBoneInfo->parentDist, vec, bonePtr->translation );
 
 			} else {    // legs bone
-				LocalVectorMA( parentBone->translation, thisBoneInfo->parentDist, vec, bonePtr->translation );
+				LocalVectorMA( *parentOffset, thisBoneInfo->parentDist, vec, bonePtr->translation );
 			}
 		}
 #endif
@@ -662,16 +689,7 @@ void R_CalcBone( mdsHeader_t *header, const refEntity_t *refent, int boneNum ) {
 		bonePtr->translation[1] = frame->parentOffset[1];
 		bonePtr->translation[2] = frame->parentOffset[2];
 	}
-	//
-	if ( boneNum == header->torsoParent ) { // this is the torsoParent
-		VectorCopy( bonePtr->translation, torsoParentOffset );
-	}
-	//
-	validBones[boneNum] = 1;
-	//
-	rawBones[boneNum] = *bonePtr;
-	newBones[boneNum] = 1;
-
+	VectorCopy( bonePtr->translation, boneSet->offsets[boneNum] );
 }
 
 /*
@@ -693,21 +711,13 @@ void R_CalcBoneLerp( mdsHeader_t *header, const refEntity_t *refent, int boneNum
 		return;
 	}
 
-	if ( thisBoneInfo->parent >= 0 ) {
-		parentBone = &bones[ thisBoneInfo->parent ];
-		parentBoneInfo = &boneInfo[ thisBoneInfo->parent ];
-	} else {
-		parentBone = NULL;
-		parentBoneInfo = NULL;
-	}
+	parentOffset = thisBoneInfo->parent >= 0 ? &boneSet->offsets[ thisBoneInfo->parent ] : NULL;
 
 	if ( thisBoneInfo->torsoWeight ) {
 		cTBonePtr = &cBoneListTorso[boneNum];
 		cOldTBonePtr = &cOldBoneListTorso[boneNum];
 		isTorso = qtrue;
-		if ( thisBoneInfo->torsoWeight == 1.0f ) {
-			fullTorso = qtrue;
-		}
+		fullTorso = thisBoneInfo->torsoWeight == 1.0f;
 	} else {
 		isTorso = qfalse;
 		fullTorso = qfalse;
@@ -716,8 +726,6 @@ void R_CalcBoneLerp( mdsHeader_t *header, const refEntity_t *refent, int boneNum
 	cOldBonePtr = &cOldBoneList[boneNum];
 
 	bonePtr = &bones[boneNum];
-
-	newBones[ boneNum ] = 1;
 
 	// rotation (take into account 170 to -170 lerps, which need to take the shortest route)
 	if ( fullTorso ) {
@@ -773,7 +781,7 @@ void R_CalcBoneLerp( mdsHeader_t *header, const refEntity_t *refent, int boneNum
 	}
 	AnglesToAxis( angles, bonePtr->matrix );
 
-	if ( parentBone ) {
+	if ( parentOffset ) {
 
 		if ( fullTorso ) {
 			sh = (short *)cTBonePtr->ofsAngles;
@@ -829,7 +837,7 @@ void R_CalcBoneLerp( mdsHeader_t *header, const refEntity_t *refent, int boneNum
 
 		}
 
-		LocalVectorMA( parentBone->translation, thisBoneInfo->parentDist, dir, bonePtr->translation );
+		LocalVectorMA( *parentOffset, thisBoneInfo->parentDist, dir, bonePtr->translation );
 
 	} else {    // just interpolate the frame positions
 
@@ -838,40 +846,44 @@ void R_CalcBoneLerp( mdsHeader_t *header, const refEntity_t *refent, int boneNum
 		bonePtr->translation[2] = frontlerp * frame->parentOffset[2] + backlerp * oldFrame->parentOffset[2];
 
 	}
-	//
-	if ( boneNum == header->torsoParent ) { // this is the torsoParent
-		VectorCopy( bonePtr->translation, torsoParentOffset );
-	}
-	validBones[boneNum] = 1;
-	//
-	rawBones[boneNum] = *bonePtr;
-	newBones[boneNum] = 1;
-
+	VectorCopy( bonePtr->translation, boneSet->offsets[boneNum] );
 }
-
 
 /*
 ==============
-R_CalcBones
+R_FindBoneSet
 
-	The list of bones[] should only be built and modified from within here
+Makes the bones worked out so far for a model in this pose the ones in use,
+or an empty set
 ==============
 */
-void R_CalcBones( mdsHeader_t *header, const refEntity_t *refent, int *boneList, int numBones ) {
-
+static void R_FindBoneSet( const mdsHeader_t *header, const refEntity_t *refent ) {
+	static int next;
+	unsigned int key;
 	int i;
-	int     *boneRefs;
-	float torsoWeight;
 
-	//
-	// if the entity has changed since the last time the bones were built, reset them
-	//
-	if ( memcmp( &lastBoneEntity, refent, sizeof( refEntity_t ) ) ) {
-		// different, cached bones are not valid
-		memset( validBones, 0, header->numBones );
-		lastBoneEntity = *refent;
+	// a new place for nearly every model that moves, and quick to look for
+	key = ( (const unsigned int *)refent->origin )[0] * 31 + ( (const unsigned int *)refent->origin )[1];
+	key = ( key * 31 + refent->frame ) * 31 + refent->torsoFrame;
+	key = ( key * 31 + ( (const unsigned int *)&refent->backlerp )[0] ) * 31 + ( (const unsigned int *)refent->axis[0] )[0];
+	key |= 1;
 
-		// (SA) also reset these counter statics
+	for ( i = 0; i < MAX_BONE_SETS; i++ ) {
+		if ( boneSetKeys[i] == key && boneSets[i].header == header && !memcmp( &boneSets[i].ent, refent, sizeof( *refent ) ) ) {
+			break;
+		}
+	}
+
+	if ( i == MAX_BONE_SETS ) {
+		i = next;
+		next = ( next + 1 ) % MAX_BONE_SETS;
+		boneSetKeys[i] = key;
+		boneSets[i].header = header;
+		boneSets[i].ent = *refent;
+		memset( boneSets[i].valid, 0, sizeof( boneSets[i].valid ) );
+	}
+
+	if ( boneSet != &boneSets[i] ) {
 //----(SA)	print stats for the complete model (not per-surface)
 		if ( r_bonesDebug->integer == 4 && totalrt ) {
 			ri.Printf( PRINT_ALL, "Lod %.2f  verts %4d/%4d  tris %4d/%4d  (%.2f%%)\n",
@@ -884,10 +896,68 @@ void R_CalcBones( mdsHeader_t *header, const refEntity_t *refent, int *boneList,
 		}
 //----(SA)	end
 		totalrv = totalrt = totalv = totalt = 0;
-
 	}
 
-	memset( newBones, 0, header->numBones );
+	boneSet = &boneSets[i];
+	bones = boneSet->bones;
+	validBones = boneSet->valid;
+}
+
+/*
+==============
+R_NeedBone
+
+Works out a bone, after those it hangs on, unless that has been done
+==============
+*/
+static void R_NeedBone( mdsHeader_t *header, const refEntity_t *refent, int boneNum ) {
+	if ( boneNum < 0 || boneNum >= MDS_MAX_BONES || validBones[boneNum] ) {
+		return;
+	}
+	validBones[boneNum] = 1;
+
+	R_NeedBone( header, refent, boneInfo[boneNum].parent );
+	newBones[numNewBones++] = boneNum;
+
+#ifndef HIGH_PRECISION_BONES
+#ifdef MDS_SSE2
+	if ( useSSE2 ) {
+		const int parent = boneInfo[boneNum].parent;
+
+		if ( parent < 0 ) {
+			VectorScale( frame->parentOffset, frontlerp, bones[boneNum].translation );
+			VectorMA( bones[boneNum].translation, backlerp, oldFrame->parentOffset, bones[boneNum].translation );
+		}
+		MDS_CalcBone( &boneInfo[boneNum], &cBoneList[boneNum], &cOldBoneList[boneNum], backlerp, &cBoneListTorso[boneNum], &cOldBoneListTorso[boneNum], torsoBacklerp,
+				parent >= 0 ? boneSet->offsets[parent] : NULL, &bones[boneNum] );
+		VectorCopy( bones[boneNum].translation, boneSet->offsets[boneNum] );
+		return;
+	}
+#endif
+	if ( backlerp || torsoBacklerp ) {
+		R_CalcBoneLerp( header, refent, boneNum );
+	} else
+#endif
+	R_CalcBone( header, refent, boneNum );
+}
+
+/*
+==============
+R_CalcBones
+
+	The list of bones[] should only be built and modified from within here
+==============
+*/
+void R_CalcBones( mdsHeader_t *header, const refEntity_t *refent, int *boneList, int numBones ) {
+
+	int i;
+	float torsoWeight;
+
+#ifdef MDS_SSE2
+	useSSE2 = mdsSSE2;
+#endif
+
+	R_FindBoneSet( header, refent );
 
 	if ( refent->oldframe == refent->frame ) {
 		backlerp = 0;
@@ -916,91 +986,50 @@ void R_CalcBones( mdsHeader_t *header, const refEntity_t *refent, int *boneList,
 	oldTorsoFrame = ( mdsFrame_t * )( (byte *)header + header->ofsFrames +
 									  refent->oldTorsoFrame * frameSize );
 
-	//
-	// lerp all the needed bones (torsoParent is always the first bone in the list)
-	//
 	cBoneList = frame->bones;
 	cBoneListTorso = torsoFrame->bones;
+	cOldBoneList = oldFrame->bones;
+	cOldBoneListTorso = oldTorsoFrame->bones;
 
 	boneInfo = ( mdsBoneInfo_t * )( (byte *)header + header->ofsBones );
-	boneRefs = boneList;
+
 	//
-	Matrix3Transpose( refent->torsoAxis, torsoAxis );
-
-#ifdef HIGH_PRECISION_BONES
-	if ( qtrue ) {
-#else
-	if ( !backlerp && !torsoBacklerp ) {
-#endif
-
-		for ( i = 0; i < numBones; i++, boneRefs++ ) {
-
-			if ( validBones[*boneRefs] ) {
-				// this bone is still in the cache
-				bones[*boneRefs] = rawBones[*boneRefs];
-				continue;
-			}
-
-			// find our parent, and make sure it has been calculated
-			if ( ( boneInfo[*boneRefs].parent >= 0 ) && ( !validBones[boneInfo[*boneRefs].parent] && !newBones[boneInfo[*boneRefs].parent] ) ) {
-				R_CalcBone( header, refent, boneInfo[*boneRefs].parent );
-			}
-
-			R_CalcBone( header, refent, *boneRefs );
-
-		}
-
-	} else {    // interpolated
-
-		cOldBoneList = oldFrame->bones;
-		cOldBoneListTorso = oldTorsoFrame->bones;
-
-		for ( i = 0; i < numBones; i++, boneRefs++ ) {
-
-			if ( validBones[*boneRefs] ) {
-				// this bone is still in the cache
-				bones[*boneRefs] = rawBones[*boneRefs];
-				continue;
-			}
-
-			// find our parent, and make sure it has been calculated
-			if ( ( boneInfo[*boneRefs].parent >= 0 ) && ( !validBones[boneInfo[*boneRefs].parent] && !newBones[boneInfo[*boneRefs].parent] ) ) {
-				R_CalcBoneLerp( header, refent, boneInfo[*boneRefs].parent );
-			}
-
-			R_CalcBoneLerp( header, refent, *boneRefs );
-
-		}
-
+	// lerp the needed bones that aren't there yet
+	//
+	numNewBones = 0;
+	for ( i = 0; i < numBones; i++ ) {
+		R_NeedBone( header, refent, boneList[i] );
+	}
+	if ( !numNewBones ) {
+		return;
 	}
 
-	// adjust for torso rotations
-	torsoWeight = 0;
-	boneRefs = boneList;
-	for ( i = 0; i < numBones; i++, boneRefs++ ) {
+	// adjust them for torso rotations
+	if ( header->torsoParent >= 0 && header->torsoParent < MDS_MAX_BONES ) {
+		R_NeedBone( header, refent, header->torsoParent );
+		VectorCopy( boneSet->offsets[header->torsoParent], boneSet->torsoParentOffset );
+	}
+	Matrix3Transpose( refent->torsoAxis, torsoAxis );
 
-		thisBoneInfo = &boneInfo[ *boneRefs ];
-		bonePtr = &bones[ *boneRefs ];
+	torsoWeight = 0;
+	for ( i = 0; i < numNewBones; i++ ) {
+
+		thisBoneInfo = &boneInfo[ newBones[i] ];
+		bonePtr = &bones[ newBones[i] ];
 		// add torso rotation
 		if ( thisBoneInfo->torsoWeight > 0 ) {
-
-			if ( !newBones[ *boneRefs ] ) {
-				// just copy it back from the previous calc
-				bones[ *boneRefs ] = oldBones[ *boneRefs ];
-				continue;
-			}
 
 			if ( !( thisBoneInfo->flags & BONEFLAG_TAG ) ) {
 
 				// 1st multiply with the bone->matrix
 				// 2nd translation for rotation relative to bone around torso parent offset
-				VectorSubtract( bonePtr->translation, torsoParentOffset, t );
+				VectorSubtract( bonePtr->translation, boneSet->torsoParentOffset, t );
 				Matrix4FromAxisPlusTranslation( bonePtr->matrix, t, m1 );
 				// 3rd scaled rotation
 				// 4th translate back to torso parent offset
 				// use previously created matrix if available for the same weight
 				if ( torsoWeight != thisBoneInfo->torsoWeight ) {
-					Matrix4FromScaledAxisPlusTranslation( torsoAxis, thisBoneInfo->torsoWeight, torsoParentOffset, m2 );
+					Matrix4FromScaledAxisPlusTranslation( torsoAxis, thisBoneInfo->torsoWeight, boneSet->torsoParentOffset, m2 );
 					torsoWeight = thisBoneInfo->torsoWeight;
 				}
 				// multiply matrices to create one matrix to do all calculations
@@ -1015,16 +1044,13 @@ void R_CalcBones( mdsHeader_t *header, const refEntity_t *refent, int *boneList,
 				memcpy( bonePtr->matrix, tmpAxis, sizeof( tmpAxis ) );
 
 				// rotate the translation around the torsoParent
-				VectorSubtract( bonePtr->translation, torsoParentOffset, t );
+				VectorSubtract( bonePtr->translation, boneSet->torsoParentOffset, t );
 				LocalScaledMatrixTransformVector( t, thisBoneInfo->torsoWeight, torsoAxis, bonePtr->translation );
-				VectorAdd( bonePtr->translation, torsoParentOffset, bonePtr->translation );
+				VectorAdd( bonePtr->translation, boneSet->torsoParentOffset, bonePtr->translation );
 
 			}
 		}
 	}
-
-	// backup the final bones
-	memcpy( oldBones, bones, sizeof( bones[0] ) * header->numBones );
 }
 
 #ifdef DBG_PROFILE_BONES
@@ -1137,24 +1163,26 @@ void RB_SurfaceAnim( mdsSurface_t *surface ) {
 			*pCollapse = collapse[ *pCollapseMap ];
 		}
 
-		for ( j = 0 ; j < indexes ; j += 3 )
+		// WolfOSP: in local variables, which the compiler can keep in registers.
+		// Every triangle is written, and those that have collapsed are written
+		// over by the next: which they are can't be foreseen, and every wrong
+		// guess costs the processor more than the writing
 		{
-			p0 = collapse[ *( triangles++ ) ];
-			p1 = collapse[ *( triangles++ ) ];
-			p2 = collapse[ *( triangles++ ) ];
+			const int *tri = triangles, *triEnd = triangles + indexes;
+			const int base = baseVertex;
+			glIndex_t *out = pIndexes;
 
-			// FIXME
-			// note:  serious optimization opportunity here,
-			//  by sorting the triangles the following "continue"
-			//  could have been made into a "break" statement.
-			if ( p0 == p1 || p1 == p2 || p2 == p0 ) {
-				continue;
+			for ( ; tri < triEnd; tri += 3 )
+			{
+				const int i0 = collapse[ tri[0] ], i1 = collapse[ tri[1] ], i2 = collapse[ tri[2] ];
+
+				out[0] = base + i0;
+				out[1] = base + i1;
+				out[2] = base + i2;
+				out += 3 * ( ( i0 != i1 ) & ( i1 != i2 ) & ( i2 != i0 ) );
 			}
 
-			*( pIndexes++ ) = baseVertex + p0;
-			*( pIndexes++ ) = baseVertex + p1;
-			*( pIndexes++ ) = baseVertex + p2;
-			tess.numIndexes += 3;
+			tess.numIndexes += out - pIndexes;
 		}
 
 		baseIndex = tess.numIndexes;
@@ -1169,6 +1197,11 @@ void RB_SurfaceAnim( mdsSurface_t *surface ) {
 	v = ( mdsVertex_t * )( (byte *)surface + surface->ofsVerts );
 	tempVert = ( float * )( tess.xyz + baseVertex );
 	tempNormal = ( int16_t * )( tess.normal + baseVertex );
+#ifdef MDS_SSE2
+	if ( useSSE2 ) {
+		MDS_SkinVertexes( v, render_count, bones, boneList, surface->numBoneReferences, tempVert, needNormals ? tempNormal : NULL, qtrue, tess.texCoords[baseVertex], 1 );
+	} else
+#endif
 	for ( j = 0; j < render_count; j++, tempVert += 4, tempNormal += 4 ) {
 		mdsWeight_t *w;
 		vec3_t newNormal;
