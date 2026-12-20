@@ -69,7 +69,6 @@ static int tart = 0;
 #define		SOUND_FULLVOLUME	80
 
 #define		SOUND_ATTENUATE		0.0008f
-#define     SOUND_RANGE_DEFAULT 1250
 
 channel_t   s_channels[MAX_CHANNELS];
 channel_t   loop_channels[MAX_CHANNELS];
@@ -516,7 +515,7 @@ void S_SpatializeOrigin (vec3_t origin, int master_vol, int *left_vol, int *righ
 
 	float dist_fullvol;
 
-	dist_fullvol = range * 0.064f;        // default range of 1250 gives 80
+	dist_fullvol = range * SOUND_RANGE_FULLVOL;
 	
 	// calculate stereo seperation and distance attenuation
 	VectorSubtract(origin, listener_origin, source_vec);

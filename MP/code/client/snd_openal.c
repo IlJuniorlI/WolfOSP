@@ -35,10 +35,6 @@ cvar_t *s_alGain;
 cvar_t *s_alSources;
 cvar_t *s_alDopplerFactor;
 cvar_t *s_alDopplerSpeed;
-cvar_t *s_alMinDistance;
-cvar_t *s_alMaxDistance;
-cvar_t *s_alRolloff;
-cvar_t *s_alGraceDistance;
 cvar_t *s_alDriver;
 cvar_t *s_alDevice;
 cvar_t *s_alInputDevice;
@@ -145,10 +141,6 @@ typedef struct alSfx_s
 	qboolean	isLocked;				// Sound is locked (can not be unloaded)
 	int				lastUsedTime;		// Time last used
 	int				pak;				// WolfOSP: the pk3 it was loaded from (S_CodecPak)
-
-	int				loopCnt;		// number of loops using this sfx
-	int				loopActiveCnt;		// number of playing loops using this sfx
-	int				masterLoopSrc;		// All other sources looping this buffer are synced to this master src
 } alSfx_t;
 
 static qboolean alBuffersInitialised = qfalse;
@@ -234,7 +226,6 @@ static sfxHandle_t S_AL_BufferFind(const char *filename)
 		// Clear and copy the filename over
 		ptr = &knownSfx[sfx];
 		memset(ptr, 0, sizeof(*ptr));
-		ptr->masterLoopSrc = -1;
 		strcpy(ptr->filename, filename);
 	}
 
@@ -569,6 +560,7 @@ typedef struct src_s
 	sfxHandle_t	sfx;			// Sound effect in use
 
 	int		lastUsedTime;		// Last time used
+	int		rowTime;		// WolfOSP: start of the first of a row of equal sounds that cut each other off
 	alSrcPriority_t	priority;		// Priority
 	int		entity;			// Owning entity (-1 if none)
 	int		channel;		// Associated channel (-1 if none)
@@ -580,12 +572,11 @@ typedef struct src_s
 	qboolean	isTracking;		// Is this object tracking its owner
 	qboolean	isStream;		// Is this source a stream
 
-	float		curGain;		// gain employed if source is within maxdistance.
-	float		scaleGain;		// Last gain value for this source. 0 if muted.
+	float		mixGain;		// WolfOSP: its share of s_alGain * s_volume: the kind of sound, a loop's volume
+	int		range;			// WolfOSP: how far it is heard (S_AL_SrcRange)
+	float		scaleGain;		// Last gain value for this source. 0 if out of range.
 	
-	float		lastTimePos;		// On stopped loops, the last position in the buffer
-	int		lastSampleTime;		// Time when this was stopped
-	vec3_t		loopSpeakerPos;		// Origin of the loop speaker
+	vec3_t		origin;			// Where it is
 	
 	qboolean	local;			// Is this local (relative to the cam)
 
@@ -597,9 +588,17 @@ typedef struct src_s
 #else
 	#define MAX_SRC 256
 #endif
+
+// WolfOSP: the loudness of the old sound system (snd_dma.c), which mixes a
+// sound effect at 127/256 and a loop at 90/256, and plays one's own sounds to
+// both ears in full. OpenAL plays those from the front, and OpenAL Soft's
+// stereo gives each ear 0.596 of a sound from there.
+#define GAIN_ONESHOT	( 127 / 256.0f )
+#define GAIN_LOOP		( 90 / 256.0f )
+#define GAIN_LOCAL		( GAIN_ONESHOT / 0.596f )
+
 static src_t srcList[MAX_SRC];
 static int srcCount = 0;
-static int srcActiveCnt = 0;
 static qboolean alSourcesInitialised = qfalse;
 static int lastListenerNumber = -1;
 static vec3_t lastListenerOrigin = { 0.0f, 0.0f, 0.0f };
@@ -614,6 +613,10 @@ typedef struct sentity_s
 	qboolean				loopAddedThisFrame;
 	alSrcPriority_t	loopPriority;
 	sfxHandle_t			loopSfx;
+	float				loopGain;
+	int					loopRange;
+	vec3_t				loopOrigin;
+	vec3_t				loopVelocity;
 	qboolean				startLoopingSound;
 } sentity_t;
 
@@ -652,42 +655,65 @@ static void S_AL_Gain(ALuint source, float gainval)
 
 /*
 =================
-S_AL_ScaleGain
-Adapt the gain if necessary to get a quicker fadeout when the source is too far away.
+S_AL_SrcGain
+
+WolfOSP: Set the gain of a source, 0 when it is out of its range. Within it
+OpenAL fades the sound.
 =================
 */
 
-static void S_AL_ScaleGain(src_t *chksrc, vec3_t origin)
+static void S_AL_SrcGain(src_t *src)
 {
-	float distance;
-	
-	if(!chksrc->local)
-		distance = Distance(origin, lastListenerOrigin);
-		
-	// If we exceed a certain distance, scale the gain linearly until the sound
-	// vanishes into nothingness.
-	if(!chksrc->local && (distance -= s_alMaxDistance->value) > 0)
-	{
-		float scaleFactor;
+	// volatile: in a register it has more digits than in scaleGain and never equals it
+	volatile float gain = src->mixGain * s_alGain->value * s_volume->value;
 
-		if(distance >= s_alGraceDistance->value)
-			scaleFactor = 0.0f;
-		else
-			scaleFactor = 1.0f - distance / s_alGraceDistance->value;
-		
-		scaleFactor *= chksrc->curGain;
-		
-		if(chksrc->scaleGain != scaleFactor)
-		{
-			chksrc->scaleGain = scaleFactor;
-			S_AL_Gain(chksrc->alSource, chksrc->scaleGain);
-		}
-	}
-	else if(chksrc->scaleGain != chksrc->curGain)
+	if(!src->local && Distance(src->origin, lastListenerOrigin) >= src->range * (1.0f + SOUND_RANGE_FULLVOL))
+		gain = 0.0f;
+
+	if(src->scaleGain != gain)
 	{
-		chksrc->scaleGain = chksrc->curGain;
-		S_AL_Gain(chksrc->alSource, chksrc->scaleGain);
+		src->scaleGain = gain;
+		S_AL_Gain(src->alSource, gain);
 	}
+}
+
+/*
+=================
+S_AL_SrcRange
+
+WolfOSP: How far a source is heard, as in S_SpatializeOrigin: at full volume
+near it, then fading evenly, over the length of its range, to nothing
+=================
+*/
+static void S_AL_SrcRange(src_t *src, int range)
+{
+	if(range <= 0)
+		range = SOUND_RANGE_DEFAULT;
+	if(src->range == range)
+		return;
+
+	src->range = range;
+	qalSourcef(src->alSource, AL_REFERENCE_DISTANCE, range * SOUND_RANGE_FULLVOL);
+	qalSourcef(src->alSource, AL_MAX_DISTANCE, range * (1.0f + SOUND_RANGE_FULLVOL));
+}
+
+/*
+=================
+S_AL_SrcPlace
+
+WolfOSP: Put a source at a place in the world or, without one, where the
+listener is: one's own sounds
+=================
+*/
+static void S_AL_SrcPlace(src_t *src, const vec3_t origin, const vec3_t velocity)
+{
+	src->local = !origin;
+	VectorCopy(origin ? origin : vec3_origin, src->origin);
+
+	qalSourcefv(src->alSource, AL_POSITION, src->origin);
+	qalSourcefv(src->alSource, AL_VELOCITY, origin ? velocity : vec3_origin);
+	qalSourcei(src->alSource, AL_SOURCE_RELATIVE, origin ? AL_FALSE : AL_TRUE);
+	qalSourcef(src->alSource, AL_ROLLOFF_FACTOR, origin ? 1.0f : 0.0f);
 }
 
 /*
@@ -697,7 +723,7 @@ S_AL_HearingThroughEntity
 Also see S_Base_HearingThroughEntity
 =================
 */
-static qboolean S_AL_HearingThroughEntity( int entityNum )
+static qboolean S_AL_HearingThroughEntity( int entityNum, const vec3_t origin )
 {
 	float	distanceSq;
 
@@ -710,7 +736,7 @@ static qboolean S_AL_HearingThroughEntity( int entityNum )
 		// compatibility. I don't think there is any way around this, but I'll leave
 		// the FIXME just in case anyone has a bright idea.
 		distanceSq = DistanceSquared(
-				entityList[ entityNum ].origin,
+				origin,
 				lastListenerOrigin );
 
 		if( distanceSq > THIRD_PERSON_THRESHOLD_SQ )
@@ -745,7 +771,6 @@ qboolean S_AL_SrcInit( void )
 	// Clear the sources data structure
 	memset(srcList, 0, sizeof(srcList));
 	srcCount = 0;
-	srcActiveCnt = 0;
 
 	// Cap s_alSources to MAX_SRC
 	limit = s_alSources->integer;
@@ -799,7 +824,7 @@ void S_AL_SrcShutdown( void )
 			Com_DPrintf( S_COLOR_YELLOW "WARNING: Source %d was locked\n", i);
 		}
 
-		if(curSource->entity > 0)
+		if(curSource->entity >= 0)
 			entityList[curSource->entity].srcAllocated = qfalse;
 
 		qalSourceStop(srcList[i].alSource);
@@ -817,7 +842,7 @@ S_AL_SrcSetup
 =================
 */
 static void S_AL_SrcSetup(srcHandle_t src, sfxHandle_t sfx, alSrcPriority_t priority,
-		int entity, int channel, int flags, qboolean local)
+		int entity, int channel, int flags, float mixGain)
 {
 	src_t *curSource;
 
@@ -834,9 +859,8 @@ static void S_AL_SrcSetup(srcHandle_t src, sfxHandle_t sfx, alSrcPriority_t prio
 	curSource->isLooping = qfalse;
 	curSource->isTracking = qfalse;
 	curSource->isStream = qfalse;
-	curSource->curGain = s_alGain->value * s_volume->value;
-	curSource->scaleGain = curSource->curGain;
-	curSource->local = local;
+	curSource->mixGain = mixGain;
+	curSource->scaleGain = mixGain * s_alGain->value * s_volume->value;
 	curSource->flags = flags;
 
 	// Set up OpenAL source
@@ -848,146 +872,57 @@ static void S_AL_SrcSetup(srcHandle_t src, sfxHandle_t sfx, alSrcPriority_t prio
 	}
 
 	qalSourcef(curSource->alSource, AL_PITCH, 1.0f);
-	S_AL_Gain(curSource->alSource, curSource->curGain);
-	qalSourcefv(curSource->alSource, AL_POSITION, vec3_origin);
-	qalSourcefv(curSource->alSource, AL_VELOCITY, vec3_origin);
+	S_AL_Gain(curSource->alSource, curSource->scaleGain);
 	qalSourcei(curSource->alSource, AL_LOOPING, AL_FALSE);
-	qalSourcef(curSource->alSource, AL_REFERENCE_DISTANCE, s_alMinDistance->value);
-
-	if(local)
-	{
-		qalSourcei(curSource->alSource, AL_SOURCE_RELATIVE, AL_TRUE);
-		qalSourcef(curSource->alSource, AL_ROLLOFF_FACTOR, 0.0f);
-	}
-	else
-	{
-		qalSourcei(curSource->alSource, AL_SOURCE_RELATIVE, AL_FALSE);
-		qalSourcef(curSource->alSource, AL_ROLLOFF_FACTOR, s_alRolloff->value);
-	}
+	S_AL_SrcRange(curSource, SOUND_RANGE_DEFAULT);
 }
 
 /*
 =================
-S_AL_SaveLoopPos
-Remove given source as loop master if it is the master and hand off master status to another source in this case.
+S_AL_PlayLoop
+
+WolfOSP: Start a loop in step with the other loops of the same sound, as in
+the old sound system: two speakers with one sound must not sound like an echo.
+It takes the place of one that plays, or else one by the clock, so that it
+goes on as if it had never stopped.
 =================
 */
-
-static void S_AL_SaveLoopPos(src_t *dest, ALuint alSource)
+static void S_AL_PlayLoop(src_t *src)
 {
-	int error;
-	
-	S_AL_ClearError( qfalse );
-	
-	qalGetSourcef(alSource, AL_SEC_OFFSET, &dest->lastTimePos);
-	if((error = qalGetError()) != AL_NO_ERROR)
+	const snd_info_t *info = &knownSfx[src->sfx].info;
+	src_t *other = NULL;
+	ALfloat offset = 0.0f, mine = 0.0f, later = 0.0f;	// in samples, with their fraction
+	int i;
+
+	for(i = 0; i < srcCount && !other; i++)
 	{
-		// Old OpenAL implementations don't support AL_SEC_OFFSET
-
-		if(error != AL_INVALID_ENUM)
-		{
-			Com_Printf(S_COLOR_YELLOW "WARNING: Could not get time offset for alSource %d: %s\n",
-				   alSource, S_AL_ErrorMsg(error));
-		}
-		
-		dest->lastTimePos = -1;
+		if(srcList[i].isLooping && srcList[i].isPlaying && srcList[i].sfx == src->sfx)
+			other = &srcList[i];
 	}
-	else
-		dest->lastSampleTime = Sys_Milliseconds();
-}
 
-/*
-=================
-S_AL_NewLoopMaster
-Remove given source as loop master if it is the master and hand off master status to another source in this case.
-=================
-*/
+	if(other)
+		qalGetSourcef(other->alSource, AL_SAMPLE_OFFSET, &offset);
+	else if(info->samples > 0)
+		offset = (int64_t)Sys_Milliseconds() * info->rate / 1000 % info->samples;
 
-static void S_AL_NewLoopMaster(src_t *rmSource, qboolean iskilled)
-{
-	int index;
-	src_t *curSource = NULL;
-	alSfx_t *curSfx;
-	
-	curSfx = &knownSfx[rmSource->sfx];
+	qalSourcei(src->alSource, AL_LOOPING, AL_TRUE);
+	qalSourcef(src->alSource, AL_SAMPLE_OFFSET, offset);
+	qalSourcePlay(src->alSource);
+	src->isPlaying = qtrue;
 
-	if(rmSource->isPlaying)
-		curSfx->loopActiveCnt--;
-	if(iskilled)
-		curSfx->loopCnt--;
-	
-	if(curSfx->loopCnt)
+	// OpenAL mixes in a thread of its own and may have gone on in between, so
+	// look until both are seen at the same place
+	for(i = 0; i < 8 && other; i++)
 	{
-		if(rmSource->priority == SRCPRI_ENTITY)
-		{
-			if(!iskilled && rmSource->isPlaying)
-			{
-				// only sync ambient loops...
-				// It makes more sense to have sounds for weapons/projectiles unsynced
-				S_AL_SaveLoopPos(rmSource, rmSource->alSource);
-			}
-		}
-		else if(curSfx->masterLoopSrc != -1 &&
-		        rmSource == &srcList[curSfx->masterLoopSrc])
-		{
-			int firstInactive = -1;
-
-			// Only if rmSource was the master and if there are still playing loops for
-			// this sound will we need to find a new master.
-	
-			if(iskilled || curSfx->loopActiveCnt)
-			{
-				for(index = 0; index < srcCount; index++)
-				{
-					curSource = &srcList[index];
-	
-					if(curSource->sfx == rmSource->sfx && curSource != rmSource &&
-					   curSource->isActive && curSource->isLooping && curSource->priority == SRCPRI_AMBIENT)
-					{
-						if(curSource->isPlaying)
-						{
-							curSfx->masterLoopSrc = index;
-							break;
-						}
-						else if(firstInactive < 0)
-							firstInactive = index;
-					}
-				}
-			}
-		
-			if(!curSfx->loopActiveCnt)
-			{
-				if(firstInactive < 0)
-				{
-					if(iskilled)
-					{
-						curSfx->masterLoopSrc = -1;
-						return;
-					}
-					else
-						curSource = rmSource;
-				}
-				else
-					curSource = &srcList[firstInactive];
-
-				if(rmSource->isPlaying)
-				{
-					// this was the last not stopped source, save last sample position + time
-					S_AL_SaveLoopPos(curSource, rmSource->alSource);
-				}
-				else
-				{
-					// second case: all loops using this sound have stopped due to listener being of of range,
-					// and now the inactive master gets deleted. Just move over the soundpos settings to the
-					// new master.
-					curSource->lastTimePos = rmSource->lastTimePos;
-					curSource->lastSampleTime = rmSource->lastSampleTime;
-				}
-			}
-		}
+		qalGetSourcef(other->alSource, AL_SAMPLE_OFFSET, &offset);
+		qalGetSourcef(src->alSource, AL_SAMPLE_OFFSET, &mine);
+		qalGetSourcef(other->alSource, AL_SAMPLE_OFFSET, &later);
+		if(later != offset)
+			continue;
+		if(mine == offset)
+			break;
+		qalSourcef(src->alSource, AL_SAMPLE_OFFSET, offset);
 	}
-	else
-		curSfx->masterLoopSrc = -1;
 }
 
 /*
@@ -1003,7 +938,7 @@ static void S_AL_SrcKill(srcHandle_t src)
 	if(curSource->isLocked)
 		return;
 
-	// Remove the entity association and loop master status
+	// Remove the entity association
 	if(curSource->isLooping)
 	{
 		curSource->isLooping = qfalse;
@@ -1017,8 +952,6 @@ static void S_AL_SrcKill(srcHandle_t src)
 			curEnt->loopAddedThisFrame = qfalse;
 			curEnt->startLoopingSound = qfalse;
 		}
-		
-		S_AL_NewLoopMaster(curSource, qtrue);
 	}
 
 	// Stop it if it's playing
@@ -1036,11 +969,7 @@ static void S_AL_SrcKill(srcHandle_t src)
 	curSource->priority = 0;
 	curSource->entity = -1;
 	curSource->channel = -1;
-	if(curSource->isActive)
-	{
-		curSource->isActive = qfalse;
-		srcActiveCnt--;
-	}
+	curSource->isActive = qfalse;
 	curSource->isLocked = qfalse;
 	curSource->isTracking = qfalse;
 	curSource->local = qfalse;
@@ -1061,9 +990,9 @@ srcHandle_t S_AL_SrcAlloc( sfxHandle_t sfx, alSrcPriority_t priority, int entnum
 	int weakest_pri = 999;
 	float weakest_gain = 1000.0;
 	qboolean weakest_isplaying = qtrue;
-	int weakest_numloops = 0;
 	src_t *curSource;
 	qboolean cutDuplicateSound = qfalse;
+	int rowTime = Sys_Milliseconds();
 
 	for(i = 0; i < srcCount; i++)
 	{
@@ -1076,9 +1005,10 @@ srcHandle_t S_AL_SrcAlloc( sfxHandle_t sfx, alSrcPriority_t priority, int entnum
 		// Is it empty or not?
 		if(!curSource->isActive)
 		{
+			// WolfOSP: an older sound on this channel may come after it
 			if (empty == -1)
 				empty = i;
-			break;
+			continue;
 		}
 
 		if(curSource->isPlaying)
@@ -1098,18 +1028,14 @@ srcHandle_t S_AL_SrcAlloc( sfxHandle_t sfx, alSrcPriority_t priority, int entnum
 		}
 		else
 		{
-			weakest_isplaying = qfalse;
-			
-			if(weakest < 0 ||
-			   knownSfx[curSource->sfx].loopCnt > weakest_numloops ||
+			if(weakest_isplaying ||
 			   curSource->priority < weakest_pri ||
 			   curSource->lastUsedTime < weakest_time)
 			{
 				// Sources currently not playing of course have lowest priority
-				// also try to always keep at least one loop master for every loop sound
+				weakest_isplaying = qfalse;
 				weakest_pri = curSource->priority;
 				weakest_time = curSource->lastUsedTime;
-				weakest_numloops = knownSfx[curSource->sfx].loopCnt;
 				weakest = i;
 			}
 		}
@@ -1155,6 +1081,7 @@ srcHandle_t S_AL_SrcAlloc( sfxHandle_t sfx, alSrcPriority_t priority, int entnum
 			// re-use channel if applicable
 			if ( curSource->channel != -1 && curSource->sfx == sfx && !cutDuplicateSound ) {
 				cutDuplicateSound = qtrue;
+				rowTime = curSource->rowTime;
 				S_AL_SrcKill(i);
 				if (empty == -1)
 					empty = i;
@@ -1170,7 +1097,7 @@ srcHandle_t S_AL_SrcAlloc( sfxHandle_t sfx, alSrcPriority_t priority, int entnum
 	{
 		S_AL_SrcKill(empty);
 		srcList[empty].isActive = qtrue;
-		srcActiveCnt++;
+		srcList[empty].rowTime = rowTime;
 	}
 
 	return empty;
@@ -1266,31 +1193,70 @@ static qboolean S_AL_CheckInput(int entityNum, sfxHandle_t sfx)
 
 /*
 =================
-S_AL_StartLocalSound
+S_AL_RepeatsSound
+
+WolfOSP: As in the old sound system, a player's or thing's sound isn't started
+again within 50 ms, nor when it plays five times already (one's own: nine).
+The 50 ms count from the first of a row: the Venom fires every 45 ms, and each
+of its shots cuts off the last.
+=================
+*/
+static qboolean S_AL_RepeatsSound(int entnum, sfxHandle_t sfx)
+{
+	int i, inplay = 0, time = Sys_Milliseconds();
+
+	for(i = 0; i < srcCount; i++)
+	{
+		if(!srcList[i].isActive || srcList[i].isLooping ||
+		   srcList[i].entity != entnum || srcList[i].sfx != sfx)
+			continue;
+		if(time - srcList[i].rowTime < 50)
+			return qtrue;
+		inplay++;
+	}
+
+	return inplay > (entnum == -1 || entnum == lastListenerNumber ? 8 : 4);
+}
+
+/*
+=================
+S_AL_MainStartLocalSound
 
 Play a local (non-spatialized) sound effect
 =================
 */
 static
-void S_AL_StartLocalSound(sfxHandle_t sfx, int channel)
+void S_AL_MainStartLocalSound(sfxHandle_t sfx, int channel, int flags)
 {
 	srcHandle_t src;
 	
-	if(S_AL_CheckInput(0, sfx))
+	if(S_AL_CheckInput(0, sfx) || S_AL_RepeatsSound(-1, sfx))
 		return;
 
 	// Try to grab a source
-	src = S_AL_SrcAlloc(sfx, SRCPRI_LOCAL, -1, channel, 0);
+	src = S_AL_SrcAlloc(sfx, SRCPRI_LOCAL, -1, channel, flags);
 	
 	if(src == -1)
 		return;
 
 	// Set up the effect
-	S_AL_SrcSetup(src, sfx, SRCPRI_LOCAL, -1, channel, 0, qtrue);
+	S_AL_SrcSetup(src, sfx, SRCPRI_LOCAL, -1, channel, flags, GAIN_LOCAL);
+	S_AL_SrcPlace(&srcList[src], NULL, vec3_origin);
 
 	// Start it playing
 	srcList[src].isPlaying = qtrue;
 	qalSourcePlay(srcList[src].alSource);
+}
+
+/*
+=================
+S_AL_StartLocalSound
+=================
+*/
+static
+void S_AL_StartLocalSound(sfxHandle_t sfx, int channel)
+{
+	S_AL_MainStartLocalSound(sfx, channel, 0);
 }
 
 /*
@@ -1306,51 +1272,35 @@ static void S_AL_MainStartSound( vec3_t origin, int entnum, int entchannel, sfxH
 	srcHandle_t src;
 	src_t *curSource;
 
-	if(origin)
-	{
-		if(S_AL_CheckInput(0, sfx))
-			return;
-		
-		VectorCopy(origin, sorigin);
-	}
-	else
-	{
-		if(S_AL_CheckInput(entnum, sfx))
-			return;
+	if(S_AL_CheckInput(origin ? 0 : entnum, sfx))
+		return;
 
-		if(S_AL_HearingThroughEntity(entnum))
-		{
-			S_AL_StartLocalSound(sfx, entchannel);
-			return;
-		}
-		
-		VectorCopy(entityList[entnum].origin, sorigin);
-	}
-	
+	VectorCopy(origin ? origin : entityList[entnum].origin, sorigin);
 	S_AL_SanitiseVector(sorigin);
-	
-	if((srcActiveCnt > 5 * srcCount / 3) &&
-		(DistanceSquared(sorigin, lastListenerOrigin) >=
-		(s_alMaxDistance->value + s_alGraceDistance->value) * (s_alMaxDistance->value + s_alGraceDistance->value)))
+
+	if(S_AL_HearingThroughEntity(entnum, sorigin))
 	{
-		// We're getting tight on sources and source is not within hearing distance so don't add it
+		S_AL_MainStartLocalSound(sfx, entchannel, flags);
 		return;
 	}
+
+	if(S_AL_RepeatsSound(entnum, sfx))
+		return;
 
 	// Try to grab a source
 	src = S_AL_SrcAlloc(sfx, SRCPRI_ONESHOT, entnum, entchannel, flags);
 	if(src == -1)
 		return;
 
-	S_AL_SrcSetup(src, sfx, SRCPRI_ONESHOT, entnum, entchannel, flags, qfalse);
+	S_AL_SrcSetup(src, sfx, SRCPRI_ONESHOT, entnum, entchannel, flags, GAIN_ONESHOT);
 	
 	curSource = &srcList[src];
 
 	if(!origin)
 		curSource->isTracking = qtrue;
 		
-	qalSourcefv(curSource->alSource, AL_POSITION, sorigin );
-	S_AL_ScaleGain(curSource, sorigin);
+	S_AL_SrcPlace(curSource, sorigin, vec3_origin);
+	S_AL_SrcGain(curSource);
 
 	// Start it playing
 	curSource->isPlaying = qtrue;
@@ -1405,12 +1355,11 @@ S_AL_SrcLoop
 =================
 */
 static void S_AL_SrcLoop( alSrcPriority_t priority, sfxHandle_t sfx,
-		const vec3_t origin, const vec3_t velocity, int entityNum, int volume )
+		const vec3_t origin, const vec3_t velocity, int entityNum, int range, int volume )
 {
 	int				src;
 	sentity_t	*sent = &entityList[ entityNum ];
 	src_t		*curSource;
-	vec3_t		sorigin, svelocity;
 
 	if( entityNum < 0 || entityNum >= MAX_GENTITIES )
 		return;
@@ -1432,10 +1381,12 @@ static void S_AL_SrcLoop( alSrcPriority_t priority, sfxHandle_t sfx,
 
 		curSource = &srcList[src];
 
-		sent->startLoopingSound = qtrue;
+		// WolfOSP: S_AL_SrcSetup comes later, and until then it mustn't be the first
+		// to give up its source to the next loop
+		curSource->priority = priority;
+		curSource->lastUsedTime = Sys_Milliseconds();
 
-		curSource->lastTimePos = -1.0;
-		curSource->lastSampleTime = Sys_Milliseconds();
+		sent->startLoopingSound = qtrue;
 	}
 	else
 	{
@@ -1448,6 +1399,8 @@ static void S_AL_SrcLoop( alSrcPriority_t priority, sfxHandle_t sfx,
 
 	sent->loopPriority = priority;
 	sent->loopSfx = sfx;
+	sent->loopGain = GAIN_LOOP * ( volume > 255 ? 255 : volume < 0 ? 0 : volume ) / 256.0f;
+	sent->loopRange = range;
 
 	// If this is not set then the looping sound is stopped.
 	sent->loopAddedThisFrame = qtrue;
@@ -1459,46 +1412,11 @@ static void S_AL_SrcLoop( alSrcPriority_t priority, sfxHandle_t sfx,
 	curSource->entity = entityNum;
 	curSource->isLooping = qtrue;
 
-	if( S_AL_HearingThroughEntity( entityNum ) )
-	{
-		curSource->local = qtrue;
+	VectorCopy(origin ? origin : sent->origin, sent->loopOrigin);
+	S_AL_SanitiseVector(sent->loopOrigin);
 
-		VectorClear(sorigin);
-
-		if ( volume > 255 ) {
-			volume = 255;
-		} else if ( volume < 0 ) {
-			volume = 0;
-		}
-
-		qalSourcefv(curSource->alSource, AL_POSITION, sorigin);
-		qalSourcefv(curSource->alSource, AL_VELOCITY, vec3_origin);
-		S_AL_Gain(curSource->alSource, volume / 255.0f);
-	}
-	else
-	{
-		curSource->local = qfalse;
-
-		if(origin)
-			VectorCopy(origin, sorigin);
-		else
-			VectorCopy(sent->origin, sorigin);
-
-		S_AL_SanitiseVector(sorigin);
-		
-		VectorCopy(sorigin, curSource->loopSpeakerPos);
-		
-		if(velocity)
-		{
-			VectorCopy(velocity, svelocity);
-			S_AL_SanitiseVector(svelocity);
-		}
-		else
-			VectorClear(svelocity);
-
-		qalSourcefv(curSource->alSource, AL_POSITION, (ALfloat *) sorigin);
-		qalSourcefv(curSource->alSource, AL_VELOCITY, (ALfloat *) svelocity);
-	}
+	VectorCopy(velocity ? velocity : vec3_origin, sent->loopVelocity);
+	S_AL_SanitiseVector(sent->loopVelocity);
 }
 
 /*
@@ -1508,7 +1426,12 @@ S_AL_AddLoopingSound
 */
 static void S_AL_AddLoopingSound(int entityNum, const vec3_t origin, const vec3_t velocity, const int range, sfxHandle_t sfx, int volume)
 {
-	S_AL_SrcLoop(SRCPRI_ENTITY, sfx, origin, velocity, entityNum, volume);
+	// WolfOSP: as in the old sound system, one that isn't heard leaves the
+	// entity's other loop alone
+	if(!volume)
+		return;
+
+	S_AL_SrcLoop(SRCPRI_ENTITY, sfx, origin, velocity, entityNum, range, volume);
 }
 
 /*
@@ -1518,7 +1441,7 @@ S_AL_AddRealLoopingSound
 */
 static void S_AL_AddRealLoopingSound(int entityNum, const vec3_t origin, const vec3_t velocity, const int range, sfxHandle_t sfx)
 {
-	S_AL_SrcLoop(SRCPRI_AMBIENT, sfx, origin, velocity, entityNum, 255);
+	S_AL_SrcLoop(SRCPRI_AMBIENT, sfx, origin, velocity, entityNum, range, 255);
 }
 
 /*
@@ -1559,14 +1482,6 @@ void S_AL_SrcUpdate( void )
 		if(!curSource->isActive)
 			continue;
 
-		// Update source parameters
-		if((s_alGain->modified) || (s_volume->modified))
-			curSource->curGain = s_alGain->value * s_volume->value;
-		if((s_alRolloff->modified) && (!curSource->local))
-			qalSourcef(curSource->alSource, AL_ROLLOFF_FACTOR, s_alRolloff->value);
-		if(s_alMinDistance->modified)
-			qalSourcef(curSource->alSource, AL_REFERENCE_DISTANCE, s_alMinDistance->value);
-
 		if(curSource->isLooping)
 		{
 			sentity_t *sent = &entityList[ entityNum ];
@@ -1574,14 +1489,10 @@ void S_AL_SrcUpdate( void )
 			// If a looping effect hasn't been touched this frame, pause or kill it
 			if(sent->loopAddedThisFrame)
 			{
-				alSfx_t *curSfx;
-			
 				// The sound has changed without an intervening removal
 				if(curSource->isActive && !sent->startLoopingSound &&
 						curSource->sfx != sent->loopSfx)
 				{
-					S_AL_NewLoopMaster(curSource, qtrue);
-
 					curSource->isPlaying = qfalse;
 					qalSourceStop(curSource->alSource);
 					qalSourcei(curSource->alSource, AL_BUFFER, 0);
@@ -1592,114 +1503,38 @@ void S_AL_SrcUpdate( void )
 				if(sent->startLoopingSound)
 				{
 					S_AL_SrcSetup(i, sent->loopSfx, sent->loopPriority,
-							entityNum, -1, 0, curSource->local);
+							entityNum, -1, 0, sent->loopGain);
 					curSource->isLooping = qtrue;
-					
-					knownSfx[curSource->sfx].loopCnt++;
 					sent->startLoopingSound = qfalse;
 				}
-				
-				curSfx = &knownSfx[curSource->sfx];
 
-				S_AL_ScaleGain(curSource, curSource->loopSpeakerPos);
+				// WolfOSP: whose it is goes by the place of the loop, the game has others
+				// than one's own on one's number too (burning debris on number 0)
+				S_AL_SrcPlace(curSource, S_AL_HearingThroughEntity(entityNum, sent->loopOrigin) ?
+						NULL : sent->loopOrigin, sent->loopVelocity);
+
+				curSource->mixGain = sent->loopGain;
+				S_AL_SrcRange(curSource, sent->loopRange);
+				S_AL_SrcGain(curSource);
 				if(!curSource->scaleGain)
 				{
 					if(curSource->isPlaying)
 					{
 						// Sound is mute, stop playback until we are in range again
-						S_AL_NewLoopMaster(curSource, qfalse);
 						qalSourceStop(curSource->alSource);
 						curSource->isPlaying = qfalse;
 					}
-					else if(!curSfx->loopActiveCnt && curSfx->masterLoopSrc < 0)
-						curSfx->masterLoopSrc = i;
-					
+
 					continue;
 				}
 
 				if(!curSource->isPlaying)
-				{
-					qalSourcei(curSource->alSource, AL_LOOPING, AL_TRUE);
-					curSource->isPlaying = qtrue;
-					qalSourcePlay(curSource->alSource);
-
-					if(curSource->priority == SRCPRI_AMBIENT)
-					{
-						// If there are other ambient looping sources with the same sound,
-						// make sure the sound of these sources are in sync.
-
-						if(curSfx->loopActiveCnt)
-						{
-							int offset, error;
-						
-							// we already have a master loop playing, get buffer position.
-							S_AL_ClearError( qfalse );
-							qalGetSourcei(srcList[curSfx->masterLoopSrc].alSource, AL_SAMPLE_OFFSET, &offset);
-							if((error = qalGetError()) != AL_NO_ERROR)
-							{
-								if(error != AL_INVALID_ENUM)
-								{
-									Com_Printf(S_COLOR_YELLOW "WARNING: Cannot get sample offset from source %d: "
-										   "%s\n", i, S_AL_ErrorMsg(error));
-								}
-							}
-							else
-								qalSourcei(curSource->alSource, AL_SAMPLE_OFFSET, offset);
-						}
-						else if(curSfx->loopCnt && curSfx->masterLoopSrc >= 0)
-						{
-							float secofs;
-						
-							src_t *master = &srcList[curSfx->masterLoopSrc];
-							// This loop sound used to be played, but all sources are stopped. Use last sample position/time
-							// to calculate offset so the player thinks the sources continued playing while they were inaudible.
-						
-							if(master->lastTimePos >= 0)
-							{
-								secofs = master->lastTimePos + (Sys_Milliseconds() - master->lastSampleTime) / 1000.0f;
-								secofs = fmodf(secofs, (float) curSfx->info.samples / curSfx->info.rate);
-						
-								qalSourcef(curSource->alSource, AL_SEC_OFFSET, secofs);
-							}
-
-							// I be the master now
-							curSfx->masterLoopSrc = i;
-						}
-						else
-							curSfx->masterLoopSrc = i;
-					}
-					else if(curSource->lastTimePos >= 0)
-					{
-						float secofs;
-						
-						// For unsynced loops (SRCPRI_ENTITY) just carry on playing as if the sound was never stopped
-						
-						secofs = curSource->lastTimePos + (Sys_Milliseconds() - curSource->lastSampleTime) / 1000.0f;
-						secofs = fmodf(secofs, (float) curSfx->info.samples / curSfx->info.rate);
-						qalSourcef(curSource->alSource, AL_SEC_OFFSET, secofs);
-					}
-						
-					curSfx->loopActiveCnt++;
-				}
-
-				// Update locality
-				if(curSource->local)
-				{
-					qalSourcei(curSource->alSource, AL_SOURCE_RELATIVE, AL_TRUE);
-					qalSourcef(curSource->alSource, AL_ROLLOFF_FACTOR, 0.0f);
-				}
-				else
-				{
-					qalSourcei(curSource->alSource, AL_SOURCE_RELATIVE, AL_FALSE);
-					qalSourcef(curSource->alSource, AL_ROLLOFF_FACTOR, s_alRolloff->value);
-				}
-				
+					S_AL_PlayLoop(curSource);
 			}
 			else if(curSource->priority == SRCPRI_AMBIENT)
 			{
 				if(curSource->isPlaying)
 				{
-					S_AL_NewLoopMaster(curSource, qfalse);
 					qalSourceStop(curSource->alSource);
 					curSource->isPlaying = qfalse;
 				}
@@ -1722,15 +1557,14 @@ void S_AL_SrcUpdate( void )
         		}
                 }
 
-		// Query relativity of source, don't move if it's true
-		qalGetSourcei(curSource->alSource, AL_SOURCE_RELATIVE, &state);
-
 		// See if it needs to be moved
-		if(curSource->isTracking && !state)
+		if(curSource->isTracking)
 		{
-			qalSourcefv(curSource->alSource, AL_POSITION, entityList[entityNum].origin);
- 			S_AL_ScaleGain(curSource, entityList[entityNum].origin);
+			VectorCopy(entityList[entityNum].origin, curSource->origin);
+			qalSourcefv(curSource->alSource, AL_POSITION, curSource->origin);
 		}
+
+		S_AL_SrcGain(curSource);
 	}
 }
 
@@ -1792,7 +1626,8 @@ static void S_AL_AllocateStreamChannel(int stream, int entityNum)
         	if(cursrc < 0)
 	        	return;
 
-        	S_AL_SrcSetup(cursrc, -1, SRCPRI_ENTITY, entityNum, 0, 0, qfalse);
+        	S_AL_SrcSetup(cursrc, -1, SRCPRI_ENTITY, entityNum, 0, 0, 1.0f);
+        	S_AL_SrcPlace(&srcList[cursrc], entityList[entityNum].origin, vec3_origin);
         	alsrc = S_AL_SrcGet(cursrc);
         	srcList[cursrc].isTracking = qtrue;
         	srcList[cursrc].isStream = qtrue;
@@ -2449,13 +2284,6 @@ void S_AL_Update( void )
 		qalSpeedOfSound(s_alDopplerSpeed->value);
 		s_alDopplerSpeed->modified = qfalse;
 	}
-
-	// Clear the modified flags on the other cvars
-	s_alGain->modified = qfalse;
-	s_volume->modified = qfalse;
-	s_musicVolume->modified = qfalse;
-	s_alMinDistance->modified = qfalse;
-	s_alRolloff->modified = qfalse;
 }
 
 /*
@@ -2800,10 +2628,6 @@ qboolean S_AL_Init( soundInterface_t *si )
 	s_alSources = Cvar_Get( "s_alSources", "128", CVAR_ARCHIVE );
 	s_alDopplerFactor = Cvar_Get( "s_alDopplerFactor", "1.0", CVAR_ARCHIVE );
 	s_alDopplerSpeed = Cvar_Get( "s_alDopplerSpeed", "9000", CVAR_ARCHIVE );
-	s_alMinDistance = Cvar_Get( "s_alMinDistance", "120", CVAR_CHEAT );
-	s_alMaxDistance = Cvar_Get("s_alMaxDistance", "1024", CVAR_CHEAT);
-	s_alRolloff = Cvar_Get( "s_alRolloff", "2", CVAR_CHEAT);
-	s_alGraceDistance = Cvar_Get("s_alGraceDistance", "512", CVAR_CHEAT);
 
 	s_alDriver = Cvar_Get( "s_alDriver", ALDRIVER_DEFAULT, CVAR_LATCH | CVAR_PROTECTED );
 
@@ -2953,7 +2777,7 @@ qboolean S_AL_Init( soundInterface_t *si )
 	Com_Printf( "Allocated %d sources.\n", srcCount);
 
 	// Set up OpenAL parameters (doppler, etc)
-	qalDistanceModel(AL_INVERSE_DISTANCE_CLAMPED);
+	qalDistanceModel(AL_LINEAR_DISTANCE_CLAMPED);	// WolfOSP: as the old sound system fades, see S_AL_SrcRange
 	qalDopplerFactor( s_alDopplerFactor->value );
 	qalSpeedOfSound( s_alDopplerSpeed->value );
 

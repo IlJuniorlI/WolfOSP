@@ -80,6 +80,9 @@ typedef struct {
 
 #define THIRD_PERSON_THRESHOLD_SQ (48.0f*48.0f)
 
+#define SOUND_RANGE_DEFAULT 1250
+#define SOUND_RANGE_FULLVOL 0.064f		// part of the range with full volume, the fading begins behind it: 80 of 1250
+
 typedef struct loopSound_s {
 	vec3_t		origin;
 	vec3_t		velocity;

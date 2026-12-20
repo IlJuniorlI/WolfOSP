@@ -535,8 +535,8 @@ int AWH_CanSee(int player, int other)
 
 //======================================================================
 
-// The value below is equal to the default value of the Cvar
-// 's_alMaxDistance' (= 1024).
+// How far away a hidden player still counts as heard. The sounds carry 1330
+// units (S_SpatializeOrigin) and are down to a quarter of their loudness here.
 #define SOUND_HEARING_LIMIT    1024
 
 int AWH_CanHear(int player, int other)
