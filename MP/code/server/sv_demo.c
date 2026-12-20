@@ -3399,9 +3399,9 @@ void SV_InitDemos( void ) {
 	Cvar_CheckRange( sv_demoTeamChat, 0, 1, qtrue );
 	sv_demoInfo = Cvar_Get( "sv_demoInfo", "0", 0 );
 	Cvar_CheckRange( sv_demoInfo, 0, 1, qtrue );
-	sv_demoKeepDays = Cvar_Get( "sv_demoKeepDays", "30", 0 );
+	sv_demoKeepDays = Cvar_Get( "sv_demoKeepDays", "7", 0 );
 	Cvar_CheckRange( sv_demoKeepDays, 0, 3650, qtrue );
-	sv_demoMaxMB = Cvar_Get( "sv_demoMaxMB", "10240", 0 );
+	sv_demoMaxMB = Cvar_Get( "sv_demoMaxMB", "5120", 0 );
 	Cvar_CheckRange( sv_demoMaxMB, 0, 16 << 20, qtrue );
 	// the number of the game module's call (game/g_public.h)
 	Cvar_Get( "sv_demoInfoCall", va( "%i", G_DEMO_INFO ), CVAR_ROM );

@@ -220,8 +220,8 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * sv_autoRecordDemo ( 0 ) - Set to 1 and the server records a demo of every player in every round (see "Demos recorded by the server" below)
 * sv_autoRecordMatch ( 0 ) - Set to 1 and it records a demo of every round as a whole, with all players in it
 * sv_demoTeamChat ( 0 ) - Set to 1 to keep the team chat and the private messages a player got in the demos of the players. Such demos are never sent to a stats site
-* sv_demoKeepDays ( 30 ) - Delete the server's demos, and the mod's text files beside them, this many days after they ended; 0 keeps them
-* sv_demoMaxMB ( 10240 ) - The most those files take, in MB, for each server: the oldest go first; 0 = no limit
+* sv_demoKeepDays ( 7 ) - Delete the server's demos, and the mod's text files beside them, this many days after they ended; 0 keeps them
+* sv_demoMaxMB ( 5120 ) - The most those files take, in MB, for each server: the oldest go first; 0 = no limit
 * sv_demoInfo ( 0 ) - Set to 1 to add lines of text to the demos that playing one doesn't show: which messages the player got, and what the game module has to say about a player (its shots, say)
 * sv_demoInfoCall (read only) - The number of the call with which the game module adds them, and those of its own text file (G_DEMO_INFO in game/g_public.h)
 * sv_forceNameUniq ( 0 ) - 2 = every player's name ends in the last 8 digits of their cl_guid (the client number without one, or with the same as another's), so no two are the same and no one can take another's; 1 = only for players with no name of their own: an empty one, WolfPlayer or UnnamedPlayer

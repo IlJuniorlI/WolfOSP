@@ -478,8 +478,8 @@ the player got).
 
 The files are in the server's home folder, in a folder for its port, with
 OSP osp/svdemos/27960/; to play one, copy it to a game's osp/demos/ folder.
-They are deleted after 30 days (sv_demoKeepDays) and when the folder gets to
-10 GB (sv_demoMaxMB). A round of 10 minutes with 12 players takes about 4 MB
+They are deleted after 7 days (sv_demoKeepDays) and when the folder gets to
+5 GB (sv_demoMaxMB). A round of 10 minutes with 12 players takes about 4 MB
 as a whole and 60 MB for the demos of all players. The server can send them
 to a stats site that takes demos (5.3). The source's README.md has the rest.
 
