@@ -1357,7 +1357,11 @@ int SV_SendQueuedMessages(void)
 	{
 		cl = &svs.clients[i];
 		
-		if(cl->state)
+		// WolfOSP: only those who have something waiting, which is hardly
+		// ever anybody. This runs after every packet that comes in, and
+		// reading the clock for each player took a third of the server's time
+		// with 64 of them
+		if(cl->state && (cl->netchan.unsentFragments || cl->netchan_start_queue))
 		{
 			nextFragT = SV_RateMsec(cl);
 
