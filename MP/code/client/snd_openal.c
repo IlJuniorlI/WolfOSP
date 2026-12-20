@@ -847,7 +847,9 @@ void S_AL_SrcShutdown( void )
 			Com_DPrintf( S_COLOR_YELLOW "WARNING: Source %d was locked\n", i);
 		}
 
-		if(curSource->entity >= 0)
+		// WolfOSP: only loops have a place in entityList, and a sound that starts at a
+		// place of its own can have any number as its entity
+		if(curSource->isLooping)
 			entityList[curSource->entity].srcAllocated = qfalse;
 
 		qalSourceStop(srcList[i].alSource);
