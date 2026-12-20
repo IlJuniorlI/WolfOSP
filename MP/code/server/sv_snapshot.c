@@ -803,7 +803,7 @@ typedef struct {
 	client_t *client;
 	int lastframe;          // SV_DeltaFrames
 	int snapshotBit;        // where it begins in msg
-	int begun;              // Sys_Milliseconds(), right after the look at the rate
+	int begun;              // Sys_Milliseconds(), once the snapshot is built
 	msg_t msg;
 	byte data[MAX_MSGLEN];
 } snapshotJob_t;

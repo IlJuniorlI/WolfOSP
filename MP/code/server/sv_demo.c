@@ -102,7 +102,7 @@ written, named and deleted as the demos are, and never sent.
 #endif
 
 #define DEMO_DIR            "svdemos"       // in the game folder of the home path, with a folder for each server in it
-#define DEMO_PIECE_SIZE     ( 64 * 1024 )   // what the thread gets at a time: two messages at least
+#define DEMO_PIECE_SIZE     ( 64 * 1024 )   // what the thread gets at a time: the longest message fits
 #define DEMO_PIECE_MSEC     10000           // and after this long, so that a crash loses no more
 #define DEMO_MAX_QUEUED     ( 32 << 20 )    // the most that waits for the disk; the game's text gives way at half of it
 #define DEMO_MAX_FILE       ( 1 << 30 )     // a longer one goes on in a new file
@@ -2384,13 +2384,18 @@ THE DEMO OF THE MATCH
 =============================================================================
 */
 
+static qboolean SV_DemoSpectator( int clientNum ) {
+	return atoi( Info_ValueForKey( sv.configstrings[CS_PLAYERS + clientNum], "t" ) ) == TEAM_SPECTATOR;
+}
+
 /*
 ==================
 SV_DemoMatchCommand
 
 A server command, to one client or to all (cl NULL): the demo of the match
 gets those to all, once, and the public chat, which OSP sends to each player
-singly
+singly. What only spectators get isn't public: what they say in RtCW's game,
+and in OSP's with match_mutespecs 1
 ==================
 */
 void SV_DemoMatchCommand( const client_t *cl, const char *command ) {
@@ -2407,6 +2412,9 @@ void SV_DemoMatchCommand( const client_t *cl, const char *command ) {
 		text = command + strcspn( command, "\"" );
 		if ( !strncmp( text, "\"console: ", 10 ) ) {
 			return;     // the server's to this one, or that someone broke a rule of sv_cvar
+		}
+		if ( SV_DemoSpectator( cl - svs.clients ) ) {
+			return;
 		}
 	}
 	if ( SV_DemoPrivateText( command ) ) {
@@ -2565,7 +2573,7 @@ static void SV_DemoMatchScores( void ) {
 			continue;
 		}
 		ps = SV_GameClientNum( i );
-		ranks[i] = cl->state < CS_ACTIVE ? 2 : atoi( Info_ValueForKey( sv.configstrings[CS_PLAYERS + i], "t" ) ) == TEAM_SPECTATOR;
+		ranks[i] = cl->state < CS_ACTIVE ? 2 : SV_DemoSpectator( i );
 		for ( j = num++; j > 0; j-- ) {
 			other = SV_GameClientNum( order[j - 1] );
 			if ( ranks[order[j - 1]] < ranks[i]

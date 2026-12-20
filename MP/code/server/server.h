@@ -567,7 +567,7 @@ int SV_Helpers( void );
 void SV_RunJobs( void ( *job )( int index ), int count );
 
 //
-// sv_demo.c (WolfOSP: demos of the players, recorded on the server)
+// sv_demo.c (WolfOSP: demos recorded on the server, and the game module's text file)
 //
 void SV_InitDemos( void );
 void SV_DemoGamestate( client_t *cl, const msg_t *msg );
