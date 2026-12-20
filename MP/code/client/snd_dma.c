@@ -45,7 +45,6 @@ static char		s_backgroundLoop[MAX_QPATH];
 // !! NOTE: the first streaming sound is always the music
 streamingSound_t streamingSounds[MAX_RAW_STREAMS];
 int numStreamingSounds = 0;
-static vec3_t entityPositions[MAX_GENTITIES];
 
 typedef struct {
 	vec3_t origin;
@@ -657,6 +656,8 @@ S_Base_MainStartSound
 Validates the parms and ques the sound up
 if origin is NULL, the sound will be dynamically sourced from the entity
 Entchannel 0 will never override a playing sound
+WolfOSP: a local sound has full volume again: in the menu nothing else gives
+it one, and it went by how far from 0 0 0 the listener was last
 ====================
 */
 static void S_Base_MainStartSound( vec3_t origin, int entityNum, int entchannel, sfxHandle_t sfxHandle, qboolean localSound, int flags ) {
@@ -700,7 +701,7 @@ static void S_Base_MainStartSound( vec3_t origin, int entityNum, int entchannel,
 	}
 
 	fullVolume = qfalse;
-	if (S_Base_HearingThroughEntity(entityNum, origin)) {
+	if (localSound || S_Base_HearingThroughEntity(entityNum, origin)) {
 		fullVolume = qtrue;
 	}
 
@@ -852,8 +853,8 @@ static void S_Base_MainStartSound( vec3_t origin, int entityNum, int entchannel,
 
 	if ( ch->fixed_origin ) {
 		S_SpatializeOrigin( ch->origin, ch->master_vol, &ch->leftvol, &ch->rightvol, SOUND_RANGE_DEFAULT );
-	} else {
-		S_SpatializeOrigin( entityPositions[ ch->entnum ], ch->master_vol, &ch->leftvol, &ch->rightvol, SOUND_RANGE_DEFAULT );
+	} else if ( !fullVolume ) {
+		S_SpatializeOrigin( loopSounds[ ch->entnum ].origin, ch->master_vol, &ch->leftvol, &ch->rightvol, SOUND_RANGE_DEFAULT );
 	}
 
 	ch->startSample = START_SAMPLE_IMMEDIATE;
@@ -1559,9 +1560,9 @@ void S_Update_(void) {
 
 	for ( i = 0; i < tart; i++ ) {
 		if ( pushPop[i].fixedOrigin ) {
-			S_Base_MainStartSound( pushPop[i].origin, pushPop[i].entityNum, pushPop[i].entityChannel, pushPop[i].sfx, qtrue, pushPop[i].flags );
+			S_Base_MainStartSound( pushPop[i].origin, pushPop[i].entityNum, pushPop[i].entityChannel, pushPop[i].sfx, qfalse, pushPop[i].flags );
 		} else {
-			S_Base_MainStartSound( NULL, pushPop[i].entityNum, pushPop[i].entityChannel, pushPop[i].sfx, qtrue, pushPop[i].flags );
+			S_Base_MainStartSound( NULL, pushPop[i].entityNum, pushPop[i].entityChannel, pushPop[i].sfx, qfalse, pushPop[i].flags );
 		}
 	}
 
@@ -1761,14 +1762,12 @@ void S_UpdateBackgroundTrack( void ) {
 			}
 		}
 
-		// WolfOSP: a file without sound, or of a kind S_Base_RawSamples doesn't
-		// know (24 bit, over 2 channels), never fills the buffer: the game hung
+		// WolfOSP: a file without sound never fills the buffer: the game hung
 		// here. (Twice without a sample is the end of a file, then its start.)
 		// And one of a few samples fills it by being opened again and again.
 		idle = s_rawend[0] == end ? idle + 1 : 0;
 		if ( idle > 3 || loops > 16 ) {
-			Com_Printf( S_COLOR_YELLOW "WARNING: the music can't be played: hardly any sound in it, or not 8 or 16 bit with one or "
-				"two channels (it has %i bit, %i)\n", s_backgroundStream->info.width * 8, s_backgroundStream->info.channels );
+			Com_Printf( S_COLOR_YELLOW "WARNING: the music can't be played: there is hardly any sound in it\n" );
 			S_Base_StopBackgroundTrack();
 			return;
 		}
