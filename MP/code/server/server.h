@@ -476,6 +476,7 @@ extern cvar_t  *sv_onlyVisibleClients;
 extern cvar_t *sv_forceNameUniq;
 
 extern	cvar_t	*sv_banFile;
+#define SV_BAN_FILE	"serverbans.dat"
 
 extern	serverBan_t serverBans[SERVER_MAXBANS];
 extern	int serverBansCount;
@@ -636,6 +637,7 @@ void SV_GetUserinfo( int index, char *buffer, int bufferSize );
 void SV_ChangeMaxClients( void );
 void SV_SpawnServer( char *server, qboolean killBots );
 void SV_WarnPortMoved( void );
+const char *SV_GameLogFile( const char *name );
 
 
 

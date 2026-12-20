@@ -467,9 +467,12 @@ void SV_TouchCGameDLL( void ) {
 ================
 SV_WarnPortMoved
 
-WolfOSP: what is kept in folders with the server's name (NET_ServerName) is
-kept by its port: with one that was only free by chance it isn't found the
-next time, or is another server's. Once.
+WolfOSP: a server's demos, stats and g_log's file have the port it has in
+their name (NET_ServerName); its ban list, saved settings and console log the
+one it asked for (Com_ServerName, dedicated servers only). With another than
+that, as that one was taken, it doesn't find the first again the next time, or
+another server does, and shares the others with a server that asked for the
+same port. Once.
 ================
 */
 void SV_WarnPortMoved( void ) {
@@ -480,9 +483,10 @@ void SV_WarnPortMoved( void ) {
 		return;
 	}
 	told = qtrue;
-	Com_Printf( S_COLOR_YELLOW "WARNING: this server asked for port %i, got %i, and keeps its demos and stats in folders "
-		"called %s. Started in another order, servers would get each other's folders: give each one a net_port of its "
-		"own on its command line\n", asked, opened, NET_ServerName() );
+	Com_Printf( S_COLOR_YELLOW "WARNING: this server asked for port %i and got %i. Its demos%s are kept under %s, where "
+		"another server may find them the next time%s. Give each server a net_port of its own on its command line\n", asked,
+		opened, Com_ServerName()[0] ? ", stats and game log" : " and stats", NET_ServerName(), Com_ServerName()[0] ?
+		". Its bans, saved settings and console log are shared with any server here that asks for the same port" : "" );
 }
 
 /*
@@ -592,6 +596,10 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 	sv.checksumFeed = ( ( (unsigned int)rand() << 16 ) ^ (unsigned int)rand() ) ^ Com_Milliseconds();
 
 	FS_Restart( sv.checksumFeed );
+
+	if ( com_dedicated->integer ) {
+		SV_WarnPortMoved();
+	}
 
 	// WolfOSP: the saved bans, at the program's first map and when the game
 	// folder changed (SV_Init's rehashbans came before the first map: see
@@ -953,7 +961,7 @@ void SV_Init( void ) {
 	SV_InitThreads();
 	Cvar_Get( "sv_netcaps", NETCAPS, CVAR_SERVERINFO | CVAR_ROM );
 
-	sv_banFile = Cvar_Get("sv_banFile", "serverbans.dat", CVAR_ARCHIVE);
+	sv_banFile = Cvar_Get("sv_banFile", SV_BAN_FILE, CVAR_ARCHIVE);
 
 	sv_onlyVisibleClients = Cvar_Get( "sv_onlyVisibleClients", "0", 0 );       // DHM - Nerve
 

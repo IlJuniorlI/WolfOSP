@@ -311,7 +311,7 @@ void Cmd_Exec_f( void ) {
 		char	*c;
 		void	*v;
 	} f;
-	char filename[MAX_QPATH];
+	char filename[MAX_OSPATH];      // WolfOSP: was MAX_QPATH: Com_ConfigFile's can have an IPv6 address in it
 
 	quiet = !Q_stricmp(Cmd_Argv(0), "execq");
 

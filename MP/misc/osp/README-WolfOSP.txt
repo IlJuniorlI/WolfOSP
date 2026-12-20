@@ -422,6 +422,72 @@ user the game files belong to, never as root):
 (The server ends with 1 when it is told to, by systemctl stop or kill, and
 with 2 or 3 after a crash or an error, when systemd starts it again.)
 
+Several servers on one machine
+
+They can run from one folder. Start each with a net_port of its own or, on a
+machine with several addresses, with a net_ip. Each keeps files of its own,
+with its port in their names. For a server on port 27961 they are, in the
+server's home folder (~/.WolfOSP or Documents\WolfOSP):
+
+    osp/wolfconfig_server_27961.cfg    saved settings: those the engine keeps
+                                       (sv_hostname and others) or that were
+                                       set with seta, and RtCW's bans (addip)
+    osp/serverbans_27961.dat           bans (banaddr); if sv_banFile has
+                                       another name, that file as it is
+    osp/osp_stopwatch_pub_27961.log    OSP's log: g_log's name and the port
+    osp/rtcwconsole_27961.log          the console's log (logfile 1 or 2)
+    osp/WolfOSP_server_27961.pid       its process id, while it runs
+    osp/svdemos/27961/                 the demos it records
+    ospstats/27961/                    its round stats and API key (5.6)
+
+With a net_ip, and always with IPv6 only (net_enabled 2 on the command line),
+the address is in the name, too: serverbans_203.0.113.5_27960.dat. Otherwise
+the server on port 27960 has the names without a port (serverbans.dat), but
+for the two folders.
+
+Up to 1.0.4 all servers of a folder had the old names, so one's bans and
+settings undid the other's. The first time a server on another port starts,
+it takes over the bans and saved settings from the old files, and says so. It
+leaves those files as they are and writes only its own from then on. (Without
+a file of its own, or with an empty one, it does so again: to clear its bans
+use flushbans, don't delete the file.) Its logs begin anew under the new
+names: change programs that read them.
+
+Servers still run the same configs, which set the name, the passwords and the
+like after the command line has. So give the second one copies of its own,
+here in WolfOSP's folder on Linux (on Windows, copy wolfosp-server.bat and the
+configs the same way):
+
+    mkdir -p ~/.WolfOSP/osp
+    cp wolfosp-server.sh wolfosp-server2.sh
+    cp osp/wolfosp-server.cfg ~/.WolfOSP/osp/wolfosp-server2.cfg
+    cp osp/stopwatch-pub-server.cfg ~/.WolfOSP/osp/my-server2.cfg
+    sed -i 's/27960/27961/; s/server.cfg$/server2.cfg/' wolfosp-server2.sh
+    cd ~/.WolfOSP/osp
+    sed -i 's/^exec .*/exec my-server2.cfg/' wolfosp-server2.cfg
+
+The two sed lines put the port and the config into the script, and
+my-server2.cfg into that config's last line. Set the second server's name and
+passwords in my-server2.cfg, and start it with wolfosp-server2.sh.
+
+Good to know:
+
+  - If the port is taken, the server takes the next free one and says so, in
+    yellow. It then shares its bans, saved settings and console log with any
+    server here that asks for the same port: give each a net_port of its own.
+  - Servers in containers with one home folder and the same port share all
+    these files: give each a home folder or a port of its own.
+  - For one ban list on purpose, give sv_banFile the same other name on each
+    server. A server reads the file when it starts and at rehashbans, and
+    writes its whole list at each change: so change it on one server only,
+    then run rehashbans on the others.
+  - The game's list of servers on the local network asks ports 27960 to
+    27963 only, and the question may not reach a server with a net_ip.
+    Players can join those with /connect or from the internet list.
+  - Servers know nothing of each other's rounds: one may send demos to a
+    stats site while a round is played on another, each with up to
+    sv_ospStatsDemoSpeed.
+
 
 5. Round stats for rtcwPro's stats site
 ----------------------------------------
@@ -515,11 +581,12 @@ next map or map_restart. sv_ospStatsDir, sv_ospStatsKeyFile and
 sv_ospStatsUrl are fixed when the server loads its first map, so no one
 who changes cvars later (by rcon, say) can send the key elsewhere: change
 them in the config, and start the server again. Set them with set, not
-seta: one set with seta is kept in the server's wolfconfig_server.cfg and
-would be used at every start, whoever set it, so the server then saves
-no rounds until its seta line is taken out of that file. An invalid
-setting is said in the console, and rounds are then not saved until it
-is fixed.
+seta: one set with seta is kept in the server's saved settings
+(wolfconfig_server.cfg or, on port 27961, wolfconfig_server_27961.cfg)
+and would be used at every start, whoever set it, so the server then
+saves no rounds until its seta line is taken out of that file. An
+invalid setting is said in the console, and rounds are then not saved
+until it is fixed.
 
 5.4 The API key
 
@@ -614,8 +681,8 @@ Files set aside, in outbox/, not sent again:
 
 To send one again, rename it back to NAME (ending in .json).
 
-Several servers on one machine: start each with a net_port of its own, and
-each has its folder, with its own key in it, and sends its own rounds:
+With several servers on one machine (4.), each has its folder, with its own
+key in it, and sends its own rounds:
 
     ./wolfosp-server.sh +set net_port 27960      ospstats/27960/api_key.txt
     ./wolfosp-server.sh +set net_port 27961      ospstats/27961/api_key.txt
@@ -633,10 +700,10 @@ The other settings are each server's own too, such as the site
 servers that send at once take twice that.
 
 Up to 1.0.4 all was in ospstats (sv_ospStatsDir) itself, for all servers. The
-server takes nothing from there, as it can't know whose it is, and says in the console
-what it found: a key there isn't used, and rounds that wait there aren't
-sent. Its new rounds wait in its own folder until that has a key. So after
-the upgrade, with the server off (27960 is its port, or its address and
+server takes nothing from there, as it can't know whose it is, and says in
+the console what it found: a key there isn't used, and rounds that wait there
+aren't sent. Its new rounds wait in its own folder until that has a key. So
+after the upgrade, with the server off (27960 is its port, or its address and
 port, as above):
 
     cd ~/.WolfOSP/ospstats
@@ -672,7 +739,8 @@ saved.
         until when) or were set aside.
 
     ospstats_replay <log file>
-        Reads a finished log (a name as g_log gives it, in the osp folder)
+        Reads a finished log in the osp folder (under the name g_log has, it
+        reads this server's own, with the port added: 4.)
         as the server would have, and saves its rounds in the data folder's
         replay/outbox, never sent: to see what a log would give, or what
         the console says about its rounds. It changes nothing of the
@@ -702,11 +770,10 @@ players), or why not; and for each file, whether it was sent.
 "the API key and 3 round(s) waiting to be sent in ... are not used ..."
     They are from before 1.0.5. Move them into the server's folder (5.6).
 
-"this server asked for port 27960, got 27961, and keeps its demos and stats
-in folders called 27961 ..."
-    Another program had the port. The server's folders go by the port it
-    has, so give it a free one (+set net_port) on its command line. Rounds
-    it saved meanwhile wait in ospstats/27961 (5.6).
+"this server asked for port 27960 and got 27961 ..."
+    Another program had the port. The round stats go by the port the server
+    has, so give it a free one (+set net_port) on its command line (4.).
+    Rounds it saved meanwhile wait in ospstats/27961 (5.6).
 
 "the server has another address or port now ..."
     The network was started again with another net_port or net_ip. The round

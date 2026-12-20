@@ -839,6 +839,25 @@ static void SV_BanNum_f( void ) {
 #endif
 #endif
 
+static void SV_WriteBans(void);
+
+/*
+==================
+SV_BanFile
+
+WolfOSP: the name of this server's ban file. "serverbans.dat", which nobody
+has chosen, as every saved config has it, gets the server's port
+(Com_ServerFile); any other is as it was set, so servers can still share one.
+==================
+*/
+static const char *SV_BanFile(void)
+{
+	if(Q_stricmp(sv_banFile->string, SV_BAN_FILE))
+		return sv_banFile->string;
+
+	return Com_ServerFile(sv_banFile->string, Com_ServerName());
+}
+
 /*
 ==================
 SV_LoadBans
@@ -854,22 +873,43 @@ void SV_LoadBans(void)
 	int index, filelen, line, subnet;
 	fileHandle_t readfrom;
 	char *textbuf, *curpos, *newlinepos, *endpos, *addr, *portpos;
-	char filepath[MAX_QPATH];
+	char filepath[MAX_OSPATH];
 	char kind[4], address[64];
+	char file[MAX_OSPATH];
+	qboolean old = qfalse;
 	
 	serverBansCount = 0;
 	
 	if(!sv_banFile->string || !*sv_banFile->string)
 		return;
 
-	Com_sprintf(filepath, sizeof(filepath), "%s/%s", FS_GetCurrentGameDir(), sv_banFile->string);
+	Q_strncpyz(file, SV_BanFile(), sizeof(file));
+	Com_sprintf(filepath, sizeof(filepath), "%s/%s", FS_GetCurrentGameDir(), file);
+	filelen = FS_SV_FOpenFileRead(filepath, &readfrom);
 
-	if((filelen = FS_SV_FOpenFileRead(filepath, &readfrom)) >= 0)
+	// WolfOSP: a server without a ban file of its own starts with the bans
+	// in the one all servers shared up to 1.0.4, and leaves that as it is.
+	// (SV_WriteBans leaves no empty one: that is a write cut short)
+	if(filelen < 2 && strcmp(file, sv_banFile->string))
+	{
+		if(filelen >= 0)
+			FS_FCloseFile(readfrom);
+
+		old = qtrue;
+		Q_strncpyz(file, sv_banFile->string, sizeof(file));
+		Com_sprintf(filepath, sizeof(filepath), "%s/%s", FS_GetCurrentGameDir(), file);
+		filelen = FS_SV_FOpenFileRead(filepath, &readfrom);
+	}
+
+	if(filelen >= 0)
 	{
 		if(filelen < 2)
 		{
 			// Don't bother if file is too short.
 			FS_FCloseFile(readfrom);
+
+			if(old)
+				SV_WriteBans();
 			return;
 		}
 
@@ -906,8 +946,8 @@ void SV_LoadBans(void)
 
 			if(index == SERVER_MAXBANS)
 			{
-				Com_Printf(S_COLOR_YELLOW "WARNING: %s holds more than %d bans: those from line %d on aren't used, "
-					"and the next change to the bans takes them out of it\n", sv_banFile->string, SERVER_MAXBANS, line);
+				Com_Printf(S_COLOR_YELLOW "WARNING: %s holds more than %d bans: those from line %d on aren't used%s\n",
+					file, SERVER_MAXBANS, line, old ? "" : ", and the next change to the bans takes them out of it");
 				break;
 			}
 
@@ -927,7 +967,7 @@ void SV_LoadBans(void)
 			if((strcmp(kind, "0") && strcmp(kind, "1")) || !*addr ||
 			   !Sys_StringToNumericAdr(addr, &serverBans[index].ip))
 			{
-				Com_Printf(S_COLOR_YELLOW "WARNING: %s, line %d, holds no ban: %.63s\n", sv_banFile->string, line, curpos);
+				Com_Printf(S_COLOR_YELLOW "WARNING: %s, line %d, holds no ban: %.63s\n", file, line, curpos);
 				continue;
 			}
 
@@ -951,7 +991,18 @@ void SV_LoadBans(void)
 		serverBansCount = index;
 		
 		Z_Free(textbuf);
+
+		if(old && serverBansCount)
+		{
+			Com_Printf("No %s yet: this server starts with the bans in %s (%d), and keeps its own list from now on\n",
+				SV_BanFile(), file, serverBansCount);
+		}
 	}
+
+	// also without bans: those another server puts into the old file later
+	// aren't this one's
+	if(old)
+		SV_WriteBans();
 }
 
 static void SV_RehashBans_f(void)
@@ -969,30 +1020,45 @@ static void SV_RehashBans_f(void)
 SV_WriteBans
 
 Save bans to file.
+WolfOSP: says so when that fails. A server's own new file that isn't whole is
+taken away again: the next start would take it for the list (SV_LoadBans)
 ==================
 */
 static void SV_WriteBans(void)
 {
-	int index;
-	fileHandle_t writeto;
-	char filepath[MAX_QPATH];
+	int index, size = 0, filelen;
+	fileHandle_t writeto, readfrom;
+	char filepath[MAX_OSPATH];
+	qboolean isNew;
 	
 	if(!sv_banFile->string || !*sv_banFile->string)
 		return;
 	
 	if(FS_DiskFull())
 	{
-		Com_Printf(S_COLOR_YELLOW "WARNING: the disk is full, the change isn't saved in %s\n", sv_banFile->string);
+		Com_Printf(S_COLOR_YELLOW "WARNING: the disk is full, the change isn't saved in %s\n", SV_BanFile());
 		return;
 	}
 
-	Com_sprintf(filepath, sizeof(filepath), "%s/%s", FS_GetCurrentGameDir(), sv_banFile->string);
+	Com_sprintf(filepath, sizeof(filepath), "%s/%s", FS_GetCurrentGameDir(), SV_BanFile());
+
+	if((filelen = FS_SV_FOpenFileRead(filepath, &readfrom)) >= 0)
+		FS_FCloseFile(readfrom);
+	isNew = filelen < 2 && strcmp(SV_BanFile(), sv_banFile->string);
 
 	if((writeto = FS_SV_FOpenFileWrite(filepath)))
 	{
 		char writebuf[128];
 		serverBan_t *curban;
 		
+		// WolfOSP: a list without bans isn't an empty file
+		if(strcmp(SV_BanFile(), sv_banFile->string))
+		{
+			Q_strncpyz(writebuf, "# this server's own bans\n", sizeof(writebuf));
+			FS_Write(writebuf, strlen(writebuf), writeto);
+			size += strlen(writebuf);
+		}
+
 		for(index = 0; index < serverBansCount; index++)
 		{
 			curban = &serverBans[index];
@@ -1000,10 +1066,21 @@ static void SV_WriteBans(void)
 			Com_sprintf(writebuf, sizeof(writebuf), "%d %s %d\n",
 				    curban->isexception, NET_AdrToString(curban->ip), curban->subnet);
 			FS_Write(writebuf, strlen(writebuf), writeto);
+			size += strlen(writebuf);
 		}
 
 		FS_FCloseFile(writeto);
+
+		if((filelen = FS_SV_FOpenFileRead(filepath, &readfrom)) >= 0)
+			FS_FCloseFile(readfrom);
+		if(filelen == size)
+			return;
+
+		if(isNew)
+			FS_HomeRemove(SV_BanFile());
 	}
+
+	Com_Printf(S_COLOR_YELLOW "WARNING: %s couldn't be written, the bans aren't saved\n", SV_BanFile());
 }
 
 /*

@@ -229,13 +229,15 @@ void QDECL Com_Printf( const char *fmt, ... ) {
 		if ( !logfile && FS_Initialized() && !opening_qconsole ) {
 			struct tm *newtime;
 			time_t aclock;
+			char name[MAX_OSPATH];
 
 			opening_qconsole = qtrue;
 
 			time( &aclock );
 			newtime = localtime( &aclock );
 
-			logfile = FS_FOpenFileWrite( "rtcwconsole.log" );
+			Q_strncpyz( name, Com_ServerFile( "rtcwconsole.log", Com_ServerName() ), sizeof( name ) );
+			logfile = FS_FOpenFileWrite( name );
 			if(logfile)
 			{
 				Com_Printf( "logfile opened on %s\n", asctime( newtime ) );
@@ -249,7 +251,7 @@ void QDECL Com_Printf( const char *fmt, ... ) {
 			}
 			else
 			{
-				Com_Printf(S_COLOR_YELLOW "Opening rtcwconsole.log failed!\n");
+				Com_Printf(S_COLOR_YELLOW "Opening %s failed!\n", name);
 				Cvar_SetValue("logfile", 0);
 			}
 
@@ -2510,6 +2512,113 @@ void Com_Setenv_f(void)
         }
 }
 
+/*
+==================
+Com_NameServer
+
+WolfOSP: servers run from one folder shared their ban list, saved settings and
+logs: each wrote the whole list from its own memory, so one's bans undid the
+other's. So a dedicated server's files have a name of their own, with the port
+it asked for in it, and the address if it asked for one (net_ip). Not the port
+it got: that can be another one at each start. As the command line gives them,
+as the saved settings aren't read yet; net_ip can be a name there.
+==================
+*/
+static char com_serverName[MAX_OSPATH];
+static char com_configFile[MAX_OSPATH] = Q3CONFIG_CFG;
+
+#ifdef DEDICATED
+static void Com_NameServer( void ) {
+	const char *enabled = Cvar_VariableString( "net_enabled" );
+	const qboolean v6 = ( atoi( enabled ) & ( NET_ENABLEV4 | NET_ENABLEV6 ) ) == NET_ENABLEV6;
+	const char *ip = Cvar_VariableString( v6 ? "net_ip6" : "net_ip" );
+	const char *port = Cvar_VariableString( v6 ? "net_port6" : "net_port" );
+	char name[2 * MAX_QPATH], *p;
+
+	// (one without IPv4 always has its address, as NET_NameServer does it)
+	Com_sprintf( name, sizeof( name ), "%s%s", v6 && ( !ip[0] || ip[0] == ':' ) ? "0" : "", v6 && !ip[0] ? "::" : ip );
+	for ( p = name; *p && *p != '%'; p++ ) {
+		if ( !isalnum( (unsigned char)*p ) && *p != '.' ) {
+			*p = '-';       // an IPv6 address's ':' can't be in a file's name on Windows
+		}
+	}
+	*p = '\0';
+	Q_strlwr( name );
+	if ( !strcmp( name, "0.0.0.0" ) ) {
+		name[0] = '\0';     // any
+	}
+	Com_sprintf( com_serverName, sizeof( com_serverName ), "%s%s%i", name, name[0] ? "_" : "",
+		port[0] ? atoi( port ) : PORT_SERVER );
+	Q_strncpyz( com_configFile, Com_ServerFile( Q3CONFIG_CFG, com_serverName ), sizeof( com_configFile ) );
+}
+#endif
+
+/*
+==================
+Com_ServerName
+
+WolfOSP: what Com_NameServer made of the command line, "" for a client
+==================
+*/
+const char *Com_ServerName( void ) {
+	return com_serverName;
+}
+
+/*
+==================
+Com_ServerFile
+
+WolfOSP: the name FILE has for the server named SERVER: "serverbans.dat" is
+"serverbans_27961.dat" for "27961". On RtCW's own port, without an address,
+it is as it was, as most servers are alone on their machine.
+==================
+*/
+const char *Com_ServerFile( const char *file, const char *server ) {
+	const char *base = strrchr( file, '/' ), *end;
+
+	if ( !server[0] || !strcmp( server, va( "%i", PORT_SERVER ) ) ) {
+		return file;
+	}
+	end = strrchr( base ? base : file, '.' );
+	if ( !end ) {
+		end = file + strlen( file );
+	}
+	return va( "%.*s_%s%s", (int)( end - file ), file, server, end );
+}
+
+/*
+==================
+Com_ConfigFile
+
+WolfOSP: the file with the saved settings
+==================
+*/
+const char *Com_ConfigFile( void ) {
+	return com_configFile;
+}
+
+/*
+==================
+Com_ExecConfig
+
+WolfOSP: a server that has no saved settings of its own yet starts with those
+all servers shared up to 1.0.4 (RtCW's bans, g_banIPs, are in there too). It
+writes its own from then on, and leaves the old file alone. The game folder's
+go before main's, as ever.
+==================
+*/
+void Com_ExecConfig( int exec_when ) {
+	const char *file = com_configFile;
+
+	if ( strcmp( file, Q3CONFIG_CFG ) && FS_ReadFile( Q3CONFIG_CFG, NULL ) > 0 &&
+		 ( FS_ReadFile( file, NULL ) <= 0 || ( !FS_FileInGameDir( file ) && FS_FileInGameDir( Q3CONFIG_CFG ) ) ) ) {
+		Com_Printf( "No %s yet: this server starts with the settings in " Q3CONFIG_CFG ", and keeps its own from now "
+			"on\n", file );
+		file = Q3CONFIG_CFG;
+	}
+	Cbuf_ExecuteText( exec_when, va( "exec %s\n", file ) );
+}
+
 #ifndef DEDICATED
 // WolfOSP: what a player with no saved config gets on top of RtCW's
 // default.cfg: keys for OSP's commands, on keys that file leaves free. The
@@ -2557,7 +2666,7 @@ void Com_ExecuteCfg(void)
 		} else
 #endif
 		{
-			Cbuf_ExecuteText(EXEC_NOW, "exec " Q3CONFIG_CFG "\n");
+			Com_ExecConfig(EXEC_NOW);
 		}
 		Cbuf_Execute();
 		Cbuf_ExecuteText(EXEC_NOW, "exec autoexec.cfg\n");
@@ -2583,7 +2692,7 @@ static qboolean Com_WriteChangedConfig( qboolean last ) {
 	}
 	cvar_modifiedFlags &= ~CVAR_ARCHIVE;
 
-	unsaved = !Com_WriteConfigToFile( Q3CONFIG_CFG );
+	unsaved = !Com_WriteConfigToFile( com_configFile );
 	return qtrue;
 }
 
@@ -2986,6 +3095,9 @@ void Com_Init( char *commandLine ) {
 
 	// override anything from the config files with command line args
 	Com_StartupVariable( NULL );
+#ifdef DEDICATED
+	Com_NameServer();
+#endif
 
 	Com_InitZoneMemory();
 	Cmd_Init ();

@@ -247,7 +247,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * com_gamename - Gamename sent to master server in getservers[Ext] query and infoResponse "gamename" infostring value. Also used for filtering local network games.
 * com_protocol - Specify protocol version number for the current protocol, see "Network protocols" section below (startup only)
 
-* sv_banFile - Name of the file that is used for storing the server bans. Blank lines and ones starting with # are skipped; banaddr, bandel and the others write the file anew from the bans it holds, without them, so keep notes elsewhere
+* sv_banFile - Name of the file that is used for storing the server bans. serverbans.dat is serverbans_27961.dat for a dedicated server on port 27961, see "Several servers on one machine"; any other name is used as it is. Blank lines and ones starting with # are skipped; banaddr, bandel and the others write the file anew from the bans it holds, without them, so keep notes elsewhere
 * sv_netcaps (read only) - What the server supports, published in its serverinfo: 1 = sv_fps above 20, 2 = cvar rules, 4 = WolfOSP, an engine made for OSP
 
 * net_ip6 - IPv6 address to bind to
@@ -312,7 +312,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * bandel ( range ) - delete ban (either range or ban number)
 * exceptdel ( range ) - delete exception (either range or exception number)
 * listbans - list all currently active bans and exceptions
-* rehashbans - reload the banlist from serverbans.dat
+* rehashbans - reload the banlist from sv_banFile
 * flushbans - delete all bans
 * net_restart - restart network subsystem to change latched settings
 * game_restart [ fs_game ] - Switch to another mod, or start the one in use anew; its players are dropped
@@ -445,6 +445,10 @@ It is for the round only, as the demos are: the call returns 1 from at most 5 se
 	stopped             or this: no more could be written, and the console says why
 
 Without one of the last two the server crashed, or was ended while the disk didn't keep up, or the disk had no room for that word either. When the disk is too slow for the demos, they stop, but this file goes on with what there is room for. After the disk was full it stops with them, until the next round, map or svrecord. What comes after a svrecord that tries again, or after 1 GB, is in a second file, with -2 behind shots. The engine adds nothing about the players to it and never sends it anywhere. 1000 lines of 240 characters a second take 0.02 to 0.03 ms of a tick at 40 Hz, and 14 MB a minute.
+
+###### Several servers on one machine
+
+Dedicated servers can run from one folder, each with a net_port (or net_ip) of its own on the command line. Each has its own files, with its port in their names: on port 27961 wolfconfig_server_27961.cfg (saved settings, RtCW's bans), serverbans_27961.dat (sv_banFile, unless it has another name), rtcwconsole_27961.log (logfile), WolfOSP_server_27961.pid, and the game's log, whose name the engine makes from g_log (osp_match.log is osp_match_27961.log). With a net_ip, and always with IPv6 only (net_enabled 2 on the command line), the address is in it too: serverbans_203.0.113.5_27960.dat. Otherwise a server on port 27960 has the names without a port, but svdemos/27960 and ospstats/27960. Up to 1.0.4 all had the same files: a server on another port takes over the bans and settings from them at its first start, and leaves them as they are. See MP/misc/osp/README-WolfOSP.txt, "Several servers on one machine".
 
 ###### Round stats for rtcwPro's site (sv_ospStats)
 

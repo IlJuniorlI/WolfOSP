@@ -1631,7 +1631,7 @@ long FS_FOpenFileRead(const char *filename, fileHandle_t *file, qboolean uniqueF
 	if(!fs_searchpaths)
 		Com_Error(ERR_FATAL, "Filesystem call made without initialization");
 
-	isLocalConfig = !strcmp(filename, "autoexec.cfg") || !strcmp(filename, Q3CONFIG_CFG);
+	isLocalConfig = !strcmp(filename, "autoexec.cfg") || !strcmp(filename, Q3CONFIG_CFG) || !strcmp(filename, Com_ConfigFile());
 	// WolfOSP: and default.cfg and language.cfg, which the game runs at every
 	// start and game folder change too (Com_ExecuteCfg), only outside of pk3
 	// files or in RtCW's own: any other can be a server's download
@@ -5859,7 +5859,7 @@ void FS_Restart( int checksumFeed ) {
 
 		// skip the wolfconfig.cfg if "safe" is on the command line
 		if ( !Com_SafeMode() ) {
-			Cbuf_AddText("exec " Q3CONFIG_CFG "\n");
+			Com_ExecConfig(EXEC_APPEND);
 		}
 	}
 
