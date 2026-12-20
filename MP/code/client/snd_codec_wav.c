@@ -154,9 +154,9 @@ static qboolean S_ReadRIFFHeader(fileHandle_t file, int length, snd_info_t *info
 	FGetLittleShort(file);
 	bits = FGetLittleShort(file);
 
-	if( bits < 8 )
+	if( bits != 8 && bits != 16 )
 	{
-	  Com_Printf( S_COLOR_YELLOW "ERROR: Less than 8 bit sound is not supported\n");
+	  Com_Printf( S_COLOR_YELLOW "ERROR: %i bit sound is not supported\n", bits);
 	  return qfalse;
 	}
 
@@ -239,13 +239,18 @@ void *S_WAV_CodecLoad(const char *filename, snd_info_t *info)
 	if(!buffer)
 	{
 		FS_FCloseFile(file);
-		Com_Printf( S_COLOR_YELLOW "ERROR: Out of memory reading \"%s\"\n",
-				filename);
 		return NULL;
 	}
 
 	// Read, byteswap
-	FS_Read(buffer, info->size, file);
+	// WolfOSP: what can't be read, as a pk3 is damaged, is no sound
+	length = FS_Read(buffer, info->size, file);
+	if(length < info->size)
+	{
+		Com_Printf( S_COLOR_YELLOW "WARNING: \"%s\" can't be read: is its pk3 damaged?\n", filename );
+	}
+	info->samples = MAX( length, 0 ) / (info->width * info->channels);
+	info->size = info->samples * info->width * info->channels;
 	S_ByteSwapRawSamples(info->samples, info->width, info->channels, (byte *)buffer);
 
 	// Close and return
@@ -301,9 +306,11 @@ int S_WAV_CodecReadStream(snd_stream_t *stream, int bytes, void *buffer)
 		return 0;
 	if(bytes > remaining)
 		bytes = remaining;
+	bytes = FS_Read(buffer, bytes, stream->file);
+	if(bytes <= 0)
+		return 0;
 	stream->pos += bytes;
 	samples = (bytes / stream->info.width) / stream->info.channels;
-	FS_Read(buffer, bytes, stream->file);
 	S_ByteSwapRawSamples(samples, stream->info.width, stream->info.channels, buffer);
 	return bytes;
 }

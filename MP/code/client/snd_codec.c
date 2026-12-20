@@ -288,7 +288,7 @@ void S_CodecUtilClose(snd_stream_t **stream)
 S_CodecUtilLength
 
 WolfOSP: puts a compressed file's length, in samples for each channel, and its
-size once read into info; qfalse if the file's numbers can't be right. Past an
+size once read into info; qfalse if it can't be played with its numbers. Past an
 int the size was a small or negative one, and the length still the big one: it
 is -1 now, which S_CodecUtilAlloc refuses. Hours of music, streamed, need none
 =================
@@ -297,9 +297,9 @@ qboolean S_CodecUtilLength(snd_info_t *info, double samples, const char *filenam
 {
 	const double size = samples * info->channels * info->width;
 
-	if(info->channels < 1 || info->rate < 1 || samples < 0)
+	if(info->channels < 1 || info->channels > 2 || info->rate < 1 || samples < 0)
 	{
-		Com_Printf( S_COLOR_YELLOW "WARNING: %s: not a possible length, rate or number of channels\n", filename );
+		Com_Printf( S_COLOR_YELLOW "WARNING: %s: a length, rate or number of channels that can't be played\n", filename );
 		return qfalse;
 	}
 
