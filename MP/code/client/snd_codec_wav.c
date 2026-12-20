@@ -147,7 +147,7 @@ static qboolean S_ReadRIFFHeader(fileHandle_t file, int length, snd_info_t *info
 	}
 
 	// Save the parameters
-	format = FGetLittleShort(file);
+	format = (unsigned short)FGetLittleShort(file);	// (0xFFFE: extensible)
 	info->channels = FGetLittleShort(file);
 	info->rate = FGetLittleLong(file);
 	FGetLittleLong(file);
