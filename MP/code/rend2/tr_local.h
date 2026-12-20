@@ -2683,7 +2683,8 @@ RENDERER BACK END COMMAND QUEUE
 =============================================================
 */
 
-#define	MAX_RENDER_COMMANDS	0x40000
+// the multiview's 8 windows, each with 8 lights that cast shadows from 6 sides, are 8 * 53 views of 1.5 KB
+#define	MAX_RENDER_COMMANDS	0x100000
 
 typedef struct {
 	byte	cmds[MAX_RENDER_COMMANDS];
