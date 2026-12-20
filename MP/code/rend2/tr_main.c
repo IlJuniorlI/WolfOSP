@@ -753,8 +753,10 @@ void R_SetFrameFog( void ) {
 			glfogsettings[FOG_CURRENT].color[1]     = glfogsettings[FOG_LAST].color[1] + ( ( glfogsettings[FOG_TARGET].color[1] - glfogsettings[FOG_LAST].color[1] ) * lerpPos );
 			glfogsettings[FOG_CURRENT].color[2]     = glfogsettings[FOG_LAST].color[2] + ( ( glfogsettings[FOG_TARGET].color[2] - glfogsettings[FOG_LAST].color[2] ) * lerpPos );
 
-			// WolfOSP: was 0 in the first fade since the start, and the fog pass drew nothing
+			// WolfOSP: both were still 0 in the first fade since the start, and no fog
+			// and no sky was drawn then. drawsky could also be left from the last map
 			glfogsettings[FOG_CURRENT].color[3]     = 1;
+			glfogsettings[FOG_CURRENT].drawsky      = glfogsettings[FOG_TARGET].drawsky;
 
 			glfogsettings[FOG_CURRENT].density      = glfogsettings[FOG_TARGET].density;
 			glfogsettings[FOG_CURRENT].mode         = glfogsettings[FOG_TARGET].mode;
