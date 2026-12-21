@@ -1113,10 +1113,16 @@ static void ProjectPshadowVBOGLSL( void ) {
 RB_WolfFog
 
 WolfOSP: the RTCW fog of what is drawn now, NULL for none. A sky with a fog of
-its own (skyfogvars) has that one and no other, as in opengl1 (SetIteratorFog)
+its own (skyfogvars) has that one and no other, as in opengl1 (SetIteratorFog).
+None while r_uiFullScreen is set: the engine sets it in the menus, and a player
+may set it in a game to see without the fog, as in opengl1 (R_FogOn)
 ===================
 */
 glfog_t *RB_WolfFog( void ) {
+	if ( r_uiFullScreen->integer ) {
+		return NULL;
+	}
+
 	if ( ( backEnd.refdef.rdflags & RDF_DRAWINGSKY ) && glfogsettings[FOG_SKY].registered ) {
 		return &glfogsettings[FOG_SKY];
 	}
