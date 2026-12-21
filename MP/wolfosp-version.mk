@@ -48,4 +48,4 @@
 #      carries (MP/code/libs/README.txt says where it is from).
 # Apart from such notes, nothing else holds the version or the date.
 WOLFOSP_VERSION = 1.0.5
-WOLFOSP_DATE = 2026-12-16
+WOLFOSP_DATE = 2026-12-21
