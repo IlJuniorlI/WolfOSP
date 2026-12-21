@@ -61,7 +61,7 @@ The results are the same but for the last bits of the floats.
 MDS_SinCos
 
 The sines and cosines of four angles, in 65536ths of a circle. Any angle
-within +-65536 * 4 (those here are within +-65536).
+within +-65536 * 4 (those here are within +-65536 * 1.5).
 ==============
 */
 MDS_SSE2_INLINE void MDS_SinCos( __m128 angles, __m128 *sines, __m128 *cosines ) {
