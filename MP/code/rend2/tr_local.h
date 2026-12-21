@@ -556,7 +556,7 @@ typedef struct cubemap_s {
 	vec3_t origin;
 	float parallaxRadius;
 	image_t *image;
-	qboolean rendered;		// WolfOSP: made by R_RenderMissingCubemaps, not loaded from a file
+	qboolean rendered;		// WolfOSP: made by R_RenderMissingCubemaps (once it has), not loaded from a file
 } cubemap_t;
 
 typedef struct dlight_s {
