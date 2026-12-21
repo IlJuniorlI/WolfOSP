@@ -3701,7 +3701,7 @@ void R_CreateBuiltinImages( void ) {
 		if (r_shadowBlur->integer || r_hdr->integer)
 			tr.screenScratchImage = R_CreateImage("screenScratch", NULL, width, height, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, tr.screenGamma ? hdrFormat : rgbFormat);
 
-		if (r_shadowBlur->integer || r_ssao->integer)
+		if (r_shadowBlur->integer)
 			tr.hdrDepthImage = R_CreateImage("*hdrDepth", NULL, width, height, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_R32F);
 
 		if (r_drawSunRays->integer)
@@ -3733,9 +3733,16 @@ void R_CreateBuiltinImages( void ) {
 			tr.quarterImage[x] = R_CreateImage(va("*quarter%d", x), NULL, width / 2, height / 2, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_RGBA8);
 		}
 
-		if (r_ssao->integer)
+		// WolfOSP: the corner shading at a lower resolution, and the depth it was
+		// worked out with (glsl/ssao_fp.glsl), for each texel by itself
+		if (r_ssao->integer && glRefConfig.textureFloat)
 		{
-			tr.screenSsaoImage = R_CreateImage("*screenSsao", NULL, width / 2, height / 2, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_RGBA8);
+			for (x = 0; x < 2; x++)
+			{
+				tr.ssaoImage[x] = R_CreateImage(va("*ssao%d", x), NULL, (width + SSAO_SCALE - 1) / SSAO_SCALE, (height + SSAO_SCALE - 1) / SSAO_SCALE, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_RGBA16F);
+				qglTextureParameterfEXT(tr.ssaoImage[x]->texnum, GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+				qglTextureParameterfEXT(tr.ssaoImage[x]->texnum, GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+			}
 		}
 
 		for( x = 0; x < MAX_DRAWN_PSHADOWS; x++)

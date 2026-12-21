@@ -1116,7 +1116,7 @@ WolfOSP: the RTCW fog of what is drawn now, NULL for none. A sky with a fog of
 its own (skyfogvars) has that one and no other, as in opengl1 (SetIteratorFog)
 ===================
 */
-static glfog_t *RB_WolfFog( void ) {
+glfog_t *RB_WolfFog( void ) {
 	if ( ( backEnd.refdef.rdflags & RDF_DRAWINGSKY ) && glfogsettings[FOG_SKY].registered ) {
 		return &glfogsettings[FOG_SKY];
 	}

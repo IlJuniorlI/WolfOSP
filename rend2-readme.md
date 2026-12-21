@@ -57,10 +57,11 @@ restarts the video:
                                    whose sky has one.
  * ultra                            - Quality with everything at its highest:
                                    smoother edges (8x), the largest shadow
-                                   maps, and the sun on the ground of maps like
-                                   mp_beach and mp_dam too, which is brighter
-                                   than the walls on night maps then.  For fast
-                                   graphics cards.
+                                   maps, soft shading in corners (r_ssao), and
+                                   the sun on the ground of maps like mp_beach
+                                   and mp_dam too, which is brighter than the
+                                   walls on night maps then.  For fast graphics
+                                   cards.
 
 Each also turns up again what the menu's fast settings turn down: the sky, the
 light, the detail of models, and the colours and filter of textures.  All but
@@ -90,9 +91,12 @@ Cvars for simple rendering features:
                                      1-16 - Some.
                                      17+  - Too much!
 
-*  `r_ssao`                         - Enable screen-space ambient occlusion.
-                                   Currently eats framerate and has some
-                                   visible artifacts.
+*  `r_ssao`                         - Soft shading where walls meet walls
+                                   and floors (screen-space ambient
+                                   occlusion), on the map alone: players,
+                                   guns, doors and what else moves aren't
+                                   darkened, nor barbed wire, grates and
+                                   leaves.  Needs r_postProcess 1.
                                      0 - No. (default)
                                      1 - Yes.
 
@@ -367,9 +371,9 @@ Cvars that you probably don't care about or shouldn't mess with:
                                    Speeds up rendering in cases where advanced
                                    features are used.  Required for
                                    r_sunShadows.  Only the world is drawn in
-                                   it, unless r_ssao, r_sunShadows or
-                                   r_drawSunRays need the models too.  r_ssao 1
-                                   (with r_postProcess 1) brings it along.
+                                   it, unless r_sunShadows or r_drawSunRays
+                                   need the models too.  r_ssao 1 (with
+                                   r_postProcess 1) brings it along.
                                      0 - No.
                                      1 - Yes. (default)
 
