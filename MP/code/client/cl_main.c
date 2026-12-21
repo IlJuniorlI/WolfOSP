@@ -1122,6 +1122,12 @@ void CL_PlayDemo_f( void ) {
 
 	CL_Disconnect( qtrue );
 
+	// WolfOSP: a demo that can't be played shows the plain error box, not a
+	// look at the last server played (whose address would also have OSP
+	// 0.9.7's menus offer to reconnect to it); the next connect sets both again
+	Cvar_Set( "com_errorDiagnoseIP", "" );
+	Cvar_Set( "com_missingFiles", "" );
+
 	// check for an extension .DEMOEXT_?? (?? is protocol)
 	ext_test = strrchr(arg, '.');
 	
