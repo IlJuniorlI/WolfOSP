@@ -226,8 +226,10 @@ void main()
 	vec2 slope = vec2(dx, dy) * (u_ViewInfo.w * (u_ViewInfo.z - 1.0));
 	// the depth at pixel q * SSAO_SCALE, where the blur and the apply take this
 	// texel to be (p is further on in the first texel of a view that doesn't
-	// start at a multiple of SSAO_SCALE)
-	float iz = iz0 - dot(slope, (p - q * u_ViewInfo.w) / u_ViewInfo.w);
+	// start at a multiple of SSAO_SCALE). At the edge the slope can come from
+	// another surface beside this one: no less than half, for the blur, whose
+	// tolerance goes with the depth
+	float iz = max(iz0 - dot(slope, (p - q * u_ViewInfo.w) / u_ViewInfo.w), 0.5 * iz0);
 
 	float radius = u_SsaoParams.x;
 	float pixels = radius / (pos.z * u_SsaoView.x);

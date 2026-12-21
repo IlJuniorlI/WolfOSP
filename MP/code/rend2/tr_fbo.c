@@ -381,11 +381,13 @@ void FBO_Init(void)
 
 	if (tr.ssaoImage[0])
 	{
+		qboolean ssaoOk = qtrue;
+
 		for (i = 0; i < 2; i++)
 		{
 			tr.ssaoFbo[i] = FBO_Create(va("_ssao%d", i), tr.ssaoImage[i]->width, tr.ssaoImage[i]->height);
 			FBO_AttachImage(tr.ssaoFbo[i], tr.ssaoImage[i], GL_COLOR_ATTACHMENT0, 0);
-			R_CheckFBO(tr.ssaoFbo[i]);
+			ssaoOk &= R_CheckFBO(tr.ssaoFbo[i]);
 		}
 
 		// WolfOSP: the picture without the depth, which the shading reads as it
@@ -394,7 +396,15 @@ void FBO_Init(void)
 		{
 			tr.ssaoApplyFbo = FBO_Create("_ssaoApply", tr.renderImage->width, tr.renderImage->height);
 			FBO_AttachImage(tr.ssaoApplyFbo, tr.renderImage, GL_COLOR_ATTACHMENT0, 0);
-			R_CheckFBO(tr.ssaoApplyFbo);
+			ssaoOk &= R_CheckFBO(tr.ssaoApplyFbo);
+		}
+
+		// WolfOSP: a card that has float textures but can't draw into them
+		// gets no corner shading (RB_DrawSurfs asks for tr.ssaoFbo[0])
+		if (!ssaoOk)
+		{
+			ri.Printf(PRINT_WARNING, "r_ssao: the card can't draw the corner shading\n");
+			tr.ssaoFbo[0] = NULL;
 		}
 	}
 

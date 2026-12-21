@@ -650,7 +650,9 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, draw
 	oldCubemapIndex = -1;
 	oldSort = -1;
 
-	backEnd.pc.c_surfaces += numDrawSurfs;
+	// WolfOSP: the corner shading's split goes over its surfaces twice
+	if ( which != DRAW_UNSHADED )
+		backEnd.pc.c_surfaces += numDrawSurfs;
 
 	for (i = 0, drawSurf = drawSurfs ; i < numDrawSurfs ; i++, drawSurf++) {
 		if ( which != DRAW_ALL ) {
