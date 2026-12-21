@@ -813,6 +813,10 @@ typedef enum
 	UNIFORM_ZFADELOWEST,
 	UNIFORM_ZFADEHIGHEST,
 
+	UNIFORM_SSAOVIEW,
+	UNIFORM_SSAORECT,
+	UNIFORM_SSAOPARAMS,
+
 	UNIFORM_COUNT
 } uniform_t;
 
@@ -1724,7 +1728,7 @@ typedef struct {
 	image_t					*fixedLevelsImage;
 	image_t					*sunShadowDepthImage[4];
 	image_t                 *screenShadowImage;
-	image_t                 *screenSsaoImage;
+	image_t                 *ssaoImage[2];
 	image_t					*hdrDepthImage;
 	image_t                 *renderCubeImage;
 	
@@ -1742,7 +1746,8 @@ typedef struct {
 	FBO_t					*targetLevelsFbo;
 	FBO_t					*sunShadowFbo[4];
 	FBO_t					*screenShadowFbo;
-	FBO_t					*screenSsaoFbo;
+	FBO_t					*ssaoFbo[2];
+	FBO_t					*ssaoApplyFbo;
 	FBO_t					*hdrDepthFbo;
 	FBO_t                   *renderCubeFbo;
 	FBO_t                   *dlightShadowFbo;
@@ -1792,6 +1797,8 @@ typedef struct {
 	shaderProgram_t calclevels4xShader[2];
 	shaderProgram_t shadowmaskShader;
 	shaderProgram_t ssaoShader;
+	shaderProgram_t ssaoBlurShader;
+	shaderProgram_t ssaoApplyShader;
 	shaderProgram_t depthBlurShader[4];
 	shaderProgram_t testcubeShader;
 
@@ -2052,6 +2059,8 @@ extern  cvar_t  *r_cameraExposure;
 
 extern  cvar_t  *r_depthPrepass;
 extern  cvar_t  *r_ssao;
+// WolfOSP: the corner shading has a texel for each SSAO_SCALE x SSAO_SCALE pixels
+#define SSAO_SCALE 4
 
 extern  cvar_t  *r_normalMapping;
 extern  cvar_t  *r_specularMapping;
@@ -2400,6 +2409,7 @@ void RB_CheckOverflow( int verts, int indexes );
 void R_DrawElements( int numIndexes, int firstIndex );
 qboolean RB_AddWorldRange( worldRanges_t *ranges, const void *offset, int count );
 void RB_DrawQueuedFog( void );
+glfog_t *RB_WolfFog( void );
 void RB_StageIteratorGeneric( void );
 void RB_StageIteratorSky( void );
 void RB_StageIteratorVertexLitTexture( void );

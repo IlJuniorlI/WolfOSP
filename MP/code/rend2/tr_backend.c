@@ -605,12 +605,37 @@ static qboolean RB_FogComesFirst( const shader_t *shader, int entityNum ) {
 
 /*
 ==================
-RB_RenderDrawSurfList
+RB_HoledDepth
 
-WolfOSP: worldOnly leaves out the models, players and doors
+WolfOSP: whether the depth of a shader's surfaces has holes in it (alpha
+tested, as barbed wire, grates and leaves are): too fine for the corner
+shading's picture of a quarter of the size, in which it shimmers as it moves
 ==================
 */
-static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, qboolean worldOnly ) {
+static qboolean RB_HoledDepth( const shader_t *shader ) {
+	const shader_t *state = shader->remappedShader ? shader->remappedShader : shader;
+
+	return state->stages[0] && ( state->stages[0]->stateBits & GLS_ATEST_BITS );
+}
+
+/*
+==================
+RB_RenderDrawSurfList
+
+WolfOSP: which surfaces (DRAW_*, all if none): the world alone, without the
+models, players and doors; with a depth without holes or with holes
+(RB_HoledDepth); for the corner shading (RB_SsaoApply) the solid world outside
+fog volumes, which it goes on, or the rest. Returns how many were drawn
+==================
+*/
+#define DRAW_ALL		0
+#define DRAW_WORLD		1
+#define DRAW_SOLID		2
+#define DRAW_HOLED		4
+#define DRAW_SHADED		8
+#define DRAW_UNSHADED	16
+
+static int RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, int which ) {
 	shader_t		*shader = NULL, *oldShader;
 	int				fogNum, oldFogNum;
 	int				entityNum, oldEntityNum;
@@ -623,6 +648,7 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, qboo
 	int				oldSort;
 	double			originalTime;
 	FBO_t*			fbo = NULL;
+	int				numDrawn = 0;
 
 	// save original time for entity shader offsets
 	originalTime = backEnd.refdef.floatTime;
@@ -641,11 +667,20 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, qboo
 	oldCubemapIndex = -1;
 	oldSort = -1;
 
-	backEnd.pc.c_surfaces += numDrawSurfs;
+	// WolfOSP: the corner shading's splits go over their surfaces twice
+	if ( !( which & ( DRAW_HOLED | DRAW_UNSHADED ) ) )
+		backEnd.pc.c_surfaces += numDrawSurfs;
 
 	for (i = 0, drawSurf = drawSurfs ; i < numDrawSurfs ; i++, drawSurf++) {
-		if ( worldOnly && ( ( drawSurf->sort >> QSORT_REFENTITYNUM_SHIFT ) & REFENTITYNUM_MASK ) != REFENTITYNUM_WORLD ) {
-			continue;
+		if ( which != DRAW_ALL ) {
+			qboolean world = ( ( drawSurf->sort >> QSORT_REFENTITYNUM_SHIFT ) & REFENTITYNUM_MASK ) == REFENTITYNUM_WORLD;
+			qboolean holed = ( which & ~DRAW_WORLD ) && RB_HoledDepth( tr.sortedShaders[ ( drawSurf->sort >> QSORT_SHADERNUM_SHIFT ) & ( MAX_SHADERS - 1 ) ] );
+			qboolean shaded = world && !holed && !( ( drawSurf->sort >> QSORT_FOGNUM_SHIFT ) & 31 );
+
+			if ( ( ( which & DRAW_WORLD ) && !world ) || ( ( which & DRAW_SOLID ) && holed ) || ( ( which & DRAW_HOLED ) && !holed )
+				|| ( ( which & DRAW_SHADED ) && !shaded ) || ( ( which & DRAW_UNSHADED ) && shaded ) ) {
+				continue;
+			}
 		}
 
 		cubemapIndex = backEnd.depthFill ? 0 : drawSurf->cubemapIndex;
@@ -655,6 +690,7 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, qboo
 
 			// fast path, same as previous sort
 			rb_surfaceTable[ *drawSurf->surface ]( drawSurf->surface );
+			numDrawn++;
 			continue;
 		}
 		oldSort = drawSurf->sort;
@@ -788,6 +824,7 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, qboo
 
 		// add the triangles for this surface
 		rb_surfaceTable[ *drawSurf->surface ]( drawSurf->surface );
+		numDrawn++;
 	}
 
 	// draw the contents of the last shader batch
@@ -810,6 +847,8 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, qboo
 	GL_SetModelviewMatrix( backEnd.viewParms.world.modelMatrix );
 
 	qglDepthRange (0, 1);
+
+	return numDrawn;
 }
 
 
@@ -1256,6 +1295,223 @@ const void *RB_StretchPicGradient( const void *data ) {
 
 /*
 =============
+RB_ReadableDepth
+
+The depth drawn so far into a texture that can be read: resolved with
+multisampling, copied when the picture is drawn on the screen (WolfOSP: moved
+here from RB_DrawSurfs, for the corner shading to read it before the surfaces
+with holes in their depth are drawn into it)
+=============
+*/
+static void RB_ReadableDepth( void )
+{
+	if (tr.msaaResolveFbo)
+	{
+		// If we're using multisampling, resolve the depth first
+		FBO_FastBlit(tr.renderFbo, NULL, tr.msaaResolveFbo, NULL, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+	}
+	else if (tr.renderFbo == NULL && tr.renderDepthImage)
+	{
+		// If we're rendering directly to the screen, copy the depth to a texture
+		// This is incredibly slow on Intel Graphics, so just skip it on there
+		if (!glRefConfig.intelGraphics)
+			qglCopyTextureSubImage2DEXT(tr.renderDepthImage->texnum, GL_TEXTURE_2D, 0, 0, 0, 0, 0, glConfig.vidWidth, glConfig.vidHeight);
+	}
+}
+
+/*
+=============
+RB_SsaoQuad
+
+WolfOSP: one quad over the viewport, for the corner shading's programs, which
+take their positions from gl_FragCoord
+=============
+*/
+static void RB_SsaoQuad( void )
+{
+	vec4_t quadVerts[4];
+	vec2_t texCoords[4];
+
+	VectorSet4(quadVerts[0], -1,  1, 0, 1);
+	VectorSet4(quadVerts[1],  1,  1, 0, 1);
+	VectorSet4(quadVerts[2],  1, -1, 0, 1);
+	VectorSet4(quadVerts[3], -1, -1, 0, 1);
+
+	texCoords[0][0] = 0; texCoords[0][1] = 1;
+	texCoords[1][0] = 1; texCoords[1][1] = 1;
+	texCoords[2][0] = 1; texCoords[2][1] = 0;
+	texCoords[3][0] = 0; texCoords[3][1] = 0;
+
+	RB_InstantQuad2(quadVerts, texCoords);
+}
+
+// WolfOSP: the corner shading (glsl/ssao_fp.glsl). How far a corner shades, in
+// the world; how dark; how far at most on the screen, as a part of the view's
+// height (beyond that the shading of things right in front of the eyes would
+// take too long); how much a point must rise above a surface to shade it (the
+// cosine of its angle: hills and slight bends stay light); how far, as a part
+// of the depth, a point may be from a surface and still count as on it
+#define SSAO_RADIUS      32.0f
+#define SSAO_STRENGTH    2.0f
+#define SSAO_MAXRADIUS   0.1f
+#define SSAO_FLATRISE    0.15f
+#define SSAO_TOLERANCE   0.05f
+
+/*
+=============
+RB_SsaoCompute
+
+WolfOSP: the corner shading of this view from the depth of the prepass, at a
+lower resolution into tr.ssaoImage[0], blurred along both axes. Once there were
+three points a pixel within about three units, and the slope from a 2x2 block
+of pixels: lines in every corner, which crawled as one moved
+=============
+*/
+static void RB_SsaoCompute( void )
+{
+	const viewParms_t *vp = &backEnd.viewParms;
+	int x0 = vp->viewportX, y0 = vp->viewportY, w = vp->viewportWidth, h = vp->viewportHeight;
+	float tanX = tan(DEG2RAD(vp->fovX * 0.5f)), tanY = tan(DEG2RAD(vp->fovY * 0.5f));
+	vec4_t viewInfo, view, rect, lowRect, params, fogDepth;
+	vec2_t texel;
+	glfog_t *glFog = r_wolffog->integer ? RB_WolfFog() : NULL;
+	int i;
+
+	VectorSet4(viewInfo, vp->zFar / r_znear->value, vp->zFar, r_znear->value / vp->zFar, SSAO_SCALE);
+
+	// the view's x / z and y / z at the centre of window pixel p: (p + 0.5) * xy + zw
+	view[0] = 2.0f * tanX / w;
+	view[1] = 2.0f * tanY / h;
+	view[2] = -tanX - x0 * view[0];
+	view[3] = -tanY - y0 * view[1];
+
+	VectorSet4(rect, x0, y0, x0 + w - 1, y0 + h - 1);
+	VectorSet4(lowRect, x0 / SSAO_SCALE, y0 / SSAO_SCALE, (x0 + w - 1) / SSAO_SCALE, (y0 + h - 1) / SSAO_SCALE);
+	VectorSet4(params, SSAO_RADIUS, SSAO_STRENGTH, SSAO_MAXRADIUS * h, SSAO_FLATRISE);
+
+	VectorSet4(fogDepth, 0.0f, 1.0f, 0.0f, 0.0f);
+	if (glFog)
+		VectorSet4(fogDepth, glFog->start, glFog->end, glFog->density, glFog->mode == GL_LINEAR ? 1.0f : 2.0f);
+
+	GL_State(GLS_DEPTHTEST_DISABLE);
+	GL_Cull(CT_TWO_SIDED);
+	// all four values, also for one eye of r_anaglyphMode
+	qglColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+
+	FBO_Bind(tr.ssaoFbo[0]);
+	qglViewport(lowRect[0], lowRect[1], lowRect[2] - lowRect[0] + 1, lowRect[3] - lowRect[1] + 1);
+	qglScissor(lowRect[0], lowRect[1], lowRect[2] - lowRect[0] + 1, lowRect[3] - lowRect[1] + 1);
+
+	GLSL_BindProgram(&tr.ssaoShader);
+	GL_BindToTMU(tr.renderDepthImage, TB_COLORMAP);
+
+	texel[0] = 1.0f / tr.renderDepthImage->width;
+	texel[1] = 1.0f / tr.renderDepthImage->height;
+
+	GLSL_SetUniformVec4(&tr.ssaoShader, UNIFORM_VIEWINFO, viewInfo);
+	GLSL_SetUniformVec2(&tr.ssaoShader, UNIFORM_INVTEXRES, texel);
+	GLSL_SetUniformVec4(&tr.ssaoShader, UNIFORM_SSAOVIEW, view);
+	GLSL_SetUniformVec4(&tr.ssaoShader, UNIFORM_SSAORECT, rect);
+	GLSL_SetUniformVec4(&tr.ssaoShader, UNIFORM_SSAOPARAMS, params);
+	GLSL_SetUniformVec4(&tr.ssaoShader, UNIFORM_FOGDEPTH, fogDepth);
+
+	RB_SsaoQuad();
+
+	// across, then up and down, back into tr.ssaoImage[0]
+	texel[0] = 1.0f / tr.ssaoImage[0]->width;
+	texel[1] = 1.0f / tr.ssaoImage[0]->height;
+
+	GLSL_BindProgram(&tr.ssaoBlurShader);
+	GLSL_SetUniformVec2(&tr.ssaoBlurShader, UNIFORM_INVTEXRES, texel);
+	GLSL_SetUniformVec4(&tr.ssaoBlurShader, UNIFORM_SSAORECT, lowRect);
+
+	for (i = 0; i < 2; i++)
+	{
+		VectorSet4(params, !i, i, SSAO_TOLERANCE, 0.0f);
+
+		FBO_Bind(tr.ssaoFbo[!i]);
+		GL_BindToTMU(tr.ssaoImage[i], TB_COLORMAP);
+		GLSL_SetUniformVec4(&tr.ssaoBlurShader, UNIFORM_SSAOPARAMS, params);
+
+		RB_SsaoQuad();
+	}
+
+	qglColorMask(!backEnd.colorMask[0], !backEnd.colorMask[1], !backEnd.colorMask[2], !backEnd.colorMask[3]);
+}
+
+/*
+=============
+RB_SsaoApply
+
+WolfOSP: the corner shading on the picture, after the solid world
+(RB_DrawSurfs) and before what is drawn over it, which it would darken too:
+glows, smoke, glass. Each pixel takes the shading of the texels around it that
+lie on its own surface, by depth; a plain stretch made the edges of things
+thick and unsteady
+=============
+*/
+static void RB_SsaoApply( void )
+{
+	const viewParms_t *vp = &backEnd.viewParms;
+	FBO_t *oldFbo = glState.currentFBO;
+	vec4_t viewInfo, pixel, lowRect, params;
+	vec2_t texel;
+
+	VectorSet4(viewInfo, vp->zFar / r_znear->value, vp->zFar, r_znear->value / vp->zFar, 0.0f);
+	VectorSet4(pixel, 1.0f / tr.renderDepthImage->width, 1.0f / tr.renderDepthImage->height, 0.0f, 0.0f);
+	VectorSet4(lowRect, vp->viewportX / SSAO_SCALE, vp->viewportY / SSAO_SCALE, (vp->viewportX + vp->viewportWidth - 1) / SSAO_SCALE, (vp->viewportY + vp->viewportHeight - 1) / SSAO_SCALE);
+	VectorSet4(params, SSAO_TOLERANCE, SSAO_SCALE, 0.0f, 0.0f);
+	texel[0] = 1.0f / tr.ssaoImage[0]->width;
+	texel[1] = 1.0f / tr.ssaoImage[0]->height;
+
+	if (tr.ssaoApplyFbo)
+		FBO_Bind(tr.ssaoApplyFbo);
+
+	SetViewportAndScissor();
+
+	GL_State(GLS_DEPTHTEST_DISABLE | GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO);
+	GL_Cull(CT_TWO_SIDED);
+
+	GLSL_BindProgram(&tr.ssaoApplyShader);
+	GL_BindToTMU(tr.ssaoImage[0], TB_COLORMAP);
+	GL_BindToTMU(tr.renderDepthImage, TB_LIGHTMAP);
+
+	GLSL_SetUniformVec4(&tr.ssaoApplyShader, UNIFORM_VIEWINFO, viewInfo);
+	GLSL_SetUniformVec2(&tr.ssaoApplyShader, UNIFORM_INVTEXRES, texel);
+	GLSL_SetUniformVec4(&tr.ssaoApplyShader, UNIFORM_SSAOVIEW, pixel);
+	GLSL_SetUniformVec4(&tr.ssaoApplyShader, UNIFORM_SSAORECT, lowRect);
+	GLSL_SetUniformVec4(&tr.ssaoApplyShader, UNIFORM_SSAOPARAMS, params);
+
+	RB_SsaoQuad();
+
+	// the depth is drawn into again
+	GL_BindToTMU(tr.whiteImage, TB_LIGHTMAP);
+
+	FBO_Bind(oldFbo);
+}
+
+/*
+=============
+RB_FirstAfter
+
+WolfOSP: the first of the sorted surfaces whose shader comes after sort
+=============
+*/
+static int RB_FirstAfter( const drawSurf_t *drawSurfs, int numDrawSurfs, float sort )
+{
+	int i;
+
+	for (i = 0; i < numDrawSurfs; i++)
+	{
+		if (tr.sortedShaders[(drawSurfs[i].sort >> QSORT_SHADERNUM_SHIFT) & (MAX_SHADERS - 1)]->sort > sort)
+			break;
+	}
+
+	return i;
+}
+
+/*
+=============
 RB_DrawSurfs
 
 =============
@@ -1284,10 +1540,13 @@ const void	*RB_DrawSurfs( const void *data ) {
 		qglEnable(GL_DEPTH_CLAMP);
 	}
 
-	// WolfOSP: the corner shading is for RB_PostProcess, which the sky room doesn't
-	// have. It needs the prepass, whose depth it reads: without one RB_PostProcess
-	// multiplied the picture by a shading that was never drawn
-	drawSsao = r_ssao->integer && r_postProcess->integer && !(backEnd.refdef.rdflags & RDF_SKYBOXPORTAL);
+	// WolfOSP: the corner shading belongs to the after-effects of the picture,
+	// which the sky room, cube maps and shadow maps don't have, nor mirrors and
+	// portals, whose slanted near plane bends their depth. It reads the
+	// prepass's depth, from a texture of its own when the picture is drawn on the
+	// screen, which Intel's drivers can't copy fast
+	drawSsao = r_ssao->integer && r_postProcess->integer && tr.ssaoFbo[0] && !backEnd.viewParms.targetFbo && !backEnd.viewParms.isPortal
+		&& !(backEnd.refdef.rdflags & (RDF_SKYBOXPORTAL | RDF_NOWORLDMODEL)) && (tr.renderFbo || !glRefConfig.intelGraphics);
 
 	if (glRefConfig.framebufferObject && !(backEnd.refdef.rdflags & RDF_NOWORLDMODEL) && (r_depthPrepass->integer || drawSsao || isShadowView))
 	{
@@ -1295,30 +1554,48 @@ const void	*RB_DrawSurfs( const void *data ) {
 		vec4_t viewInfo;
 		// WolfOSP: models drawn twice cost more than the pixels they hide (a
 		// match ran 11 % faster without), so they come only when something
-		// reads this depth. Nor is it copied for nothing
-		qboolean depthIsRead = isShadowView || drawSsao || (backEnd.viewParms.flags & VPF_USESUNLIGHT) || r_drawSunRays->integer;
+		// reads them in this depth; the corner shading leaves them out. Nor is it
+		// copied for nothing
+		qboolean modelsAreRead = isShadowView || (backEnd.viewParms.flags & VPF_USESUNLIGHT) || r_drawSunRays->integer;
+		qboolean depthIsRead = modelsAreRead || drawSsao;
+		int numHoled = 1;
 
 		VectorSet4(viewInfo, backEnd.viewParms.zFar / r_znear->value, backEnd.viewParms.zFar, 0.0, 0.0);
 
 		backEnd.depthFill = qtrue;
 		qglColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-		RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs, !depthIsRead );
+		if (drawSsao)
+		{
+			// WolfOSP: the corner shading is worked out from the depth without
+			// the surfaces with holes in it (RB_HoledDepth), before they go
+			// into it for what else reads it
+			RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs, ( modelsAreRead ? DRAW_ALL : DRAW_WORLD ) | DRAW_SOLID );
+			qglColorMask(!backEnd.colorMask[0], !backEnd.colorMask[1], !backEnd.colorMask[2], !backEnd.colorMask[3]);
+			backEnd.depthFill = qfalse;
+
+			RB_ReadableDepth();
+			RB_SsaoCompute();
+			FBO_Bind(oldFbo);
+			SetViewportAndScissor();
+
+			backEnd.depthFill = qtrue;
+			qglColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+			numHoled = RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs, ( modelsAreRead ? DRAW_ALL : DRAW_WORLD ) | DRAW_HOLED );
+		}
+		else
+		{
+			RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs, modelsAreRead ? DRAW_ALL : DRAW_WORLD );
+		}
 		qglColorMask(!backEnd.colorMask[0], !backEnd.colorMask[1], !backEnd.colorMask[2], !backEnd.colorMask[3]);
 		backEnd.depthFill = qfalse;
 
 		if (depthIsRead && !isShadowView)
 		{
-			if (tr.msaaResolveFbo)
+			// WolfOSP: again if surfaces with holes went in after the corner
+			// shading was worked out
+			if (numHoled)
 			{
-				// If we're using multisampling, resolve the depth first
-				FBO_FastBlit(tr.renderFbo, NULL, tr.msaaResolveFbo, NULL, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-			}
-			else if (tr.renderFbo == NULL && tr.renderDepthImage)
-			{
-				// If we're rendering directly to the screen, copy the depth to a texture
-				// This is incredibly slow on Intel Graphics, so just skip it on there
-				if (!glRefConfig.intelGraphics)
-					qglCopyTextureSubImage2DEXT(tr.renderDepthImage->texnum, GL_TEXTURE_2D, 0, 0, 0, 0, 0, glConfig.vidWidth, glConfig.vidHeight);
+				RB_ReadableDepth();
 			}
 
 			if (tr.hdrDepthFbo)
@@ -1439,75 +1716,6 @@ const void	*RB_DrawSurfs( const void *data ) {
 					RB_InstantQuad2(quadVerts, texCoords);
 				}
 			}
-
-			if (drawSsao)
-			{
-				vec4_t quadVerts[4];
-				vec2_t texCoords[4];
-
-				viewInfo[2] = 1.0f / ((float)(tr.quarterImage[0]->width)  * tan(backEnd.viewParms.fovX * M_PI / 360.0f) * 2.0f);
-				viewInfo[3] = 1.0f / ((float)(tr.quarterImage[0]->height) * tan(backEnd.viewParms.fovY * M_PI / 360.0f) * 2.0f);
-				viewInfo[3] *= (float)backEnd.viewParms.viewportHeight / (float)backEnd.viewParms.viewportWidth;
-
-				FBO_Bind(tr.quarterFbo[0]);
-
-				qglViewport(0, 0, tr.quarterFbo[0]->width, tr.quarterFbo[0]->height);
-				qglScissor(0, 0, tr.quarterFbo[0]->width, tr.quarterFbo[0]->height);
-
-				VectorSet4(quadVerts[0], -1,  1, 0, 1);
-				VectorSet4(quadVerts[1],  1,  1, 0, 1);
-				VectorSet4(quadVerts[2],  1, -1, 0, 1);
-				VectorSet4(quadVerts[3], -1, -1, 0, 1);
-
-				texCoords[0][0] = 0; texCoords[0][1] = 1;
-				texCoords[1][0] = 1; texCoords[1][1] = 1;
-				texCoords[2][0] = 1; texCoords[2][1] = 0;
-				texCoords[3][0] = 0; texCoords[3][1] = 0;
-
-				GL_State( GLS_DEPTHTEST_DISABLE );
-
-				GLSL_BindProgram(&tr.ssaoShader);
-
-				GL_BindToTMU(tr.hdrDepthImage, TB_COLORMAP);
-
-				GLSL_SetUniformVec4(&tr.ssaoShader, UNIFORM_VIEWINFO, viewInfo);
-
-				RB_InstantQuad2(quadVerts, texCoords); //, color, shaderProgram, invTexRes);
-
-
-				viewInfo[2] = 1.0f / (float)(tr.quarterImage[0]->width);
-				viewInfo[3] = 1.0f / (float)(tr.quarterImage[0]->height);
-
-				FBO_Bind(tr.quarterFbo[1]);
-
-				qglViewport(0, 0, tr.quarterFbo[1]->width, tr.quarterFbo[1]->height);
-				qglScissor(0, 0, tr.quarterFbo[1]->width, tr.quarterFbo[1]->height);
-
-				GLSL_BindProgram(&tr.depthBlurShader[0]);
-
-				GL_BindToTMU(tr.quarterImage[0],  TB_COLORMAP);
-				GL_BindToTMU(tr.hdrDepthImage, TB_LIGHTMAP);
-
-				GLSL_SetUniformVec4(&tr.depthBlurShader[0], UNIFORM_VIEWINFO, viewInfo);
-
-				RB_InstantQuad2(quadVerts, texCoords); //, color, shaderProgram, invTexRes);
-
-
-				FBO_Bind(tr.screenSsaoFbo);
-
-				qglViewport(0, 0, tr.screenSsaoFbo->width, tr.screenSsaoFbo->height);
-				qglScissor(0, 0, tr.screenSsaoFbo->width, tr.screenSsaoFbo->height);
-
-				GLSL_BindProgram(&tr.depthBlurShader[1]);
-
-				GL_BindToTMU(tr.quarterImage[1],  TB_COLORMAP);
-				GL_BindToTMU(tr.hdrDepthImage, TB_LIGHTMAP);
-
-				GLSL_SetUniformVec4(&tr.depthBlurShader[1], UNIFORM_VIEWINFO, viewInfo);
-
-
-				RB_InstantQuad2(quadVerts, texCoords); //, color, shaderProgram, invTexRes);
-			}
 		}
 
 		// reset viewport and scissor
@@ -1522,7 +1730,30 @@ const void	*RB_DrawSurfs( const void *data ) {
 
 	if (!isShadowView)
 	{
-		RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs, qfalse );
+		// WolfOSP: the corner shading goes on the solid world alone, before the
+		// models, players, guns and doors are drawn: none of them is darker in a
+		// corner, harder to see, nor drawn twice for it. Nor are the walls in a
+		// fog volume, whose fog is drawn with them, nor barbed wire, grates and
+		// what else has holes in its depth, which the shading leaves out. The
+		// marks on walls come after the models as before: those on glass, which
+		// isn't in the depth, would be painted over by the players behind it
+		if (drawSsao)
+		{
+			int numShaded = RB_FirstAfter( cmd->drawSurfs, cmd->numDrawSurfs, SS_OPAQUE );
+
+			RB_RenderDrawSurfList( cmd->drawSurfs, numShaded, DRAW_SHADED );
+			RB_SsaoApply();
+			RB_RenderDrawSurfList( cmd->drawSurfs, numShaded, DRAW_UNSHADED );
+			// in stereo the gun has a projection of its own, which the end of a
+			// list leaves on: the rest of the view takes the view's
+			if (backEnd.viewParms.stereoFrame != STEREO_CENTER)
+				GL_SetProjectionMatrix( backEnd.viewParms.projectionMatrix );
+			RB_RenderDrawSurfList( cmd->drawSurfs + numShaded, cmd->numDrawSurfs - numShaded, DRAW_ALL );
+		}
+		else
+		{
+			RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs, DRAW_ALL );
+		}
 
 		if (r_drawSun->integer)
 		{
@@ -1867,16 +2098,6 @@ const void *RB_PostProcess(const void *data)
 	dstBox[1] = backEnd.viewParms.viewportY;
 	dstBox[2] = backEnd.viewParms.viewportWidth;
 	dstBox[3] = backEnd.viewParms.viewportHeight;
-
-	if (r_ssao->integer)
-	{
-		srcBox[0] = backEnd.viewParms.viewportX      * tr.screenSsaoImage->width  / (float)glConfig.vidWidth;
-		srcBox[1] = backEnd.viewParms.viewportY      * tr.screenSsaoImage->height / (float)glConfig.vidHeight;
-		srcBox[2] = backEnd.viewParms.viewportWidth  * tr.screenSsaoImage->width  / (float)glConfig.vidWidth;
-		srcBox[3] = backEnd.viewParms.viewportHeight * tr.screenSsaoImage->height / (float)glConfig.vidHeight;
-
-		FBO_Blit(tr.screenSsaoFbo, srcBox, NULL, srcFbo, dstBox, NULL, NULL, GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO);
-	}
 
 	srcBox[0] = backEnd.viewParms.viewportX;
 	srcBox[1] = backEnd.viewParms.viewportY;
