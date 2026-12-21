@@ -683,8 +683,6 @@ static int RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, int w
 			}
 		}
 
-		numDrawn++;
-
 		cubemapIndex = backEnd.depthFill ? 0 : drawSurf->cubemapIndex;
 		if ( drawSurf->sort == oldSort && cubemapIndex == oldCubemapIndex) {
 			if (backEnd.depthFill && shader && (shader->sort != SS_OPAQUE && shader->sort != SS_PORTAL))
@@ -692,6 +690,7 @@ static int RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, int w
 
 			// fast path, same as previous sort
 			rb_surfaceTable[ *drawSurf->surface ]( drawSurf->surface );
+			numDrawn++;
 			continue;
 		}
 		oldSort = drawSurf->sort;
@@ -825,6 +824,7 @@ static int RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, int w
 
 		// add the triangles for this surface
 		rb_surfaceTable[ *drawSurf->surface ]( drawSurf->surface );
+		numDrawn++;
 	}
 
 	// draw the contents of the last shader batch
