@@ -226,7 +226,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * sv_demoInfoCall (read only) - The number of the call with which the game module adds them, and those of its own text file (G_DEMO_INFO in game/g_public.h)
 * sv_forceNameUniq ( 0 ) - 2 = every player's name ends in the last 8 digits of their cl_guid (the client number without one, or with the same as another's), so no two are the same and no one can take another's; 1 = only for players with no name of their own: an empty one, WolfPlayer or UnnamedPlayer
 * sv_maxclientsPerIP ( 0 ) - How many players can be on from one address (from one /64 network with IPv6; on the LAN each computer counts for itself, on a Windows server only by its local IPv6 address), counting those still connecting and not bots; 0 = no limit. Players behind one router or VPN share an address. With 1, a player whose game crashed can have to wait until their old place times out (sv_timeout)
-* sv_snapshotThreads ( 0 ) - (dedicated servers only) How many more cores (up to 7) help the server pack the snapshots for its players. With 64 players and 3 helpers they all get theirs in a quarter less time, and the slowest rounds take about half as long; it costs more processor time, about two fifths more (79% of a core instead of 57% on an AMD EPYC 7302, in a test of 19 December). 1 helper gains little, and few players gain nothing. Only for a server whose machine has cores to spare: when another program takes a core from a helper, the server waits for it
+* sv_snapshotThreads ( 0 ) - (dedicated servers only) How many more cores (up to 7) help the server pack the snapshots for its players. With 64 players at sv_fps 40 and 3 helpers they all get theirs in a quarter less time, and the slowest rounds take about half as long; it costs more processor time, about two fifths more (79% of a core instead of 57% on an AMD EPYC 7302, in a test of 19 December). 1 helper gains little, and few players gain nothing. Only for a server whose machine has cores to spare: when another program takes a core from a helper, the server waits for it
 * sv_snapsMin ( 20 ) - Minimum snapshots per second for every client, whatever its snaps asks for; at most sv_fps; 0 = off
 
 * com_ansiColor - enable use of ANSI escape codes in the terminal
@@ -243,7 +243,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * com_gamename - Gamename sent to master server in getservers[Ext] query and infoResponse "gamename" infostring value. Also used for filtering local network games.
 * com_protocol - Specify protocol version number for the current protocol, see "Network protocols" section below (startup only)
 
-* sv_banFile - Name of the file that is used for storing the server bans. serverbans.dat is serverbans_27961.dat for a dedicated server on port 27961, see "Several servers on one machine"; any other name is used as it is, in the game folder (one with .. isn't). Blank lines and ones starting with # are skipped; banaddr, bandel and the others write the file anew from the bans it holds, without them, so keep notes elsewhere
+* sv_banFile - Name of the file that is used for storing the server bans. serverbans.dat is serverbans_27961.dat for a dedicated server on port 27961, see "Several servers on one machine"; any other name is used as it is, in the game folder; it can't lead out of it. Blank lines and ones starting with # are skipped; banaddr, bandel and the others write the file anew from the bans it holds, without them, so keep notes elsewhere
 * sv_netcaps (read only) - What the server supports, published in its serverinfo: 1 = sv_fps above 20, 2 = cvar rules, 4 = WolfOSP, an engine made for OSP
 
 * net_ip6 - IPv6 address to bind to
@@ -743,7 +743,7 @@ RTCW source. It also has work from:
 
   * ET: Legacy (https://www.etlegacy.com): a fix for a way to crash a server (560812cc, by RNGesus);
     sounds that now come from another pk3 are loaded again (a2510aaa, by JoAllg)
-  * ioquake3 (https://ioquake3.org): a message filled to its last bit counts as overflowed (1e309787); the light of the maps at its full strength in rend2 (the idea, from its r_floatLightmap)
+  * ioquake3 (https://ioquake3.org): a check that belongs to that server fix (1e309787); the light of the maps at its full strength in rend2 (the idea, from its r_floatLightmap)
   * Morgan McGuire, Michael Mara and David Luebke (Scalable Ambient Obscurance, High Performance Graphics 2012): the way rend2's corner shading (r_ssao) is worked out
   * quake3e (https://github.com/ec-/Quake3e): more of that server fix; a server that nobody is on sets its clock back after 12 hours (a3d0a71); sv_maxclientsPerIP (dd54330); the light glows of opengl1 and rend2 don't have the game wait for the card (the idea, from its Vulkan renderer)
   * Unity (https://unity.com): the lower limit in rend2's formula for shine, which keeps players from flaring up white at some angles

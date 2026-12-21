@@ -179,8 +179,9 @@ A server on another port than 27960, or with a net_ip, also when it is the
 only one, has new names for its logs, ban list, saved settings and process
 id file, with the port in them ("Several servers on one machine", 4.). It
 takes over the bans and settings by itself; a script that reads the old
-files needs the new names. And sv_banFile is a file in the game folder: one
-with .. in its name, which 1.0.4 read but never wrote, isn't read any more.
+files needs the new names. And sv_banFile can't lead out of the game folder
+any more: a ban list kept outside it, which 1.0.4 read but never wrote, has
+to move into the game folder.
 
 OpenAL, the sound system in use unless s_useOpenAL is 0, now plays as loud as
 the other one. If you had raised s_alGain because it was faint, set it back:
@@ -671,11 +672,13 @@ there, before the first map loads:
     sv_ospStatsSendMatchDemo
                              1 to send the demo of the whole round, too (4.;
                              default 0), to a site that takes demos:
-                             rtcwPro's doesn't. One over 64 MB isn't sent
-                             (about 45 minutes of a player's game with 12
-                             players at sv_fps 125). Only match servers (3
-                             or 6 a team) may send demos to wolfosp.com: a
-                             public server's key sends none
+                             rtcwPro's doesn't. A demo over 64 MB isn't
+                             sent, of either kind: a player's gets there
+                             after about 45 minutes with 12 players at
+                             sv_fps 125, the round's after more than two
+                             hours. Only match servers (3 or 6 a team) may
+                             send demos to wolfosp.com: a public server's key
+                             sends none
     sv_ospStatsSendPlayerDemos
                              1 to send the demos of the players (default 0)
     sv_ospStatsDemoSpeed     the most that sending demos takes, in KB a second
