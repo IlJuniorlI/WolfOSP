@@ -342,7 +342,7 @@ On a server above sv_fps 20, set:
 	com_maxfps 125      // applies after a restart, also when set by OSP's /forcefps
 	cl_maxpackets 125   // 25 to 125
 	snaps 125
-	rate 90000          // or more; servers take up to 250000
+	rate 90000          // more counts only up to the server's sv_maxRate (90000 by default; 0: up to 250000)
 
 New installs start with com_maxfps 125, cl_maxpackets 125, snaps 40 and rate 90000; saved configs keep their values. When you connect to a server whose sv_fps your settings can't keep up with, the console says which of them to change. The main menu's LAN/CABLE/xDSL connection type sets rate 90000 and cl_maxpackets 125; the in-game System menu's sets only the rate.
 
@@ -535,7 +535,7 @@ A server can hold players' cvars to values it chooses, as PunkBuster's pb_sv_cva
 
 in: a number from value to value2 (or exactly value); out: a number outside that range; is: one of the numbers given, up to 8 (PunkBuster had no such rule); include, exclude: the value contains, or doesn't contain, the text (case doesn't matter). A new rule for a cvar replaces the old one. sv_cvar alone lists the rules, sv_cvarClear <name> removes one, and sv_cvarClear removes them all. There can be 64 rules. Put them in server.cfg: they last across map changes, until the server quits. For example:
 
-	sv_cvar rate in 2500 25000
+	sv_cvar rate in 40000 90000
 	sv_cvar snaps in 20 40
 	sv_cvar cl_maxpackets in 30 125
 	sv_cvar cl_timenudge in -50 0
@@ -543,7 +543,7 @@ in: a number from value to value2 (or exactly value); out: a number outside that
 
 com_maxfps only changes when the game restarts, so a player who breaks a rule on it has to restart the game to fix it.
 
-The server clamps rate and snaps to their rule itself (only in works for them). For other cvars it asks the player's client when the player enters the game, when the rules change and every 30 s, and the client reports every value a checked cvar takes, even for one frame. A player who breaks a rule is warned on screen, with the time left, and kicked if they don't fix it in time: sv_cvarGrace seconds (default 30) per connection, used up while they break a rule and at least 5 s each time, and given back when the rules change. A cl_maxpackets rule (in or is) is measured too: fewer packets per second than half its lowest number for 10 s breaks it.
+The server clamps rate and snaps to their rule itself (only in works for them); then sv_maxRate, sv_minRate and sv_snapsMin apply (90000, 25000 and 20 by default) and snaps stops at sv_fps, so a rule can't hold a player below sv_minRate or sv_snapsMin, nor above sv_maxRate or sv_fps. For other cvars it asks the player's client when the player enters the game, when the rules change and every 30 s, and the client reports every value a checked cvar takes, even for one frame. A player who breaks a rule is warned on screen, with the time left, and kicked if they don't fix it in time: sv_cvarGrace seconds (default 30) per connection, used up while they break a rule and at least 5 s each time, and given back when the rules change. A cl_maxpackets rule (in or is) is measured too: fewer packets per second than half its lowest number for 10 s breaks it.
 
 With sv_cvarAnnounce 1 (the default) everyone is told in the chat, too, with the rules broken: "console: Name was warned for breaking the server's cvar rules: r_picmip" when a player starts breaking them, and "console: Name was kicked for breaking the server's cvar rules: cl_maxpackets, r_picmip" at the kick. A player who goes on breaking them isn't named again, unless the rules change. One who keeps them and breaks them again is, at most every 5 s ("was warned 3 more times"). With 0 only the player is told of warnings, and a kick has only its own line. Nothing is said while the rules are only watched (sv_cvarEnforce 0).
 
