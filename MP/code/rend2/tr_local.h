@@ -1775,6 +1775,7 @@ typedef struct {
 	int                     numCubemaps;
 	cubemap_t               *cubemaps;
 	qboolean                cubemapsFog;		// WolfOSP: R_WolfFogShown as the reflections were made
+	qboolean                cubemapsMapFog;		// WolfOSP: the map had an RTCW fog when they were first made
 	qboolean                cubemapsStale;		// WolfOSP: that has changed; RE_EndFrame makes them again
 	int                     cubemapsTime;		// WolfOSP: the scene time they are made at: 0 at the map's load, the game's when made again
 
