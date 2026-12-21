@@ -2404,8 +2404,9 @@ SV_DemoMatchCommand
 
 A server command, to one client or to all (cl NULL): the demo of the match
 gets those to all, once, and the public chat (chat, limbo chat's lchat and
-vchat), which OSP sends to each player singly. What only spectators get isn't public: what they say in RtCW's game,
-and in OSP's with match_mutespecs 1
+vchat), which OSP sends to each player singly. What only spectators get
+isn't public: what they say in RtCW's game, and in OSP's with
+match_mutespecs 1
 ==================
 */
 void SV_DemoMatchCommand( const client_t *cl, const char *command ) {

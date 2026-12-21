@@ -3518,7 +3518,9 @@ int Com_TimeVal(int minMsec)
 Com_FrameSpinMsec
 
 WolfOSP: the last milliseconds before something is due, in which Com_Frame
-no longer sleeps but only looks for packets
+no longer sleeps but only looks for packets. A dedicated server not on
+Windows sleeps to the exact millisecond instead; there the 1 only means that
+nothing is left to wait for
 ================
 */
 int Com_FrameSpinMsec( void ) {
