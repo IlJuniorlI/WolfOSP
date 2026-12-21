@@ -83,6 +83,11 @@ static __attribute__ ((format (printf, 1, 2))) void QDECL CL_WebDemoProblem( con
 		// (closing the box empties the cvar it shows. Opened again and again
 		// the menu stops with an error, MAX_MODAL_MENUS)
 		open = Cvar_VariableString( "com_errorMessage" )[0] != 0;
+		// the plain box, as for the single player message (cl_main.c): not a
+		// look at the last server played, whose address would also have OSP
+		// 0.9.7's menus offer to reconnect to it
+		Cvar_Set( "com_errorDiagnoseIP", "" );
+		Cvar_Set( "com_missingFiles", "" );
 		Cvar_Set( "com_errorMessage", text );
 		if ( !open ) {
 			VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_MAIN );
