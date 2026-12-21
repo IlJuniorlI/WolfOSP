@@ -181,16 +181,23 @@ float Bayer2(vec2 a)
 }
 
 // of the two neighbours on an axis, the one on the centre's surface: its
-// depth is where the next one out points (depth is linear on a flat surface)
-float Side(float c, float a1, float a2, float b1, float b2)
+// depth is where the next one out points (depth is linear on a flat surface).
+// At the edge of the view the neighbours on the outer side aren't there
+float Side(float c, float a1, float a2, float b1, float b2, float pos, float first, float last)
 {
+	if (pos - 2.0 < first)
+		return 1.0;
+	if (pos + 2.0 > last)
+		return -1.0;
 	return abs(2.0 * a1 - a2 - c) <= abs(2.0 * b1 - b2 - c) ? -1.0 : 1.0;
 }
 
 void main()
 {
 	vec2 q = floor(gl_FragCoord.xy);
-	vec2 p = q * u_ViewInfo.w;
+	// the first texel of a view that doesn't start at a multiple of SSAO_SCALE
+	// takes the view's first pixel
+	vec2 p = max(q * u_ViewInfo.w, u_SsaoRect.xy);
 	float d = Depth(p);
 	float iz0 = mix(1.0, u_ViewInfo.z, d);
 
@@ -204,8 +211,8 @@ void main()
 	float r1 = Depth(p + vec2(1.0, 0.0)), r2 = Depth(p + vec2(2.0, 0.0));
 	float b1 = Depth(p - vec2(0.0, 1.0)), b2 = Depth(p - vec2(0.0, 2.0));
 	float t1 = Depth(p + vec2(0.0, 1.0)), t2 = Depth(p + vec2(0.0, 2.0));
-	float sx = Side(d, l1, l2, r1, r2);
-	float sy = Side(d, b1, b2, t1, t2);
+	float sx = Side(d, l1, l2, r1, r2, p.x, u_SsaoRect.x, u_SsaoRect.z);
+	float sy = Side(d, b1, b2, t1, t2, p.y, u_SsaoRect.y, u_SsaoRect.w);
 	float nx = sx < 0.0 ? l1 : r1;
 	float ny = sy < 0.0 ? b1 : t1;
 	// the depth's change per pixel to the right and up
@@ -242,7 +249,7 @@ void main()
 	float turn = (4.0 * Bayer2(lo) + Bayer2(hi) + 0.5) * (2.0 * M_PI / 16.0);
 	float jitter = (4.0 * Bayer2(hi) + Bayer2(lo) + 0.5) / 16.0;
 	float invR2 = 1.0 / (radius * radius);
-	float occlusion = 0.0;
+	float occlusion = 0.0, seen = 0.0;
 	vec2 dir = vec2(cos(turn), sin(turn));
 	// each point turned on from the one before by the golden angle (137.5 degrees)
 	const mat2 golden = mat2(-0.73736888, 0.67549029, -0.67549029, -0.73736888);
@@ -252,10 +259,19 @@ void main()
 	{
 		float t = (float(i) + jitter) / float(NUM_SAMPLES);
 		vec2 s = floor(p + dir * (pixels * t) + 0.5);
-		float ds = Depth(s);
+		float ds;
 		vec3 v;
 		float vv;
 
+		// off the view nothing is known: the points on it decide
+		if (s != clamp(s, u_SsaoRect.xy, u_SsaoRect.zw))
+			continue;
+
+		seen += 1.0;
+		ds = Depth(s);
+
+		// the sky is open; the gun (in the depth when the sun's shadows bring
+		// the models into the prepass) is no part of the room
 		if (ds >= 1.0 || ds < 0.3)
 			continue;
 
@@ -264,7 +280,7 @@ void main()
 		occlusion += max(0.0, dot(v, n) * inversesqrt(vv + 0.01) - u_SsaoParams.w) * max(0.0, 1.0 - vv * invR2);
 	}
 
-	occlusion *= u_SsaoParams.y / (float(NUM_SAMPLES) * (1.0 - u_SsaoParams.w));
+	occlusion *= u_SsaoParams.y / (max(seen, 1.0) * (1.0 - u_SsaoParams.w));
 
 	gl_FragColor = vec4(1.0 - clamp(occlusion, 0.0, 1.0) * fade, iz0, slope);
 }

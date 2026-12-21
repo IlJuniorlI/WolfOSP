@@ -607,14 +607,16 @@ static qboolean RB_FogComesFirst( const shader_t *shader, int entityNum ) {
 ==================
 RB_RenderDrawSurfList
 
-WolfOSP: which: the world alone, without the models, players and doors, or
-these alone, or all
+WolfOSP: which: all; the world alone, without the models, players and doors;
+or for the corner shading (RB_SsaoApply) the world outside fog volumes, which it
+goes on, or the rest
 ==================
 */
 typedef enum {
 	DRAW_ALL,
 	DRAW_WORLD,
-	DRAW_ENTITIES
+	DRAW_SHADED,
+	DRAW_UNSHADED
 } drawWhich_t;
 
 static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, drawWhich_t which ) {
@@ -651,8 +653,13 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, draw
 	backEnd.pc.c_surfaces += numDrawSurfs;
 
 	for (i = 0, drawSurf = drawSurfs ; i < numDrawSurfs ; i++, drawSurf++) {
-		if ( which != DRAW_ALL && ( ( ( drawSurf->sort >> QSORT_REFENTITYNUM_SHIFT ) & REFENTITYNUM_MASK ) == REFENTITYNUM_WORLD ) != ( which == DRAW_WORLD ) ) {
-			continue;
+		if ( which != DRAW_ALL ) {
+			qboolean world = ( ( drawSurf->sort >> QSORT_REFENTITYNUM_SHIFT ) & REFENTITYNUM_MASK ) == REFENTITYNUM_WORLD;
+			qboolean shaded = world && !( ( drawSurf->sort >> QSORT_FOGNUM_SHIFT ) & 31 );
+
+			if ( which == DRAW_WORLD ? !world : shaded != ( which == DRAW_SHADED ) ) {
+				continue;
+			}
 		}
 
 		cubemapIndex = backEnd.depthFill ? 0 : drawSurf->cubemapIndex;
@@ -1337,6 +1344,8 @@ static void RB_SsaoCompute( void )
 
 	GL_State(GLS_DEPTHTEST_DISABLE);
 	GL_Cull(CT_TWO_SIDED);
+	// all four values, also for one eye of r_anaglyphMode
+	qglColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 
 	FBO_Bind(tr.ssaoFbo[0]);
 	qglViewport(lowRect[0], lowRect[1], lowRect[2] - lowRect[0] + 1, lowRect[3] - lowRect[1] + 1);
@@ -1375,17 +1384,19 @@ static void RB_SsaoCompute( void )
 
 		RB_SsaoQuad();
 	}
+
+	qglColorMask(!backEnd.colorMask[0], !backEnd.colorMask[1], !backEnd.colorMask[2], !backEnd.colorMask[3]);
 }
 
 /*
 =============
 RB_SsaoApply
 
-WolfOSP: the corner shading on the picture, after the opaque surfaces and
-before what is blended over them, which it would darken too: glows, smoke,
-glass, the fog of a fog volume. Each pixel takes the shading of the texels
-around it that lie on its own surface, by depth; a plain stretch made the
-edges of things thick and unsteady
+WolfOSP: the corner shading on the picture, after the solid world and the
+marks on it (RB_DrawSurfs) and before what is blended over them, which it would
+darken too: glows, smoke, glass. Each pixel takes the shading of the texels
+around it that lie on its own surface, by depth; a plain stretch made the edges
+of things thick and unsteady
 =============
 */
 static void RB_SsaoApply( void )
@@ -1430,18 +1441,18 @@ static void RB_SsaoApply( void )
 
 /*
 =============
-RB_FirstBlended
+RB_FirstAfter
 
-WolfOSP: the first of the sorted surfaces that comes after the opaque ones
+WolfOSP: the first of the sorted surfaces whose shader comes after sort
 =============
 */
-static int RB_FirstBlended( const drawSurf_t *drawSurfs, int numDrawSurfs )
+static int RB_FirstAfter( const drawSurf_t *drawSurfs, int numDrawSurfs, float sort )
 {
 	int i;
 
 	for (i = 0; i < numDrawSurfs; i++)
 	{
-		if (tr.sortedShaders[(drawSurfs[i].sort >> QSORT_SHADERNUM_SHIFT) & (MAX_SHADERS - 1)]->sort > SS_OPAQUE)
+		if (tr.sortedShaders[(drawSurfs[i].sort >> QSORT_SHADERNUM_SHIFT) & (MAX_SHADERS - 1)]->sort > sort)
 			break;
 	}
 
@@ -1479,10 +1490,11 @@ const void	*RB_DrawSurfs( const void *data ) {
 	}
 
 	// WolfOSP: the corner shading belongs to the after-effects of the picture,
-	// which the sky room, cube maps and shadow maps don't have. It reads the
+	// which the sky room, cube maps and shadow maps don't have, nor mirrors and
+	// portals, whose slanted near plane bends their depth. It reads the
 	// prepass's depth, from a texture of its own when the picture is drawn on the
 	// screen, which Intel's drivers can't copy fast
-	drawSsao = r_ssao->integer && r_postProcess->integer && tr.ssaoFbo[0] && !backEnd.viewParms.targetFbo
+	drawSsao = r_ssao->integer && r_postProcess->integer && tr.ssaoFbo[0] && !backEnd.viewParms.targetFbo && !backEnd.viewParms.isPortal
 		&& !(backEnd.refdef.rdflags & (RDF_SKYBOXPORTAL | RDF_NOWORLDMODEL)) && (tr.renderFbo || !glRefConfig.intelGraphics);
 
 	if (glRefConfig.framebufferObject && !(backEnd.refdef.rdflags & RDF_NOWORLDMODEL) && (r_depthPrepass->integer || drawSsao || isShadowView))
@@ -1656,17 +1668,19 @@ const void	*RB_DrawSurfs( const void *data ) {
 
 	if (!isShadowView)
 	{
-		// WolfOSP: the corner shading goes on the opaque world alone, before the
-		// models, players, guns and doors are drawn: none of them is darker in a
-		// corner, harder to see, nor drawn twice for it
+		// WolfOSP: the corner shading goes on the solid world and the marks on it
+		// alone, before the models, players, guns and doors are drawn: none of
+		// them is darker in a corner, harder to see, nor drawn twice for it.
+		// Nor are the walls in a fog volume, whose fog is drawn with them, and
+		// what is seen through, which isn't in the depth
 		if (drawSsao)
 		{
-			int numOpaque = RB_FirstBlended( cmd->drawSurfs, cmd->numDrawSurfs );
+			int numShaded = RB_FirstAfter( cmd->drawSurfs, cmd->numDrawSurfs, SS_DECAL );
 
-			RB_RenderDrawSurfList( cmd->drawSurfs, numOpaque, DRAW_WORLD );
+			RB_RenderDrawSurfList( cmd->drawSurfs, numShaded, DRAW_SHADED );
 			RB_SsaoApply();
-			RB_RenderDrawSurfList( cmd->drawSurfs, numOpaque, DRAW_ENTITIES );
-			RB_RenderDrawSurfList( cmd->drawSurfs + numOpaque, cmd->numDrawSurfs - numOpaque, DRAW_ALL );
+			RB_RenderDrawSurfList( cmd->drawSurfs, numShaded, DRAW_UNSHADED );
+			RB_RenderDrawSurfList( cmd->drawSurfs + numShaded, cmd->numDrawSurfs - numShaded, DRAW_ALL );
 		}
 		else
 		{
