@@ -625,6 +625,10 @@ void RE_EndFrame( int *frontEndMsec, int *backEndMsec ) {
 
 	R_InitNextFrame();
 
+	if ( tr.cubemapsStale ) {
+		R_RenderCubemapsAgain();
+	}
+
 	if ( frontEndMsec ) {
 		*frontEndMsec = tr.frontEndMsec;
 	}

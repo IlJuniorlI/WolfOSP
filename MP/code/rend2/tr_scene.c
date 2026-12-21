@@ -650,6 +650,12 @@ void RE_RenderScene( const refdef_t *fd ) {
 		}
 	}
 
+	// WolfOSP: the reflections show the fog as the view does (R_RenderCubemapsAgain)
+	if ( tr.numCubemaps && !( fd->rdflags & RDF_NOWORLDMODEL ) && tr.cubemapsFog != R_WolfFogShown() ) {
+		tr.cubemapsStale = qtrue;
+		tr.cubemapsTime = fd->time;
+	}
+
 	// playing with cube maps
 	// this is where dynamic cubemaps would be rendered
 	if (0) //(glRefConfig.framebufferObject && !( fd->rdflags & RDF_NOWORLDMODEL ))

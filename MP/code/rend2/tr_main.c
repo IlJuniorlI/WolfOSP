@@ -2904,7 +2904,10 @@ void R_RenderCubemapSide( int cubemapIndex, int cubemapSide, qboolean subscene )
 	refdef.width = tr.renderCubeFbo->width;
 	refdef.height = tr.renderCubeFbo->height;
 
-	refdef.time = 0;
+	// WolfOSP: 0 at the map's load as before; made again in a game, the game's
+	// time (R_RenderCubemapsAgain): with 0, R_SetFrameFog would take a fog fade
+	// the game started (R_SetFog) as not begun and mix a wrong fog into them
+	refdef.time = tr.cubemapsTime;
 
 	if (!subscene)
 	{
@@ -2929,7 +2932,8 @@ void R_RenderCubemapSide( int cubemapIndex, int cubemapSide, qboolean subscene )
 		scale = directed[0] + directed[1] + directed[2] + ambient[0] + ambient[1] + ambient[2] + 1.0f;
 
 		// only print message for first side
-		if (scale < 1.0001f && cubemapSide == 0)
+		// WolfOSP: and only the first time, not each time R_RenderCubemapsAgain makes it again
+		if (scale < 1.0001f && cubemapSide == 0 && !tr.cubemaps[cubemapIndex].rendered)
 		{
 			ri.Printf(PRINT_ALL, "cubemap %d %s (%f, %f, %f) is outside the lightgrid or inside a wall!\n", cubemapIndex, tr.cubemaps[cubemapIndex].name, tr.refdef.vieworg[0], tr.refdef.vieworg[1], tr.refdef.vieworg[2]);
 		}
