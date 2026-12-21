@@ -1401,6 +1401,15 @@ void CL_MapLoading( void ) {
 		return;
 	}
 
+	// WolfOSP: a hosted game's error box is the plain one, not a look at the last
+	// server played (whose address would also have OSP 0.9.7's menus offer to
+	// reconnect to it), from here on and not only once the map loads (CL_CM_LoadMap);
+	// and an error box that was open doesn't come back after the game, as
+	// CL_Connect_f and CL_PlayDemo_f do it
+	Cvar_Set( "com_errorDiagnoseIP", "" );
+	Cvar_Set( "com_missingFiles", "" );
+	Cvar_Set( "com_errorMessage", "" );
+
 	Con_Close();
 	Key_SetCatcher( 0 );
 
