@@ -384,7 +384,7 @@ Recommended settings for 125 Hz:
 	set sv_minRate 90000    // every snapshot with up to about 30 players in view
 	set sv_maxRate 0        // a player's own higher rate counts too, up to 250000
 
-OSP 0.9.7 leaves sv_fps to the server's config. OSP 0.9.3 to 0.9.6 set 40 in their sample configs, and in stopwatch with their comp and pub settings too, when the server starts, at a game type change, and when a vote, a referee or the server console loads them; it applied at the next map_restart or map load.
+OSP 0.9.7 leaves sv_fps to the server's config. OSP 0.9.3 to 0.9.6 set 40 in their sample configs, and in stopwatch with their comp and pub settings too, when the server starts, at a game type change, and when a vote or a referee loads them; it applied at the next map_restart or map load.
 
 Bandwidth: each player gets up to sv_fps snapshots a second, and each holds the players and objects in their view. Measured with 12 players moving in view: about 40-46 KB/s for each player at 125 Hz, 12.5 at 40 and 6.4 at 20; with 63 in view, 184 KB/s at 125 Hz, 61 at 40 and 31 at 20. In a round, not everyone is in view all the time: with OSP on mp_beach, everyone on the run and firing, a player got on average 10 KB/s at 40 Hz and 30 at 125 with 12 players, 23 and 65 with 32, and 39 and 78 with 62 (there a rate of 90000 holds most of them back, to 87 snapshots a second on average). The server's upload is the sum over its players. Each player sends up to 125 packets a second, about 7.5 KB/s.
 
