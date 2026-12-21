@@ -826,12 +826,6 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, draw
 	GL_SetModelviewMatrix( backEnd.viewParms.world.modelMatrix );
 
 	qglDepthRange (0, 1);
-
-	// WolfOSP: and to the view's projection, which the gun has its own of in
-	// stereo: with the corner shading, more surfaces of the view come next
-	if ( oldDepthRange && backEnd.viewParms.stereoFrame != STEREO_CENTER ) {
-		GL_SetProjectionMatrix( backEnd.viewParms.projectionMatrix );
-	}
 }
 
 
@@ -1689,6 +1683,10 @@ const void	*RB_DrawSurfs( const void *data ) {
 			RB_RenderDrawSurfList( cmd->drawSurfs, numShaded, DRAW_SHADED );
 			RB_SsaoApply();
 			RB_RenderDrawSurfList( cmd->drawSurfs, numShaded, DRAW_UNSHADED );
+			// in stereo the gun has a projection of its own, which the end of a
+			// list leaves on: the rest of the view takes the view's
+			if (backEnd.viewParms.stereoFrame != STEREO_CENTER)
+				GL_SetProjectionMatrix( backEnd.viewParms.projectionMatrix );
 			RB_RenderDrawSurfList( cmd->drawSurfs + numShaded, cmd->numDrawSurfs - numShaded, DRAW_ALL );
 		}
 		else
