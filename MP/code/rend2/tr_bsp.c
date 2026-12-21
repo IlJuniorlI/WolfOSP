@@ -3066,6 +3066,9 @@ void R_RenderMissingCubemaps(void)
 	ri.Printf(PRINT_ALL, "Total cubemaps: %d\n", tr.numCubemaps );
 
 	tr.cubemapsFog = R_WolfFogShown();
+	// WolfOSP: a map without a fog (none current, none on its sky: RB_WolfFog)
+	// makes the same reflections with the fog on or off, so they aren't made again
+	tr.cubemapsMapFog = glfogNum > FOG_NONE || glfogsettings[FOG_SKY].registered;
 
 	for (i = 0; i < tr.numCubemaps; i++)
 	{
