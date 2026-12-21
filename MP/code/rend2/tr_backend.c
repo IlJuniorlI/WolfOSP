@@ -824,6 +824,12 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, draw
 	GL_SetModelviewMatrix( backEnd.viewParms.world.modelMatrix );
 
 	qglDepthRange (0, 1);
+
+	// WolfOSP: and to the view's projection, which the gun has its own of in
+	// stereo: with the corner shading, more surfaces of the view come next
+	if ( oldDepthRange && backEnd.viewParms.stereoFrame != STEREO_CENTER ) {
+		GL_SetProjectionMatrix( backEnd.viewParms.projectionMatrix );
+	}
 }
 
 
@@ -1392,11 +1398,11 @@ static void RB_SsaoCompute( void )
 =============
 RB_SsaoApply
 
-WolfOSP: the corner shading on the picture, after the solid world and the
-marks on it (RB_DrawSurfs) and before what is blended over them, which it would
-darken too: glows, smoke, glass. Each pixel takes the shading of the texels
-around it that lie on its own surface, by depth; a plain stretch made the edges
-of things thick and unsteady
+WolfOSP: the corner shading on the picture, after the solid world
+(RB_DrawSurfs) and before what is drawn over it, which it would darken too:
+glows, smoke, glass. Each pixel takes the shading of the texels around it that
+lie on its own surface, by depth; a plain stretch made the edges of things
+thick and unsteady
 =============
 */
 static void RB_SsaoApply( void )
@@ -1668,14 +1674,15 @@ const void	*RB_DrawSurfs( const void *data ) {
 
 	if (!isShadowView)
 	{
-		// WolfOSP: the corner shading goes on the solid world and the marks on it
-		// alone, before the models, players, guns and doors are drawn: none of
-		// them is darker in a corner, harder to see, nor drawn twice for it.
-		// Nor are the walls in a fog volume, whose fog is drawn with them, and
-		// what is seen through, which isn't in the depth
+		// WolfOSP: the corner shading goes on the solid world alone, before the
+		// models, players, guns and doors are drawn: none of them is darker in a
+		// corner, harder to see, nor drawn twice for it. Nor are the walls in a
+		// fog volume, whose fog is drawn with them. The marks on walls come after
+		// the models as before: those on glass, which isn't in the depth, would
+		// be painted over by the players behind it
 		if (drawSsao)
 		{
-			int numShaded = RB_FirstAfter( cmd->drawSurfs, cmd->numDrawSurfs, SS_DECAL );
+			int numShaded = RB_FirstAfter( cmd->drawSurfs, cmd->numDrawSurfs, SS_OPAQUE );
 
 			RB_RenderDrawSurfList( cmd->drawSurfs, numShaded, DRAW_SHADED );
 			RB_SsaoApply();

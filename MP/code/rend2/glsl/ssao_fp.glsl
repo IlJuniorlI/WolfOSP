@@ -222,8 +222,12 @@ void main()
 	vec3 pos = ViewPos(p, d);
 	// towards the viewer, whichever sides were taken
 	vec3 n = normalize(cross(ViewPos(p + vec2(0.0, sy), ny) - pos, ViewPos(p + vec2(sx, 0.0), nx) - pos) * (sx * sy));
-	// the change of depth per texel of this image, in u_ViewInfo.z / depth
+	// the change of depth per texel of this image, in znear / linear depth
 	vec2 slope = vec2(dx, dy) * (u_ViewInfo.w * (u_ViewInfo.z - 1.0));
+	// the depth at pixel q * SSAO_SCALE, where the blur and the apply take this
+	// texel to be (p is further on in the first texel of a view that doesn't
+	// start at a multiple of SSAO_SCALE)
+	float iz = iz0 - dot(slope, (p - q * u_ViewInfo.w) / u_ViewInfo.w);
 
 	float radius = u_SsaoParams.x;
 	float pixels = radius / (pos.z * u_SsaoView.x);
@@ -238,7 +242,7 @@ void main()
 
 	if (fade <= 0.0)
 	{
-		gl_FragColor = vec4(1.0, iz0, slope);
+		gl_FragColor = vec4(1.0, iz, slope);
 		return;
 	}
 
@@ -267,12 +271,17 @@ void main()
 		if (s != clamp(s, u_SsaoRect.xy, u_SsaoRect.zw))
 			continue;
 
-		seen += 1.0;
 		ds = Depth(s);
 
-		// the sky is open; the gun (in the depth when the sun's shadows bring
-		// the models into the prepass) is no part of the room
-		if (ds >= 1.0 || ds < 0.3)
+		// nor behind the gun (in the depth when the sun's shadows bring the
+		// models into the prepass)
+		if (ds < 0.3)
+			continue;
+
+		seen += 1.0;
+
+		// the sky is open
+		if (ds >= 1.0)
 			continue;
 
 		v = ViewPos(s, ds) - pos;
@@ -282,7 +291,7 @@ void main()
 
 	occlusion *= u_SsaoParams.y / (max(seen, 1.0) * (1.0 - u_SsaoParams.w));
 
-	gl_FragColor = vec4(1.0 - clamp(occlusion, 0.0, 1.0) * fade, iz0, slope);
+	gl_FragColor = vec4(1.0 - clamp(occlusion, 0.0, 1.0) * fade, iz, slope);
 }
 
 #endif
