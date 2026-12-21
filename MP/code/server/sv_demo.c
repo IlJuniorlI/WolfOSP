@@ -1782,8 +1782,9 @@ static int SV_DemoDeltaFrames( const client_t *cl, const svDemo_t *demo, int seq
 SV_DemoPrivateText
 
 Whether a server command is team chat or a private message. OSP and RtCW send
-team chat as tchat, and RtCW 1.4's game, OSP's too, sends private messages as
-chat, with the name in brackets:
+team chat as tchat (limbo chat, lchat, goes to all, as chat does), and RtCW
+1.4's game, OSP's too, sends private messages as chat, with the name in
+brackets:
   chat "NAME^7: ^2TEXT"               to all
   chat "(NAME^7): ^5TEXT"             to the team, also with " (PLACE)" before the colon
   chat "[NAME^7]: ^6TEXT"             to one player, also with the place
@@ -1801,7 +1802,7 @@ static qboolean SV_DemoPrivateText( const char *command ) {
 		return qfalse;
 	}
 	Q_strncpyz( word, command, len + 1 );
-	if ( !Q_stricmp( word, "tchat" ) || !Q_stricmp( word, "lchat" ) || !Q_stricmp( word, "vtchat" ) || !Q_stricmp( word, "vtell" ) ) {
+	if ( !Q_stricmp( word, "tchat" ) || !Q_stricmp( word, "vtchat" ) || !Q_stricmp( word, "vtell" ) ) {
 		return qtrue;
 	}
 	if ( !Q_stricmp( word, "print" ) || !Q_stricmp( word, "@print" ) || !Q_stricmp( word, "popin" ) ) {
@@ -2402,8 +2403,8 @@ static qboolean SV_DemoSpectator( int clientNum ) {
 SV_DemoMatchCommand
 
 A server command, to one client or to all (cl NULL): the demo of the match
-gets those to all, once, and the public chat, which OSP sends to each player
-singly. What only spectators get isn't public: what they say in RtCW's game,
+gets those to all, once, and the public chat (chat, limbo chat's lchat and
+vchat), which OSP sends to each player singly. What only spectators get isn't public: what they say in RtCW's game,
 and in OSP's with match_mutespecs 1
 ==================
 */
@@ -2415,7 +2416,7 @@ void SV_DemoMatchCommand( const client_t *cl, const char *command ) {
 		return;
 	}
 	if ( cl ) {
-		if ( strncmp( command, "chat ", 5 ) && strncmp( command, "vchat ", 6 ) ) {
+		if ( strncmp( command, "chat ", 5 ) && strncmp( command, "lchat ", 6 ) && strncmp( command, "vchat ", 6 ) ) {
 			return;
 		}
 		text = command + strcspn( command, "\"" );
