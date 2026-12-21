@@ -1341,6 +1341,8 @@ static void R_Preset_f( void ) {
 		{ &r_sunShadows,                      { "0", "1", "1", "1" } },
 		{ &r_shadowFilter,                    { "1", "1", "2", "2" } },
 		{ &r_shadowMapSize,                   { "1024", "1024", "2048", "4096" } },
+		// the soft shading in corners, for the fastest cards
+		{ &r_ssao,                            { "0", "0", "0", "1" } },
 	};
 	static const struct {
 		cvar_t **cvar;
@@ -1362,8 +1364,6 @@ static void R_Preset_f( void ) {
 		{ &r_texturebits,                     "0" },
 		{ &r_colorbits,                       "0" },
 		{ &r_fastsky,                         "0" },
-		// dark lines where walls meet, until it is rewritten
-		{ &r_ssao,                            "0" },
 		// these cost much and show little on the maps we know
 		{ &r_cubeMapping,                     "0" },
 		{ &r_drawSunRays,                     "0" },

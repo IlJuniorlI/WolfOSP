@@ -57,10 +57,11 @@ restarts the video:
                                    whose sky has one.
  * ultra                            - Quality with everything at its highest:
                                    smoother edges (8x), the largest shadow
-                                   maps, and the sun on the ground of maps like
-                                   mp_beach and mp_dam too, which is brighter
-                                   than the walls on night maps then.  For fast
-                                   graphics cards.
+                                   maps, soft shading in corners (r_ssao), and
+                                   the sun on the ground of maps like mp_beach
+                                   and mp_dam too, which is brighter than the
+                                   walls on night maps then.  For fast graphics
+                                   cards.
 
 Each also turns up again what the menu's fast settings turn down: the sky, the
 light, the detail of models, and the colours and filter of textures.  All but

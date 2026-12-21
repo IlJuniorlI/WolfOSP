@@ -328,7 +328,8 @@ maps a sun (or moon) with shadows, where the map's sky has one; without a
 preset that is /r_forceSun 1, /r_sunlightMode 2 and /vid_restart. Only ultra,
 or /r_terrainLit 1 and /vid_restart, also lights the ground of maps like
 mp_beach and mp_dam with it, which makes that ground brighter than the walls
-on night maps. All of this is off by default.
+on night maps. ultra also shades corners softly, where walls meet walls and
+floors (/r_ssao 1 and /vid_restart). All of this is off by default.
 
 vulkan draws the game as opengl1 does, through Vulkan 1.2 instead of OpenGL,
 and needs a graphics card and driver with Vulkan 1.2 (most cards from about
