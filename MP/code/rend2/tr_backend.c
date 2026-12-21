@@ -605,21 +605,37 @@ static qboolean RB_FogComesFirst( const shader_t *shader, int entityNum ) {
 
 /*
 ==================
-RB_RenderDrawSurfList
+RB_HoledDepth
 
-WolfOSP: which: all; the world alone, without the models, players and doors;
-or for the corner shading (RB_SsaoApply) the world outside fog volumes, which it
-goes on, or the rest
+WolfOSP: whether the depth of a shader's surfaces has holes in it (alpha
+tested, as barbed wire, grates and leaves are): too fine for the corner
+shading's picture of a quarter of the size, in which it shimmers as it moves
 ==================
 */
-typedef enum {
-	DRAW_ALL,
-	DRAW_WORLD,
-	DRAW_SHADED,
-	DRAW_UNSHADED
-} drawWhich_t;
+static qboolean RB_HoledDepth( const shader_t *shader ) {
+	const shader_t *state = shader->remappedShader ? shader->remappedShader : shader;
 
-static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, drawWhich_t which ) {
+	return state->stages[0] && ( state->stages[0]->stateBits & GLS_ATEST_BITS );
+}
+
+/*
+==================
+RB_RenderDrawSurfList
+
+WolfOSP: which surfaces (DRAW_*, all if none): the world alone, without the
+models, players and doors; with a depth without holes or with holes
+(RB_HoledDepth); for the corner shading (RB_SsaoApply) the solid world outside
+fog volumes, which it goes on, or the rest. Returns how many were drawn
+==================
+*/
+#define DRAW_ALL		0
+#define DRAW_WORLD		1
+#define DRAW_SOLID		2
+#define DRAW_HOLED		4
+#define DRAW_SHADED		8
+#define DRAW_UNSHADED	16
+
+static int RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, int which ) {
 	shader_t		*shader = NULL, *oldShader;
 	int				fogNum, oldFogNum;
 	int				entityNum, oldEntityNum;
@@ -632,6 +648,7 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, draw
 	int				oldSort;
 	double			originalTime;
 	FBO_t*			fbo = NULL;
+	int				numDrawn = 0;
 
 	// save original time for entity shader offsets
 	originalTime = backEnd.refdef.floatTime;
@@ -650,19 +667,23 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, draw
 	oldCubemapIndex = -1;
 	oldSort = -1;
 
-	// WolfOSP: the corner shading's split goes over its surfaces twice
-	if ( which != DRAW_UNSHADED )
+	// WolfOSP: the corner shading's splits go over their surfaces twice
+	if ( !( which & ( DRAW_HOLED | DRAW_UNSHADED ) ) )
 		backEnd.pc.c_surfaces += numDrawSurfs;
 
 	for (i = 0, drawSurf = drawSurfs ; i < numDrawSurfs ; i++, drawSurf++) {
 		if ( which != DRAW_ALL ) {
 			qboolean world = ( ( drawSurf->sort >> QSORT_REFENTITYNUM_SHIFT ) & REFENTITYNUM_MASK ) == REFENTITYNUM_WORLD;
-			qboolean shaded = world && !( ( drawSurf->sort >> QSORT_FOGNUM_SHIFT ) & 31 );
+			qboolean holed = ( which & ~DRAW_WORLD ) && RB_HoledDepth( tr.sortedShaders[ ( drawSurf->sort >> QSORT_SHADERNUM_SHIFT ) & ( MAX_SHADERS - 1 ) ] );
+			qboolean shaded = world && !holed && !( ( drawSurf->sort >> QSORT_FOGNUM_SHIFT ) & 31 );
 
-			if ( which == DRAW_WORLD ? !world : shaded != ( which == DRAW_SHADED ) ) {
+			if ( ( ( which & DRAW_WORLD ) && !world ) || ( ( which & DRAW_SOLID ) && holed ) || ( ( which & DRAW_HOLED ) && !holed )
+				|| ( ( which & DRAW_SHADED ) && !shaded ) || ( ( which & DRAW_UNSHADED ) && shaded ) ) {
 				continue;
 			}
 		}
+
+		numDrawn++;
 
 		cubemapIndex = backEnd.depthFill ? 0 : drawSurf->cubemapIndex;
 		if ( drawSurf->sort == oldSort && cubemapIndex == oldCubemapIndex) {
@@ -826,6 +847,8 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, draw
 	GL_SetModelviewMatrix( backEnd.viewParms.world.modelMatrix );
 
 	qglDepthRange (0, 1);
+
+	return numDrawn;
 }
 
 
@@ -1272,6 +1295,32 @@ const void *RB_StretchPicGradient( const void *data ) {
 
 /*
 =============
+RB_ReadableDepth
+
+The depth drawn so far into a texture that can be read: resolved with
+multisampling, copied when the picture is drawn on the screen (WolfOSP: moved
+here from RB_DrawSurfs, for the corner shading to read it before the surfaces
+with holes in their depth are drawn into it)
+=============
+*/
+static void RB_ReadableDepth( void )
+{
+	if (tr.msaaResolveFbo)
+	{
+		// If we're using multisampling, resolve the depth first
+		FBO_FastBlit(tr.renderFbo, NULL, tr.msaaResolveFbo, NULL, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+	}
+	else if (tr.renderFbo == NULL && tr.renderDepthImage)
+	{
+		// If we're rendering directly to the screen, copy the depth to a texture
+		// This is incredibly slow on Intel Graphics, so just skip it on there
+		if (!glRefConfig.intelGraphics)
+			qglCopyTextureSubImage2DEXT(tr.renderDepthImage->texnum, GL_TEXTURE_2D, 0, 0, 0, 0, 0, glConfig.vidWidth, glConfig.vidHeight);
+	}
+}
+
+/*
+=============
 RB_SsaoQuad
 
 WolfOSP: one quad over the viewport, for the corner shading's programs, which
@@ -1509,28 +1558,44 @@ const void	*RB_DrawSurfs( const void *data ) {
 		// copied for nothing
 		qboolean modelsAreRead = isShadowView || (backEnd.viewParms.flags & VPF_USESUNLIGHT) || r_drawSunRays->integer;
 		qboolean depthIsRead = modelsAreRead || drawSsao;
+		int numHoled = 1;
 
 		VectorSet4(viewInfo, backEnd.viewParms.zFar / r_znear->value, backEnd.viewParms.zFar, 0.0, 0.0);
 
 		backEnd.depthFill = qtrue;
 		qglColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-		RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs, modelsAreRead ? DRAW_ALL : DRAW_WORLD );
+		if (drawSsao)
+		{
+			// WolfOSP: the corner shading is worked out from the depth without
+			// the surfaces with holes in it (RB_HoledDepth), before they go
+			// into it for what else reads it
+			RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs, ( modelsAreRead ? DRAW_ALL : DRAW_WORLD ) | DRAW_SOLID );
+			qglColorMask(!backEnd.colorMask[0], !backEnd.colorMask[1], !backEnd.colorMask[2], !backEnd.colorMask[3]);
+			backEnd.depthFill = qfalse;
+
+			RB_ReadableDepth();
+			RB_SsaoCompute();
+			FBO_Bind(oldFbo);
+			SetViewportAndScissor();
+
+			backEnd.depthFill = qtrue;
+			qglColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+			numHoled = RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs, ( modelsAreRead ? DRAW_ALL : DRAW_WORLD ) | DRAW_HOLED );
+		}
+		else
+		{
+			RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs, modelsAreRead ? DRAW_ALL : DRAW_WORLD );
+		}
 		qglColorMask(!backEnd.colorMask[0], !backEnd.colorMask[1], !backEnd.colorMask[2], !backEnd.colorMask[3]);
 		backEnd.depthFill = qfalse;
 
 		if (depthIsRead && !isShadowView)
 		{
-			if (tr.msaaResolveFbo)
+			// WolfOSP: again if surfaces with holes went in after the corner
+			// shading was worked out
+			if (numHoled)
 			{
-				// If we're using multisampling, resolve the depth first
-				FBO_FastBlit(tr.renderFbo, NULL, tr.msaaResolveFbo, NULL, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-			}
-			else if (tr.renderFbo == NULL && tr.renderDepthImage)
-			{
-				// If we're rendering directly to the screen, copy the depth to a texture
-				// This is incredibly slow on Intel Graphics, so just skip it on there
-				if (!glRefConfig.intelGraphics)
-					qglCopyTextureSubImage2DEXT(tr.renderDepthImage->texnum, GL_TEXTURE_2D, 0, 0, 0, 0, 0, glConfig.vidWidth, glConfig.vidHeight);
+				RB_ReadableDepth();
 			}
 
 			if (tr.hdrDepthFbo)
@@ -1651,11 +1716,6 @@ const void	*RB_DrawSurfs( const void *data ) {
 					RB_InstantQuad2(quadVerts, texCoords);
 				}
 			}
-
-			if (drawSsao)
-			{
-				RB_SsaoCompute();
-			}
 		}
 
 		// reset viewport and scissor
@@ -1673,9 +1733,10 @@ const void	*RB_DrawSurfs( const void *data ) {
 		// WolfOSP: the corner shading goes on the solid world alone, before the
 		// models, players, guns and doors are drawn: none of them is darker in a
 		// corner, harder to see, nor drawn twice for it. Nor are the walls in a
-		// fog volume, whose fog is drawn with them. The marks on walls come after
-		// the models as before: those on glass, which isn't in the depth, would
-		// be painted over by the players behind it
+		// fog volume, whose fog is drawn with them, nor barbed wire, grates and
+		// what else has holes in its depth, which the shading leaves out. The
+		// marks on walls come after the models as before: those on glass, which
+		// isn't in the depth, would be painted over by the players behind it
 		if (drawSsao)
 		{
 			int numShaded = RB_FirstAfter( cmd->drawSurfs, cmd->numDrawSurfs, SS_OPAQUE );

@@ -95,7 +95,8 @@ Cvars for simple rendering features:
                                    and floors (screen-space ambient
                                    occlusion), on the map alone: players,
                                    guns, doors and what else moves aren't
-                                   darkened.  Needs r_postProcess 1.
+                                   darkened, nor barbed wire, grates and
+                                   leaves.  Needs r_postProcess 1.
                                      0 - No. (default)
                                      1 - Yes.
 
