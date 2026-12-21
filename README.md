@@ -208,7 +208,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * sv_cvarUnchecked ( 1 ) - Set to 0 to have clients that can't report their cvars (RTCW 1.41, older iortcw) break the rules while a rule names a cvar other than rate and snaps
 * sv_dlRate - bandwidth allotted to PK3 file downloads via UDP, in kbyte/s
 * sv_dlURL - the base of the HTTP or FTP site that holds custom pk3 files for your server
-* sv_ospStats ( 0 ) - Set to 1 to save OSP's rounds as stats files for rtcwPro's stats site and send them there (see "Round stats for rtcwPro's site" below). It reads OSP's log, and sets g_log to osp_stats.log if it is empty. OSP 0.9.6 sets it itself in stopwatch: 1 with its comp config and settings, 0 with its pub ones
+* sv_ospStats ( 0 ) - Set to 1 to save OSP's rounds as stats files for rtcwPro's stats site and send them there (see "Round stats for rtcwPro's site" below). It reads OSP's log, and sets g_log to osp_stats.log if it is empty. OSP's sample configs set it: 1 in the comp one, 0 in the pub one (OSP 0.9.6's comp and pub settings set it too, in stopwatch; 0.9.7's leave it to the configs)
 * sv_ospStatsServerName, sv_ospStatsServerIp, sv_ospStatsCountry - The server's name ("" uses sv_hostname), address and two-letter country, as the stats files give them
 * sv_ospStatsGametypes ( 5,6,7 ), sv_ospStatsMinPlayers ( 6 ), sv_ospStatsMinRoundSecs ( 60 ) - Which rounds are saved: game types, least players with a player id, shortest round in seconds
 * sv_ospStatsDir ( ospstats ) - The folder for the stats data, in the home path unless a full path. Each server has a data folder of its own in it, named after its port (ospstats/27960). Fixed when the first map loads
@@ -227,7 +227,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * sv_forceNameUniq ( 0 ) - 2 = every player's name ends in the last 8 digits of their cl_guid (the client number without one, or with the same as another's), so no two are the same and no one can take another's; 1 = only for players with no name of their own: an empty one, WolfPlayer or UnnamedPlayer
 * sv_maxclientsPerIP ( 0 ) - How many players can be on from one address (from one /64 network with IPv6; on the LAN each computer counts for itself, on a Windows server only by its local IPv6 address), counting those still connecting and not bots; 0 = no limit. Players behind one router or VPN share an address. With 1, a player whose game crashed can have to wait until their old place times out (sv_timeout)
 * sv_snapshotThreads ( 0 ) - (dedicated servers only) How many more cores (up to 7) help the server pack the snapshots for its players. With 64 players and 3 helpers they all get theirs in a quarter less time, and the slowest rounds take about half as long; it costs more processor time (79% of a core instead of 57% on an AMD EPYC 7302). 1 helper gains little, and few players gain nothing. Only for a server whose machine has cores to spare: when another program takes a core from a helper, the server waits for it
-* sv_snapsMin ( 0 ) - Minimum snapshots per second for every client, whatever its snaps asks for; at most sv_fps
+* sv_snapsMin ( 20 ) - Minimum snapshots per second for every client, whatever its snaps asks for; at most sv_fps; 0 = off
 
 * com_ansiColor - enable use of ANSI escape codes in the terminal
 * com_altivec - enable use of altivec on PowerPC systems
@@ -375,13 +375,16 @@ com_busyWait 1
 
 sv_fps is how many times a second the server runs the game and can send snapshots. It can be 20 to 125 (default 40). A new value applies when the next map loads or on map_restart, and serverinfo shows the value in use. A map's config (mapcfgs/<map>.cfg) runs as that map loads, after its sv_fps is fixed, so an sv_fps set there applies from the next map load or map_restart. Game timing (fire rates, flames, gas, smoke, objects sinking, timers) stays the same at any sv_fps; at ticks that don't divide 50 ms, such as 60 or 125, some timers end up to one tick late.
 
-A player gets at most one snapshot per tick: as many per second as their snaps asks for, or sv_snapsMin if that is higher, as far as their rate allows. The server takes a rate up to 250000; sv_maxRate lowers that cap, and sv_minRate raises low rates. sv_snapsMin and sv_minRate give older clients, which ask for 20 snapshots/s and a rate of 25000 or less, the server's full snapshot rate.
+A player gets at most one snapshot per tick: as many per second as their snaps asks for, or sv_snapsMin if that is higher, as far as their rate allows. The server takes a rate up to 250000; sv_maxRate (90000 by default) lowers that cap, and sv_minRate (25000 by default) raises low rates; 0 turns either off, and sv_minRate wins over a lower sv_maxRate. sv_snapsMin (20 by default) raises low snaps: set to sv_fps, it and sv_minRate give older clients, which ask for 20 snapshots/s and a rate of 25000 or less, the server's full snapshot rate. A server or game that ran 1.0.4 or older keeps the values it saved (0, unless its config set them) until they are set: osp/wolfosp-server.cfg sets them, a game hosted from the menu keeps its saved values.
 
 Recommended settings for 125 Hz:
 
 	set sv_fps 125          // 8 ms ticks
 	set sv_snapsMin 125     // a snapshot every tick for every player, whatever their snaps
 	set sv_minRate 90000    // every snapshot with up to about 30 players in view
+	set sv_maxRate 0        // a player's own higher rate counts too, up to 250000
+
+OSP 0.9.7 leaves sv_fps to the server's config. OSP 0.9.3 to 0.9.6 set 40 in their sample configs, and in stopwatch with their comp and pub settings too, when the server starts, at a game type change, and when a vote, a referee or the server console loads them; it applied at the next map_restart or map load.
 
 Bandwidth: each player gets up to sv_fps snapshots a second, and each holds the players and objects in their view. Measured with 12 players moving in view: about 40-46 KB/s for each player at 125 Hz, 12.5 at 40 and 6.4 at 20; with 63 in view, 184 KB/s at 125 Hz, 61 at 40 and 31 at 20. In a round, not everyone is in view all the time: with OSP on mp_beach, everyone on the run and firing, a player got on average 10 KB/s at 40 Hz and 30 at 125 with 12 players, 23 and 65 with 32, and 39 and 78 with 62 (there a rate of 90000 holds most of them back, to 87 snapshots a second on average). The server's upload is the sum over its players. Each player sends up to 125 packets a second, about 7.5 KB/s.
 

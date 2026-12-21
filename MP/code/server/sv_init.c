@@ -923,8 +923,11 @@ void SV_Init( void ) {
 	sv_maxclientsPerIP = Cvar_Get( "sv_maxclientsPerIP", "0", CVAR_ARCHIVE );
 	Cvar_CheckRange( sv_maxclientsPerIP, 0, MAX_CLIENTS, qtrue );
 
-	sv_minRate = Cvar_Get ("sv_minRate", "0", CVAR_ARCHIVE | CVAR_SERVERINFO );
-	sv_maxRate = Cvar_Get( "sv_maxRate", "0", CVAR_ARCHIVE | CVAR_SERVERINFO );
+	// WolfOSP: 25000 to 90000 by default: enough at sv_fps 40 for about 20
+	// players in view, and the rate the engine's clients start with (0 turns
+	// either off)
+	sv_minRate = Cvar_Get ("sv_minRate", "25000", CVAR_ARCHIVE | CVAR_SERVERINFO );
+	sv_maxRate = Cvar_Get( "sv_maxRate", "90000", CVAR_ARCHIVE | CVAR_SERVERINFO );
 	sv_dlRate = Cvar_Get("sv_dlRate", "100", CVAR_ARCHIVE | CVAR_SERVERINFO);
 	sv_minPing = Cvar_Get( "sv_minPing", "0", CVAR_ARCHIVE | CVAR_SERVERINFO );
 	sv_maxPing = Cvar_Get( "sv_maxPing", "0", CVAR_ARCHIVE | CVAR_SERVERINFO );
@@ -980,7 +983,8 @@ void SV_Init( void ) {
 	sv_killserver = Cvar_Get( "sv_killserver", "0", 0 );
 	sv_mapChecksum = Cvar_Get( "sv_mapChecksum", "", CVAR_ROM );
 	sv_lanForceRate = Cvar_Get( "sv_lanForceRate", "1", CVAR_ARCHIVE );
-	sv_snapsMin = Cvar_Get( "sv_snapsMin", "0", CVAR_ARCHIVE );
+	// WolfOSP: 20 by default, RtCW's own snapshot rate (0 turns it off)
+	sv_snapsMin = Cvar_Get( "sv_snapsMin", "20", CVAR_ARCHIVE );
 	SV_InitCvarGuard();
 	SV_InitOspStats();
 	SV_InitDemos();
@@ -1019,8 +1023,9 @@ void SV_Init( void ) {
 	// ATVI Tracker Wolfenstein Misc #273
 	Cvar_Get( "g_voteFlags", "255", CVAR_ARCHIVE | CVAR_SERVERINFO );
 
-	// ATVI Tracker Wolfenstein Misc #263
-	Cvar_Get( "g_antilag", "0", CVAR_ARCHIVE | CVAR_SERVERINFO );
+	// ATVI Tracker Wolfenstein Misc #263: g_antilag was registered here, with
+	// "0". WolfOSP: the game module registers it, so its own default counts
+	// (OSP 0.9.7: 2); SVC_Info reads it by name and does without it
 
 	// TTimo - autodownload speed tweaks
 #ifndef UPDATE_SERVER

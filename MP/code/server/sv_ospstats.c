@@ -6107,8 +6107,9 @@ void SV_OspStatsGameStarting( void ) {
 SV_OspStatsGameStarted
 
 After the game's init: fixes the data folder, the stats site's address and
-the key file at the first map start (OS_FixPaths), and says when OSP turned
-the stats on in its init (its comp config) and keeps no log yet.
+the key file at the first map start (OS_FixPaths), and says when the game
+turned the stats on in its init (OSP 0.9.6's comp settings) and keeps no log
+yet.
 ==================
 */
 void SV_OspStatsGameStarted( void ) {

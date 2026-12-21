@@ -134,6 +134,10 @@ for f in qagame.mp.i386.so qagame_mp_x86.dll; do
 done
 [ -f "$WORK/osp-zip/osp/stopwatch-pub-server.cfg" ] || \
 	echo "make-release: warning: $1 has no osp/stopwatch-pub-server.cfg, which wolfosp-server.cfg runs" >&2
+# 1.0.5's wolfosp-server.cfg holds the engine's settings; OSP 0.9.6's and
+# older sample configs set them again, after it, with the old values
+grep -qiE '^[[:space:]]*(sv_cvar|set[a-z]?[[:space:]]+sv_minrate)[[:space:]]' "$WORK"/osp-zip/osp/stopwatch-*-server.cfg 2>/dev/null && \
+	echo "make-release: warning: $1's sample configs set the engine's settings (sv_cvar, sv_minrate) that wolfosp-server.cfg holds: OSP 0.9.6 or older?" >&2
 
 # --- the libraries' licences: misc/osp/licences-README.txt (licences/README.txt
 # in the packages) names each library and its file there, from its folder in

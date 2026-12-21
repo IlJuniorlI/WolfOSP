@@ -86,13 +86,14 @@ files into RtCW's. Then it:
     demos from wolfosp.com"; run again unticked, it takes this folder's
     demo links away.
 
-Installed over an earlier WolfOSP, it replaces that one's files as
-unzipping over it does, osp/wolfosp-server.cfg and OSP's sample configs
-too: if you changed them, save yours first, or keep your configs in the
-home folder (4.). Your WolfOSP settings stay unless you choose others,
-and are checked in the same way, r_mode question included; when that
-changes them, the config as it was is kept as a .bak file (above).
-Quit WolfOSP before it installs (it asks you to).
+Installed over an earlier WolfOSP, it replaces that one's files as unzipping
+over it does, osp/wolfosp-server.cfg and OSP's sample configs too: if you
+changed them, save yours first, or keep your configs in the home folder
+(4.); 1.0.5 moved the engine's settings from OSP's sample configs into
+wolfosp-server.cfg (see "To upgrade" below). Your WolfOSP settings stay
+unless you choose others, and are checked in the same way, r_mode question
+included; when that changes them, the config as it was is kept as a .bak
+file (above). Quit WolfOSP before it installs (it asks you to).
 The uninstaller removes WolfOSP's files, and the demo links when they lead
 to this folder. Then it asks two things, and No, the default, keeps what is
 there:
@@ -158,13 +159,18 @@ the 32-bit libraries. On Debian or Ubuntu, for example:
                                                      by HTTP; on Ubuntu 24.04
                                                      libcurl4t64:i386)
 
-To upgrade from 1.0, 1.0.1, 1.0.2 or 1.0.3, unzip this zip over the old
-folder (one you unzipped into RtCW's folder, as this README said then, can
-stay there and is upgraded the same way). Players keep their settings, which
-are in the home folder. The zip brings its own osp/wolfosp-server.cfg, OSP
-sample configs and start scripts: if you changed them, save yours first, or
-keep your configs in the server's home folder (4.), where no zip replaces
-them.
+To upgrade from 1.0, 1.0.1, 1.0.2, 1.0.3 or 1.0.4, unzip this zip over the
+old folder (one you unzipped into RtCW's folder, as this README said then,
+can stay there and is upgraded the same way). Players keep their settings,
+which are in the home folder. The zip brings its own osp/wolfosp-server.cfg,
+OSP sample configs and start scripts: if you changed them, save yours first,
+or keep your configs in the server's home folder (4.), where no zip replaces
+them. 1.0.5 moved the engine's settings (sv_fps, rates, pings and timeouts,
+sv_pure, downloads, the cvar rules) from OSP's sample configs into
+osp/wolfosp-server.cfg, some with new values: your own copy of either file
+runs in place of the new one, so take those settings out of your copies of
+OSP's configs, and if you have your own wolfosp-server.cfg, make it again
+from a copy of the new one.
 
 A server that sends round stats (5.) needs one more step: its API key and
 its rounds go into a folder of its own (5.6).
@@ -405,12 +411,16 @@ for example ./wolfosp-server.sh +set net_port 27961.
 
 The configs:
 
-  - osp/wolfosp-server.cfg: the settings of the stats uploader (5.), which
-    must be set before the first map loads, and of the demos the server
-    records (below).
+  - osp/wolfosp-server.cfg: the engine's settings, the same on every kind of
+    server: ticks, snapshots and bandwidth (sv_fps 40, sv_snapsMin 20,
+    sv_minRate 25000, sv_maxRate 90000), WolfOSP's download site (sv_dlURL),
+    sv_pure, the cvar rules (sv_cvar), the stats uploader (5.), whose
+    folder, key file and address must be set before the first map loads, and
+    the demos the server records (below).
   - OSP's sample configs (osp/stopwatch-pub-server.cfg,
-    osp/stopwatch-comp-server.cfg): hostname, passwords, sv_fps 40, the
-    cvar rules (sv_cvar), g_log, the map rotation and OSP's own settings.
+    osp/stopwatch-comp-server.cfg): hostname, passwords, slots, round stats
+    on or off (sv_ospStats, 5.3), g_log, the map rotation and OSP's own
+    settings (g_antilag 2 and the rest).
     Edit the one wolfosp-server.cfg runs, or copy it and change the exec
     line. OSP's settings are in osp/Docs/osp-wolf-ServerSettings.txt; the
     engine's (sv_fps, sv_snapsMin, sv_cvar and the rest) in the source's
@@ -419,11 +429,13 @@ The configs:
 A config you change goes in the server's home folder (~/.WolfOSP/osp/ or
 Documents\WolfOSP\osp\), or next to the one it replaces.
 
-Keep sv_pure 1 (OSP's configs set it): players then run OSP's client
+Keep sv_pure 1 (wolfosp-server.cfg sets it): players then run OSP's client
 modules from the server's pk3 files. With sv_allowDownload 1 they get the
-pk3 files they lack from the server. The engine sends only the pk3 files
-the server runs on, nothing else from its folders (RtCW 1.41 let players
-download any file the server could read: CVE-2006-2082, fixed in iortcw).
+pk3 files they lack from WolfOSP's download site (sv_dlURL in
+wolfosp-server.cfg), or from the server when the site doesn't have them.
+The engine sends only the pk3 files the server runs on, nothing else from
+its folders (RtCW 1.41 let players download any file the server could
+read: CVE-2006-2082, fixed in iortcw).
 
 A pack of textures or sounds works on a pure server only when the server
 allows it. A dedicated server needs just the pack's key file for that,
@@ -448,7 +460,9 @@ custom maps, keep the key file in the same main/ folder as the maps' pk3
 files: a map in osp/ goes before everything in main/, the packs too, and the
 home folder's main/ goes before the installed one.
 
-The server runs at sv_fps 40 by default; OSP's configs set 40 too.
+The server runs at sv_fps 40 by default, and wolfosp-server.cfg sets 40 too:
+for another value, change that line (README.md, "Running a server above
+sv_fps 20").
 
 With OSP 0.9.3 and later only WolfOSP players can join: OSP turns others
 away, and tells them where to get WolfOSP. With an older OSP, or RtCW's own
@@ -581,15 +595,15 @@ background, one a second at most, as rounds end.
 
 5.1 What is sent
 
-For each round played to the end (not warmup, not a round cut short by a
-map change or restart): the server's name, address and country, the map,
-the round's times, the winner; for each player with a player id (5.5)
-their kills, deaths, damage, accuracy, revives, objectives and the rest of
-OSP's stats, per weapon too; and the round's events (kills, revives,
-dynamite, objectives, players leaving). In stopwatch, the second round's
-file holds both rounds, as on rtcwPro servers; a second round is sent
-only when the server saw its first round (so don't turn sv_ospStats or
-g_log off, or load OSP's pub settings, during a stopwatch match).
+For each round played to the end (not warmup, not a round cut short by a map
+change or restart): the server's name, address and country, the map, the
+round's times, the winner; for each player with a player id (5.5) their
+kills, deaths, damage, accuracy, revives, objectives and the rest of OSP's
+stats, per weapon too; and the round's events (kills, revives, dynamite,
+objectives, players leaving). In stopwatch, the second round's file holds
+both rounds, as on rtcwPro servers; a second round is sent only when the
+server saw its first round (so don't turn sv_ospStats or g_log off during a
+stopwatch match).
 
 OSP doesn't record some things rtcwPro servers send, so they are left out:
 where players stood and looked when killed, class changes, flags and
@@ -611,21 +625,22 @@ documents, poison kills.
 
 5.3 Settings
 
-OSP turns sv_ospStats on and off itself. Its sample comp config sets it to
-1, and its pub config, which osp/wolfosp-server.cfg runs, to 0. In
-stopwatch, so do its comp and pub settings, when server_autoconfig (1 comp,
-2 pub), a vote or a referee loads them. Round stats are for match servers:
-in wolfosp-server.cfg's last line, run stopwatch-comp-server.cfg. Setting
-sv_ospStats 1 in wolfosp-server.cfg does nothing while it runs the pub
-config.
+sv_ospStats turns round stats on (1) and off (0). OSP's sample comp config
+sets it to 1, and its pub config to 0. wolfosp-server.cfg's last line runs
+one of them, which sets it last: set it in that OSP config, not in
+wolfosp-server.cfg. For a match server, run stopwatch-comp-server.cfg; a
+public server with an API key (5.4) sets 1 in stopwatch-pub-server.cfg. OSP
+0.9.7's comp and pub settings leave it alone, so a vote or a referee doesn't
+change it (OSP 0.9.6's set it in stopwatch: comp 1, pub 0).
 
-Comp settings loaded during a match save rounds from the next match on; pub
-settings loaded during a round throw its stats away.
+Turned on during a match, it saves rounds from the next match on; turned off
+during a round, it throws that round's stats away.
 
 The other settings are in osp/wolfosp-server.cfg, commented out. Set them
 there, before the first map loads:
 
-    sv_ospStats              1 to save and send rounds (default 0; above)
+    sv_ospStats              1 to save and send rounds (default 0; in OSP's
+                             sample config, above)
     sv_ospStatsServerName    the server's name on the site; keep it the same
                              ("" uses sv_hostname)
     sv_ospStatsServerIp      ip:port players connect to (optional)
@@ -902,9 +917,9 @@ players), or why not; and for each file, whether it was sent.
     at https://github.com/IlJuniorlI/WolfOSP/issues.
 
 "no round stats on this map: g_log (OSP's log file) is not set"
-    OSP turned the stats on as the map started, too late for its log. The
-    next map start gives g_log a name. Set g_log in the config to have the
-    stats from the first map on.
+    sv_ospStats was turned on as the map started (OSP 0.9.6's comp settings
+    do), too late for its log. The next map start gives g_log a name. Set
+    g_log in the config to have the stats from the first map on.
 
 "a new sv_ospStats... takes effect when the server starts again"
     See 5.3.
