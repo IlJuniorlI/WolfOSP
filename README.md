@@ -741,6 +741,8 @@ RTCW source. It also has work from:
   * ET: Legacy (https://www.etlegacy.com): a fix for a way to crash a server (560812cc, by RNGesus);
     sounds that now come from another pk3 are loaded again (a2510aaa, by JoAllg)
   * ioquake3 (https://ioquake3.org): a message filled to its last bit counts as overflowed (1e309787); the light of the maps at its full strength in rend2 (the idea, from its r_floatLightmap)
+  * Morgan McGuire, Michael Mara and David Luebke (Scalable Ambient Obscurance, High Performance Graphics 2012): the way rend2's corner shading (r_ssao) is worked out
   * quake3e (https://github.com/ec-/Quake3e): more of that server fix; a server that nobody is on sets its clock back after 12 hours (a3d0a71); sv_maxclientsPerIP (dd54330); the light glows of opengl1 and rend2 don't have the game wait for the card (the idea, from its Vulkan renderer)
   * Unity (https://unity.com): the lower limit in rend2's formula for shine, which keeps players from flaring up white at some angles
   * WolfPro (https://github.com/snappas/WolfPro): frames on Windows start evenly (Com_FrameSleepUntil, by snappas); the clock set back as in quake3e; sv_maxclientsPerIP
+  * Yuwen Wu (Accurate Normal Reconstruction from Depth Buffer, 2021): how the corner shading finds the direction of a surface from the depth

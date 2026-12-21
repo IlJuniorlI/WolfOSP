@@ -164,6 +164,10 @@ static uniformInfo_t uniformsInfo[] =
 	{ "u_FireRiseDir", GLSL_VEC3 },
 	{ "u_ZFadeLowest", GLSL_FLOAT },
 	{ "u_ZFadeHighest", GLSL_FLOAT },
+
+	{ "u_SsaoView",   GLSL_VEC4 },
+	{ "u_SsaoRect",   GLSL_VEC4 },
+	{ "u_SsaoParams", GLSL_VEC4 },
 };
 
 typedef enum
@@ -1449,21 +1453,57 @@ static void GLSL_InitGPUShadersRound(int startTime)
 	numEtcShaders++;
 
 
-	attribs = ATTR_POSITION | ATTR_TEXCOORD;
-	extradefines[0] = '\0';
-
-	if (!GLSL_InitGPUShader(&tr.ssaoShader, "ssao", attribs, qtrue, extradefines, qtrue, fallbackShader_ssao_vp, fallbackShader_ssao_fp))
+	// WolfOSP: the corner shading, its blur and the program that lays it on the
+	// picture, all three from ssao_fp.glsl, only when it is on (r_ssao is latched)
+	if (r_ssao->integer)
 	{
-		ri.Error(ERR_FATAL, "Could not load ssao shader!");
+		attribs = ATTR_POSITION | ATTR_TEXCOORD;
+		extradefines[0] = '\0';
+
+		if (!GLSL_InitGPUShader(&tr.ssaoShader, "ssao", attribs, qtrue, extradefines, qtrue, fallbackShader_ssao_vp, fallbackShader_ssao_fp))
+		{
+			ri.Error(ERR_FATAL, "Could not load ssao shader!");
+		}
+
+		GLSL_InitUniforms(&tr.ssaoShader);
+
+		GLSL_SetUniformInt(&tr.ssaoShader, UNIFORM_SCREENDEPTHMAP, TB_COLORMAP);
+
+		GLSL_FinishGPUShader(&tr.ssaoShader);
+
+		numEtcShaders++;
+
+		Q_strncpyz(extradefines, "#define USE_SSAO_BLUR\n", sizeof(extradefines));
+
+		if (!GLSL_InitGPUShader(&tr.ssaoBlurShader, "ssao", attribs, qtrue, extradefines, qtrue, fallbackShader_ssao_vp, fallbackShader_ssao_fp))
+		{
+			ri.Error(ERR_FATAL, "Could not load ssao shader!");
+		}
+
+		GLSL_InitUniforms(&tr.ssaoBlurShader);
+
+		GLSL_SetUniformInt(&tr.ssaoBlurShader, UNIFORM_SCREENIMAGEMAP, TB_COLORMAP);
+
+		GLSL_FinishGPUShader(&tr.ssaoBlurShader);
+
+		numEtcShaders++;
+
+		Q_strncpyz(extradefines, "#define USE_SSAO_APPLY\n", sizeof(extradefines));
+
+		if (!GLSL_InitGPUShader(&tr.ssaoApplyShader, "ssao", attribs, qtrue, extradefines, qtrue, fallbackShader_ssao_vp, fallbackShader_ssao_fp))
+		{
+			ri.Error(ERR_FATAL, "Could not load ssao shader!");
+		}
+
+		GLSL_InitUniforms(&tr.ssaoApplyShader);
+
+		GLSL_SetUniformInt(&tr.ssaoApplyShader, UNIFORM_SCREENIMAGEMAP, TB_COLORMAP);
+		GLSL_SetUniformInt(&tr.ssaoApplyShader, UNIFORM_SCREENDEPTHMAP, TB_LIGHTMAP);
+
+		GLSL_FinishGPUShader(&tr.ssaoApplyShader);
+
+		numEtcShaders++;
 	}
-
-	GLSL_InitUniforms(&tr.ssaoShader);
-
-	GLSL_SetUniformInt(&tr.ssaoShader, UNIFORM_SCREENDEPTHMAP, TB_COLORMAP);
-
-	GLSL_FinishGPUShader(&tr.ssaoShader);
-
-	numEtcShaders++;
 
 
 	for (i = 0; i < 4; i++)
@@ -1583,6 +1623,8 @@ void GLSL_ShutdownGPUShaders(void)
 
 	GLSL_DeleteGPUShader(&tr.shadowmaskShader);
 	GLSL_DeleteGPUShader(&tr.ssaoShader);
+	GLSL_DeleteGPUShader(&tr.ssaoBlurShader);
+	GLSL_DeleteGPUShader(&tr.ssaoApplyShader);
 
 	for ( i = 0; i < 4; i++)
 		GLSL_DeleteGPUShader(&tr.depthBlurShader[i]);
