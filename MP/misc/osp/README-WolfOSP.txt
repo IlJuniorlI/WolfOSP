@@ -1,7 +1,7 @@
 WolfOSP @WOLFOSP_VERSION@ (@WOLFOSP_DATE@)
 ==========================
 
-WolfOSP is a Return to Castle Wolfenstein engine made to run OSP 0.9.6,
+WolfOSP is a Return to Castle Wolfenstein engine made to run OSP 0.9.7,
 built from iortcw, with servers above 20 ticks a second, cvar rules in
 place of PunkBuster's and movement the same at any frame rate, set up for
 OSP out of the box, with OSP's round stats uploader for rtcwPro's stats
@@ -24,7 +24,7 @@ Source: https://github.com/IlJuniorlI/WolfOSP
     renderer_mp_*                   the client's renderers
     SDL2.dll, OpenAL32.dll          (Windows) the libraries the game uses
     main/                           RtCW's pak files go here (2.), and key files (4.)
-    osp/                            OSP 0.9.6: its modules, pk3 files,
+    osp/                            OSP 0.9.7: its modules, pk3 files,
                                     sample configs and docs (osp/README.txt)
     osp/wolfosp-server.cfg          the server config the start scripts run
     wolfosp-server.sh / .bat        start a dedicated server
@@ -186,7 +186,7 @@ OpenAL, the sound system in use unless s_useOpenAL is 0, now plays as loud as
 the other one. If you had raised s_alGain because it was faint, set it back:
 /s_alGain 1.
 
-OSP 0.9.6's modules are in osp-bin12.pk3: copy it to your download site, too,
+OSP 0.9.7's modules are in osp-bin13.pk3: copy it to your download site, too,
 if you have one (sv_dlURL). WolfOSP uses only the newest OSP release's
 osp-bin, so an older one can stay: a server doesn't ask its players for it.
 The server's console names it when a map starts; it can be deleted.
@@ -250,7 +250,7 @@ cgame or ui file lying loose in a game folder is not loaded.
 
 Joining a server whose cgame isn't trusted fails, and the game says why, for
 example:
-    "cgame_mp_x86.dll in osp/osp-bin12.pk3 has a WolfOSP signature that
+    "cgame_mp_x86.dll in osp/osp-bin13.pk3 has a WolfOSP signature that
     doesn't match it (it was changed after it was signed, or signed with
     another key), so WolfOSP does not run it: this server can't be
     joined"
