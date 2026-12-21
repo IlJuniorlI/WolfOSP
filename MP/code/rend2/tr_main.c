@@ -2904,7 +2904,10 @@ void R_RenderCubemapSide( int cubemapIndex, int cubemapSide, qboolean subscene )
 	refdef.width = tr.renderCubeFbo->width;
 	refdef.height = tr.renderCubeFbo->height;
 
-	refdef.time = 0;
+	// WolfOSP: 0 at the map's load as before; made again in a game, the game's
+	// time (R_RenderCubemapsAgain): with 0, R_SetFrameFog would take a fog fade
+	// the game started (R_SetFog) as not begun and mix a wrong fog into them
+	refdef.time = tr.cubemapsTime;
 
 	if (!subscene)
 	{

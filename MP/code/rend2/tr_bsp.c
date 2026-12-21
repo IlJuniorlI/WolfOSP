@@ -3045,28 +3045,67 @@ void R_LoadCubemaps(void)
 }
 
 
+static void R_RenderCubemap(int i)
+{
+	int j;
+
+	for (j = 0; j < 6; j++)
+	{
+		RE_ClearScene();
+		R_RenderCubemapSide(i, j, qfalse);
+		R_IssuePendingRenderCommands();
+		R_InitNextFrame();
+	}
+}
+
 void R_RenderMissingCubemaps(void)
 {
-	int i, j;
+	int i;
 	imgFlags_t flags = IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MIPMAP | IMGFLAG_NOLIGHTSCALE | IMGFLAG_CUBEMAP;
 
 	ri.Printf(PRINT_ALL, "Total cubemaps: %d\n", tr.numCubemaps );
+
+	tr.cubemapsFog = R_WolfFogShown();
 
 	for (i = 0; i < tr.numCubemaps; i++)
 	{
 		if (!tr.cubemaps[i].image)
 		{
 			tr.cubemaps[i].image = R_CreateImage(va("*cubeMap%d", i), NULL, r_cubemapSize->integer, r_cubemapSize->integer, IMGTYPE_COLORALPHA, flags, GL_RGBA8);
-
-			for (j = 0; j < 6; j++)
-			{
-				RE_ClearScene();
-				R_RenderCubemapSide(i, j, qfalse);
-				R_IssuePendingRenderCommands();
-				R_InitNextFrame();
-			}
+			tr.cubemaps[i].rendered = qtrue;
+			R_RenderCubemap(i);
 		}
 	}
+}
+
+/*
+=================
+R_RenderCubemapsAgain
+
+WolfOSP: the reflections that R_RenderMissingCubemaps made are made again, with
+the fog as it is shown now (R_WolfFogShown), after /r_wolffog or /r_uifullscreen
+changed it in a game. Those loaded from files stay as they are. Called between
+two frames, and with the map's own sky as at its load: a map with a portal sky
+(skyboxportal) draws its sky only in the portal's scene, which they don't have
+=================
+*/
+void R_RenderCubemapsAgain(void)
+{
+	int i, portalSky = skyboxportal;
+
+	tr.cubemapsFog = R_WolfFogShown();
+	tr.cubemapsStale = qfalse;
+	skyboxportal = 0;
+
+	for (i = 0; i < tr.numCubemaps; i++)
+	{
+		if (tr.cubemaps[i].rendered)
+		{
+			R_RenderCubemap(i);
+		}
+	}
+
+	skyboxportal = portalSky;
 }
 
 

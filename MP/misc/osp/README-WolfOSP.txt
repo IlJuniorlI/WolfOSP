@@ -376,6 +376,10 @@ less the console says so, and the rest goes to slower memory.
 card's time, card memory; with cheats also what the scene holds): useful in a
 report about its speed.
 
+/r_wolffog 0 takes the fog away on maps like mp_village and mp_assault, in
+all three renderers, and /r_wolffog 1 brings it back. A server may want the
+fog for everyone (sv_cvar); /violations shows its rules.
+
 Demos from wolfosp.com
 
 A demo on https://www.wolfosp.com can be played in WolfOSP with one click:

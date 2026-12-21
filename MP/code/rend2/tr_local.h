@@ -556,6 +556,7 @@ typedef struct cubemap_s {
 	vec3_t origin;
 	float parallaxRadius;
 	image_t *image;
+	qboolean rendered;		// WolfOSP: made by R_RenderMissingCubemaps, not loaded from a file
 } cubemap_t;
 
 typedef struct dlight_s {
@@ -1773,6 +1774,9 @@ typedef struct {
 
 	int                     numCubemaps;
 	cubemap_t               *cubemaps;
+	qboolean                cubemapsFog;		// WolfOSP: R_WolfFogShown as the reflections were made
+	qboolean                cubemapsStale;		// WolfOSP: that has changed; RE_EndFrame makes them again
+	int                     cubemapsTime;		// WolfOSP: the scene time they are made at: 0 at the map's load, the game's when made again
 
 	trRefEntity_t			*currentEntity;
 	trRefEntity_t			worldEntity;		// point currentEntity at this when rendering world
@@ -2259,6 +2263,7 @@ void	RE_UploadCinematic (int w, int h, int cols, int rows, const byte *data, int
 void		RE_BeginFrame( stereoFrame_t stereoFrame );
 void		RE_BeginRegistration( glconfig_t *glconfig );
 void		RE_LoadWorldMap( const char *mapname );
+void		R_RenderCubemapsAgain( void );
 void		RE_SetWorldVisData( const byte *vis );
 qhandle_t	RE_RegisterModel( const char *name );
 qhandle_t	RE_RegisterSkin( const char *name );
@@ -2410,6 +2415,7 @@ void R_DrawElements( int numIndexes, int firstIndex );
 qboolean RB_AddWorldRange( worldRanges_t *ranges, const void *offset, int count );
 void RB_DrawQueuedFog( void );
 glfog_t *RB_WolfFog( void );
+qboolean R_WolfFogShown( void );
 void RB_StageIteratorGeneric( void );
 void RB_StageIteratorSky( void );
 void RB_StageIteratorVertexLitTexture( void );

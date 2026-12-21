@@ -274,6 +274,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * r_terrainLit ( 0 ) - rend2 only: 1 = light the ground of maps with RTCW's blended terrain like the rest of the world. It applies at the next map or vid_restart
 * r_vkDevice ( 0 ) - vulkan only: which graphics card to use: 0 = the best, 1, 2, ... as the console lists them when Vulkan starts. It applies after vid_restart
 * r_vkStats ( 0 ) - vulkan only: 1 = print the frame rate, frame times and the card's memory use once a second
+* r_wolffog ( 1 ) - 0 = no RTCW fog on the maps (mp_village, mp_assault and others), in all three renderers; saved in the config. No longer a cheat: a server that wants the fog for everyone adds sv_cvar r_wolffog in 1 and sv_cvar r_uifullscreen in 0 (the old way to the same, which lasts until the next map)
 * r_zProj - distance of observer camera to projection plane in quake3 standard units
 * r_greyscale - desaturate textures, useful for anaglyph, supports values in the range of 0 to 1
 * r_stereoEnabled - enable stereo rendering for techniques like shutter glasses (untested)
@@ -540,6 +541,10 @@ in: a number from value to value2 (or exactly value); out: a number outside that
 	sv_cvar cl_maxpackets in 30 125
 	sv_cvar cl_timenudge in -50 0
 	sv_cvar com_maxfps is 125 250
+	sv_cvar r_wolffog in 1
+	sv_cvar r_uifullscreen in 0
+
+The last two keep the maps' fog for everyone (r_wolffog).
 
 com_maxfps only changes when the game restarts, so a player who breaks a rule on it has to restart the game to fix it.
 
