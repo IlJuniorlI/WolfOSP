@@ -1170,6 +1170,7 @@ void Com_SetExpectedHunkUsage( const char *mapname );
 // commandLine should not include the executable name (argv[0])
 void Com_Init( char *commandLine );
 void Com_Frame( void );
+int Com_FrameSpinMsec( void );
 void Com_Shutdown( void );
 
 

@@ -3514,6 +3514,21 @@ int Com_TimeVal(int minMsec)
 #endif
 
 /*
+================
+Com_FrameSpinMsec
+
+WolfOSP: the last milliseconds before something is due, in which Com_Frame
+no longer sleeps but only looks for packets
+================
+*/
+int Com_FrameSpinMsec( void ) {
+	if ( com_dedicated->integer || com_minimized->integer || com_unfocused->integer ) {
+		return 1;
+	}
+	return FRAME_SPIN_MSEC;
+}
+
+/*
 =================
 Com_Frame
 =================
@@ -3585,10 +3600,7 @@ void Com_Frame( void ) {
 	else
 		minMsec = 1;
 
-	if(com_dedicated->integer || com_minimized->integer || com_unfocused->integer)
-		spinMsec = 1;
-	else
-		spinMsec = FRAME_SPIN_MSEC;
+	spinMsec = Com_FrameSpinMsec();
 
 	do
 	{

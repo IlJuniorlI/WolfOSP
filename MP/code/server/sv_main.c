@@ -1775,13 +1775,13 @@ int SV_SendQueuedPackets()
 	static int dlNextRound = 0;
 	static int dlRoundMsec = 0;		// WolfOSP: the wait that ends at dlNextRound
 	int timeVal = INT_MAX;
-	// WolfOSP: Com_Frame spins for the last of the time returned here, so that
-	// is 1 ms more than the wait. Where it sleeps to the exact millisecond it
-	// is the wait itself
+	// WolfOSP: Com_Frame spins for the last Com_FrameSpinMsec() of the time
+	// returned here, so that is added to the wait. Where it sleeps to the
+	// exact millisecond it is the wait itself
 #ifdef _WIN32
-	const int spin = 1;
+	const int spin = Com_FrameSpinMsec();
 #else
-	const int spin = com_dedicated->integer ? 0 : 1;
+	const int spin = com_dedicated->integer ? 0 : Com_FrameSpinMsec();
 #endif
 
 	// Send out fragmented packets now that we're idle
