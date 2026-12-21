@@ -1157,7 +1157,7 @@ static qboolean RB_HasWolfFog( const shaderCommands_t *input )
 {
 	int stage;
 
-	if ( !r_wolffog->integer || !input->shader->fogPass || input->shader->sort > SS_OPAQUE ) {
+	if ( !R_WolfFogShown() || !input->shader->fogPass || input->shader->sort > SS_OPAQUE ) {
 		return qfalse;
 	}
 

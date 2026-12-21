@@ -1374,7 +1374,7 @@ static void RB_SsaoCompute( void )
 	float tanX = tan(DEG2RAD(vp->fovX * 0.5f)), tanY = tan(DEG2RAD(vp->fovY * 0.5f));
 	vec4_t viewInfo, view, rect, lowRect, params, fogDepth;
 	vec2_t texel;
-	glfog_t *glFog = r_wolffog->integer ? RB_WolfFog() : NULL;
+	glfog_t *glFog = RB_WolfFog();
 	int i;
 
 	VectorSet4(viewInfo, vp->zFar / r_znear->value, vp->zFar, r_znear->value / vp->zFar, SSAO_SCALE);

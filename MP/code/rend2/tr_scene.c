@@ -652,7 +652,8 @@ void RE_RenderScene( const refdef_t *fd ) {
 
 	// WolfOSP: the reflections show the fog as the view does (R_RenderCubemapsAgain),
 	// on a map that has one. That is known from their first making: the game may
-	// switch to a fog later (under water, a server's fog), which they don't follow
+	// switch to a fog later (a server's fog, target_fog; the water fog is single
+	// player only), which they don't follow
 	if ( tr.numCubemaps && tr.cubemapsMapFog && !( fd->rdflags & RDF_NOWORLDMODEL ) && tr.cubemapsFog != R_WolfFogShown() ) {
 		tr.cubemapsStale = qtrue;
 		tr.cubemapsTime = fd->time;
