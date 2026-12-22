@@ -157,7 +157,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * cl_consoleKeys - space delimited list of key names or characters that toggle the console
 * cl_mouseAccelStyle ( 0 )- Set to 1 for QuakeLive mouse acceleration behaviour, 0 for standard
 * cl_mouseAccelOffset ( 5 ) - Tuning the acceleration curve, see below
-* cl_netcaps (read only) - What the client supports, published in its userinfo: 1 = servers above sv_fps 20, 2 = answers the server's cvar rules, 4 = WolfOSP, an engine made for OSP (no OSP version: a new OSP release checks the same bit)
+* cl_netcaps (read only) - What the client supports, published in its userinfo: 1 = servers above sv_fps 20, 2 = answers the server's cvar rules, 4 = WolfOSP, an engine made for OSP, 8 = newer than WolfOSP 1.0.5, which OSP newer than 0.9.7 needs
 
 * con_autochat ( 1 ) - Set to 0 to disable sending console input text as chat when there is not a slash at the beginning
 * con_autoclear ( 1 ) - Set to 0 to disable clearing console input text when console is closed
@@ -246,7 +246,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * com_protocol - Specify protocol version number for the current protocol, see "Network protocols" section below (startup only)
 
 * sv_banFile - Name of the file that is used for storing the server bans. serverbans.dat is serverbans_27961.dat for a dedicated server on port 27961, see "Several servers on one machine"; any other name is used as it is, in the game folder; it can't lead out of it. Blank lines and ones starting with # are skipped; banaddr, bandel and the others write the file anew from the bans it holds, without them, so keep notes elsewhere
-* sv_netcaps (read only) - What the server supports, published in its serverinfo: 1 = sv_fps above 20, 2 = cvar rules, 4 = WolfOSP, an engine made for OSP
+* sv_netcaps (read only) - What the server supports, published in its serverinfo: 1 = sv_fps above 20, 2 = cvar rules, 4 = WolfOSP, an engine made for OSP, 8 = newer than WolfOSP 1.0.5, which OSP newer than 0.9.7 needs
 
 * net_ip6 - IPv6 address to bind to
 * net_port6 - port to bind to using the ipv6 address
