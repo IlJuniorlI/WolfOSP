@@ -1181,6 +1181,13 @@ static void IN_ProcessEvents( void )
 				break;
 
 			case SDL_WINDOWEVENT:
+				// WolfOSP: a vid_restart's old window can leave some behind, which
+				// would say of the new one that it is minimized
+				if( e.window.windowID != SDL_GetWindowID( SDL_window ) )
+				{
+					break;
+				}
+
 				switch( e.window.event )
 				{
 					case SDL_WINDOWEVENT_RESIZED:
@@ -1235,6 +1242,7 @@ IN_Frame
 void IN_Frame( void )
 {
 	qboolean loading;
+	Uint32 windowFlags;
 
 	IN_JoyMove( );
 
@@ -1243,6 +1251,8 @@ void IN_Frame( void )
 
 	// update isFullscreen since it might of changed since the last vid_restart
 	cls.glconfig.isFullscreen = Cvar_VariableIntegerValue( "r_fullscreen" ) != 0;
+
+	windowFlags = SDL_GetWindowFlags( SDL_window );
 
 	if( !cls.glconfig.isFullscreen && ( Key_GetCatcher( ) & KEYCATCH_CONSOLE ) )
 	{
@@ -1254,9 +1264,10 @@ void IN_Frame( void )
 		// Loading in windowed mode
 		IN_DeactivateMouse( cls.glconfig.isFullscreen );
 	}
-	else if( !( SDL_GetWindowFlags( SDL_window ) & SDL_WINDOW_INPUT_FOCUS ) )
+	else if( !( windowFlags & SDL_WINDOW_INPUT_FOCUS ) || ( windowFlags & SDL_WINDOW_MINIMIZED ) )
 	{
-		// Window not got focus
+		// Window not got focus. WolfOSP: or minimized, which can leave it
+		// the focus when there is no other window to take it
 		IN_DeactivateMouse( cls.glconfig.isFullscreen );
 	}
 	else

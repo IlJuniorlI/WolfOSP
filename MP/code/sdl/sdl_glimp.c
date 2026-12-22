@@ -35,6 +35,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../sys/sys_local.h"
 #include "sdl_icon.h"
 
+#ifdef _WIN32
+#	include <windows.h>
+#endif
+
 #ifdef USE_VULKAN
 // renderer_mp_vulkan: an OpenGL 1.x of its own, on Vulkan, in place of the system's
 #include "../renderer_vk/vk_public.h"
@@ -172,10 +176,29 @@ void GLimp_Shutdown( void )
 GLimp_Minimize
 
 Minimize the game so that user is back at the desktop
+
+WolfOSP: in fullscreen on Windows as Alt+Tab does it. There another window
+gets the focus first; SDL then lets go of the mouse, puts the desktop's
+gamma back, leaves fullscreen and minimizes. SDL_MinimizeWindow alone left
+fullscreen while the game still had the focus, the mouse and its gamma
 ===============
 */
 void GLimp_Minimize( void )
 {
+#ifdef _WIN32
+	const Uint32 mask = SDL_WINDOW_FULLSCREEN | SDL_WINDOW_INPUT_FOCUS;
+
+	if( ( SDL_GetWindowFlags( SDL_window ) & mask ) == mask )
+	{
+		HWND desktop = GetShellWindow( );
+
+		// the pump: Windows may only tell of the lost focus there
+		if( desktop && SetForegroundWindow( desktop ) )
+			SDL_PumpEvents( );
+	}
+#endif
+
+	// does nothing if the lost focus has minimized it already
 	SDL_MinimizeWindow( SDL_window );
 }
 
