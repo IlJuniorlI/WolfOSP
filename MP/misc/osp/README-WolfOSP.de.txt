@@ -99,6 +99,9 @@ Installer Folgendes:
     heruntergeladenen und für die, die schon da sind
     (r_ext_compressed_textures 2, 3.), und für das Sound-Pack stellt er
     44 kHz ein, wenn OpenAL aus ist (s_khz 44 mit s_useOpenAL 0, 3.).
+    Dauern die Downloads zu lange, geht es mit "Skip the downloads"
+    (Downloads überspringen) ohne sie weiter. Willst du sie später doch,
+    starte den Installer noch einmal.
   - Er sorgt dafür, dass du Demos auf wolfosp.com mit einem Klick in WolfOSP
     abspielen kannst, für deinen Windows-Benutzer ("Demos von wolfosp.com",
     3.), außer du nimmst das Häkchen bei "Play demos from wolfosp.com"

@@ -81,7 +81,9 @@ files into RtCW's. Then it:
     release's key file allows, and turns texture compression on for the
     texture packs, the ones it downloads and those there already
     (r_ext_compressed_textures 2, 3.), and for the sound pack sets 44 kHz
-    when OpenAL is off (s_khz 44 with s_useOpenAL 0, 3.).
+    when OpenAL is off (s_khz 44 with s_useOpenAL 0, 3.). If the downloads
+    take too long, "Skip the downloads" goes on without them; run the
+    installer again to get them later.
   - lets a click on a demo on wolfosp.com play it in WolfOSP, for your
     Windows user ("Demos from wolfosp.com", 3.), unless you untick "Play
     demos from wolfosp.com"; run again unticked, it takes this folder's
