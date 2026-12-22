@@ -322,8 +322,8 @@ Tampoco puedes entrar en un servidor pure con otra versión de OSP, cuyos
 archivos no tengas, si las descargas automáticas están desactivadas: el
 mensaje nombra los archivos y dice cómo activar las descargas. Con
 cl_allowDownload 1, el valor por defecto, se descargan, si el servidor lo
-permite (sv_allowDownload 1). Lo mismo vale para los mapas. En los ajustes
-tomados de RtCW 1.41, cl_allowDownload puede estar en 0.
+permite (sv_allowDownload 1 o 9). Lo mismo vale para los mapas. En los
+ajustes tomados de RtCW 1.41, cl_allowDownload puede estar en 0.
 
 Un servidor con un OSP más antiguo (0.9 o posterior) te envía así su pk3
 osp-bin, a la carpeta osp/ de la carpeta personal. Solo se usa en los
@@ -492,12 +492,14 @@ Una config que cambies va en la carpeta personal del servidor
 
 Deja sv_pure 1 (lo pone wolfosp-server.cfg): así los jugadores ejecutan los
 módulos de cliente de OSP de los archivos pk3 del servidor. Con
-sv_allowDownload 1 reciben los archivos pk3 que les faltan del sitio de
-descargas de WolfOSP (sv_dlURL en wolfosp-server.cfg), o del servidor si el
-sitio no los tiene. El motor solo envía los archivos pk3 con los que
-funciona el servidor, nada más de sus carpetas (RtCW 1.41 dejaba que los
-jugadores descargaran cualquier archivo que el servidor pudiera leer:
-CVE-2006-2082, corregido en iortcw).
+sv_allowDownload 9 (también está ahí) reciben los archivos pk3 que les
+faltan del sitio de descargas de WolfOSP (sv_dlURL en wolfosp-server.cfg), o
+del servidor si el sitio no los tiene, y mientras tanto siguen en el
+servidor y en su equipo. Con 1 salen de él mientras el sitio envía un
+archivo ("disconnected") y vuelven como espectadores. El motor solo envía
+los archivos pk3 con los que funciona el servidor, nada más de sus carpetas
+(RtCW 1.41 dejaba que los jugadores descargaran cualquier archivo que el
+servidor pudiera leer: CVE-2006-2082, corregido en iortcw).
 
 Un pack de texturas o de sonidos solo funciona en un servidor pure si el
 servidor lo permite. Para eso a un servidor dedicado le basta con el archivo

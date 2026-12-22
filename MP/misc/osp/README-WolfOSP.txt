@@ -285,8 +285,9 @@ folder already: you are back at OSP's menu, with the reason:
 A pure server with another version of OSP, whose files you don't have,
 can't be joined either when automatic downloads are off: the message names
 the files and says how to turn downloads on. With cl_allowDownload 1, the
-default, they are downloaded, if the server allows it (sv_allowDownload 1).
-The same goes for maps. Settings taken over from RtCW 1.41 can have it at 0.
+default, they are downloaded, if the server allows it (sv_allowDownload 1
+or 9). The same goes for maps. Settings taken over from RtCW 1.41 can have
+cl_allowDownload at 0.
 
 A server with an older OSP (0.9 or later) sends you its osp-bin pk3 that way,
 into the home folder's osp/. It is used only on the servers that need it;
@@ -437,12 +438,14 @@ A config you change goes in the server's home folder (~/.WolfOSP/osp/ or
 Documents\WolfOSP\osp\), or next to the one it replaces.
 
 Keep sv_pure 1 (wolfosp-server.cfg sets it): players then run OSP's client
-modules from the server's pk3 files. With sv_allowDownload 1 they get the
-pk3 files they lack from WolfOSP's download site (sv_dlURL in
-wolfosp-server.cfg), or from the server when the site doesn't have them.
-The engine sends only the pk3 files the server runs on, nothing else from
-its folders (RtCW 1.41 let players download any file the server could
-read: CVE-2006-2082, fixed in iortcw).
+modules from the server's pk3 files. With sv_allowDownload 9 (set there too)
+they get the pk3 files they lack from WolfOSP's download site (sv_dlURL in
+wolfosp-server.cfg), or from the server when the site doesn't have them, and
+stay on the server in their team meanwhile. With 1 they leave it while the
+site sends a file ("disconnected") and come back as spectators. The engine
+sends only the pk3 files the server runs on, nothing else from its folders
+(RtCW 1.41 let players download any file the server could read:
+CVE-2006-2082, fixed in iortcw).
 
 A pack of textures or sounds works on a pure server only when the server
 allows it. A dedicated server needs just the pack's key file for that,

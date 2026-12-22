@@ -335,7 +335,7 @@ Auch auf einen Pure-Server mit einer anderen Version von OSP, deren Dateien
 du nicht hast, kommst du nicht, wenn automatische Downloads aus sind: Die
 Meldung nennt die Dateien und sagt, wie du Downloads einschaltest. Mit
 cl_allowDownload 1, dem Standard, werden sie heruntergeladen, wenn der
-Server es erlaubt (sv_allowDownload 1). Für Maps gilt dasselbe. In
+Server es erlaubt (sv_allowDownload 1 oder 9). Für Maps gilt dasselbe. In
 Einstellungen, die aus RtCW 1.41 stammen, kann cl_allowDownload auf 0
 stehen.
 
@@ -506,12 +506,14 @@ ersetzt.
 
 Lass es bei sv_pure 1 (so setzt es wolfosp-server.cfg): Dann benutzen die
 Spieler die Client-Module von OSP aus den pk3-Dateien des Servers. Mit
-sv_allowDownload 1 bekommen sie pk3-Dateien, die ihnen fehlen, von der
-Download-Seite von WolfOSP (sv_dlURL in wolfosp-server.cfg) oder vom Server,
-wenn die Seite sie nicht hat. Die Engine schickt nur die pk3-Dateien, mit
-denen der Server läuft, und sonst nichts aus seinen Ordnern (bei RtCW 1.41
-konnten Spieler jede Datei herunterladen, die der Server lesen konnte:
-CVE-2006-2082, in iortcw behoben).
+sv_allowDownload 9 (steht auch dort) bekommen sie pk3-Dateien, die ihnen
+fehlen, von der Download-Seite von WolfOSP (sv_dlURL in wolfosp-server.cfg)
+oder vom Server, wenn die Seite sie nicht hat, und bleiben so lange auf dem
+Server und in ihrem Team. Mit 1 verlassen sie ihn, solange die Seite eine
+Datei schickt ("disconnected"), und kommen als Zuschauer zurück. Die Engine
+schickt nur die pk3-Dateien, mit denen der Server läuft, und sonst nichts
+aus seinen Ordnern (bei RtCW 1.41 konnten Spieler jede Datei herunterladen,
+die der Server lesen konnte: CVE-2006-2082, in iortcw behoben).
 
 Ein Pack mit Texturen oder Sounds funktioniert auf einem Pure-Server nur,
 wenn der Server es erlaubt. Ein Dedicated Server braucht dafür nur die

@@ -490,7 +490,7 @@ The round's stats go first. For any site but rtcwPro's whose address ends in /su
 ###### Using HTTP/FTP Download Support (Server)
 You can enable redirected downloads on your server even if it's not
 a WolfOSP server.  You simply need to use the 'sets' command to put
-the sv_dlURL cvar into your SERVERINFO string and ensure sv_allowDownload is set to 1
+the sv_dlURL cvar into your SERVERINFO string and ensure sv_allowDownload is set to 1, or to 9 (1 + 8, as OSP's wolfosp-server.cfg does): with 9 a player stays on the server, in their team, while the site sends a file; with 1 they leave it ("disconnected") and come back as a spectator
 
 sv_dlURL is the base of the URL that contains your custom .pk3 files
 the client will append both fs_game and the filename to the end of
@@ -509,7 +509,7 @@ Put every custom pk3 of the server there, also those in its OSP folder. A file t
     
   	4 - do not use UDP downloads
     
-	8 - do not ask the client to disconnect when using HTTP/FTP ( leave it off while players still use WolfOSP 1.0 or iortcw: a long download can end with an error there )
+	8 - do not ask the client to disconnect when using HTTP/FTP ( WolfOSP 1.0 and iortcw can end such a download with the error "a reliable command was cycled out", when more than 256 messages came in meanwhile )
 
 OSP 0.9.5 and older set sv_allowDownload back to 1 in stopwatch with their sample configs ( server_autoconfig 1 or 2 ): when the server starts, when the game type changes and when comp or pub settings are loaded. Set another value after the line that loads the first map there. OSP 0.9.6 leaves it alone.
 
