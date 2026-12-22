@@ -103,6 +103,9 @@ Var Compress		; --compress when a texture pack is chosen
 Var SoundPack		; --hdsound when the sound pack is chosen
 Var PacksProbed
 Var PacksFailed
+Var PacksSkipped	; the packs left out with "Skip the downloads"
+Var PacksSkip		; 1: it was pressed: no more downloads
+Var SkipButton		; that button, "" or 0 without one (a silent setup has no pages)
 
 ;--------------------------------
 ; Pages
@@ -125,6 +128,7 @@ Var PacksFailed
 Page custom RetailPage RetailLeave
 Page custom CfgPage CfgLeave
 Page custom ReportPage ReportLeave
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW InstShow
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\WolfOSP.x86.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Start WolfOSP"
@@ -1015,17 +1019,63 @@ Section "-Config" SecConfig
   ${EndIf}
 SectionEnd
 
+; "Skip the downloads": a button in the window's bottom row, at its left,
+; which FetchPack shows while it downloads. A check box that looks like a
+; button: Windows itself keeps it pressed, and the helper asks it whether it
+; is. No function of this script runs for it, as it would beside the sections
+; (they have a thread of their own, but NSIS runs one piece of script at a
+; time). Made here, before the sections start, so that it is the window's.
+Function InstShow
+  GetDlgItem $0 $HWNDPARENT 2	; Cancel: as high as it, in its font
+  System::Call '*(i 0, i 0, i 0, i 0) p.r1'
+  System::Call 'user32::GetWindowRect(p r0, p r1)'
+  System::Call 'user32::MapWindowPoints(p 0, p $HWNDPARENT, p r1, i 2)'
+  System::Call '*$1(i .r2, i .r3, i .r4, i .r5)'
+  System::Call 'user32::GetClientRect(p $HWNDPARENT, p r1)'
+  System::Call '*$1(i, i, i .r6, i)'
+  System::Free $1
+  IntOp $6 $6 - $4	; as far from the left as Cancel is from the right
+  IntOp $5 $5 - $3
+  IntOp $4 $4 - $2
+  IntOp $4 $4 * 7
+  IntOp $4 $4 / 4
+  ; WS_CHILD, WS_TABSTOP, BS_PUSHLIKE, BS_AUTOCHECKBOX; not visible yet
+  System::Call 'user32::CreateWindowExW(i 0, w "BUTTON", w "Skip the downloads", i 0x40011003, i r6, i r3, i r4, i r5, p $HWNDPARENT, p 1500, p 0, p 0) p.r1'
+  StrCpy $SkipButton $1
+  SendMessage $0 ${WM_GETFONT} 0 0 $1
+  SendMessage $SkipButton ${WM_SETFONT} $1 1
+FunctionEnd
+
 ; FetchPack, $R0 the pack's name: from the site into the home folder's main
 Function FetchPack
+  ${If} $PacksSkip = 1
+    StrCpy $PacksSkipped "$PacksSkipped $R0.pk3"
+    Return
+  ${EndIf}
   CreateDirectory "$HomeDir\main"
   DetailPrint "Downloading $R0.pk3 from ${PACK_URL}"
   ; (above the bar, where it stays until the pack is there: the list gets a
   ; line only every 10 %)
   SetDetailsPrint textonly
-  DetailPrint "This can take a while on a slow connection. Please leave this window open."
+  ${If} $SkipButton <> 0
+    DetailPrint "This can take a while. Too slow? $\"Skip the downloads$\" goes on without them."
+    ShowWindow $SkipButton ${SW_SHOW}
+  ${Else}
+    DetailPrint "This can take a while on a slow connection. Please leave this window open."
+  ${EndIf}
   SetDetailsPrint both
-  nsExec::ExecToLog '"$Helper" fetch "${PACK_URL}$R0.pk3" "$INSTDIR\main\$R0.pakkey" "$HomeDir\main\$R0.pk3"'
+  nsExec::ExecToLog '"$Helper" fetch "${PACK_URL}$R0.pk3" "$INSTDIR\main\$R0.pakkey" "$HomeDir\main\$R0.pk3" $SkipButton'
   Pop $0
+  ${If} $SkipButton <> 0
+    ShowWindow $SkipButton ${SW_HIDE}
+  ${EndIf}
+  ${If} $0 == 3
+    ; the button: the helper stopped at once, and left what it had
+    Delete "$HomeDir\main\$R0.pk3.part"
+    StrCpy $PacksSkip 1
+    StrCpy $PacksSkipped "$PacksSkipped $R0.pk3"
+    Return
+  ${EndIf}
   ${If} $0 != 0
     StrCpy $PacksFailed "$PacksFailed $R0.pk3"
   ${EndIf}
@@ -1047,6 +1097,9 @@ SectionGroupEnd
 Section "-Done"
   ${If} $PacksFailed != ""
     MessageBox MB_ICONEXCLAMATION|MB_OK "Not downloaded:$PacksFailed.$\r$\n$\r$\nThe list of what was done says why. Run this setup again to try once more, or download them from ${PACK_URL} into Documents\WolfOSP\main yourself."
+  ${EndIf}
+  ${If} $PacksSkipped != ""
+    MessageBox MB_ICONINFORMATION|MB_OK "Skipped, as you chose:$PacksSkipped.$\r$\n$\r$\nWolfOSP plays without them. To get them later, run this setup again, or download them from ${PACK_URL} into Documents\WolfOSP\main yourself."
   ${EndIf}
 SectionEnd
 

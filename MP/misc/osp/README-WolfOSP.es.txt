@@ -94,6 +94,9 @@ carpeta: no muevas sus archivos a la de RtCW. Después, el instalador:
     de texturas para los packs de texturas, los que descarga y los que ya
     estén ahí (r_ext_compressed_textures 2, 3.), y para el pack de sonidos
     pone 44 kHz si OpenAL está desactivado (s_khz 44 con s_useOpenAL 0, 3.).
+    Si las descargas tardan demasiado, "Skip the downloads" (omitir las
+    descargas) sigue sin ellas; para tenerlas más tarde, ejecuta otra vez el
+    instalador.
   - hace que un clic en una demo de wolfosp.com la reproduzca en WolfOSP,
     para tu usuario de Windows ("Demos de wolfosp.com", 3.), salvo que
     desmarques "Play demos from wolfosp.com" (reproducir demos de

@@ -71,13 +71,17 @@ never installed.
         Writes the size of the file at each URL (https only) to REPORT, a
         line each, -1 when not known. Exit status: 0, or 1 when a
         connection failed (the URLs after it are not tried).
-    fetch URL PAKKEY DEST
+    fetch URL PAKKEY DEST [SKIP]
         Downloads URL (https only) to DEST, through DEST.part, and keeps it
         only when it is exactly the pack PAKKEY was made from (make-pakkey.py:
         the same list of files, and each file's data the checksum the list
         gives). A DEST that is that pack already is not downloaded again.
         Exit status: 0 DEST is the pack, 2 it is not (not downloaded, not
-        that pack, DEST not writable, or PAKKEY unreadable).
+        that pack, DEST not writable, or PAKKEY unreadable), 3 the player
+        skipped it. SKIP is the installer's button for that, its window
+        handle (built for Linux: a file, there when it is pressed): once it
+        is pressed the helper stops, wherever it is, and leaves DEST.part to
+        the installer.
     verify PK3 PAKKEY
         Only the check. Exit status: 0 it is the pack, 1 not.
 
@@ -108,6 +112,7 @@ built for Linux, only to test it, with libcurl.
 #include <windows.h>
 #include <winhttp.h>
 #else
+#include <pthread.h>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -136,6 +141,7 @@ static void Die( const char *fmt, ... );
 static int Usage( void );
 
 #define HELPER_FAILED	9	// the helper itself failed: no command's answer
+#define HELPER_SKIPPED	3	// fetch: the player pressed the installer's button
 
 static void T_Reserve( text_t *t, size_t more ) {
 	if ( t->len + more + 1 > t->size ) {
@@ -1941,7 +1947,74 @@ static int Fetch_Data( void *ctx, const unsigned char *buf, size_t len ) {
 	return 0;
 }
 
-static int Cmd_Fetch( const char *url, const char *key, const char *dest ) {
+/*
+The installer's "Skip the downloads" button, looked at five times a second
+from a thread of its own: the other one can wait a minute for a site that
+sends nothing. A button that is pressed ends the process there and then.
+*/
+static const char *skipButton;
+static const char *skipName;
+static volatile int fetchKept;	// the pack is checked and gets its name: too late to skip it
+
+static int Skip_Pressed( void ) {
+#ifdef _WIN32
+	DWORD_PTR state = 0;
+
+	return SendMessageTimeoutW( (HWND)(INT_PTR)strtol( skipButton, NULL, 10 ), BM_GETCHECK, 0, 0,
+		SMTO_ABORTIFHUNG, 1000, &state ) && state == BST_CHECKED;
+#else
+	return U_Kind( skipButton ) == 2;
+#endif
+}
+
+#ifdef _WIN32
+static DWORD WINAPI Skip_Watch( LPVOID unused ) {
+#else
+static void *Skip_Watch( void *unused ) {
+#endif
+	(void)unused;
+	while ( !Skip_Pressed() ) {
+#ifdef _WIN32
+		Sleep( 200 );
+#else
+		usleep( 200000 );
+#endif
+	}
+	if ( !fetchKept ) {
+		Say( "  %s: skipped\n", skipName );
+		// (not exit: the other thread may hold what it wants to clean up)
+#ifdef _WIN32
+		TerminateProcess( GetCurrentProcess(), HELPER_SKIPPED );
+#else
+		_exit( HELPER_SKIPPED );
+#endif
+	}
+	return 0;
+}
+
+static void Skip_Start( const char *button, const char *name ) {
+	skipButton = button;
+	skipName = name;
+#ifdef _WIN32
+	{
+		HANDLE thread = CreateThread( NULL, 0, Skip_Watch, NULL, 0, NULL );
+
+		if ( thread ) {
+			CloseHandle( thread );
+		}
+	}
+#else
+	{
+		pthread_t thread;
+
+		if ( !pthread_create( &thread, NULL, Skip_Watch, NULL ) ) {
+			pthread_detach( thread );
+		}
+	}
+#endif
+}
+
+static int Cmd_Fetch( const char *url, const char *key, const char *dest, const char *skip ) {
 	fetch_t f;
 	http_t h = { Fetch_Begin, Fetch_Data, &f };
 	char err[512], *part, *destDir;
@@ -1950,6 +2023,9 @@ static int Cmd_Fetch( const char *url, const char *key, const char *dest ) {
 
 	memset( &f, 0, sizeof( f ) );
 	f.name = BaseName( dest );
+	if ( skip ) {
+		Skip_Start( skip, f.name );
+	}
 	{
 		// the key file first: without it no download can be checked
 		FILE *kf = U_Open( key, "rb" );
@@ -2055,6 +2131,7 @@ static int Cmd_Fetch( const char *url, const char *key, const char *dest ) {
 		U_Remove( part );
 		return 2;
 	}
+	fetchKept = 1;
 	if ( U_Rename( part, dest ) ) {
 		Say( "  %s: can't replace %s\n", f.name, dest );
 		U_Remove( part );
@@ -2809,7 +2886,7 @@ static int Usage( void ) {
 		"  wolfosp-setup-helper retail-copy DIR MAIN LIST\n"
 		"  wolfosp-setup-helper cfgcheck IN OUT REPORT [--compress] [--hdsound] [--mode FILE] [--native]\n"
 		"  wolfosp-setup-helper probe REPORT URL...\n"
-		"  wolfosp-setup-helper fetch URL PAKKEY DEST\n"
+		"  wolfosp-setup-helper fetch URL PAKKEY DEST [SKIP]\n"
 		"  wolfosp-setup-helper verify PK3 PAKKEY\n" );
 	return HELPER_FAILED;
 }
@@ -2830,8 +2907,8 @@ static int Main( int argc, char **argv ) {
 		if ( !strcmp( cmd, "probe" ) && argc >= 4 ) {
 			return Cmd_Probe( argv[2], argc - 3, argv + 3 );
 		}
-		if ( !strcmp( cmd, "fetch" ) && argc == 5 ) {
-			return Cmd_Fetch( argv[2], argv[3], argv[4] );
+		if ( !strcmp( cmd, "fetch" ) && ( argc == 5 || argc == 6 ) ) {
+			return Cmd_Fetch( argv[2], argv[3], argv[4], argc == 6 ? argv[5] : NULL );
 		}
 		if ( !strcmp( cmd, "verify" ) && argc == 4 ) {
 			return Cmd_Verify( argv[2], argv[3] );
