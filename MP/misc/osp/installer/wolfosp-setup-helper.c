@@ -80,8 +80,8 @@ never installed.
         that pack, DEST not writable, or PAKKEY unreadable), 3 the player
         skipped it. SKIP is the installer's button for that, its window
         handle (built for Linux: a file, there when it is pressed): once it
-        is pressed the helper stops, wherever it is, and leaves DEST.part to
-        the installer.
+        is pressed the helper stops, unless all of the file came already,
+        and leaves DEST.part to the installer.
     verify PK3 PAKKEY
         Only the check. Exit status: 0 it is the pack, 1 not.
 
@@ -1954,14 +1954,14 @@ sends nothing. A button that is pressed ends the process there and then.
 */
 static const char *skipButton;
 static const char *skipName;
-static volatile int fetchKept;	// the pack is checked and gets its name: too late to skip it
+static volatile int fetchDone;	// nothing left to download: too late to skip this pack
 
 static int Skip_Pressed( void ) {
 #ifdef _WIN32
 	DWORD_PTR state = 0;
 
 	return SendMessageTimeoutW( (HWND)(INT_PTR)strtol( skipButton, NULL, 10 ), BM_GETCHECK, 0, 0,
-		SMTO_ABORTIFHUNG, 1000, &state ) && state == BST_CHECKED;
+		SMTO_ABORTIFHUNG, 1000, &state ) && state != BST_UNCHECKED;
 #else
 	return U_Kind( skipButton ) == 2;
 #endif
@@ -1980,7 +1980,7 @@ static void *Skip_Watch( void *unused ) {
 		usleep( 200000 );
 #endif
 	}
-	if ( !fetchKept ) {
+	if ( !fetchDone ) {
 		Say( "  %s: skipped\n", skipName );
 		// (not exit: the other thread may hold what it wants to clean up)
 #ifdef _WIN32
@@ -2048,6 +2048,7 @@ static int Cmd_Fetch( const char *url, const char *key, const char *dest, const 
 		// (a big pack takes a while to check: with progress lines)
 		Say( "  %s: one is there already: checking it\n", f.name );
 		if ( !VerifyPack( dest, key, err, sizeof( err ), 1 ) ) {
+			fetchDone = 1;
 			Say( "  %s: there already, the pack this release's key file allows\n", f.name );
 			return 0;
 		}
@@ -2121,6 +2122,8 @@ static int Cmd_Fetch( const char *url, const char *key, const char *dest, const 
 		sleep( 3 );
 #endif
 	}
+	// (what is left takes seconds: the pack that came is not thrown away)
+	fetchDone = 1;
 	if ( fclose( f.out ) ) {
 		Say( "  %s: the file could not be written (is the disk full?)\n", f.name );
 		U_Remove( part );
@@ -2131,7 +2134,6 @@ static int Cmd_Fetch( const char *url, const char *key, const char *dest, const 
 		U_Remove( part );
 		return 2;
 	}
-	fetchKept = 1;
 	if ( U_Rename( part, dest ) ) {
 		Say( "  %s: can't replace %s\n", f.name, dest );
 		U_Remove( part );

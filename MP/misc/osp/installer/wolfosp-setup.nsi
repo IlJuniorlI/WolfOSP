@@ -104,6 +104,7 @@ Var SoundPack		; --hdsound when the sound pack is chosen
 Var PacksProbed
 Var PacksFailed
 Var PacksSkipped	; the packs left out with "Skip the downloads"
+Var PacksUnchecked	; and those it left as they were, there already
 Var PacksSkip		; 1: it was pressed: no more downloads
 Var SkipButton		; that button, "" or 0 without one (a silent setup has no pages)
 
@@ -1039,17 +1040,27 @@ Function InstShow
   IntOp $4 $4 - $2
   IntOp $4 $4 * 7
   IntOp $4 $4 / 4
-  ; WS_CHILD, WS_TABSTOP, BS_PUSHLIKE, BS_AUTOCHECKBOX; not visible yet
-  System::Call 'user32::CreateWindowExW(i 0, w "BUTTON", w "Skip the downloads", i 0x40011003, i r6, i r3, i r4, i r5, p $HWNDPARENT, p 1500, p 0, p 0) p.r1'
+  ; WS_CHILD, WS_TABSTOP, BS_PUSHLIKE, BS_AUTO3STATE (a double-click ends in
+  ; the third state, pressed too, not back at the first); not visible yet
+  System::Call 'user32::CreateWindowExW(i 0, w "BUTTON", w "Skip the downloads", i 0x40011006, i r6, i r3, i r4, i r5, p $HWNDPARENT, p 1500, p 0, p 0) p.r1'
   StrCpy $SkipButton $1
   SendMessage $0 ${WM_GETFONT} 0 0 $1
   SendMessage $SkipButton ${WM_SETFONT} $1 1
 FunctionEnd
 
+; PackSkipped, $R0 the pack's name: the button left it out
+Function PackSkipped
+  ${If} ${FileExists} "$HomeDir\main\$R0.pk3"
+    StrCpy $PacksUnchecked "$PacksUnchecked $R0.pk3"
+  ${Else}
+    StrCpy $PacksSkipped "$PacksSkipped $R0.pk3"
+  ${EndIf}
+FunctionEnd
+
 ; FetchPack, $R0 the pack's name: from the site into the home folder's main
 Function FetchPack
   ${If} $PacksSkip = 1
-    StrCpy $PacksSkipped "$PacksSkipped $R0.pk3"
+    Call PackSkipped
     Return
   ${EndIf}
   CreateDirectory "$HomeDir\main"
@@ -1073,7 +1084,7 @@ Function FetchPack
     ; the button: the helper stopped at once, and left what it had
     Delete "$HomeDir\main\$R0.pk3.part"
     StrCpy $PacksSkip 1
-    StrCpy $PacksSkipped "$PacksSkipped $R0.pk3"
+    Call PackSkipped
     Return
   ${EndIf}
   ${If} $0 != 0
@@ -1098,8 +1109,15 @@ Section "-Done"
   ${If} $PacksFailed != ""
     MessageBox MB_ICONEXCLAMATION|MB_OK "Not downloaded:$PacksFailed.$\r$\n$\r$\nThe list of what was done says why. Run this setup again to try once more, or download them from ${PACK_URL} into Documents\WolfOSP\main yourself."
   ${EndIf}
+  StrCpy $0 ""
   ${If} $PacksSkipped != ""
-    MessageBox MB_ICONINFORMATION|MB_OK "Skipped, as you chose:$PacksSkipped.$\r$\n$\r$\nWolfOSP plays without them. To get them later, run this setup again, or download them from ${PACK_URL} into Documents\WolfOSP\main yourself."
+    StrCpy $0 "Skipped, as you chose:$PacksSkipped.$\r$\n$\r$\n"
+  ${EndIf}
+  ${If} $PacksUnchecked != ""
+    StrCpy $0 "$0There already, left as they are (maybe an older version):$PacksUnchecked.$\r$\n$\r$\n"
+  ${EndIf}
+  ${If} $0 != ""
+    MessageBox MB_ICONINFORMATION|MB_OK "$0WolfOSP plays without the packs too. To get or check them later, run this setup again, or download them from ${PACK_URL} into Documents\WolfOSP\main yourself."
   ${EndIf}
 SectionEnd
 
