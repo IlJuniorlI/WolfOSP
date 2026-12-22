@@ -27,7 +27,9 @@
 #      rebuilt stock pack's in 3.), kept true or taken out, and if the OSP
 #      release is new, the OSP version the READMEs name and its osp-bin's
 #      name (osp-binNN.pk3), and the last one's name in the list of old files
-#      in misc/osp/installer/make-installer.sh;
+#      in misc/osp/installer/make-installer.sh. What changes in
+#      README-WolfOSP.txt changes in its translations too
+#      (README-WolfOSP.de.txt, .es.txt);
 #   2. misc/osp/make-release.sh <OSP release zip>, which builds from a clean
 #      checkout (step 1 committed) without the git suffix and makes the zips
 #      and the installer (WolfOSP-<version>-win32-setup.exe), the version

@@ -31,6 +31,7 @@ Source: https://github.com/IlJuniorlI/WolfOSP
     wolfosp-demo-links.sh / .cmd    a click on a demo on wolfosp.com plays it
                                     here ("Demos from wolfosp.com", 3.)
     README-WolfOSP.txt              this file
+    README-WolfOSP.de.txt, .es.txt  this file in German and in Spanish
     COPYING.txt                     the licence
     licences/                       the licences of the libraries in it
 
@@ -360,8 +361,8 @@ It has no multisampling (/r_ext_multisample does nothing there), and
 If Vulkan 1.2 can't run, the console says why in yellow, and the game uses
 opengl1 and saves that. If the game stops with an error while Vulkan starts,
 its next start uses opengl1 (but a cl_renderer set on the command line or in
-autoexec.cfg wins). If it crashes there, answer Yes to "safe video settings"
-at the next start: that sets opengl1 too.
+autoexec.cfg wins). If it crashes there, answer Yes to 'start with "safe"
+video settings' at the next start: that sets opengl1 too.
 
 With more than one graphics card, /r_vkDevice chooses one, then /vid_restart:
 0, the default, takes the best; 1, 2, ... the first, the second, ... (the
@@ -487,8 +488,8 @@ user the game files belong to, never as root):
 
     [Service]
     User=wolf
-    WorkingDirectory=/home/wolf/rtcw
-    ExecStart=/home/wolf/rtcw/wolfosp-server.sh
+    WorkingDirectory=/home/wolf/wolfosp
+    ExecStart=/home/wolf/wolfosp/wolfosp-server.sh
     Restart=on-failure
     SuccessExitStatus=1
 
@@ -514,10 +515,11 @@ the player got).
 
 The files are in the server's home folder, in a folder for its port, with
 OSP osp/svdemos/27960/; to play one, copy it to a game's osp/demos/ folder.
-They are deleted after 7 days (sv_demoKeepDays) and when the folder gets to
-5 GB (sv_demoMaxMB). A round of 10 minutes with 12 players takes about 4 MB
-as a whole and 60 MB for the demos of all players. The server can send them
-to a stats site that takes demos (5.3). The source's README.md has the rest.
+They are deleted after 7 days (sv_demoKeepDays), and the oldest first when
+the folder gets to 5 GB (sv_demoMaxMB). A round of 10 minutes with 12 players
+takes about 4 MB as a whole and 60 MB for the demos of all players. The
+server can send them to a stats site that takes demos (5.3). The source's
+README.md has the rest.
 
 Several servers on one machine
 
@@ -588,7 +590,7 @@ Good to know:
 
 
 5. Round stats for rtcwPro's stats site
-----------------------------------------
+---------------------------------------
 
 The server can send each OSP round's stats to rtcwPro's stats site, as
 rtcwPro's stats files, with each player under their OSP id (5.5). It is

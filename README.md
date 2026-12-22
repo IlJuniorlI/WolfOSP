@@ -4,7 +4,9 @@
 
 **WolfOSP** is a Return to Castle Wolfenstein engine made to run OSP 0.9.7,
 built from iortcw. Its own README is
-[MP/misc/osp/README-WolfOSP.txt](MP/misc/osp/README-WolfOSP.txt).
+[MP/misc/osp/README-WolfOSP.txt](MP/misc/osp/README-WolfOSP.txt)
+(also in [German](MP/misc/osp/README-WolfOSP.de.txt) and
+[Spanish](MP/misc/osp/README-WolfOSP.es.txt)).
 
 ### Quick Start Guide
 
