@@ -252,9 +252,13 @@ stage() {	# stage <dir> <eol: lf|crlf> <osp server module to leave out> <licence
 	for f in "${lics[@]}"; do
 		cp "${f#*=}" "$dir/licences/${f%%=*}"
 	done
-	sed -e "s/@WOLFOSP_VERSION@/$VERSION/g" -e "s/@WOLFOSP_DATE@/$DATE/g" misc/osp/README-WolfOSP.txt > "$dir/README-WolfOSP.txt"
+	for f in misc/osp/README-WolfOSP{,.de,.es}.txt; do
+		sed -e "s/@WOLFOSP_VERSION@/$VERSION/g" -e "s/@WOLFOSP_DATE@/$DATE/g" "$f" > "$dir/${f##*/}"
+	done
 	if [ "$eol" = crlf ]; then
-		crlf "$dir/README-WolfOSP.txt" "$dir/COPYING.txt" "$dir/osp/wolfosp-server.cfg" "$dir"/licences/*
+		# the byte order mark tells an older Windows' Notepad that they are UTF-8
+		sed -i '1s/^/\xEF\xBB\xBF/' "$dir"/README-WolfOSP.{de,es}.txt
+		crlf "$dir"/README-WolfOSP*.txt "$dir/COPYING.txt" "$dir/osp/wolfosp-server.cfg" "$dir"/licences/*
 	fi
 	# WolfOSP's files carry the release date; OSP's keep theirs. Every
 	# folder gets the release date too: osp/ has changed, and unzip dates
