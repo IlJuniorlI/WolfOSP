@@ -229,6 +229,11 @@ void R_ImageList_f( void ) {
 				// 8 bytes per pixel
 				estSize *= 8;
 				break;
+			case GL_RG16F:
+				format = "RG16F  ";
+				// 4 bytes per pixel
+				estSize *= 4;
+				break;
 			case GL_RGBA16:
 				format = "RGBA16 ";
 				// 8 bytes per pixel
@@ -3742,6 +3747,10 @@ void R_CreateBuiltinImages( void ) {
 				tr.ssaoImage[x] = R_CreateImage(va("*ssao%d", x), NULL, (width + SSAO_SCALE - 1) / SSAO_SCALE, (height + SSAO_SCALE - 1) / SSAO_SCALE, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_RGBA16F);
 				qglTextureParameterfEXT(tr.ssaoImage[x]->texnum, GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 				qglTextureParameterfEXT(tr.ssaoImage[x]->texnum, GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+				// at full resolution, for this frame and the last one. Two values
+				// a pixel; a card from before OpenGL 3.0 may only have four
+				tr.ssaoKeptImage[x] = R_CreateImage(va("*ssaoKept%d", x), NULL, width, height, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, QGL_VERSION_ATLEAST( 3, 0 ) ? GL_RG16F : GL_RGBA16F);
 			}
 		}
 

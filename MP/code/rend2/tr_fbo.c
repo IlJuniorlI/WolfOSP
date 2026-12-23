@@ -388,15 +388,10 @@ void FBO_Init(void)
 			tr.ssaoFbo[i] = FBO_Create(va("_ssao%d", i), tr.ssaoImage[i]->width, tr.ssaoImage[i]->height);
 			FBO_AttachImage(tr.ssaoFbo[i], tr.ssaoImage[i], GL_COLOR_ATTACHMENT0, 0);
 			ssaoOk &= R_CheckFBO(tr.ssaoFbo[i]);
-		}
 
-		// WolfOSP: the picture without the depth, which the shading reads as it
-		// is laid on (without MSAA the depth is part of tr.renderFbo)
-		if (tr.renderFbo && !tr.msaaResolveFbo)
-		{
-			tr.ssaoApplyFbo = FBO_Create("_ssaoApply", tr.renderImage->width, tr.renderImage->height);
-			FBO_AttachImage(tr.ssaoApplyFbo, tr.renderImage, GL_COLOR_ATTACHMENT0, 0);
-			ssaoOk &= R_CheckFBO(tr.ssaoApplyFbo);
+			tr.ssaoKeptFbo[i] = FBO_Create(va("_ssaoKept%d", i), tr.ssaoKeptImage[i]->width, tr.ssaoKeptImage[i]->height);
+			FBO_AttachImage(tr.ssaoKeptFbo[i], tr.ssaoKeptImage[i], GL_COLOR_ATTACHMENT0, 0);
+			ssaoOk &= R_CheckFBO(tr.ssaoKeptFbo[i]);
 		}
 
 		// WolfOSP: a card that has float textures but can't draw into them

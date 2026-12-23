@@ -1,12 +1,14 @@
-// WolfOSP: corner shading (r_ssao), rewritten. Three programs come from this file:
+// WolfOSP: corner shading (r_ssao), rewritten. Four programs come from this file:
 //
 // - the shading itself (no define), at a lower resolution (a texel for each
 //   SSAO_SCALE x SSAO_SCALE pixels): AO in r, the depth in g (znear / linear
 //   depth), and how that changes from one texel of this image to the next on
 //   the pixel's own surface in b (x) and a (y).
 // - USE_SSAO_BLUR: one direction of a blur that keeps to the surface;
-// - USE_SSAO_APPLY: the shading brought to full resolution by depth, multiplied
-//   into the picture.
+// - USE_SSAO_KEEP: the shading brought to full resolution by depth and mixed with
+//   that of the last frames, followed to where it was then: how much is taken
+//   away (1 - AO, as half floats are finest near 0) in r, the depth in g;
+// - USE_SSAO_APPLY: multiplies it into the picture.
 //
 // The way of shading is Scalable Ambient Obscurance (Morgan McGuire, Michael
 // Mara, David Luebke, HPG 2012): points around the pixel within a set distance
@@ -14,7 +16,10 @@
 // pixel's surface. The surface's direction comes from the depth of its neighbours,
 // on each axis from the side that continues the pixel's own surface (Yuwen Wu,
 // Accurate Normal Reconstruction from Depth Buffer, 2021). The spiral turns from
-// pixel to pixel in a 4x4 pattern, which the blur takes out again. The code is
+// pixel to pixel in a 4x4 pattern, which the blur takes out again. Keeping the
+// shading of the last frames, found again by the camera's movement and checked by
+// depth, is High-Quality Screen-Space Ambient Occlusion using Temporal Coherence
+// (Oliver Mattausch, Daniel Scherzer, Michael Wimmer, 2010). The code is
 // WolfOSP's own.
 
 #if defined(USE_SSAO_BLUR)
@@ -64,81 +69,148 @@ void main()
 	gl_FragColor = vec4(sum / total, center.gba);
 }
 
-#elif defined(USE_SSAO_APPLY)
+#elif defined(USE_SSAO_KEEP)
 
 uniform sampler2D u_ScreenImageMap;  // the shading, at the lower resolution
 uniform sampler2D u_ScreenDepthMap;  // the depth, at full resolution
+uniform sampler2D u_SsaoKeptMap;     // this program's picture of the last frame
 
-uniform vec4   u_ViewInfo;    // zfar / znear, zfar, znear / zfar, 0
+uniform vec4   u_ViewInfo;    // znear / zfar, share of the new shading (1: nothing was kept)
 uniform vec2   u_InvTexRes;   // the size of a texel of the shading
-uniform vec4   u_SsaoView;    // the size of a pixel of the depth map
+uniform vec4   u_SsaoView;    // view x / z and y / z at window position p: p * xy + zw
 uniform vec4   u_SsaoRect;    // the view in the shading: first and last texel
-uniform vec4   u_SsaoParams;  // depth tolerance, SSAO_SCALE
+uniform vec4   u_SsaoParams;  // depth tolerance, SSAO_SCALE, the size of a pixel
+uniform vec4   u_SsaoKeptView;  // u_SsaoView of the last frame
+uniform vec4   u_SsaoKeptRect;  // the view: first and last pixel
+uniform mat4   u_SsaoKeptMatrix;  // from this view to the last frame's
 
-float InvDepth(float d)
+float Depth(vec2 p)
 {
-	return mix(1.0, u_ViewInfo.z, d);
+#if __VERSION__ >= 130
+	return texelFetch(u_ScreenDepthMap, ivec2(p), 0).r;
+#else
+	return texture2D(u_ScreenDepthMap, (p + 0.5) * u_SsaoParams.zw).r;
+#endif
+}
+
+// the shading of the last frame and its depth at a pixel
+vec2 Kept(vec2 p)
+{
+#if __VERSION__ >= 130
+	return texelFetch(u_SsaoKeptMap, ivec2(p), 0).rg;
+#else
+	return texture2D(u_SsaoKeptMap, (p + 0.5) * u_SsaoParams.zw).rg;
+#endif
 }
 
 void main()
 {
 	vec2 p = floor(gl_FragCoord.xy);
+	float d = Depth(p);
+	float iz = mix(1.0, u_ViewInfo.x, d);
+
+	// the sky
+	if (d >= 1.0)
+	{
+		gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+		return;
+	}
+
 	// where this pixel is in the shading: texel q was worked out for pixel q * SSAO_SCALE
 	vec2 h = p / u_SsaoParams.y;
 	vec2 base = floor(h);
 	vec2 f = h - base;
-	vec2 q[4];
-	vec4 tap[4];
+	float sum = 0.0, total = 0.0, best = 1e9, nearest = 1.0;
 	int i;
 
 	for (i = 0; i < 4; i++)
 	{
-		q[i] = clamp(base + vec2(float(i - 2 * (i / 2)), float(i / 2)), u_SsaoRect.xy, u_SsaoRect.zw);
-		tap[i] = texture2D(u_ScreenImageMap, (q[i] + 0.5) * u_InvTexRes);
-	}
-
-	// most of the picture isn't shaded: no need to read its depth, nor to write it again
-	if (min(min(tap[0].r, tap[1].r), min(tap[2].r, tap[3].r)) > 0.996)
-		discard;
-
-#if __VERSION__ >= 130
-	float d = texelFetch(u_ScreenDepthMap, ivec2(p), 0).r;
-#else
-	float d = texture2D(u_ScreenDepthMap, (p + 0.5) * u_SsaoView.xy).r;
-#endif
-	// the sky, and the gun, which has a depth of its own when the sun's shadows
-	// bring the models into the prepass
-	if (d >= 1.0 || d < 0.3)
-		discard;
-
-	float iz = InvDepth(d);
-	float sum = 0.0, total = 0.0, best = 1e9, nearest = 1.0;
-
-	for (i = 0; i < 4; i++)
-	{
 		vec2 o = vec2(float(i - 2 * (i / 2)), float(i / 2));
+		vec2 q = clamp(base + o, u_SsaoRect.xy, u_SsaoRect.zw);
+		vec4 tap = texture2D(u_ScreenImageMap, (q + 0.5) * u_InvTexRes);
 		// how far this pixel is from the tap's surface
-		float e = abs(iz - (tap[i].g + dot(tap[i].ba, h - q[i]))) / iz;
+		float e = abs(iz - (tap.g + dot(tap.ba, h - q))) / iz;
 		vec2 b = mix(vec2(1.0) - f, f, o);
 		float w = b.x * b.y * max(0.0, 1.0 - e / u_SsaoParams.x);
 
 		if (e < best)
 		{
 			best = e;
-			nearest = tap[i].r;
+			nearest = tap.r;
 		}
 
-		sum += tap[i].r * w;
+		sum += tap.r * w;
 		total += w;
 	}
 
 	// none on this pixel's surface (something thin, or an edge): the nearest
-	float ao = total > 0.001 ? sum / total : nearest;
+	float shade = 1.0 - (total > 0.001 ? sum / total : nearest);
 
-	if (ao > 0.996)
+	// where this place was in the last frame. The shading there, if the same
+	// surface was seen, changes over to the new one bit by bit
+	if (u_ViewInfo.y < 1.0)
+	{
+		vec4 was = u_SsaoKeptMatrix * vec4((p + 0.5) * u_SsaoView.xy + u_SsaoView.zw, 1.0, iz);
+
+		if (was.z > 0.0)
+		{
+			vec2 k = (was.xy / was.z - u_SsaoKeptView.zw) / u_SsaoKeptView.xy - 0.5;
+			float wasIz = iz / was.z;
+			// the card's own mix of the four pixels around it
+			vec2 mixed = texture2D(u_SsaoKeptMap, (k + 0.5) * u_SsaoParams.zw).rg;
+
+			sum = mixed.r;
+			total = 1.0;
+
+			// at an edge, by depth or of the view: only those on the same surface
+			if (abs(mixed.g - wasIz) > 0.25 * wasIz * u_SsaoParams.x || k != clamp(k, u_SsaoKeptRect.xy, u_SsaoKeptRect.zw))
+			{
+				base = floor(k);
+				f = k - base;
+				sum = 0.0;
+				total = 0.0;
+
+				for (i = 0; i < 4; i++)
+				{
+					vec2 o = vec2(float(i - 2 * (i / 2)), float(i / 2));
+					vec2 q = base + o;
+					vec2 b = mix(vec2(1.0) - f, f, o);
+					vec2 tap;
+					float w;
+
+					// not on the screen then
+					if (q != clamp(q, u_SsaoKeptRect.xy, u_SsaoKeptRect.zw))
+						continue;
+
+					tap = Kept(q);
+					w = b.x * b.y * max(0.0, 1.0 - abs(tap.g - wasIz) / (wasIz * u_SsaoParams.x));
+					sum += tap.r * w;
+					total += w;
+				}
+			}
+
+			if (total > 0.01)
+				shade = mix(sum / total, shade, u_ViewInfo.y);
+		}
+	}
+
+	gl_FragColor = vec4(shade, iz, 0.0, 1.0);
+}
+
+#elif defined(USE_SSAO_APPLY)
+
+uniform sampler2D u_ScreenImageMap;  // the shading at full resolution
+uniform vec2      u_InvTexRes;       // the size of its pixels
+
+void main()
+{
+	float shade = texture2D(u_ScreenImageMap, gl_FragCoord.xy * u_InvTexRes).r;
+
+	// most of the picture isn't shaded: no need to write it again
+	if (shade < 0.004)
 		discard;
 
-	gl_FragColor = vec4(vec3(ao), 1.0);
+	gl_FragColor = vec4(vec3(1.0 - shade), 1.0);
 }
 
 #else
@@ -201,7 +273,7 @@ void main()
 	float d = Depth(p);
 	float iz0 = mix(1.0, u_ViewInfo.z, d);
 
-	if (d >= 1.0 || d < 0.3)
+	if (d >= 1.0)
 	{
 		gl_FragColor = vec4(1.0, iz0, 0.0, 0.0);
 		return;
@@ -224,7 +296,7 @@ void main()
 	vec3 n = normalize(cross(ViewPos(p + vec2(0.0, sy), ny) - pos, ViewPos(p + vec2(sx, 0.0), nx) - pos) * (sx * sy));
 	// the change of depth per texel of this image, in znear / linear depth
 	vec2 slope = vec2(dx, dy) * (u_ViewInfo.w * (u_ViewInfo.z - 1.0));
-	// the depth at pixel q * SSAO_SCALE, where the blur and the apply take this
+	// the depth at pixel q * SSAO_SCALE, where the blur and the keeping take this
 	// texel to be (p is further on in the first texel of a view that doesn't
 	// start at a multiple of SSAO_SCALE). At the edge the slope can come from
 	// another surface beside this one: no less than half, for the blur, whose
@@ -274,12 +346,6 @@ void main()
 			continue;
 
 		ds = Depth(s);
-
-		// nor behind the gun (in the depth when the sun's shadows bring the
-		// models into the prepass)
-		if (ds < 0.3)
-			continue;
-
 		seen += 1.0;
 
 		// the sky is open

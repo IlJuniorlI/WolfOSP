@@ -817,6 +817,10 @@ typedef enum
 	UNIFORM_SSAOVIEW,
 	UNIFORM_SSAORECT,
 	UNIFORM_SSAOPARAMS,
+	UNIFORM_SSAOKEPTMAP,
+	UNIFORM_SSAOKEPTVIEW,
+	UNIFORM_SSAOKEPTRECT,
+	UNIFORM_SSAOKEPTMATRIX,
 
 	UNIFORM_COUNT
 } uniform_t;
@@ -1650,6 +1654,19 @@ typedef struct {
 	worldRanges_t	ranges;
 } fogQueue_t;
 
+// WolfOSP: the view whose corner shading is kept for the next frame
+// (RB_SsaoKeep)
+typedef struct {
+	int         frameCount;     // tr.frameCount when it was drawn
+	int         time;
+	int         image;          // its shading is in tr.ssaoKeptImage[image]
+	int         shown;          // that of the view being drawn
+	vec4_t      rect;           // first and last pixel
+	vec4_t      view;           // view x / z and y / z at a window position
+	vec3_t      origin;
+	vec3_t      axis[3];
+} ssaoKept_t;
+
 // all state modified by the back end is separated
 // from the front end state
 typedef struct {
@@ -1674,6 +1691,8 @@ typedef struct {
 
 	// WolfOSP: the world's fog passes to be drawn, of each cull type
 	fogQueue_t  fogQueue[CT_TWO_SIDED + 1];
+
+	ssaoKept_t  ssaoKept;
 } backEndState_t;
 
 /*
@@ -1730,6 +1749,7 @@ typedef struct {
 	image_t					*sunShadowDepthImage[4];
 	image_t                 *screenShadowImage;
 	image_t                 *ssaoImage[2];
+	image_t                 *ssaoKeptImage[2];
 	image_t					*hdrDepthImage;
 	image_t                 *renderCubeImage;
 	
@@ -1748,7 +1768,7 @@ typedef struct {
 	FBO_t					*sunShadowFbo[4];
 	FBO_t					*screenShadowFbo;
 	FBO_t					*ssaoFbo[2];
-	FBO_t					*ssaoApplyFbo;
+	FBO_t					*ssaoKeptFbo[2];
 	FBO_t					*hdrDepthFbo;
 	FBO_t                   *renderCubeFbo;
 	FBO_t                   *dlightShadowFbo;
@@ -1803,6 +1823,7 @@ typedef struct {
 	shaderProgram_t shadowmaskShader;
 	shaderProgram_t ssaoShader;
 	shaderProgram_t ssaoBlurShader;
+	shaderProgram_t ssaoKeepShader;
 	shaderProgram_t ssaoApplyShader;
 	shaderProgram_t depthBlurShader[4];
 	shaderProgram_t testcubeShader;
