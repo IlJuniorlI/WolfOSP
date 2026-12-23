@@ -31,7 +31,7 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "tr_types.h"
 
-#define REF_API_VERSION     12	// WolfOSP: raised with each change of the structs below (stock: 8)
+#define REF_API_VERSION     13	// WolfOSP: raised with each change of the structs below (stock: 8)
 
 //
 // these are the functions exported by the refresh module

@@ -1106,8 +1106,17 @@ SectionGroup "HD packs (downloads)" SecPacks
 SectionGroupEnd
 
 Section "-Done"
+  ; the config was written before the packs came: without the sound pack
+  ; RtCW's own sounds get an extra treble at the pack's 44 kHz
+  StrCpy $1 ""
+  ${If} $SoundPack != ""
+  ${AndIfNot} ${FileExists} "$HomeDir\main\mp_zhdsound.pk3"
+  ${AndIfNot} ${FileExists} "$INSTDIR\main\mp_zhdsound.pk3"
+    StrCpy $1 "$\r$\n$\r$\nUntil you have the sound pack, choose 22 khz as Sound Quality on the game's Sound page: this setup may have set 44 khz for it."
+  ${EndIf}
   ${If} $PacksFailed != ""
-    MessageBox MB_ICONEXCLAMATION|MB_OK "Not downloaded:$PacksFailed.$\r$\n$\r$\nThe list of what was done says why. Run this setup again to try once more, or download them from ${PACK_URL} into Documents\WolfOSP\main yourself."
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Not downloaded:$PacksFailed.$\r$\n$\r$\nThe list of what was done says why. Run this setup again to try once more, or download them from ${PACK_URL} into Documents\WolfOSP\main yourself.$1"
+    StrCpy $1 ""	; (once)
   ${EndIf}
   StrCpy $0 ""
   ${If} $PacksSkipped != ""
@@ -1117,7 +1126,7 @@ Section "-Done"
     StrCpy $0 "$0There already, left as they are (maybe an older version):$PacksUnchecked.$\r$\n$\r$\n"
   ${EndIf}
   ${If} $0 != ""
-    MessageBox MB_ICONINFORMATION|MB_OK "$0WolfOSP plays without the packs too. To get or check them later, run this setup again, or download them from ${PACK_URL} into Documents\WolfOSP\main yourself."
+    MessageBox MB_ICONINFORMATION|MB_OK "$0WolfOSP plays without the packs too. To get or check them later, run this setup again, or download them from ${PACK_URL} into Documents\WolfOSP\main yourself.$1"
   ${EndIf}
 SectionEnd
 

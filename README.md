@@ -193,7 +193,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * s_alStereo ( 1 ) - 1 = OpenAL plays plain stereo, as the SDL backend does, also to a device that reports 5.1 or 7.1 (as many headsets with virtual surround do); 0 = it plays to the speaker layout the system reports, for real 5.1 or 7.1 speakers. Needs OpenAL Soft 1.22 or newer (the Windows zip has 1.24.3); with 1.22 a channels setting in your own alsoft.ini goes first. s_info shows the output rate, layout, resampler and HRTF. Applies after snd_restart
 
 * s_sdlBits - SDL bit resolution
-* s_khz ( 22 ) - SDL sample rate in kHz: 11, 22 or 44. The menu's Sound Quality sets 11 or 22, the rate of RTCW's sounds; a pack of 44 kHz sounds needs 44. It applies after snd_restart (with OpenAL the rate is the sound device's)
+* s_khz ( 22 ) - SDL sample rate in kHz: 11, 22 or 44. OSP's menu sets it too (Sound Quality). RTCW's sounds are at 22; a pack of 44 kHz sounds needs 44. It applies after snd_restart (with OpenAL the rate is the sound device's)
 * s_sdlSpeed ( 0 ) - SDL sample rate in Hz, in place of s_khz's
 * s_sdlChannels - SDL number of channels
 * s_sdlDevSamps - SDL DMA buffer size override
