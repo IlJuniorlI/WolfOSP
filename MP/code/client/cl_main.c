@@ -490,6 +490,9 @@ void CL_CaptureVoip(void)
 		if(dontCapture)
 		{
 			Cvar_Set("cl_voipSend", "0");
+			// WolfOSP: the key let go while a map loads: it went on recording, with the game's sound turned down
+			S_StopCapture();
+			S_MasterGain(1.0f);
 			return;
 		}
 

@@ -52,6 +52,7 @@ static SDL_AudioDeviceID sdlPlaybackDevice;
 #define USE_SDL_AUDIO_CAPTURE
 
 static SDL_AudioDeviceID sdlCaptureDevice;
+static qboolean sdlCaptureWanted;
 static cvar_t *s_sdlCapture;
 static float sdlMasterGain = 1.0f;
 #endif
@@ -307,16 +308,8 @@ qboolean SNDDMA_Init(void)
 #endif
 	else
 	{
-		/* !!! FIXME: list available devices and let cvar specify one, like OpenAL does */
-		SDL_AudioSpec spec;
-		SDL_zero(spec);
-		spec.freq = 48000;
-		spec.format = AUDIO_S16SYS;
-		spec.channels = 1;
-		spec.samples = VOIP_MAX_PACKET_SAMPLES * 4;
-		sdlCaptureDevice = SDL_OpenAudioDevice(NULL, SDL_TRUE, &spec, NULL, 0);
-		Com_Printf( "SDL capture device %s.\n",
-				    (sdlCaptureDevice == 0) ? "failed to open" : "opened");
+		// WolfOSP: opened when it is first needed (SNDDMA_StartCapture)
+		sdlCaptureWanted = qtrue;
 	}
 
 	sdlMasterGain = 1.0f;
@@ -324,7 +317,6 @@ qboolean SNDDMA_Init(void)
 
 	Com_Printf("Starting SDL audio callback...\n");
 	SDL_PauseAudioDevice(sdlPlaybackDevice, 0);  // start callback.
-	// don't unpause the capture device; we'll do that in StartCapture.
 
 	Com_Printf("SDL audio initialized.\n");
 	snd_inited = qtrue;
@@ -364,6 +356,7 @@ void SNDDMA_Shutdown(void)
 		Com_Printf("SDL audio capture device closed.\n");
 		sdlCaptureDevice = 0;
 	}
+	sdlCaptureWanted = qfalse;
 #endif
 
 	SDL_QuitSubSystem(SDL_INIT_AUDIO);
@@ -401,6 +394,23 @@ void SNDDMA_BeginPainting (void)
 void SNDDMA_StartCapture(void)
 {
 #ifdef USE_SDL_AUDIO_CAPTURE
+	// WolfOSP: not with the game's start: SDL's device records from then on, paused or not, and the
+	// system shows the microphone as in use. It stays open: that takes a moment
+	if (sdlCaptureWanted && !sdlCaptureDevice)
+	{
+		/* !!! FIXME: list available devices and let cvar specify one, like OpenAL does */
+		SDL_AudioSpec spec;
+		SDL_zero(spec);
+		spec.freq = 48000;
+		spec.format = AUDIO_S16SYS;
+		spec.channels = 1;
+		spec.samples = VOIP_MAX_PACKET_SAMPLES * 4;
+		sdlCaptureDevice = SDL_OpenAudioDevice(NULL, SDL_TRUE, &spec, NULL, 0);
+		Com_Printf( "SDL capture device %s.\n",
+				    (sdlCaptureDevice == 0) ? "failed to open" : "opened");
+		sdlCaptureWanted = sdlCaptureDevice != 0;	// not with each word
+	}
+
 	if (sdlCaptureDevice)
 	{
 		SDL_ClearQueuedAudio(sdlCaptureDevice);

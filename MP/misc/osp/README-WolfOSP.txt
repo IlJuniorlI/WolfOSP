@@ -186,7 +186,7 @@ files needs the new names. And sv_banFile can't lead out of the game folder
 any more: a ban list kept outside it, which 1.0.4 read but never wrote, has
 to move into the game folder.
 
-OpenAL, the sound system in use unless s_useOpenAL is 0, now plays as loud as
+OpenAL, the sound system in use with s_useOpenAL 1, now plays as loud as
 the other one. If you had raised s_alGain because it was faint, set it back:
 /s_alGain 1.
 
@@ -329,8 +329,9 @@ folder (up to 2 GB, r_textureCacheMB), and later loads take them from
 there. /texcache_info tells how full it is, /texcache_clear empties it
 (deleting the folder does too), /r_textureCache 0 turns it off.
 
-The sound pack needs OpenAL, the default (s_useOpenAL 1). With s_useOpenAL 0
-type /s_khz 44 and /snd_restart, or its extra treble comes out wrong.
+The sound pack's sounds are 44 kHz, and the game's own sound system, the
+default, plays 22: type /s_khz 44 and /snd_restart, or the pack's extra treble
+comes out wrong. OpenAL (/s_useOpenAL 1 and /snd_restart) doesn't need that.
 
 The game has three renderers: opengl1 (the default), rend2 and vulkan. To
 change to one, type its name in the console, for example:

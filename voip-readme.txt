@@ -25,7 +25,6 @@ Quick start for servers:
 Quick start for clients:
     - run a recent build of WolfOSP.
     - Make sure your network settings are set to broadband.
-    - +set s_useOpenAL 1
     - \bind q "+voiprecord"
     - Hook up a microphone, connect to a VoIP-supporting server.
     - hold down 'q' key and talk.
@@ -45,6 +44,8 @@ s_alCapture: set to "1" (the default) to have the audio layer open an OpenAL
              capture device. Without this set on sound startup, you'll never
              get bits from the microphone. This means you won't transmit, but
              you can still hear other people.
+
+s_sdlCapture: the same for the SDL sound system (s_useOpenAL 0).
 
 cl_voipSendTarget: a string: "all" to broadcast to everyone, "none" to send
                    to no one, "attacker" to send to the last person that hit
@@ -152,9 +153,8 @@ More detailed/technical info:
 By default, all of this is enabled. You can build with or without VoIP
  support explicitly with USE_VOIP=[1|0] on the make command line.
 
-You currently must use OpenAL to speak, as we have ALC_EXT_capture support
- in place to pull data from the microphone. If you are using the SDL backend,
- you can still hear people, but not speak.
+You can speak with both sound systems: OpenAL (s_useOpenAL 1) and SDL (0, the
+ default in WolfOSP), which opens the microphone when you first talk.
 
 There is no in-game UI to speak of: we encourage mods to add some. Largely
  they will just need to set cvars and run console commands for choosing
