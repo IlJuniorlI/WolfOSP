@@ -724,27 +724,18 @@ static void CL_ParseServerInfo(void)
 
 /*
 ==================
-CL_ParseGamestate
+CL_ReadGamestate
+
+The state a gamestate message has, into cl and clc
 ==================
 */
-void CL_ParseGamestate( msg_t *msg ) {
+static void CL_ReadGamestate( msg_t *msg ) {
 	int i;
 	entityState_t   *es;
 	int newnum;
 	entityState_t nullstate;
 	int cmd;
 	char            *s;
-	char oldGame[MAX_QPATH];
-
-	Con_Close();
-
-	clc.connectPacketCount = 0;
-	clc.donedlSequence = 0;
-
-	// stop recording now so the demo won't have an unnecessary level load at the end.
-	if ( cl_autoRecordDemo->integer && clc.demorecording ) {
-		CL_StopRecord_f();
-	}
 
 	// wipe local client state
 	CL_ClearState();
@@ -803,6 +794,34 @@ void CL_ParseGamestate( msg_t *msg ) {
 	}
 	// read the checksum feed
 	clc.checksumFeed = MSG_ReadLong( msg );
+}
+
+/*
+==================
+CL_ParseGamestate
+==================
+*/
+void CL_ParseGamestate( msg_t *msg ) {
+	char oldGame[MAX_QPATH];
+
+	if ( clc.demoplaying && CL_DemoReading() ) {
+		CL_ReadGamestate( msg );
+		CL_SystemInfoChanged();
+		CL_DemoGamestate();
+		return;
+	}
+
+	Con_Close();
+
+	clc.connectPacketCount = 0;
+	clc.donedlSequence = 0;
+
+	// stop recording now so the demo won't have an unnecessary level load at the end.
+	if ( cl_autoRecordDemo->integer && clc.demorecording ) {
+		CL_StopRecord_f();
+	}
+
+	CL_ReadGamestate( msg );
 
 	// save old gamedir
 	Cvar_VariableStringBuffer("fs_game", oldGame, sizeof(oldGame));
@@ -1287,7 +1306,7 @@ void CL_ParseServerMessage( msg_t *msg ) {
 			break;
 		case svc_voipOpus:
 #ifdef USE_VOIP
-			CL_ParseVoip( msg, !clc.voipEnabled );
+			CL_ParseVoip( msg, !clc.voipEnabled || ( clc.demoplaying && CL_DemoReading() ) );
 #endif
 			break;
 		}

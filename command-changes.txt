@@ -5,6 +5,8 @@ Added
 banaddr
 bandel
 cvar_modified
+demo_pause
+demo_seek
 exceptaddr
 exceptdel
 execq

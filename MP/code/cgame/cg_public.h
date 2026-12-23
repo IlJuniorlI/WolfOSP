@@ -224,9 +224,88 @@ typedef enum {
 	CG_KEY_SETBINDING,
 	CG_KEY_KEYNUMTOSTRINGBUF,
 
-	CG_TRANSLATE_STRING
+	CG_TRANSLATE_STRING,
 	// -NERVE - SMF
+
+	// WolfOSP: the demo player, below. Only for a cgame that found the cvar
+	// cl_demoPlayerVersion: other engines end the game at a call they don't know
+	CG_DEMO = 810           // ( demoOp_t op, void *data, int a, int b )
 } cgameImport_t;
+
+/*
+==================================================================
+
+WolfOSP: the demo player (client/cl_demo.c): a cgame that can put itself
+back to its state after loading can pause a demo and jump in it.
+
+At the end of CG_INIT it calls CG_DEMO_OPEN. When that returns true, the
+engine keeps the cgame's memory as it is then. After a jump, info.jumped is
+set in the next frame. The cgame then calls CG_DEMO_RESTORE, which puts that
+memory back, takes the snapshot messageNum as its first and commandNum as
+the last server command it ran, and runs the server commands that
+CG_DEMO_SYNC prepares (trap_Argv), until that returns false: a "cs" for each
+config string that changed, then the last ones of the commands it asked for
+at CG_DEMO_OPEN. Then it goes on as with the first snapshot of a demo.
+
+All times are ms from the start of the demo.
+
+==================================================================
+*/
+
+#define DEMO_PLAYER_VERSION     "1"     // cl_demoPlayerVersion
+
+#define DEMO_MAX_RANGES         8
+#define DEMO_MAX_KEPT           4
+
+typedef enum {
+	CG_DEMO_OPEN,           // data: demoOpen_t
+	CG_DEMO_INFO,           // data: demoInfo_t, filled in
+	CG_DEMO_MARKS,          // data: demoMark_t[b], filled in from mark a on; returns how many
+	CG_DEMO_SEEK,           // jump to time a, in the next frame
+	CG_DEMO_PAUSE,          // a: pause, or go on
+	CG_DEMO_RESTORE,
+	CG_DEMO_SYNC,           // a: how many of its commands. Asked again with more, it goes on with those
+	CG_DEMO_PLAYER          // data: entityState_t, filled in with player a's last one by the new time of a
+	                        // jump. False: there is none on this map
+} demoOp_t;
+
+typedef struct {
+	void *start;
+	int size;
+} demoRange_t;
+
+typedef struct {
+	demoRange_t ranges[DEMO_MAX_RANGES];    // the memory to keep and put back
+	int numRanges;
+	const char *commands[DEMO_MAX_KEPT];    // server commands whose last one is needed after
+	int numCommands;                        // a jump, like "scores"
+} demoOpen_t;
+
+typedef struct {
+	int time;               // of this frame
+	int length;             // of the demo
+	int mapStart, mapEnd;   // the part with this map: jumps out of it load another
+	qboolean paused;
+	qboolean jumped;
+	int messageNum, commandNum;
+} demoInfo_t;
+
+typedef enum {
+	DEMO_MARK_KILL,
+	DEMO_MARK_TEAMKILL,
+	DEMO_MARK_DEATH,        // without a killer, or by the player's own hand
+	DEMO_MARK_DOCS_TAKEN,
+	DEMO_MARK_DOCS_RETURNED,
+	DEMO_MARK_ROUND_START,
+	DEMO_MARK_ROUND_END
+} demoMarkType_t;
+
+typedef struct {
+	int time;
+	short type;             // demoMarkType_t
+	short team;             // the killer's (a death's: the victim's), or who took or returned the documents
+	short client, victim;   // the killer and the victim, -1: none
+} demoMark_t;
 
 
 /*

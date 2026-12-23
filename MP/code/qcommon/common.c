@@ -286,6 +286,31 @@ void QDECL Com_DPrintf( const char *fmt, ... ) {
 	Com_Printf( "%s", msg );
 }
 
+#ifndef DEDICATED
+static jmp_buf *com_try;     // Com_Try
+
+/*
+=============
+Com_Try
+
+WolfOSP: runs a function whose errors end only that function, not the game
+that is on (but for ERR_FATAL), and tells no one. Whether it came to its end
+=============
+*/
+qboolean Com_Try( void ( *function )( void ) ) {
+	jmp_buf here;
+
+	if ( setjmp( here ) ) {
+		com_try = NULL;
+		return qfalse;
+	}
+	com_try = &here;
+	function();
+	com_try = NULL;
+	return qtrue;
+}
+#endif
+
 /*
 =============
 Com_Error
@@ -300,6 +325,15 @@ void QDECL Com_Error( int code, const char *fmt, ... ) {
 	static int errorCount;
 	int currentTime;
 	qboolean restartClient;
+
+#ifndef DEDICATED
+	if ( com_try ) {
+		if ( code != ERR_FATAL ) {
+			longjmp( *com_try, 1 );
+		}
+		com_try = NULL;
+	}
+#endif
 
 	if(com_errorEntered)
 		Sys_Error("recursive error after: %s", com_errorMessage);

@@ -151,6 +151,8 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * cl_autoRecordDemo ( 0 ) - record a new demo on each map change
 * cl_aviFrameRate ( 25 )- the framerate to use when capturing video
 * cl_aviMotionJpeg ( 1 ) - use the mjpeg codec when capturing video
+* cl_demoPlayer ( 1 ) - The demo player with pause, jumps back and forward and a timeline, for mods that use it (OSP after 0.9.7; its help window, BACKSPACE, has the keys). Set to 0 to play demos as before. It applies to the next demo
+* cl_demoPlayerVersion (read only) - tells the mod that the client has the demo player
 * cl_guidServerUniq ( 1 ) - makes cl_guid unique for each server (builds with USE_PBMD5=0 only; WolfOSP's own builds make PunkBuster's cl_guid)
 * cl_cURLLib - filename of cURL library to load
 * cl_renderer ( opengl1 ) - the renderer: opengl1, vulkan (the same look, through Vulkan 1.2) or rend2 (for newer graphics cards, with its own settings: rend2-readme.md). It applies after vid_restart
@@ -302,6 +304,8 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * video [filename]- start video capture (use with demo command)
 * stopvideo - stop video capture
 * stopmusic - stop background music
+* demo_seek ( time ) - jump in the demo that plays: demo_seek 12:30 or demo_seek 750 goes to that moment, demo_seek +10 and demo_seek -10 ten seconds on and back. Only with cl_demoPlayer 1 and a mod that uses it
+* demo_pause - let the demo stand still, and go on. As demo_seek
 * webdemo ( number ) - download a demo of https://www.wolfosp.com and play it: webdemo 123 plays the one whose page has ?demo=123 in its address. While you are on a server it waits until you have left. The last 20 are kept in demos/wolfosp. A click on the website does the same, once it is set up (see "Demos from wolfosp.com" in the README of WolfOSP's zips)
 * minimize - Minimize the game and show desktop
 * rend2_preset [ performance | balanced | quality | ultra ] - (rend2 only) set the renderer up in one go and restart the video; alone, it lists the settings of each and your own
@@ -748,11 +752,12 @@ Restart GtkRadiant and PNG textures are now available.
 WolfOSP is built from iortcw, which comes from ioquake3 and id Software's
 RTCW source. It also has work from:
 
+  * CNQ3 (https://bitbucket.org/CPMADevs/cnq3): the demo player's pause, jumps and timeline (the idea, from its new demo player by Gian 'myT' Schellenbaum)
   * ET: Legacy (https://www.etlegacy.com): a fix for a way to crash a server (560812cc, by RNGesus);
     sounds that now come from another pk3 are loaded again (a2510aaa, by JoAllg)
   * ioquake3 (https://ioquake3.org): a check that belongs to that server fix (1e309787); the light of the maps at its full strength in rend2 (the idea, from its r_floatLightmap)
   * Morgan McGuire, Michael Mara and David Luebke (Scalable Ambient Obscurance, High Performance Graphics 2012): the way rend2's corner shading (r_ssao) is worked out
   * quake3e (https://github.com/ec-/Quake3e): more of that server fix; a server that nobody is on sets its clock back after 12 hours (a3d0a71); sv_maxclientsPerIP (dd54330); the light glows of opengl1 and rend2 don't have the game wait for the card (the idea, from its Vulkan renderer)
   * Unity (https://unity.com): the lower limit in rend2's formula for shine, which keeps players from flaring up white at some angles
-  * WolfPro (https://github.com/snappas/WolfPro): frames on Windows start evenly (Com_FrameSleepUntil, by snappas); the clock set back as in quake3e; sv_maxclientsPerIP
+  * WolfPro (https://github.com/snappas/WolfPro): frames on Windows start evenly (Com_FrameSleepUntil, by snappas); the clock set back as in quake3e; sv_maxclientsPerIP; CNQ3's demo player in an RtCW game (the idea)
   * Yuwen Wu (Accurate Normal Reconstruction from Depth Buffer, 2021): how the corner shading finds the direction of a surface from the depth
