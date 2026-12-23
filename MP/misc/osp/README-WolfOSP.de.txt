@@ -10,10 +10,10 @@ Statistik-Seite von rtcwPro schickt, ist im Server eingebaut.
 
 Mit WolfOSP spielst du den Multiplayer von RtCW (Protokoll 61 wie iortcw und
 60 für RtCW 1.41). Es trägt seine Server beim Masterserver von RtCW ein und
-braucht die Spieldaten von RtCW 1.41. Es hat seine eigene Versionsnummer, und
-das OSP in einem Paket behält seine eigene Nummer und sein eigenes Datum.
-OSP 0.9.8 braucht WolfOSP 1.0.6 oder neuer, so wie es von der Website unten
-kommt, auf Servern und bei Spielern.
+braucht die Spieldaten von RtCW 1.41. Es hat seine eigene Versionsnummer,
+und das OSP in einem Paket behält seine eigene Nummer und sein eigenes
+Datum. OSP 0.9.8 braucht WolfOSP 1.0.6 oder neuer, so wie es von der Website
+unten kommt, auf Servern und bei Spielern.
 
 Website: https://www.wolfosp.com
 Quellcode: https://github.com/IlJuniorlI/WolfOSP
@@ -208,16 +208,16 @@ aus deinen Kopien der OSP-Configs heraus, und wenn du eine eigene
 wolfosp-server.cfg hast, erstell sie aus einer Kopie der neuen noch einmal.
 
 1.0.6 bringt OSP 0.9.8 mit, und die beiden gehören zusammen. Ein Server mit
-OSP 0.9.8 läuft nur mit dem offiziellen WolfOSP 1.0.6 oder neuer und nimmt nur
-Spieler, die es auch haben. Sag deinen Spielern also, dass sie WolfOSP 1.0.6
-von der Website installieren sollen: OSP und Maps kann ihnen ein Server
-schicken, WolfOSP selbst nicht. Kommen sie mit einem älteren, sagt es ihnen
-eine Meldung. Mit 1.0.6 können sie weiter auf Servern mit einem älteren OSP
-spielen.
+OSP 0.9.8 läuft nur mit dem offiziellen WolfOSP 1.0.6 oder neuer und lässt
+nur Spieler hinein, die es auch haben. Sag deinen Spielern also, dass sie
+WolfOSP 1.0.6 von der Website installieren sollen: OSP und Maps kann ihnen
+ein Server schicken, WolfOSP selbst nicht. Kommen sie mit einem älteren,
+sagt es ihnen eine Meldung. Mit 1.0.6 können sie weiter auf Servern mit
+einem älteren OSP spielen.
 
-Hast du eine eigene wolfosp-server.cfg, setz darin sv_allowDownload 9, wie es
-die neue tut: Dann bleiben Spieler auf dem Server und in ihrem Team, während
-sie eine Map herunterladen (4.).
+Hast du eine eigene wolfosp-server.cfg, setz darin sv_allowDownload 9, wie
+es die neue tut: Dann bleiben Spieler auf dem Server und in ihrem Team,
+während sie eine Map herunterladen (4.).
 
 Ab 1.0.6 startet WolfOSP mit dem eigenen Soundsystem des Spiels, nicht mit
 OpenAL. Hast du WolfOSP schon gespielt, bleibt es in deinen Einstellungen
@@ -245,9 +245,9 @@ sv_banFile kann nicht mehr aus dem Spielordner hinausführen: Eine Banliste
 außerhalb davon, die 1.0.4 las, aber nie schrieb, muss in den Spielordner
 umziehen.
 
-OpenAL, das Soundsystem, das mit s_useOpenAL 1 läuft, ist jetzt
-so laut wie das andere. Hast du s_alGain erhöht, weil es zu leise war, stell
-es zurück: /s_alGain 1.
+OpenAL, das Soundsystem, das mit s_useOpenAL 1 läuft, ist jetzt so laut wie
+das andere. Hast du s_alGain erhöht, weil es zu leise war, stell es zurück:
+/s_alGain 1.
 
 Mit seinem Standard-Renderer hat 1.0 r_ext_compressed_textures ignoriert,
 und in Einstellungen, die aus RtCW 1.41 stammen, ist es an. Haben dunkle
@@ -472,24 +472,24 @@ den Nebel für alle verlangen (sv_cvar); /violations zeigt seine Regeln.
 Demos ansehen
 
 Starte eine Demo aus dem Menü (VIEW DEMOS), mit /demo und ihrem Namen oder
-mit einem Klick auf wolfosp.com (unten). BACKSPACE zeigt die Tasten. Die
-wichtigsten:
+mit einem Klick auf wolfosp.com (unten). Ein Fenster zeigt die Tasten;
+BACKSPACE blendet es aus und wieder ein. Die wichtigsten:
 
     P                Pause und weiter
     LINKS, RECHTS    10 Sekunden zurück, vor
     RUNTER, HOCH     1 Minute zurück, vor
-    BILD AUF, AB     der letzte Kill, der nächste
+    BILD AUF, AB     der vorige Kill, der nächste
     K                wessen Kills: die von allen oder die des Spielers, dem
                      du zusiehst
     ENDE             die Zeitleiste mit der Maus: Klick auf einen Moment
                      oder zieh
     MOUSE1, MOUSE2   der nächste Spieler, der vorige
-    ENTER            frei umherfliegen und zurück zum Spieler
+    ENTER            frei umherfliegen und zurück (deine Taste für +activate)
 
-In der Demo eines Spielers siehst du nur die, die ihm der Server gezeigt hat;
-in der einer ganzen Runde, die ein Server aufgenommen hat, sind alle. Die
-Tasten gelten nur, solange eine Demo läuft. Nach /cl_demoPlayer 0 laufen
-Demos ohne Pause und Sprünge.
+In der Demo eines Spielers siehst du nur die Spieler, die ihm der Server
+gezeigt hat; in der einer ganzen Runde, die ein Server aufgenommen hat, sind
+alle. Die Tasten gelten nur, solange eine Demo läuft. Nach /cl_demoPlayer 0
+laufen Demos ohne Pause und Sprünge.
 
 Demos von wolfosp.com
 
@@ -592,8 +592,9 @@ Der Server läuft standardmäßig mit sv_fps 40, und auch wolfosp-server.cfg
 setzt 40: Für einen anderen Wert ändere diese Zeile (README.md, "Running a
 server above sv_fps 20").
 
-Mit OSP 0.9.3 und neuer können nur Spieler mit WolfOSP mitspielen: OSP weist
-andere ab und sagt ihnen, wo es WolfOSP gibt. Mit einem älteren OSP oder dem
+Mit OSP 0.9.8 können nur Spieler mit dem offiziellen WolfOSP 1.0.6 oder
+neuer mitspielen, mit OSP 0.9.3 bis 0.9.7 alle mit WolfOSP: OSP weist andere
+ab und sagt ihnen, wo es WolfOSP gibt. Mit einem älteren OSP oder dem
 normalen RtCW können auch Spieler mit RtCW 1.41 und iortcw mitspielen.
 iortcw 1.51 führt von sich aus keine Client-Module aus, die nicht auf seiner
 eigenen Liste stehen. Darauf stehen die von OSP 0.83 und 0.9, aber nicht die

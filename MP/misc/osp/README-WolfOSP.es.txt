@@ -13,7 +13,8 @@ para RtCW 1.41), anuncia sus servidores en el servidor maestro (master
 server) de RtCW y necesita los datos del juego de RtCW 1.41. Su número de
 versión es propio, y la versión de OSP que trae cada paquete conserva su
 número y su fecha. OSP 0.9.8 necesita WolfOSP 1.0.6 o más nuevo, tal como
-sale del sitio web de abajo, tanto en los servidores como para los jugadores.
+sale del sitio web de abajo, tanto en los servidores como para los
+jugadores.
 
 Sitio web: https://www.wolfosp.com
 Código fuente: https://github.com/IlJuniorlI/WolfOSP
@@ -184,26 +185,27 @@ ejemplo:
                                                      libcurl4t64:i386)
 
 Para actualizar un WolfOSP anterior, descomprime este zip entero sobre la
-carpeta antigua (si la descomprimiste en la carpeta de RtCW, como decía este
-README antes de la 1.0.5, puede quedarse ahí y se actualiza igual). Cierra
-antes el servidor y el juego, y vuelve a iniciarlos después. Los jugadores
-conservan sus ajustes, que están en la carpeta personal. El zip trae su
-propio osp/wolfosp-server.cfg, las configs de ejemplo de OSP y los scripts de
-inicio: si los has cambiado, guarda antes los tuyos, o pon tus configs en la
-carpeta personal del servidor (4.), donde ningún zip las reemplaza. La 1.0.5
-pasó los ajustes del motor (sv_fps, los rates, los pings y tiempos de espera,
-sv_pure, las descargas, las reglas de cvars) de las configs de ejemplo de OSP
-a osp/wolfosp-server.cfg, algunos con valores nuevos. Tu propia copia de
-cualquiera de esos archivos se ejecuta en lugar del nuevo, así que quita esos
-ajustes de tus copias de las configs de OSP y, si tienes un
-wolfosp-server.cfg propio, hazlo de nuevo a partir de una copia del nuevo.
+carpeta antigua (si descomprimiste WolfOSP en la carpeta de RtCW, como decía
+este README antes de la 1.0.5, puede quedarse ahí y se actualiza igual).
+Cierra antes el servidor y el juego, y vuelve a iniciarlos después. Los
+jugadores conservan sus ajustes, que están en la carpeta personal. El zip
+trae su propio osp/wolfosp-server.cfg, las configs de ejemplo de OSP y los
+scripts de inicio: si los has cambiado, guarda antes los tuyos, o pon tus
+configs en la carpeta personal del servidor (4.), donde ningún zip las
+reemplaza. La 1.0.5 pasó los ajustes del motor (sv_fps, los rates, los pings
+y tiempos de espera, sv_pure, las descargas, las reglas de cvars) de las
+configs de ejemplo de OSP a osp/wolfosp-server.cfg, algunos con valores
+nuevos. Tu propia copia de cualquiera de esos archivos se ejecuta en lugar
+del nuevo, así que quita esos ajustes de tus copias de las configs de OSP y,
+si tienes un wolfosp-server.cfg propio, hazlo de nuevo a partir de una copia
+del nuevo.
 
 La 1.0.6 trae OSP 0.9.8, y los dos van juntos. Un servidor con OSP 0.9.8
 solo funciona con el WolfOSP oficial, 1.0.6 o más nuevo, y solo acepta a
-jugadores que también lo tengan. Así que di a tus jugadores que instalen
+jugadores que también lo tengan. Así que diles a tus jugadores que instalen
 WolfOSP 1.0.6 desde el sitio web: un servidor puede enviarles OSP y mapas,
-pero no WolfOSP mismo. Si llegan con uno más antiguo, un mensaje se lo dice.
-Con la 1.0.6 pueden seguir jugando en servidores que tengan un OSP más
+pero no el propio WolfOSP. Si llegan con uno más antiguo, un mensaje se lo
+dice. Con la 1.0.6 pueden seguir jugando en servidores que tengan un OSP más
 antiguo.
 
 Si tienes un wolfosp-server.cfg propio, pon en él sv_allowDownload 9, como
@@ -235,9 +237,9 @@ nombres nuevos. Además, sv_banFile ya no puede apuntar fuera de la carpeta
 de juego: una lista de bans guardada fuera de ella, que la 1.0.4 leía pero
 nunca escribía, tiene que pasar a la carpeta de juego.
 
-OpenAL, el sistema de sonido que se usa con s_useOpenAL 1, suena
-ahora tan fuerte como el otro. Si habías subido s_alGain porque se oía bajo,
-vuelve a ponerlo como estaba: /s_alGain 1.
+OpenAL, el sistema de sonido que se usa con s_useOpenAL 1, suena ahora tan
+fuerte como el otro. Si habías subido s_alGain porque se oía bajo, vuelve a
+ponerlo como estaba: /s_alGain 1.
 
 Con su renderer por defecto, la 1.0 ignoraba r_ext_compressed_textures, y en
 los ajustes tomados de RtCW 1.41 está activado. Si después de actualizar ves
@@ -392,8 +394,8 @@ siguientes las toman de ahí. /texcache_info dice cuánto ocupa,
 /r_textureCache 0 la desactiva.
 
 Los sonidos del pack son de 44 kHz, y el sistema de sonido propio del juego,
-el que se usa por defecto, trabaja a 22: escribe /s_khz 44 y /snd_restart; si
-no, los agudos que añade el pack suenan mal. Con OpenAL (/s_useOpenAL 1 y
+el que se usa por defecto, trabaja a 22: escribe /s_khz 44 y /snd_restart;
+si no, los agudos que añade el pack suenan mal. Con OpenAL (/s_useOpenAL 1 y
 /snd_restart) no hace falta.
 
 El juego tiene tres renderers: opengl1 (por defecto), rend2 y vulkan. Para
@@ -456,8 +458,9 @@ la niebla para todos (sv_cvar); /violations muestra sus reglas.
 
 Ver demos
 
-Abre una demo desde el menú (VIEW DEMOS), con /demo y su nombre o con un clic
-en wolfosp.com (más abajo). BACKSPACE muestra las teclas. Las principales:
+Abre una demo desde el menú (VIEW DEMOS), con /demo y su nombre o con un
+clic en wolfosp.com (más abajo). Una ventana muestra las teclas; BACKSPACE
+la oculta y la vuelve a mostrar. Las principales:
 
     P                pausar y seguir
     IZQ., DERECHA    10 segundos atrás, adelante
@@ -467,7 +470,7 @@ en wolfosp.com (más abajo). BACKSPACE muestra las teclas. Las principales:
     FIN              la línea de tiempo con el ratón: haz clic en un momento
                      o arrastra
     MOUSE1, MOUSE2   el jugador siguiente, el anterior
-    ENTER            volar libremente y volver al jugador
+    ENTER            volar libremente y volver (tu tecla de +activate)
 
 En la demo de un jugador solo ves a los que el servidor le mostró; en la de
 una ronda entera, grabada por un servidor, están todos. Las teclas solo
@@ -577,7 +580,8 @@ El servidor funciona por defecto con sv_fps 40, y wolfosp-server.cfg también
 pone 40: para otro valor, cambia esa línea (README.md, "Running a server
 above sv_fps 20").
 
-Con OSP 0.9.3 y posteriores solo pueden entrar jugadores con WolfOSP: OSP
+Con OSP 0.9.8 solo pueden entrar jugadores con el WolfOSP oficial, 1.0.6 o
+más nuevo; con OSP 0.9.3 a 0.9.7, los que tengan cualquier WolfOSP: OSP
 rechaza a los demás y les dice dónde conseguir WolfOSP. Con un OSP más
 antiguo, o con el juego original de RtCW, también pueden entrar jugadores
 con RtCW 1.41 y con iortcw. El propio iortcw 1.51 se niega a ejecutar

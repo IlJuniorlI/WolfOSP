@@ -409,16 +409,17 @@ fog for everyone (sv_cvar); /violations shows its rules.
 Playing demos
 
 Start a demo from the menu (VIEW DEMOS), with /demo and its name, or with a
-click on wolfosp.com (below). BACKSPACE shows the keys. The main ones:
+click on wolfosp.com (below). A window lists the keys; BACKSPACE hides it
+and brings it back. The main ones:
 
     P                pause, and go on
     LEFT, RIGHT      10 seconds back, on
     DOWN, UP         1 minute back, on
-    PGUP, PGDN       the last kill, the next one
+    PGUP, PGDN       the kill before, the next one
     K                whose kills: everybody's, or the watched player's
     END              the timeline with the mouse: click on a moment, or drag
     MOUSE1, MOUSE2   the next player, the one before
-    ENTER            fly around freely, and back to the player
+    ENTER            fly around freely, and back (your activate key)
 
 In a demo a player recorded you see only those the server showed them; one of
 a whole round, recorded by a server, has everybody. The keys work only while
@@ -516,12 +517,13 @@ The server runs at sv_fps 40 by default, and wolfosp-server.cfg sets 40 too:
 for another value, change that line (README.md, "Running a server above
 sv_fps 20").
 
-With OSP 0.9.3 and later only WolfOSP players can join: OSP turns others
-away, and tells them where to get WolfOSP. With an older OSP, or RtCW's own
-game, players on RtCW 1.41 and iortcw can join too. iortcw 1.51 itself
-refuses to run client modules that aren't on its own list, which has OSP
-0.83's and 0.9's but not 0.9.1's, so on a 0.9.1 server its players are
-kicked ("Unpure client detected"); WolfOSP plays there.
+With OSP 0.9.8 only players with the official WolfOSP 1.0.6 or newer can
+join, with OSP 0.9.3 to 0.9.7 those with any WolfOSP: OSP turns others away,
+and tells them where to get WolfOSP. With an older OSP, or RtCW's own game,
+players on RtCW 1.41 and iortcw can join too. iortcw 1.51 itself refuses to
+run client modules that aren't on its own list, which has OSP 0.83's and
+0.9's but not 0.9.1's, so on a 0.9.1 server its players are kicked ("Unpure
+client detected"); WolfOSP plays there.
 
 A Linux server runs well in screen or tmux, or as a systemd service (as the
 user the game files belong to, never as root):
