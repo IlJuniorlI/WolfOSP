@@ -209,7 +209,7 @@ nombres nuevos. Además, sv_banFile ya no puede apuntar fuera de la carpeta
 de juego: una lista de bans guardada fuera de ella, que la 1.0.4 leía pero
 nunca escribía, tiene que pasar a la carpeta de juego.
 
-OpenAL, el sistema de sonido que se usa salvo que s_useOpenAL sea 0, suena
+OpenAL, el sistema de sonido que se usa con s_useOpenAL 1, suena
 ahora tan fuerte como el otro. Si habías subido s_alGain porque se oía bajo,
 vuelve a ponerlo como estaba: /s_alGain 1.
 
@@ -371,9 +371,10 @@ siguientes las toman de ahí. /texcache_info dice cuánto ocupa,
 /texcache_clear la vacía (borrar la carpeta también sirve) y
 /r_textureCache 0 la desactiva.
 
-El pack de sonidos necesita OpenAL, que se usa por defecto (s_useOpenAL 1).
-Con s_useOpenAL 0, escribe /s_khz 44 y /snd_restart; si no, los agudos que
-añade suenan mal.
+Los sonidos del pack son de 44 kHz, y el sistema de sonido propio del juego,
+el que se usa por defecto, trabaja a 22: escribe /s_khz 44 y /snd_restart; si
+no, los agudos que añade el pack suenan mal. Con OpenAL (/s_useOpenAL 1 y
+/snd_restart) no hace falta.
 
 El juego tiene tres renderers: opengl1 (por defecto), rend2 y vulkan. Para
 cambiar a uno, escribe su nombre en la consola, por ejemplo:

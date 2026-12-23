@@ -150,7 +150,7 @@ s_sdlChannels ""2"""
 s_sdlDevSamps ""0"""
 s_sdlMixSamps ""0"""
 s_sdlSpeed ""0"""
-s_useOpenAL ""1"""
+s_useOpenAL ""0"""
 snaps ""40"""
 
 sv_autoRecordDemo ""0"""

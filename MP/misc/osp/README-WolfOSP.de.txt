@@ -217,7 +217,7 @@ sv_banFile kann nicht mehr aus dem Spielordner hinausführen: Eine Banliste
 außerhalb davon, die 1.0.4 las, aber nie schrieb, muss in den Spielordner
 umziehen.
 
-OpenAL, das Soundsystem, das läuft, wenn s_useOpenAL nicht 0 ist, ist jetzt
+OpenAL, das Soundsystem, das mit s_useOpenAL 1 läuft, ist jetzt
 so laut wie das andere. Hast du s_alGain erhöht, weil es zu leise war, stell
 es zurück: /s_alGain 1.
 
@@ -384,9 +384,10 @@ auf (bis zu 2 GB, r_textureCacheMB) und holt sie beim nächsten Laden von
 dort. /texcache_info sagt, wie voll er ist, /texcache_clear leert ihn (den
 Ordner löschen geht auch), /r_textureCache 0 schaltet ihn ab.
 
-Das Sound-Pack braucht OpenAL, den Standard (s_useOpenAL 1). Mit
-s_useOpenAL 0 gib /s_khz 44 und /snd_restart ein, sonst klingen seine
-zusätzlichen Höhen falsch.
+Die Sounds des Sound-Packs haben 44 kHz, und das eigene Soundsystem des
+Spiels, der Standard, spielt mit 22: Gib /s_khz 44 und /snd_restart ein,
+sonst klingen die zusätzlichen Höhen des Packs falsch. OpenAL
+(/s_useOpenAL 1 und /snd_restart) braucht das nicht.
 
 Das Spiel hat drei Renderer: opengl1 (der Standard), rend2 und vulkan. Zum
 Wechseln gibst du den Namen in der Konsole ein, zum Beispiel:
