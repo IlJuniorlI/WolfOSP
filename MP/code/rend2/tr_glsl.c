@@ -168,6 +168,10 @@ static uniformInfo_t uniformsInfo[] =
 	{ "u_SsaoView",   GLSL_VEC4 },
 	{ "u_SsaoRect",   GLSL_VEC4 },
 	{ "u_SsaoParams", GLSL_VEC4 },
+	{ "u_SsaoKeptMap",    GLSL_INT },
+	{ "u_SsaoKeptView",   GLSL_VEC4 },
+	{ "u_SsaoKeptRect",   GLSL_VEC4 },
+	{ "u_SsaoKeptMatrix", GLSL_MAT16 },
 };
 
 typedef enum
@@ -1453,8 +1457,8 @@ static void GLSL_InitGPUShadersRound(int startTime)
 	numEtcShaders++;
 
 
-	// WolfOSP: the corner shading, its blur and the program that lays it on the
-	// picture, all three from ssao_fp.glsl, only when it is on (r_ssao is latched)
+	// WolfOSP: the four programs of the corner shading, all from ssao_fp.glsl,
+	// only when it is on (r_ssao is latched)
 	if (r_ssao->integer)
 	{
 		attribs = ATTR_POSITION | ATTR_TEXCOORD;
@@ -1488,6 +1492,23 @@ static void GLSL_InitGPUShadersRound(int startTime)
 
 		numEtcShaders++;
 
+		Q_strncpyz(extradefines, "#define USE_SSAO_KEEP\n", sizeof(extradefines));
+
+		if (!GLSL_InitGPUShader(&tr.ssaoKeepShader, "ssao", attribs, qtrue, extradefines, qtrue, fallbackShader_ssao_vp, fallbackShader_ssao_fp))
+		{
+			ri.Error(ERR_FATAL, "Could not load ssao shader!");
+		}
+
+		GLSL_InitUniforms(&tr.ssaoKeepShader);
+
+		GLSL_SetUniformInt(&tr.ssaoKeepShader, UNIFORM_SCREENIMAGEMAP, TB_COLORMAP);
+		GLSL_SetUniformInt(&tr.ssaoKeepShader, UNIFORM_SCREENDEPTHMAP, TB_LIGHTMAP);
+		GLSL_SetUniformInt(&tr.ssaoKeepShader, UNIFORM_SSAOKEPTMAP, TB_NORMALMAP);
+
+		GLSL_FinishGPUShader(&tr.ssaoKeepShader);
+
+		numEtcShaders++;
+
 		Q_strncpyz(extradefines, "#define USE_SSAO_APPLY\n", sizeof(extradefines));
 
 		if (!GLSL_InitGPUShader(&tr.ssaoApplyShader, "ssao", attribs, qtrue, extradefines, qtrue, fallbackShader_ssao_vp, fallbackShader_ssao_fp))
@@ -1498,7 +1519,6 @@ static void GLSL_InitGPUShadersRound(int startTime)
 		GLSL_InitUniforms(&tr.ssaoApplyShader);
 
 		GLSL_SetUniformInt(&tr.ssaoApplyShader, UNIFORM_SCREENIMAGEMAP, TB_COLORMAP);
-		GLSL_SetUniformInt(&tr.ssaoApplyShader, UNIFORM_SCREENDEPTHMAP, TB_LIGHTMAP);
 
 		GLSL_FinishGPUShader(&tr.ssaoApplyShader);
 
@@ -1624,6 +1644,7 @@ void GLSL_ShutdownGPUShaders(void)
 	GLSL_DeleteGPUShader(&tr.shadowmaskShader);
 	GLSL_DeleteGPUShader(&tr.ssaoShader);
 	GLSL_DeleteGPUShader(&tr.ssaoBlurShader);
+	GLSL_DeleteGPUShader(&tr.ssaoKeepShader);
 	GLSL_DeleteGPUShader(&tr.ssaoApplyShader);
 
 	for ( i = 0; i < 4; i++)

@@ -623,15 +623,16 @@ static qboolean RB_HoledDepth( const shader_t *shader ) {
 RB_RenderDrawSurfList
 
 WolfOSP: which surfaces (DRAW_*, all if none): the world alone, without the
-models, players and doors; with a depth without holes or with holes
-(RB_HoledDepth); for the corner shading (RB_SsaoApply) the solid world outside
-fog volumes, which it goes on, or the rest. Returns how many were drawn
+models, players and doors; the solid world, whose depth has no holes
+(RB_HoledDepth), or the rest; for the corner shading (RB_SsaoApply) the solid
+world outside fog volumes, which it goes on, or the rest. Returns how many were
+drawn
 ==================
 */
 #define DRAW_ALL		0
 #define DRAW_WORLD		1
 #define DRAW_SOLID		2
-#define DRAW_HOLED		4
+#define DRAW_UNSOLID	4
 #define DRAW_SHADED		8
 #define DRAW_UNSHADED	16
 
@@ -668,16 +669,16 @@ static int RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs, int w
 	oldSort = -1;
 
 	// WolfOSP: the corner shading's splits go over their surfaces twice
-	if ( !( which & ( DRAW_HOLED | DRAW_UNSHADED ) ) )
+	if ( !( which & ( DRAW_UNSOLID | DRAW_UNSHADED ) ) )
 		backEnd.pc.c_surfaces += numDrawSurfs;
 
 	for (i = 0, drawSurf = drawSurfs ; i < numDrawSurfs ; i++, drawSurf++) {
 		if ( which != DRAW_ALL ) {
 			qboolean world = ( ( drawSurf->sort >> QSORT_REFENTITYNUM_SHIFT ) & REFENTITYNUM_MASK ) == REFENTITYNUM_WORLD;
-			qboolean holed = ( which & ~DRAW_WORLD ) && RB_HoledDepth( tr.sortedShaders[ ( drawSurf->sort >> QSORT_SHADERNUM_SHIFT ) & ( MAX_SHADERS - 1 ) ] );
-			qboolean shaded = world && !holed && !( ( drawSurf->sort >> QSORT_FOGNUM_SHIFT ) & 31 );
+			qboolean solid = world && which != DRAW_WORLD && !RB_HoledDepth( tr.sortedShaders[ ( drawSurf->sort >> QSORT_SHADERNUM_SHIFT ) & ( MAX_SHADERS - 1 ) ] );
+			qboolean shaded = solid && !( ( drawSurf->sort >> QSORT_FOGNUM_SHIFT ) & 31 );
 
-			if ( ( ( which & DRAW_WORLD ) && !world ) || ( ( which & DRAW_SOLID ) && holed ) || ( ( which & DRAW_HOLED ) && !holed )
+			if ( ( ( which & DRAW_WORLD ) && !world ) || ( ( which & DRAW_SOLID ) && !solid ) || ( ( which & DRAW_UNSOLID ) && solid )
 				|| ( ( which & DRAW_SHADED ) && !shaded ) || ( ( which & DRAW_UNSHADED ) && shaded ) ) {
 				continue;
 			}
@@ -1299,8 +1300,8 @@ RB_ReadableDepth
 
 The depth drawn so far into a texture that can be read: resolved with
 multisampling, copied when the picture is drawn on the screen (WolfOSP: moved
-here from RB_DrawSurfs, for the corner shading to read it before the surfaces
-with holes in their depth are drawn into it)
+here from RB_DrawSurfs, for the corner shading to read it while only the solid
+world is in it)
 =============
 */
 static void RB_ReadableDepth( void )
@@ -1356,13 +1357,121 @@ static void RB_SsaoQuad( void )
 #define SSAO_MAXRADIUS   0.1f
 #define SSAO_FLATRISE    0.15f
 #define SSAO_TOLERANCE   0.05f
+// how long, in milliseconds, the shading takes to change over to a new one (the
+// time constant)
+#define SSAO_KEEPTIME    100.0f
+
+/*
+=============
+RB_SsaoKeep
+
+WolfOSP: the corner shading from tr.ssaoImage[0] at full resolution, into one of
+tr.ssaoKeptImage. The pattern its points are taken in stands still on the
+screen, so while one moves it slides over the walls, and the shading of each
+place flickers a little. So most of it is what the same place had in the last
+frame (the solid world doesn't move), and the flicker evens out. Standing still
+nothing changes.
+
+Only for the first view of a frame, not for one eye of two, and only if the last
+frame's was drawn at the same place of the screen; others take the shading as it
+is.
+
+Each pixel takes the shading of the texels around it that lie on its own
+surface, by depth; a plain stretch made the edges of things thick and unsteady
+=============
+*/
+static void RB_SsaoKeep( const vec4_t view, const vec4_t rect, const vec4_t lowRect )
+{
+	const viewParms_t *vp = &backEnd.viewParms;
+	ssaoKept_t *kept = &backEnd.ssaoKept;
+	shaderProgram_t *sp = &tr.ssaoKeepShader;
+	qboolean first = kept->frameCount != tr.frameCount && vp->stereoFrame == STEREO_CENTER;
+	float share = 1.0f;
+	vec4_t viewInfo, params;
+	vec2_t texel;
+	mat4_t matrix;
+	vec3_t axis[3], moved;
+	int i, j;
+
+	// right, up and ahead
+	VectorNegate(vp->or.axis[1], axis[0]);
+	VectorCopy(vp->or.axis[2], axis[1]);
+	VectorCopy(vp->or.axis[0], axis[2]);
+
+	// the image without the last frame's shading, or, for another view of this
+	// frame, the one that held it
+	kept->shown = !kept->image;
+
+	Mat4Identity(matrix);
+
+	if (first && kept->frameCount == tr.frameCount - 1 && !memcmp(rect, kept->rect, sizeof(vec4_t)))
+	{
+		int msec = backEnd.refdef.time - kept->time;
+
+		// where time stands still, as in a paused demo, or goes back, the view
+		// may still move
+		if (msec <= 0)
+			msec = 8;
+
+		share = 1.0f - exp(-msec / SSAO_KEEPTIME);
+
+		// from (x / z, y / z, 1, znear / z) in this view to (x, y, z) / z in the last one
+		VectorSubtract(vp->or.origin, kept->origin, moved);
+		for (i = 0; i < 3; i++)
+		{
+			for (j = 0; j < 3; j++)
+				matrix[j * 4 + i] = DotProduct(kept->axis[i], axis[j]);
+			matrix[12 + i] = DotProduct(kept->axis[i], moved) / r_znear->value;
+		}
+	}
+
+	VectorSet4(viewInfo, r_znear->value / vp->zFar, share, 0.0f, 0.0f);
+	VectorSet4(params, SSAO_TOLERANCE, SSAO_SCALE, 1.0f / tr.renderDepthImage->width, 1.0f / tr.renderDepthImage->height);
+	texel[0] = 1.0f / tr.ssaoImage[0]->width;
+	texel[1] = 1.0f / tr.ssaoImage[0]->height;
+
+	FBO_Bind(tr.ssaoKeptFbo[kept->shown]);
+	qglViewport(rect[0], rect[1], rect[2] - rect[0] + 1, rect[3] - rect[1] + 1);
+	qglScissor(rect[0], rect[1], rect[2] - rect[0] + 1, rect[3] - rect[1] + 1);
+
+	GLSL_BindProgram(sp);
+	GL_BindToTMU(tr.ssaoImage[0], TB_COLORMAP);
+	GL_BindToTMU(tr.renderDepthImage, TB_LIGHTMAP);
+	GL_BindToTMU(tr.ssaoKeptImage[!kept->shown], TB_NORMALMAP);
+
+	GLSL_SetUniformVec4(sp, UNIFORM_VIEWINFO, viewInfo);
+	GLSL_SetUniformVec2(sp, UNIFORM_INVTEXRES, texel);
+	GLSL_SetUniformVec4(sp, UNIFORM_SSAOVIEW, view);
+	GLSL_SetUniformVec4(sp, UNIFORM_SSAORECT, lowRect);
+	GLSL_SetUniformVec4(sp, UNIFORM_SSAOPARAMS, params);
+	GLSL_SetUniformVec4(sp, UNIFORM_SSAOKEPTVIEW, kept->view);
+	GLSL_SetUniformVec4(sp, UNIFORM_SSAOKEPTRECT, rect);
+	GLSL_SetUniformMat4(sp, UNIFORM_SSAOKEPTMATRIX, matrix);
+
+	RB_SsaoQuad();
+
+	// the depth is drawn into again
+	GL_BindToTMU(tr.whiteImage, TB_LIGHTMAP);
+
+	if (first)
+	{
+		kept->frameCount = tr.frameCount;
+		kept->time = backEnd.refdef.time;
+		kept->image = kept->shown;
+		VectorCopy4(rect, kept->rect);
+		VectorCopy4(view, kept->view);
+		VectorCopy(vp->or.origin, kept->origin);
+		AxisCopy(axis, kept->axis);
+	}
+}
 
 /*
 =============
 RB_SsaoCompute
 
 WolfOSP: the corner shading of this view from the depth of the prepass, at a
-lower resolution into tr.ssaoImage[0], blurred along both axes. Once there were
+lower resolution into tr.ssaoImage[0], blurred along both axes, then kept at
+full resolution (RB_SsaoKeep). Once there were
 three points a pixel within about three units, and the slope from a 2x2 block
 of pixels: lines in every corner, which crawled as one moved
 =============
@@ -1436,6 +1545,8 @@ static void RB_SsaoCompute( void )
 		RB_SsaoQuad();
 	}
 
+	RB_SsaoKeep(view, rect, lowRect);
+
 	qglColorMask(!backEnd.colorMask[0], !backEnd.colorMask[1], !backEnd.colorMask[2], !backEnd.colorMask[3]);
 }
 
@@ -1445,27 +1556,16 @@ RB_SsaoApply
 
 WolfOSP: the corner shading on the picture, after the solid world
 (RB_DrawSurfs) and before what is drawn over it, which it would darken too:
-glows, smoke, glass. Each pixel takes the shading of the texels around it that
-lie on its own surface, by depth; a plain stretch made the edges of things
-thick and unsteady
+glows, smoke, glass
 =============
 */
 static void RB_SsaoApply( void )
 {
-	const viewParms_t *vp = &backEnd.viewParms;
-	FBO_t *oldFbo = glState.currentFBO;
-	vec4_t viewInfo, pixel, lowRect, params;
+	image_t *image = tr.ssaoKeptImage[backEnd.ssaoKept.shown];
 	vec2_t texel;
 
-	VectorSet4(viewInfo, vp->zFar / r_znear->value, vp->zFar, r_znear->value / vp->zFar, 0.0f);
-	VectorSet4(pixel, 1.0f / tr.renderDepthImage->width, 1.0f / tr.renderDepthImage->height, 0.0f, 0.0f);
-	VectorSet4(lowRect, vp->viewportX / SSAO_SCALE, vp->viewportY / SSAO_SCALE, (vp->viewportX + vp->viewportWidth - 1) / SSAO_SCALE, (vp->viewportY + vp->viewportHeight - 1) / SSAO_SCALE);
-	VectorSet4(params, SSAO_TOLERANCE, SSAO_SCALE, 0.0f, 0.0f);
-	texel[0] = 1.0f / tr.ssaoImage[0]->width;
-	texel[1] = 1.0f / tr.ssaoImage[0]->height;
-
-	if (tr.ssaoApplyFbo)
-		FBO_Bind(tr.ssaoApplyFbo);
+	texel[0] = 1.0f / image->width;
+	texel[1] = 1.0f / image->height;
 
 	SetViewportAndScissor();
 
@@ -1473,21 +1573,11 @@ static void RB_SsaoApply( void )
 	GL_Cull(CT_TWO_SIDED);
 
 	GLSL_BindProgram(&tr.ssaoApplyShader);
-	GL_BindToTMU(tr.ssaoImage[0], TB_COLORMAP);
-	GL_BindToTMU(tr.renderDepthImage, TB_LIGHTMAP);
+	GL_BindToTMU(image, TB_COLORMAP);
 
-	GLSL_SetUniformVec4(&tr.ssaoApplyShader, UNIFORM_VIEWINFO, viewInfo);
 	GLSL_SetUniformVec2(&tr.ssaoApplyShader, UNIFORM_INVTEXRES, texel);
-	GLSL_SetUniformVec4(&tr.ssaoApplyShader, UNIFORM_SSAOVIEW, pixel);
-	GLSL_SetUniformVec4(&tr.ssaoApplyShader, UNIFORM_SSAORECT, lowRect);
-	GLSL_SetUniformVec4(&tr.ssaoApplyShader, UNIFORM_SSAOPARAMS, params);
 
 	RB_SsaoQuad();
-
-	// the depth is drawn into again
-	GL_BindToTMU(tr.whiteImage, TB_LIGHTMAP);
-
-	FBO_Bind(oldFbo);
 }
 
 /*
@@ -1557,8 +1647,7 @@ const void	*RB_DrawSurfs( const void *data ) {
 		// reads them in this depth; the corner shading leaves them out. Nor is it
 		// copied for nothing
 		qboolean modelsAreRead = isShadowView || (backEnd.viewParms.flags & VPF_USESUNLIGHT) || r_drawSunRays->integer;
-		qboolean depthIsRead = modelsAreRead || drawSsao;
-		int numHoled = 1;
+		int numUnsolid = 1;
 
 		VectorSet4(viewInfo, backEnd.viewParms.zFar / r_znear->value, backEnd.viewParms.zFar, 0.0, 0.0);
 
@@ -1566,10 +1655,11 @@ const void	*RB_DrawSurfs( const void *data ) {
 		qglColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
 		if (drawSsao)
 		{
-			// WolfOSP: the corner shading is worked out from the depth without
-			// the surfaces with holes in it (RB_HoledDepth), before they go
-			// into it for what else reads it
-			RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs, ( modelsAreRead ? DRAW_ALL : DRAW_WORLD ) | DRAW_SOLID );
+			// WolfOSP: the corner shading is worked out from the depth of the
+			// solid world, before the surfaces with holes (RB_HoledDepth) and
+			// the models go into it for what else reads it. What moves would
+			// leave a trail in the shading that RB_SsaoKeep keeps
+			RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs, DRAW_SOLID );
 			qglColorMask(!backEnd.colorMask[0], !backEnd.colorMask[1], !backEnd.colorMask[2], !backEnd.colorMask[3]);
 			backEnd.depthFill = qfalse;
 
@@ -1580,7 +1670,7 @@ const void	*RB_DrawSurfs( const void *data ) {
 
 			backEnd.depthFill = qtrue;
 			qglColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-			numHoled = RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs, ( modelsAreRead ? DRAW_ALL : DRAW_WORLD ) | DRAW_HOLED );
+			numUnsolid = RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs, ( modelsAreRead ? DRAW_ALL : DRAW_WORLD ) | DRAW_UNSOLID );
 		}
 		else
 		{
@@ -1589,11 +1679,11 @@ const void	*RB_DrawSurfs( const void *data ) {
 		qglColorMask(!backEnd.colorMask[0], !backEnd.colorMask[1], !backEnd.colorMask[2], !backEnd.colorMask[3]);
 		backEnd.depthFill = qfalse;
 
-		if (depthIsRead && !isShadowView)
+		if (modelsAreRead && !isShadowView)
 		{
-			// WolfOSP: again if surfaces with holes went in after the corner
-			// shading was worked out
-			if (numHoled)
+			// WolfOSP: again if more went in after the corner shading was
+			// worked out
+			if (numUnsolid)
 			{
 				RB_ReadableDepth();
 			}
