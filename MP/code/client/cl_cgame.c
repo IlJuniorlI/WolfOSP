@@ -195,7 +195,8 @@ a map's own number, so it is changed only where it is such an index.
 void CL_BoundEntity( entityState_t *es ) {
 	qboolean body = es->eType == ET_PLAYER || es->eType == ET_CORPSE;
 
-	if ( body && (unsigned)es->weapon >= MAX_WEAPONS ) {
+	// (OSP's multiview takes a player's by the number, whatever its type)
+	if ( (unsigned)es->weapon >= MAX_WEAPONS && ( body || es->number < MAX_CLIENTS ) ) {
 		es->weapon = 0;
 	}
 	if ( body && es->number >= MAX_CLIENTS ) {
