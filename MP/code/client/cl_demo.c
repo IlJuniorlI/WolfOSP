@@ -1012,6 +1012,21 @@ static qboolean DemoOpen( const demoOpen_t *cgame ) {
 
 /*
 ====================
+CL_DemoLoaded
+
+The cgame has loaded a map of a demo. If it plays the old way without the
+user's wish, the console says so
+====================
+*/
+void CL_DemoLoaded( void ) {
+	if ( !demo.open && cl_demoPlayer->integer ) {
+		Com_Printf( S_COLOR_YELLOW "This demo plays without pause and jumps: the mod's client file "
+			"doesn't have them, or the demo can't be looked through\n" );
+	}
+}
+
+/*
+====================
 CL_DemoCGameGone
 
 The cgame is unloaded (a new map, vid_restart, the end)

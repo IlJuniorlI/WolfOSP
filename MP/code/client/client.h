@@ -792,6 +792,7 @@ void CIN_CloseAllVideos( void );
 //
 void CL_DemoInit( void );
 void CL_DemoClose( void );
+void CL_DemoLoaded( void );
 void CL_DemoCGameGone( void );
 void CL_DemoFrame( void );
 qboolean CL_DemoPaused( void );
