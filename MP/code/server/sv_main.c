@@ -94,12 +94,6 @@ cvar_t	*sv_banFile;
 serverBan_t serverBans[SERVER_MAXBANS];
 int serverBansCount = 0;
 
-#if defined ANTIWALLHACK
-cvar_t *awh_active;
-cvar_t *awh_bbox_horz;
-cvar_t *awh_bbox_vert;
-#endif
-
 /*
 =============================================================================
 

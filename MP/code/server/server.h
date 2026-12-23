@@ -486,12 +486,6 @@ extern	cvar_t	*sv_voip;
 extern	cvar_t	*sv_voipProtocol;
 #endif
 
-#if defined ANTIWALLHACK
-extern cvar_t *awh_active;
-extern cvar_t *awh_bbox_horz;
-extern cvar_t *awh_bbox_vert;
-#endif
-
 extern cvar_t  *sv_showAverageBPS;          // NERVE - SMF - net debugging
 
 // Rafael gameskill
@@ -727,16 +721,6 @@ int BotImport_DebugPolygonCreate( int color, int numPoints, vec3_t *points );
 void BotImport_DebugPolygonDelete( int id );
 
 void SV_BotInitBotLib(void);
-
-#if defined ANTIWALLHACK
-//
-// sv_wallhack.c
-//
-void AWH_Init(void);
-void AWH_RandomizePos(int player, int other);
-int AWH_CanSee(int player, int other);
-int AWH_CanHear(int player, int other);
-#endif
 
 //============================================================
 //

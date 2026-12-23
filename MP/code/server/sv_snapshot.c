@@ -308,60 +308,6 @@ static void SV_AddEntToSnapshot( svEntity_t *svEnt, sharedEntity_t *gEnt, snapsh
 	eNums->numSnapshotEntities++;
 }
 
-#if defined ANTIWALLHACK
-static int has_player_sound(int entnum)
-{
-	return 0;
-
-#if 0  // Leaving this code inactive for now
-	int event;
-	sharedEntity_t *ent;
-	playerState_t *ps;
-
-	// check for weapon ready looping sound
-	ps = SV_GameClientNum(entnum);  
-	if ( ps->weapon == WP_FLAMETHROWER )
-		return 1;
-
-	// check for sound event
-	ent = SV_GentityNum(entnum);
-	event = ent->s.event & ~EV_EVENT_BITS;
-	if (event == 0)
-		return 0;
-
-	switch (event)
-	{
-		case EV_FOOTSTEP:
-		case EV_FOOTSTEP_METAL:
-		case EV_FOOTSTEP_WOOD:
-		case EV_FOOTSTEP_GRASS:
-		case EV_FOOTSTEP_GRAVEL:
-		case EV_FOOTSTEP_ROOF:
-		case EV_FOOTSTEP_SNOW:
-		case EV_FOOTSTEP_CARPET:
-		case EV_FOOTSPLASH:
-		case EV_SWIM:
-		case EV_FALL_SHORT:
-		case EV_FALL_MEDIUM:
-		case EV_FALL_FAR:
-		case EV_JUMP:
-		case EV_WATER_TOUCH:
-		case EV_WATER_LEAVE:
-		case EV_WATER_UNDER:
-		case EV_WATER_CLEAR:
-		case EV_CHANGE_WEAPON:
-		case EV_PAIN:
-			return 1;
-			break;
-    
-		default:
-			return 0;
-			break;
-	}
-#endif
-}
-#endif
-
 /*
 ===============
 SV_AddEntitiesVisibleFromPoint
@@ -379,10 +325,6 @@ static void SV_AddEntitiesVisibleFromPoint( vec3_t origin, clientSnapshot_t *fra
 	int leafnum;
 	byte    *clientpvs;
 	byte    *bitvector;
-
-#if defined ANTIWALLHACK
-	sharedEntity_t *client;
-#endif
 
 	// during an error shutdown message we may need to transmit
 	// the shutdown message after the server has shutdown, so
@@ -563,31 +505,6 @@ static void SV_AddEntitiesVisibleFromPoint( vec3_t origin, clientSnapshot_t *fra
 				goto notVisible;
 			}
 		}
-
-#if defined ANTIWALLHACK
-		if (e < sv_maxclients->integer)  	// client
-		{
-			if (e == frame->ps.clientNum)
-				continue;
-
-			client = SV_GentityNum(frame->ps.clientNum);
-
-			if (awh_active->integer && ! portal && ! (client->r.svFlags & SVF_BOT) &&
-				(frame->ps.persistant[PERS_TEAM] != TEAM_SPECTATOR) )
-			{
-				if (! AWH_CanSee(frame->ps.clientNum, e))
-				{
-					if (! has_player_sound(e))
-						continue;
-
-					if (! AWH_CanHear(frame->ps.clientNum, e))
-						continue;
-
-					AWH_RandomizePos(frame->ps.clientNum, e);
-				}
-			}
-		}
-#endif
 
 		// add it
 		SV_AddEntToSnapshot( svEnt, ent, eNums );

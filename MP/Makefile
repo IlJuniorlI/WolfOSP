@@ -267,10 +267,6 @@ ifndef DEBUG_CFLAGS
 DEBUG_CFLAGS=-ggdb -O0
 endif
 
-ifndef USE_ANTIWALLHACK
-USE_ANTIWALLHACK=0
-endif
-
 ifndef USE_BLOOM
 USE_BLOOM=1
 endif
@@ -1409,10 +1405,6 @@ ifeq ($(NO_STRIP),1)
   STRIP_FLAG =
 else
   STRIP_FLAG = -s
-endif
-
-ifeq ($(USE_ANTICHEAT),1)
-  SERVER_CFLAGS += -DANTIWALLHACK
 endif
 
 ifeq ($(USE_BLOOM),1)
@@ -2565,11 +2557,6 @@ Q3OBJ += \
   $(B)/client/zutil.o
 endif
 
-ifeq ($(USE_ANTIWALLHACK),1)
-  Q3OBJ += \
-      $(B)/client/sv_wallhack.o
-endif
-
 ifeq ($(HAVE_VM_COMPILED),true)
   ifneq ($(findstring $(ARCH),x86 x86_64),)
     Q3OBJ += \
@@ -2734,10 +2721,6 @@ Q3DOBJ = \
   $(B)/ded/con_log.o \
   $(B)/ded/sys_main.o
 
-ifeq ($(USE_ANTIWALLHACK),1)
-  Q3DOBJ += \
-      $(B)/ded/sv_wallhack.o
-endif
 ifeq ($(ARCH),x86)
   Q3DOBJ += \
       $(B)/ded/matha.o \
