@@ -223,7 +223,7 @@ Ab 1.0.6 startet WolfOSP mit dem eigenen Soundsystem des Spiels, nicht mit
 OpenAL. Hast du WolfOSP schon gespielt, bleibt es in deinen Einstellungen
 bei OpenAL. Zum Umstellen gib /s_useOpenAL 0 und /snd_restart ein, oder
 schalte OpenAL auf der Sound-Seite des Menüs aus. Mit dem HD-Sound-Pack gib
-vorher /s_khz 44 ein.
+vorher /seta s_khz 44 ein.
 
 Die Module von OSP 0.9.8 stecken in osp-bin14.pk3: Kopier sie auch auf deine
 Download-Seite, wenn du eine hast (sv_dlURL). WolfOSP benutzt nur das
