@@ -185,17 +185,15 @@ static void CL_DropGibHead( int *events ) {
 CL_BoundEntity
 
 WolfOSP: an entity's numbers that the cgame uses as an index, or divides by,
-without a look at them, as RtCW's and OSP's do. The network has room for more
-than its arrays, which no RtCW server fills, but a made-up demo can (a click
-on a web page plays one). The cgame gets a number it can use then. What a
-field holds depends on the entity: elsewhere the same one can be a colour or
-a map's own number, so it is changed only where it is such an index.
+are kept inside what it has room for. What a field holds depends on the
+entity: elsewhere the same one can be a colour or a map's own number, so it
+is changed only where it is such an index.
 ====================
 */
 void CL_BoundEntity( entityState_t *es ) {
 	qboolean body = es->eType == ET_PLAYER || es->eType == ET_CORPSE;
 
-	// (OSP's multiview takes a player's by the number, whatever its type)
+	// (a player's is one whatever the type)
 	if ( (unsigned)es->weapon >= MAX_WEAPONS && ( body || es->number < MAX_CLIENTS ) ) {
 		es->weapon = 0;
 	}

@@ -153,7 +153,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * cl_autoRecordDemo ( 0 ) - record a new demo on each map change
 * cl_aviFrameRate ( 25 )- the framerate to use when capturing video
 * cl_aviMotionJpeg ( 1 ) - use the mjpeg codec when capturing video
-* cl_demoPlayer ( 1 ) - The demo player with pause, jumps back and forward and a timeline, for mods that use it (OSP after 0.9.7; its help window, BACKSPACE, has the keys). Set to 0 to play demos as before. It applies to the next demo
+* cl_demoPlayer ( 1 ) - The demo player with pause, jumps back and forward and a timeline, for mods that use it (OSP 0.9.8 and later; its help window, BACKSPACE, has the keys). Set to 0 to play demos as before. It applies to the next demo
 * cl_demoPlayerVersion (read only) - tells the mod that the client has the demo player
 * cl_guidServerUniq ( 1 ) - makes cl_guid unique for each server (builds with USE_PBMD5=0 only; WolfOSP's own builds make PunkBuster's cl_guid)
 * cl_cURLLib - filename of cURL library to load
@@ -161,7 +161,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * cl_consoleKeys - space delimited list of key names or characters that toggle the console
 * cl_mouseAccelStyle ( 0 )- Set to 1 for QuakeLive mouse acceleration behaviour, 0 for standard
 * cl_mouseAccelOffset ( 5 ) - Tuning the acceleration curve, see below
-* cl_netcaps (read only) - What the client supports, published in its userinfo: 1 = servers above sv_fps 20, 2 = answers the server's cvar rules, 4 = WolfOSP, an engine made for OSP, 8 = newer than WolfOSP 1.0.5, which OSP newer than 0.9.7 needs
+* cl_netcaps (read only) - What the client supports, published in its userinfo: 1 = servers above sv_fps 20, 2 = answers the server's cvar rules, 4 = WolfOSP, an engine made for OSP, 8 = WolfOSP 1.0.6 or newer, which OSP 0.9.8 or newer needs
 
 * con_autochat ( 1 ) - Set to 0 to disable sending console input text as chat when there is not a slash at the beginning
 * con_autoclear ( 1 ) - Set to 0 to disable clearing console input text when console is closed
@@ -250,7 +250,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 * com_protocol - Specify protocol version number for the current protocol, see "Network protocols" section below (startup only)
 
 * sv_banFile - Name of the file that is used for storing the server bans. serverbans.dat is serverbans_27961.dat for a dedicated server on port 27961, see "Several servers on one machine"; any other name is used as it is, in the game folder; it can't lead out of it. Blank lines and ones starting with # are skipped; banaddr, bandel and the others write the file anew from the bans it holds, without them, so keep notes elsewhere
-* sv_netcaps (read only) - What the server supports, published in its serverinfo: 1 = sv_fps above 20, 2 = cvar rules, 4 = WolfOSP, an engine made for OSP, 8 = newer than WolfOSP 1.0.5, which OSP newer than 0.9.7 needs
+* sv_netcaps (read only) - What the server supports, published in its serverinfo: 1 = sv_fps above 20, 2 = cvar rules, 4 = WolfOSP, an engine made for OSP, 8 = WolfOSP 1.0.6 or newer, which OSP 0.9.8 or newer needs
 
 * net_ip6 - IPv6 address to bind to
 * net_port6 - port to bind to using the ipv6 address
@@ -407,7 +407,7 @@ The netstats command shows, for each player, the snapshots and packets per secon
 
 The server can record two kinds of demo, each with a switch of its own. Both are off by default:
 
-* sv_autoRecordMatch 1: the whole round in one demo. It has every player in it, wherever they are, with their health, stamina, charge and the ammunition of the weapon in their hands, and is made for a program that shows a match from above or from any place, such as wolfosp.com's. In the game it plays too: with OSP 0.9.7's client files it starts on the first player who is alive, the attack key and MOUSE2 go to the next and the previous player, and the activate key flies the camera (osp/Docs/osp-wolf-DemoControls.txt); with RtCW's own client files and older OSP you look on from where the map shows itself between two rounds. The scores key shows the table, with RtCW's own client files within 2 seconds. (In RtCW and OSP: in other mods it stays empty.)
+* sv_autoRecordMatch 1: the whole round in one demo. It has every player in it, wherever they are, with their health, stamina, charge and the ammunition of the weapon in their hands, and is made for a program that shows a match from above or from any place, such as wolfosp.com's. In the game it plays too: with the client files of OSP 0.9.7 or newer it starts on the first player who is alive, the attack key and MOUSE2 go to the next and the previous player, and the activate key flies the camera (osp/Docs/osp-wolf-DemoControls.txt); with RtCW's own client files and older OSP you look on from where the map shows itself between two rounds. The scores key shows the table, with RtCW's own client files within 2 seconds. (In RtCW and OSP: in other mods it stays empty.)
 * sv_autoRecordDemo 1: a normal demo of each player, made of what the server sent them, as if they had recorded it themselves. It shows a player's game as they saw it. svrecord and svstoprecord start and stop it for one player or all at any time, also between the rounds.
 
 Voice chat is in none of them, and neither are team chat and private messages. (Known are those of RtCW, OSP, rtcwPro and shrubmod.) With sv_demoTeamChat 1 the demos of the players that begin from then on have those that the player got; the round's never has them. Bots aren't recorded: the server sends them nothing. The players are told by a line in the chat what is recorded.
@@ -515,7 +515,7 @@ Put every custom pk3 of the server there, also those in its OSP folder. A file t
     
   	4 - do not use UDP downloads
     
-	8 - do not ask the client to disconnect when using HTTP/FTP ( WolfOSP 1.0 and iortcw can end such a download with the error "a reliable command was cycled out", when more than 256 messages came in meanwhile )
+	8 - do not ask the client to disconnect when using HTTP/FTP ( WolfOSP 1.0 and iortcw can end a long download with the error "a reliable command was cycled out" )
 
 OSP 0.9.5 and older set sv_allowDownload back to 1 in stopwatch with their sample configs ( server_autoconfig 1 or 2 ): when the server starts, when the game type changes and when comp or pub settings are loaded. Set another value after the line that loads the first map there. OSP 0.9.6 leaves it alone.
 

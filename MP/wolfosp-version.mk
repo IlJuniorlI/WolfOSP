@@ -22,14 +22,15 @@
 # A version bump:
 #   1. WOLFOSP_VERSION and WOLFOSP_DATE below (the date: the release day),
 #      and by hand, in the same commit: the versions in README-WolfOSP.txt's
-#      "To upgrade from ..." line, the underline of its title if the
+#      "To upgrade" part, the underline of its title if the
 #      version's length changes, notes of its that name a version (as the
 #      rebuilt stock pack's in 3.), kept true or taken out, and if the OSP
 #      release is new, the OSP version the READMEs name and its osp-bin's
-#      name (osp-binNN.pk3), and the last one's name in the list of old files
-#      in misc/osp/installer/make-installer.sh. What changes in
-#      README-WolfOSP.txt changes in its translations too
-#      (README-WolfOSP.de.txt, .es.txt);
+#      name (osp-binNN.pk3); and in the list of old files in
+#      misc/osp/installer/make-installer.sh the last release's
+#      osp/wolfosp-<version>.dat, and its osp-bin if the OSP release is
+#      new. What changes in README-WolfOSP.txt changes in its translations
+#      too (README-WolfOSP.de.txt, .es.txt);
 #   2. misc/osp/make-release.sh <OSP release zip>, which builds from a clean
 #      checkout (step 1 committed) without the git suffix and makes the zips
 #      and the installer (WolfOSP-<version>-win32-setup.exe), the version

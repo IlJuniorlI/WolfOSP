@@ -151,11 +151,11 @@ NET
 // NETCAP_CVAR_CHECK: a client's engine answers a server's questions about
 // the cvars its sv_cvar rules check ("cvarcheck", "cvarvalues").
 // NETCAP_OSP: WolfOSP, an engine made for OSP: the bits above, and it loads
-// OSP's signed client modules. It names no OSP version: a new OSP release
-// runs on the same engine, and checks the same bit. Should a later OSP need
-// something new from the engine, that gets a bit of its own.
-// NETCAP_OSP_2: that bit, in WolfOSP newer than 1.0.5: OSP newer than 0.9.7
-// needs it.
+// OSP's signed client modules. It names no OSP version: an OSP release that
+// needs nothing new from the engine checks the same bits as the one before,
+// and for one that does there is a new bit.
+// NETCAP_OSP_2: such a bit: WolfOSP 1.0.6 or newer, which OSP 0.9.8 or newer
+// needs.
 #define NETCAP_HIGH_FPS         1
 #define NETCAP_CVAR_CHECK       2
 #define NETCAP_OSP              4

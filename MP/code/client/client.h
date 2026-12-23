@@ -798,7 +798,6 @@ qboolean CL_DemoPaused( void );
 qboolean CL_DemoReading( void );
 qboolean CL_DemoLoading( void );
 int CL_DemoFogFade( int msec );
-void CL_BoundEntity( entityState_t *es );
 void CL_DemoGamestate( void );
 int CL_DemoCall( int op, void *data, int a, int b );
 
@@ -817,6 +816,7 @@ void CL_InitCGame( void );
 void CL_ShutdownCGame( void );
 qboolean CL_GameCommand( void );
 qboolean CL_GetServerCommand( int serverCommandNumber );
+void CL_BoundEntity( entityState_t *es );
 void CL_CGameRendering( stereoFrame_t stereo );
 void CL_SetCGameTime( void );
 void CL_FirstSnapshot( void );
