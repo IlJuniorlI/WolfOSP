@@ -1449,7 +1449,7 @@ WolfOSP: How much of a sound is left at a distance, as OpenAL fades it (S_AL_Src
 */
 static float S_AL_Falloff(float distance, int range)
 {
-	if(!range)
+	if(range <= 0)
 		range = SOUND_RANGE_DEFAULT;
 
 	return Com_Clamp(0.0f, 1.0f, 1.0f + SOUND_RANGE_FULLVOL - distance / range);
@@ -1596,6 +1596,19 @@ static void S_AL_SrcLoop( alSrcPriority_t priority, sfxHandle_t sfx,
 
 /*
 =================
+S_AL_OwnLoop
+
+WolfOSP: Whether it is at the ears. Not in the frame in which the listener has
+become another one: whose it is was asked before that
+=================
+*/
+static qboolean S_AL_OwnLoop(const src_t *src)
+{
+	return src->loopOwn && lastListenerInside && src->entity == lastListenerNumber;
+}
+
+/*
+=================
 S_AL_LoopPlace
 
 WolfOSP: Where a loop is to be heard, and its gain there. Of several the middle, by
@@ -1612,7 +1625,7 @@ static float S_AL_LoopPlace(const src_t *src, vec3_t origin)
 		return min(src->loopGain, 1.0f);
 
 	VectorScale(src->loopOrigin, 1.0f / src->loopLoudness, origin);
-	if(src->loopOwn)
+	if(S_AL_OwnLoop(src))
 		return min(src->loopGain, 1.0f);
 
 	falloff = S_AL_Falloff(Distance(origin, lastListenerOrigin), src->loopRange);
@@ -1626,8 +1639,7 @@ S_AL_AddLoopingSound
 */
 static void S_AL_AddLoopingSound(int entityNum, const vec3_t origin, const vec3_t velocity, const int range, sfxHandle_t sfx, int volume)
 {
-	// WolfOSP: as in the old sound system, one that isn't heard leaves the
-	// entity's other loop alone
+	// WolfOSP: as in the old sound system, one that isn't heard isn't there
 	if(!volume)
 		return;
 
@@ -1704,7 +1716,7 @@ void S_AL_SrcUpdate( void )
 					curSource->startLoopingSound = qfalse;
 				}
 
-				S_AL_SrcPlace(curSource, curSource->loopOwn ? NULL : origin, curSource->loopVelocity);
+				S_AL_SrcPlace(curSource, S_AL_OwnLoop(curSource) ? NULL : origin, curSource->loopVelocity);
 
 				curSource->mixGain = gain;
 				S_AL_SrcRange(curSource, curSource->loopRange);

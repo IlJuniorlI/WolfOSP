@@ -794,7 +794,7 @@ static void S_Base_MainStartSound( vec3_t origin, int entityNum, int entchannel,
 					qboolean heard = s_channels[i].leftvol || s_channels[i].rightvol;
 
 					elsewhere++;
-					if ( !ends || ( endsHeard && !heard ) || ( endsHeard == heard && s_channels[i].allocTime < ends->allocTime ) ) {
+					if ( !ends || ( endsHeard && !heard ) || ( endsHeard == heard && s_channels[i].startTime < ends->startTime ) ) {
 						ends = &s_channels[i];
 						endsHeard = heard;
 					}
@@ -812,6 +812,7 @@ static void S_Base_MainStartSound( vec3_t origin, int entityNum, int entchannel,
 			return;
 		}
 		ch = ends;
+		ch->allocTime = time;
 	}
 
 	if ( !ch ) {
@@ -886,6 +887,7 @@ static void S_Base_MainStartSound( vec3_t origin, int entityNum, int entchannel,
 		S_SpatializeOrigin( entityPositions[ ch->entnum ], ch->master_vol, &ch->leftvol, &ch->rightvol, SOUND_RANGE_DEFAULT );
 	}
 
+	ch->startTime = time;
 	ch->startSample = START_SAMPLE_IMMEDIATE;
 	ch->threadReady = qtrue;
 }
@@ -1070,8 +1072,7 @@ void S_Base_AddLoopingSound( int entityNum, const vec3_t origin, const vec3_t ve
 	VectorCopy( velocity, loop->velocity );
 	loop->active = qtrue;
 	loop->kill = qtrue;
-	// one's own fire is where the server's last message has the player, behind the eyes by the ping
-	loop->own = listener_inside && entityNum == listener_number && DistanceSquared( origin, listener_origin ) < OWN_LOOP_DISTANCE_SQ;
+	loop->entnum = entityNum;
 	loop->doppler = qfalse;
 	loop->oldDopplerScale = 1.0;
 	loop->dopplerScale = 1.0;
@@ -1159,11 +1160,17 @@ void S_Base_AddRealLoopingSound( int entityNum, const vec3_t origin, const vec3_
 	loopSounds[entityNum].sfx = sfx;
 	loopSounds[entityNum].active = qtrue;
 	loopSounds[entityNum].kill = qfalse;
-	loopSounds[entityNum].own = qfalse;
+	loopSounds[entityNum].entnum = -1;
 	loopSounds[entityNum].doppler = qfalse;
 }
 
 
+
+// WolfOSP: one's own fire is where the server's last message has the player, behind the eyes by the ping: it is
+// heard at the ears
+static qboolean S_OwnLoop( const loopSound_t *loop ) {
+	return listener_inside && loop->entnum == listener_number && DistanceSquared( loop->origin, listener_origin ) < OWN_LOOP_DISTANCE_SQ;
+}
 
 /*
 ==================
@@ -1196,7 +1203,7 @@ void S_AddLoopSounds (void) {
 		//if (loop->kill) {
 		//	S_SpatializeOrigin( loop->origin, 127, &left_total, &right_total, loop->range );			// 3d
 		//} else {
-			S_SpatializeOrigin( loop->own ? listener_origin : loop->origin, 90,  &left_total, &right_total, loop->range );			// sphere
+			S_SpatializeOrigin( S_OwnLoop( loop ) ? listener_origin : loop->origin, 90,  &left_total, &right_total, loop->range );			// sphere
 		//}
 
 		// adjust according to volume
@@ -1215,7 +1222,7 @@ void S_AddLoopSounds (void) {
 			//if (loop2->kill) {
 			//	S_SpatializeOrigin( loop2->origin, 127, &left, &right, loop2->range );				// 3d
 			//} else {
-				S_SpatializeOrigin( loop2->own ? listener_origin : loop2->origin, 90,  &left, &right, loop2->range );				// sphere
+				S_SpatializeOrigin( S_OwnLoop( loop2 ) ? listener_origin : loop2->origin, 90,  &left, &right, loop2->range );				// sphere
 			//}
 
 			// adjust according to volume

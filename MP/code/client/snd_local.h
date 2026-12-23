@@ -97,7 +97,7 @@ typedef struct loopSound_s {
 	qboolean loudUnderWater;    // (SA) set if this sound should be played at full vol even when under water (under water loop sound for ex.)
 	qboolean	active;
 	qboolean	kill;
-	qboolean	own;			// WolfOSP: one's own, heard at the ears
+	int			entnum;			// WolfOSP: whose it is (S_OwnLoop)
 	qboolean	doppler;
 	float		dopplerScale;
 	float		oldDopplerScale;
@@ -106,7 +106,8 @@ typedef struct loopSound_s {
 
 typedef struct
 {
-	int			allocTime;
+	int			allocTime;		// WolfOSP: with the same sound again at the same place, that of the first one
+	int			startTime;		// WolfOSP: of the one that plays
 	int			startSample;	// START_SAMPLE_IMMEDIATE = set immediately on next mix
 	int			entnum;			// to allow overriding a specific sound
 	int			entchannel;		// to allow overriding a specific sound
