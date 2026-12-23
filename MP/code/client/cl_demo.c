@@ -1293,13 +1293,16 @@ qboolean CL_DemoPaused( void ) {
 ====================
 DemoResetFog
 
-target_fog's stays in the renderer. The cgame sets that of the new time again
+target_fog's stays in the renderer. The cgame sets that of the new time again,
+also when it is the same as before the jump: there can have been others between
+the two, and the renderer has the time of its last change
 ====================
 */
 static void DemoResetFog( void ) {
+	const char *s = DemoString( &cl.gameState, CS_FOGVARS );
 	int i;
 
-	if ( strcmp( DemoString( &demo.oldGameState, CS_FOGVARS ), DemoString( &cl.gameState, CS_FOGVARS ) ) ) {
+	if ( *s || strcmp( DemoString( &demo.oldGameState, CS_FOGVARS ), s ) ) {
 		// (a cleared fog still says whether the sky is drawn)
 		re.SetFog( FOG_CURRENT, 1, 1, 0, 0, 0, 0 );
 		for ( i = FOG_SERVER ; i <= FOG_TARGET ; i++ ) {
@@ -1336,7 +1339,8 @@ static qboolean DemoSync( int numCommands ) {
 		int i = demo.syncIndex++;
 		const char *s = DemoString( &cl.gameState, i );
 
-		if ( strcmp( s, DemoString( &demo.gameState, i ) ) || strcmp( s, DemoString( &demo.oldGameState, i ) ) ) {
+		if ( strcmp( s, DemoString( &demo.gameState, i ) ) || strcmp( s, DemoString( &demo.oldGameState, i ) )
+			 || ( i == CS_FOGVARS && *s ) ) {	// (DemoResetFog)
 			Cmd_TokenizeString( va( "cs %i", i ) );
 			return qtrue;
 		}
@@ -1434,6 +1438,7 @@ int CL_DemoCall( int op, void *data, int a, int b ) {
 			return 0;
 		}
 		*(entityState_t *)data = demo.players[a];
+		CL_BoundEntity( data );
 		return 1;
 	}
 	return 0;

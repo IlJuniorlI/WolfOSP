@@ -798,6 +798,7 @@ qboolean CL_DemoPaused( void );
 qboolean CL_DemoReading( void );
 qboolean CL_DemoLoading( void );
 int CL_DemoFogFade( int msec );
+void CL_BoundEntity( entityState_t *es );
 void CL_DemoGamestate( void );
 int CL_DemoCall( int op, void *data, int a, int b );
 
