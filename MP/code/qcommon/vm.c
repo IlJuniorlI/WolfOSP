@@ -333,9 +333,17 @@ Dlls will call this directly
 
   For speed, we just grab 15 arguments, and don't worry about exactly
    how many the syscall actually needs; the extra is thrown away.
+
+  WolfOSP: on 32-bit x86 a module may call with the stack off the 16 bytes
+   that gcc's code counts on (old modules, or code added to them). The engine
+   got away with it, but libraries it calls, like the graphics driver's, can
+   crash with it. So the stack is put right here, for every call of a module.
  
 ============
 */
+#if defined( __GNUC__ ) && defined( __i386__ )
+__attribute__( ( force_align_arg_pointer ) )
+#endif
 intptr_t QDECL VM_DllSyscall( intptr_t arg, ... ) {
 #if !id386 || defined __clang__
   // rcg010206 - see commentary above
