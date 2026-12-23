@@ -623,6 +623,7 @@ typedef struct src_s
 	int			loopCount;		// how often: a flame asks for the crackle of each of its pieces
 	qboolean	loopRepeats;	// the game goes through them again (a multiview window)
 	vec3_t		loopFirst;		// the first one's place
+	int			loopFirstVolume;	// and its volume
 	vec3_t		loopOrigin;		// the last one's place, or the sum of all by how loud each is
 	float		loopGain;		// the sum of their gains
 	float		loopLoudness;	// and of how loud they are at the ears
@@ -1567,13 +1568,15 @@ static void S_AL_SrcLoop( alSrcPriority_t priority, sfxHandle_t sfx,
 	VectorCopy(velocity ? velocity : vec3_origin, curSource->loopVelocity);
 	S_AL_SanitiseVector(curSource->loopVelocity);
 
-	gain = GAIN_LOOP * ( volume > 255 ? 255 : volume < 0 ? 0 : volume ) / 256.0f;
+	volume = volume > 255 ? 255 : volume < 0 ? 0 : volume;
+	gain = GAIN_LOOP * volume / 256.0f;
 	loudness = gain * S_AL_Falloff(Distance(place, lastListenerOrigin), range);
 
 	if(!curSource->loopCount)
 	{
 		curSource->loopRepeats = qfalse;
 		VectorCopy(place, curSource->loopFirst);
+		curSource->loopFirstVolume = volume;
 		VectorCopy(place, curSource->loopOrigin);
 		curSource->loopGain = gain;
 		curSource->loopLoudness = loudness;
@@ -1581,8 +1584,9 @@ static void S_AL_SrcLoop( alSrcPriority_t priority, sfxHandle_t sfx,
 		return;
 	}
 
-	// Each window of the multiview asks for all of them again
-	if(VectorCompare(place, curSource->loopFirst))
+	// Each window of the multiview asks for all of them again. (A player who burns has the
+	// same sound twice at their place, each with its own volume)
+	if(volume == curSource->loopFirstVolume && VectorCompare(place, curSource->loopFirst))
 		curSource->loopRepeats = qtrue;
 	if(curSource->loopRepeats)
 		return;

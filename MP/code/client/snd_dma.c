@@ -831,16 +831,16 @@ static void S_Base_MainStartSound( vec3_t origin, int entityNum, int entchannel,
 				chosen = i;
 				break;
 			}
-			if (ch->entnum != listener_number && ch->entnum == entityNum && ch->allocTime<oldest && ch->entchannel != CHAN_ANNOUNCER) {
-				oldest = ch->allocTime;
+			if (ch->entnum != listener_number && ch->entnum == entityNum && ch->startTime<oldest && ch->entchannel != CHAN_ANNOUNCER) {
+				oldest = ch->startTime;
 				chosen = i;
 			}
 		}
 		if (chosen == -1) {
 			ch = s_channels;
 			for ( i = 0 ; i < MAX_CHANNELS ; i++, ch++ ) {
-				if (ch->entnum != listener_number && ch->allocTime<oldest && ch->entchannel != CHAN_ANNOUNCER) {
-					oldest = ch->allocTime;
+				if (ch->entnum != listener_number && ch->startTime<oldest && ch->entchannel != CHAN_ANNOUNCER) {
+					oldest = ch->startTime;
 					chosen = i;
 				}
 			}
@@ -848,8 +848,8 @@ static void S_Base_MainStartSound( vec3_t origin, int entityNum, int entchannel,
 				ch = s_channels;
 				if (ch->entnum == listener_number) {
 					for ( i = 0 ; i < MAX_CHANNELS ; i++, ch++ ) {
-						if (ch->allocTime<oldest) {
-							oldest = ch->allocTime;
+						if (ch->startTime<oldest) {
+							oldest = ch->startTime;
 							chosen = i;
 						}
 					}
@@ -1019,7 +1019,7 @@ Include velocity in case I get around to doing doppler...
 void S_Base_AddLoopingSound( int entityNum, const vec3_t origin, const vec3_t velocity, const int range, sfxHandle_t sfxHandle, int volume ) {
 	sfx_t *sfx;
 	loopSound_t *loop;
-	int i;
+	int i, vol;
 
 	if ( !s_soundStarted || s_soundMuted || clc.state != CA_ACTIVE ) {
 		return;
@@ -1028,6 +1028,7 @@ void S_Base_AddLoopingSound( int entityNum, const vec3_t origin, const vec3_t ve
 	if ( !volume ) {
 		return;
 	}
+	vol = volume > 255 ? 255 : volume < 0 ? 0 : volume;
 
 	if ( sfxHandle < 0 || sfxHandle >= s_numSfx ) {
 		Com_Printf( S_COLOR_YELLOW "S_AddLoopingSound: handle %i out of range\n", sfxHandle );
@@ -1051,13 +1052,14 @@ void S_Base_AddLoopingSound( int entityNum, const vec3_t origin, const vec3_t ve
 	if ( entityNum >= 0 && !loopSounds[entityNum].active ) {
 		loop = &loopSounds[entityNum];
 	} else {
-		// each window of the multiview asks for all of them again
-		if ( entityNum >= 0 && loopSounds[entityNum].sfx == sfx && VectorCompare( origin, loopSounds[entityNum].origin ) ) {
+		// each window of the multiview asks for all of them again. (A player who burns has the same sound twice
+		// at their place, each with its own volume)
+		if ( entityNum >= 0 && loopSounds[entityNum].sfx == sfx && loopSounds[entityNum].vol == vol && VectorCompare( origin, loopSounds[entityNum].origin ) ) {
 			return;
 		}
 		for ( i = 0 ; i < numMoreLoops ; i++ ) {
 			loop = &loopSounds[MAX_GENTITIES + i];
-			if ( loop->sfx == sfx && VectorCompare( origin, loop->origin ) ) {
+			if ( loop->sfx == sfx && loop->vol == vol && VectorCompare( origin, loop->origin ) ) {
 				return;
 			}
 		}
@@ -1108,12 +1110,7 @@ void S_Base_AddLoopingSound( int entityNum, const vec3_t origin, const vec3_t ve
 		}
 	}
 
-	if ( volume > 255 ) {
-		volume = 255;
-	} else if ( volume < 0 ) {
-		volume = 0;
-	}
-	loop->vol = volume;
+	loop->vol = vol;
 
 	loop->framenum = cls.framecount;
 }
