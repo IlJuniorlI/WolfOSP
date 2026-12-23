@@ -80,6 +80,21 @@ static qboolean S_ValidSoundInterface( soundInterface_t *si )
 
 /*
 =================
+S_ElsewhereSound
+
+WolfOSP: A sound ends the last one of the same kind that its player or thing plays
+on the same channel. All hits and explosions are the world's, so one at the other
+end of the map ended the one nearby. Now it does so only near the same place, and
+otherwise both play, at up to MAX_SOUND_PLACES places
+=================
+*/
+qboolean S_ElsewhereSound( const vec3_t origin, const vec3_t other )
+{
+	return DistanceSquared( origin, other ) > SOUND_SAME_PLACE_SQ;
+}
+
+/*
+=================
 S_StartSound
 =================
 */

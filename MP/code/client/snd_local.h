@@ -79,6 +79,10 @@ typedef struct {
 #define MAX_DOPPLER_SCALE 50.0f //arbitrary
 
 #define THIRD_PERSON_THRESHOLD_SQ (48.0f*48.0f)
+#define OWN_LOOP_DISTANCE_SQ (128.0f*128.0f)	// WolfOSP: the same for one's own loops, which can be late by the ping
+
+#define SOUND_SAME_PLACE_SQ (100.0f*100.0f)		// WolfOSP: a hit or an explosion farther from the last one is another (S_ElsewhereSound)
+#define MAX_SOUND_PLACES 4						// at so many places the same one plays
 
 #define SOUND_RANGE_DEFAULT 1250
 #define SOUND_RANGE_FULLVOL 0.064f		// part of the range with full volume, the fading begins behind it: 80 of 1250
@@ -93,6 +97,7 @@ typedef struct loopSound_s {
 	qboolean loudUnderWater;    // (SA) set if this sound should be played at full vol even when under water (under water loop sound for ex.)
 	qboolean	active;
 	qboolean	kill;
+	qboolean	own;			// WolfOSP: one's own, heard at the ears
 	qboolean	doppler;
 	float		dopplerScale;
 	float		oldDopplerScale;
@@ -263,6 +268,7 @@ void S_AdpcmGetSamples(sndBuffer *chunk, short *to);
 
 void S_FreeOldestSound( void );
 void S_SayNoPlace( const char *name );
+qboolean S_ElsewhereSound( const vec3_t origin, const vec3_t other );
 
 #define	NXStream byte
 

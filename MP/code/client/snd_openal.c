@@ -611,6 +611,21 @@ typedef struct src_s
 	qboolean	local;			// Is this local (relative to the cam)
 
 	int			flags;			// flags from StartSoundEx
+
+	// WolfOSP: a loop, what the game asked for in this frame (S_AL_SrcLoop)
+	qboolean	loopAddedThisFrame;
+	qboolean	startLoopingSound;
+	alSrcPriority_t	loopPriority;
+	sfxHandle_t	loopSfx;
+	qboolean	loopOwn;		// one's own, heard at the ears
+	int			loopRange;
+	vec3_t		loopVelocity;
+	int			loopCount;		// how often: a flame asks for the crackle of each of its pieces
+	qboolean	loopRepeats;	// the game goes through them again (a multiview window)
+	vec3_t		loopFirst;		// the first one's place
+	vec3_t		loopOrigin;		// the last one's place, or the sum of all by how loud each is
+	float		loopGain;		// the sum of their gains
+	float		loopLoudness;	// and of how loud they are at the ears
 } src_t;
 
 #ifdef __APPLE__
@@ -637,22 +652,12 @@ static int srcCount = 0;
 static qboolean alSourcesInitialised = qfalse;
 static int lastListenerNumber = -1;
 static vec3_t lastListenerOrigin = { 0.0f, 0.0f, 0.0f };
+static qboolean lastListenerInside = qfalse;	// WolfOSP: the listener looks through their entity's eyes
 
 typedef struct sentity_s
 {
 	vec3_t					origin;
-
-	qboolean						srcAllocated; // If a src_t has been allocated to this entity
-	int							srcIndex;
-
-	qboolean				loopAddedThisFrame;
-	alSrcPriority_t	loopPriority;
-	sfxHandle_t			loopSfx;
-	float				loopGain;
-	int					loopRange;
-	vec3_t				loopOrigin;
-	vec3_t				loopVelocity;
-	qboolean				startLoopingSound;
+	int						loopSrc;	// WolfOSP: where to look first for a loop of this entity
 } sentity_t;
 
 static sentity_t entityList[MAX_GENTITIES];
@@ -901,11 +906,6 @@ void S_AL_SrcShutdown( void )
 
 	memset(srcList, 0, sizeof(srcList));
 
-	// WolfOSP: no entity has a source now. Not by curSource->entity: a sound that
-	// starts at a place of its own can have any number there.
-	for(i = 0; i < MAX_GENTITIES; i++)
-		entityList[i].srcAllocated = qfalse;
-
 	alSourcesInitialised = qfalse;
 }
 
@@ -1019,21 +1019,9 @@ static void S_AL_SrcKill(srcHandle_t src)
 	if(curSource->isStream)
 		S_AL_SrcStreamDie(src);
 
-	// Remove the entity association
-	if(curSource->isLooping)
-	{
-		curSource->isLooping = qfalse;
-
-		if(curSource->entity != -1)
-		{
-			sentity_t *curEnt = &entityList[curSource->entity];
-			
-			curEnt->srcAllocated = qfalse;
-			curEnt->srcIndex = -1;
-			curEnt->loopAddedThisFrame = qfalse;
-			curEnt->startLoopingSound = qfalse;
-		}
-	}
+	curSource->isLooping = qfalse;
+	curSource->loopAddedThisFrame = qfalse;
+	curSource->startLoopingSound = qfalse;
 
 	// Stop it if it's playing
 	if(curSource->isPlaying)
@@ -1063,9 +1051,11 @@ S_AL_SrcAlloc
 =================
 */
 static
-srcHandle_t S_AL_SrcAlloc( sfxHandle_t sfx, alSrcPriority_t priority, int entnum, int channel, int flags )
+srcHandle_t S_AL_SrcAlloc( sfxHandle_t sfx, alSrcPriority_t priority, int entnum, int channel, int flags, const vec3_t origin )
 {
 	int i;
+	int elsewhere = 0;		// WolfOSP: how many play the same sound at other places,
+	int ends = -1;			// and which of them ends for a new one: one that isn't heard, or the oldest
 	int empty = -1;
 	int weakest = -1;
 	int weakest_time = Sys_Milliseconds();
@@ -1160,6 +1150,17 @@ srcHandle_t S_AL_SrcAlloc( sfxHandle_t sfx, alSrcPriority_t priority, int entnum
 				}
 			}
 
+			// WolfOSP: a hit or an explosion somewhere else goes on (S_ElsewhereSound)
+			if ( curSource->channel != -1 && curSource->sfx == sfx && origin && !curSource->isTracking &&
+				 !curSource->local && S_ElsewhereSound( origin, curSource->origin ) ) {
+				elsewhere++;
+				if ( ends == -1 || ( !curSource->scaleGain && srcList[ends].scaleGain ) ||
+					 ( !curSource->scaleGain == !srcList[ends].scaleGain && curSource->lastUsedTime < srcList[ends].lastUsedTime ) ) {
+					ends = i;
+				}
+				continue;
+			}
+
 			// re-use channel if applicable
 			if ( curSource->channel != -1 && curSource->sfx == sfx && !cutDuplicateSound ) {
 				cutDuplicateSound = qtrue;
@@ -1170,6 +1171,16 @@ srcHandle_t S_AL_SrcAlloc( sfxHandle_t sfx, alSrcPriority_t priority, int entnum
 				continue;
 			}
 		}
+	}
+
+	if(elsewhere >= MAX_SOUND_PLACES && !cutDuplicateSound)
+	{
+		// one that isn't heard ends none that is
+		if(srcList[ends].scaleGain && Distance(origin, lastListenerOrigin) >= SOUND_RANGE_DEFAULT * (1.0f + SOUND_RANGE_FULLVOL))
+			return -1;
+		S_AL_SrcKill(ends);
+		if(empty == -1)
+			empty = ends;
 	}
 
 	if(empty == -1)
@@ -1280,10 +1291,10 @@ S_AL_RepeatsSound
 WolfOSP: As in the old sound system, a player's or thing's sound isn't started
 again within 50 ms, nor when it plays five times already (one's own: nine).
 The 50 ms count from the first of a row: the Venom fires every 45 ms, and each
-of its shots cuts off the last.
+of its shots cuts off the last. At another place it is another sound.
 =================
 */
-static qboolean S_AL_RepeatsSound(int entnum, sfxHandle_t sfx)
+static qboolean S_AL_RepeatsSound(int entnum, sfxHandle_t sfx, const vec3_t origin)
 {
 	int i, inplay = 0, time = Sys_Milliseconds();
 
@@ -1292,7 +1303,8 @@ static qboolean S_AL_RepeatsSound(int entnum, sfxHandle_t sfx)
 		if(!srcList[i].isActive || srcList[i].isLooping ||
 		   srcList[i].entity != entnum || srcList[i].sfx != sfx)
 			continue;
-		if(time - srcList[i].rowTime < 50)
+		if(time - srcList[i].rowTime < 50 && !(origin && !srcList[i].isTracking &&
+		   !srcList[i].local && S_ElsewhereSound(origin, srcList[i].origin)))
 			return qtrue;
 		inplay++;
 	}
@@ -1312,11 +1324,11 @@ void S_AL_MainStartLocalSound(sfxHandle_t sfx, int channel, int flags)
 {
 	srcHandle_t src;
 	
-	if(S_AL_CheckInput(0, sfx) || S_AL_RepeatsSound(-1, sfx))
+	if(S_AL_CheckInput(0, sfx) || S_AL_RepeatsSound(-1, sfx, NULL))
 		return;
 
 	// Try to grab a source
-	src = S_AL_SrcAlloc(sfx, SRCPRI_LOCAL, -1, channel, flags);
+	src = S_AL_SrcAlloc(sfx, SRCPRI_LOCAL, -1, channel, flags, NULL);
 	
 	if(src == -1)
 		return;
@@ -1366,11 +1378,11 @@ static void S_AL_MainStartSound( vec3_t origin, int entnum, int entchannel, sfxH
 		return;
 	}
 
-	if(S_AL_RepeatsSound(entnum, sfx))
+	if(S_AL_RepeatsSound(entnum, sfx, origin ? sorigin : NULL))
 		return;
 
 	// Try to grab a source
-	src = S_AL_SrcAlloc(sfx, SRCPRI_ONESHOT, entnum, entchannel, flags);
+	src = S_AL_SrcAlloc(sfx, SRCPRI_ONESHOT, entnum, entchannel, flags, origin ? sorigin : NULL);
 	if(src == -1)
 		return;
 
@@ -1425,23 +1437,73 @@ void S_AL_ClearLoopingSounds( qboolean killall )
 {
 	int i;
 	for(i = 0; i < srcCount; i++)
+		srcList[i].loopAddedThisFrame = qfalse;
+}
+
+/*
+=================
+S_AL_Falloff
+
+WolfOSP: How much of a sound is left at a distance, as OpenAL fades it (S_AL_SrcRange)
+=================
+*/
+static float S_AL_Falloff(float distance, int range)
+{
+	if(!range)
+		range = SOUND_RANGE_DEFAULT;
+
+	return Com_Clamp(0.0f, 1.0f, 1.0f + SOUND_RANGE_FULLVOL - distance / range);
+}
+
+/*
+=================
+S_AL_FindLoop
+
+WolfOSP: The source of an entity's loop, -1 for none
+=================
+*/
+static int S_AL_FindLoop(int entityNum, sfxHandle_t sfx, qboolean own)
+{
+	int i = entityList[entityNum].loopSrc, n;
+
+	if(i >= srcCount)
+		i = 0;
+
+	for(n = 0; n < srcCount; n++)
 	{
-		if((srcList[i].isLooping) && (srcList[i].entity != -1))
-			entityList[srcList[i].entity].loopAddedThisFrame = qfalse;
+		if(srcList[i].isLooping && srcList[i].entity == entityNum && srcList[i].loopSfx == sfx && srcList[i].loopOwn == own)
+			return i;
+		if(++i == srcCount)
+			i = 0;
 	}
+
+	return -1;
 }
 
 /*
 =================
 S_AL_SrcLoop
+
+WolfOSP: An entity had one loop, the last that the game asked for in a frame. A
+flamethrower asks for its hiss, for its blowing and for the crackle of each piece
+of the flame: only that of the farthest piece was heard, and hardly. id's sound
+system played them all. Each sound has a source of its own now, and the same sound
+from several places plays once, in the middle of them by how loud each is, and as
+loud as they are together (S_AL_LoopPlace).
 =================
 */
 static void S_AL_SrcLoop( alSrcPriority_t priority, sfxHandle_t sfx,
 		const vec3_t origin, const vec3_t velocity, int entityNum, int range, int volume )
 {
-	int				src;
-	sentity_t	*sent = &entityList[ entityNum ];
+	int			src;
 	src_t		*curSource;
+	vec3_t		place;
+	qboolean	own;
+	float		gain, loudness;
+
+	// burning parts of a body have no number
+	if( entityNum == -1 )
+		entityNum = ENTITYNUM_NONE;
 
 	if( entityNum < 0 || entityNum >= MAX_GENTITIES )
 		return;
@@ -1449,11 +1511,21 @@ static void S_AL_SrcLoop( alSrcPriority_t priority, sfxHandle_t sfx,
 	if(S_AL_CheckInput(entityNum, sfx))
 		return;
 
-	// Do we need to allocate a new source for this entity
-	if( !sent->srcAllocated )
+	VectorCopy(origin ? origin : entityList[entityNum].origin, place);
+	S_AL_SanitiseVector(place);
+
+	// Whose it is goes by the place, too: the game has other loops on one's own number
+	// (burning debris on number 0). One's own fire is where the server's last message
+	// has the player, behind the eyes by the ping
+	own = lastListenerInside && entityNum == lastListenerNumber &&
+			DistanceSquared(place, lastListenerOrigin) < OWN_LOOP_DISTANCE_SQ;
+
+	// Do we need to allocate a new source for this loop
+	src = S_AL_FindLoop(entityNum, sfx, own);
+	if( src == -1 )
 	{
 		// Try to get a channel
-		src = S_AL_SrcAlloc( sfx, priority, entityNum, -1, 0 );
+		src = S_AL_SrcAlloc( sfx, priority, entityNum, -1, 0, NULL );
 		if( src == -1 )
 		{
 			Com_DPrintf( S_COLOR_YELLOW "WARNING: Failed to allocate source "
@@ -1468,37 +1540,83 @@ static void S_AL_SrcLoop( alSrcPriority_t priority, sfxHandle_t sfx,
 		curSource->priority = priority;
 		curSource->lastUsedTime = Sys_Milliseconds();
 
-		sent->startLoopingSound = qtrue;
-	}
-	else
-	{
-		src = sent->srcIndex;
-		curSource = &srcList[src];
+		// UGH
+		// These lines should be called via S_AL_SrcSetup, but we
+		// can't call that yet, it starts what plays in S_AL_SrcUpdate
+		curSource->entity = entityNum;
+		curSource->isLooping = qtrue;
+
+		curSource->startLoopingSound = qtrue;
+		curSource->loopSfx = sfx;
+		curSource->loopOwn = own;
+		curSource->loopCount = 0;
 	}
 
-	sent->srcAllocated = qtrue;
-	sent->srcIndex = src;
-
-	sent->loopPriority = priority;
-	sent->loopSfx = sfx;
-	sent->loopGain = GAIN_LOOP * ( volume > 255 ? 255 : volume < 0 ? 0 : volume ) / 256.0f;
-	sent->loopRange = range;
+	curSource = &srcList[src];
+	entityList[entityNum].loopSrc = src;
 
 	// If this is not set then the looping sound is stopped.
-	sent->loopAddedThisFrame = qtrue;
+	if(!curSource->loopAddedThisFrame)
+	{
+		curSource->loopAddedThisFrame = qtrue;
+		curSource->loopCount = 0;
+	}
 
-	// UGH
-	// These lines should be called via S_AL_SrcSetup, but we
-	// can't call that yet as it buffers sfxes that may change
-	// with subsequent calls to S_AL_SrcLoop
-	curSource->entity = entityNum;
-	curSource->isLooping = qtrue;
+	curSource->loopPriority = priority;
+	curSource->loopRange = range;
+	VectorCopy(velocity ? velocity : vec3_origin, curSource->loopVelocity);
+	S_AL_SanitiseVector(curSource->loopVelocity);
 
-	VectorCopy(origin ? origin : sent->origin, sent->loopOrigin);
-	S_AL_SanitiseVector(sent->loopOrigin);
+	gain = GAIN_LOOP * ( volume > 255 ? 255 : volume < 0 ? 0 : volume ) / 256.0f;
+	loudness = gain * S_AL_Falloff(Distance(place, lastListenerOrigin), range);
 
-	VectorCopy(velocity ? velocity : vec3_origin, sent->loopVelocity);
-	S_AL_SanitiseVector(sent->loopVelocity);
+	if(!curSource->loopCount)
+	{
+		curSource->loopRepeats = qfalse;
+		VectorCopy(place, curSource->loopFirst);
+		VectorCopy(place, curSource->loopOrigin);
+		curSource->loopGain = gain;
+		curSource->loopLoudness = loudness;
+		curSource->loopCount = 1;
+		return;
+	}
+
+	// Each window of the multiview asks for all of them again
+	if(VectorCompare(place, curSource->loopFirst))
+		curSource->loopRepeats = qtrue;
+	if(curSource->loopRepeats)
+		return;
+
+	if(curSource->loopCount++ == 1)
+		VectorScale(curSource->loopOrigin, curSource->loopLoudness, curSource->loopOrigin);
+	VectorMA(curSource->loopOrigin, loudness, place, curSource->loopOrigin);
+	curSource->loopGain += gain;
+	curSource->loopLoudness += loudness;
+}
+
+/*
+=================
+S_AL_LoopPlace
+
+WolfOSP: Where a loop is to be heard, and its gain there. Of several the middle, by
+how loud each is, and as loud as all of them, but no louder than 1, as in the old
+sound system
+=================
+*/
+static float S_AL_LoopPlace(const src_t *src, vec3_t origin)
+{
+	float falloff;
+
+	VectorCopy(src->loopCount > 1 ? src->loopFirst : src->loopOrigin, origin);
+	if(src->loopCount <= 1 || src->loopLoudness <= 0.0f)
+		return min(src->loopGain, 1.0f);
+
+	VectorScale(src->loopOrigin, 1.0f / src->loopLoudness, origin);
+	if(src->loopOwn)
+		return min(src->loopGain, 1.0f);
+
+	falloff = S_AL_Falloff(Distance(origin, lastListenerOrigin), src->loopRange);
+	return falloff > 0.0f ? min(min(src->loopLoudness, 1.0f) / falloff, src->loopGain) : 0.0f;
 }
 
 /*
@@ -1534,8 +1652,13 @@ S_AL_StopLoopingSound
 static
 void S_AL_StopLoopingSound(int entityNum )
 {
-	if(entityList[entityNum].srcAllocated)
-		S_AL_SrcKill(entityList[entityNum].srcIndex);
+	int i;
+
+	for(i = 0; i < srcCount; i++)
+	{
+		if(srcList[i].isLooping && srcList[i].entity == entityNum)
+			S_AL_SrcKill(i);
+	}
 }
 
 /*
@@ -1566,37 +1689,25 @@ void S_AL_SrcUpdate( void )
 
 		if(curSource->isLooping)
 		{
-			sentity_t *sent = &entityList[ entityNum ];
-
 			// If a looping effect hasn't been touched this frame, pause or kill it
-			if(sent->loopAddedThisFrame)
+			if(curSource->loopAddedThisFrame)
 			{
-				// The sound has changed without an intervening removal
-				if(curSource->isActive && !sent->startLoopingSound &&
-						curSource->sfx != sent->loopSfx)
-				{
-					curSource->isPlaying = qfalse;
-					qalSourceStop(curSource->alSource);
-					qalSourcei(curSource->alSource, AL_BUFFER, 0);
-					sent->startLoopingSound = qtrue;
-				}
+				vec3_t origin;
+				float gain = S_AL_LoopPlace(curSource, origin);
 
 				// The sound hasn't been started yet
-				if(sent->startLoopingSound)
+				if(curSource->startLoopingSound)
 				{
-					S_AL_SrcSetup(i, sent->loopSfx, sent->loopPriority,
-							entityNum, -1, 0, sent->loopGain);
+					S_AL_SrcSetup(i, curSource->loopSfx, curSource->loopPriority,
+							entityNum, -1, 0, gain);
 					curSource->isLooping = qtrue;
-					sent->startLoopingSound = qfalse;
+					curSource->startLoopingSound = qfalse;
 				}
 
-				// WolfOSP: whose it is goes by the place of the loop, the game has others
-				// than one's own on one's number too (burning debris on number 0)
-				S_AL_SrcPlace(curSource, S_AL_HearingThroughEntity(entityNum, sent->loopOrigin) ?
-						NULL : sent->loopOrigin, sent->loopVelocity);
+				S_AL_SrcPlace(curSource, curSource->loopOwn ? NULL : origin, curSource->loopVelocity);
 
-				curSource->mixGain = sent->loopGain;
-				S_AL_SrcRange(curSource, sent->loopRange);
+				curSource->mixGain = gain;
+				S_AL_SrcRange(curSource, curSource->loopRange);
 				S_AL_SrcGain(curSource);
 				if(!curSource->scaleGain)
 				{
@@ -1705,7 +1816,7 @@ static void S_AL_AllocateStreamChannel(int stream, int entityNum)
                 // This is a stream that tracks an entity
         	// WolfOSP: Allocate a streamSource at the priority of a shot. When all sources
         	// are in use a loop gives way to a voice, and not a voice to the next shot.
-        	cursrc = S_AL_SrcAlloc(-1, SRCPRI_ONESHOT, entityNum, 0, 0);
+        	cursrc = S_AL_SrcAlloc(-1, SRCPRI_ONESHOT, entityNum, 0, 0, NULL);
         	if(cursrc < 0)
 	        	return;
 
@@ -1720,7 +1831,7 @@ static void S_AL_AllocateStreamChannel(int stream, int entityNum)
                 // Unspatialized stream source
 
         	// Allocate a streamSource at high priority
-        	cursrc = S_AL_SrcAlloc(-1, SRCPRI_STREAM, -2, 0, 0);
+        	cursrc = S_AL_SrcAlloc(-1, SRCPRI_STREAM, -2, 0, 0, NULL);
         	if(cursrc < 0)
 	        	return;
 
@@ -1982,7 +2093,7 @@ S_AL_MusicSourceGet
 static void S_AL_MusicSourceGet( void )
 {
 	// Allocate a musicSource at high priority
-	musicSourceHandle = S_AL_SrcAlloc(-1, SRCPRI_STREAM, -2, 0, 0);
+	musicSourceHandle = S_AL_SrcAlloc(-1, SRCPRI_STREAM, -2, 0, 0, NULL);
 	if(musicSourceHandle == -1)
 		return;
 
@@ -2387,6 +2498,8 @@ void S_AL_Respatialize( int entityNum, const vec3_t origin, vec3_t axis[3], int 
 
 	lastListenerNumber = entityNum;
 	VectorCopy( sorigin, lastListenerOrigin );
+	lastListenerInside = entityNum >= 0 && entityNum < MAX_GENTITIES &&
+			S_AL_HearingThroughEntity( entityNum, entityList[entityNum].origin );
 
 	// Set OpenAL listener paramaters
 	qalListenerfv(AL_POSITION, (ALfloat *)sorigin);

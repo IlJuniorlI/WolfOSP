@@ -101,7 +101,14 @@ cvar_t		*s_mixPreStep;
 cvar_t      *s_mute;        // (SA) for DM so he can 'toggle' sound on/off without disturbing volume levels
 cvar_t      *s_wavonly;
 
-static loopSound_t		loopSounds[MAX_GENTITIES];
+// WolfOSP: the first loop of each entity in a frame, and behind them all others: a
+// flamethrower asks for its hiss, its blowing and the crackle of each piece of the flame.
+// iortcw played the last of an entity only
+#define MAX_MORE_LOOPS	1024
+static loopSound_t		loopSounds[MAX_GENTITIES + MAX_MORE_LOOPS];
+static int				numMoreLoops = 0;
+static vec3_t			entityPositions[MAX_GENTITIES];
+static qboolean			listener_inside = qfalse;	// the listener looks through their entity's eyes
 static	channel_t		*freelist = NULL;
 
 int	s_rawend[MAX_RAW_STREAMS];
@@ -583,7 +590,7 @@ static qboolean S_Base_HearingThroughEntity( int entityNum, vec3_t origin )
 	if (origin)
 		VectorCopy(origin, sorigin);
 	else
-		VectorCopy(loopSounds[entityNum].origin, sorigin);
+		VectorCopy(entityPositions[entityNum], sorigin);
 
 	if( listener_number == entityNum )
 	{
@@ -662,6 +669,9 @@ it one, and it went by how far from 0 0 0 the listener was last
 */
 static void S_Base_MainStartSound( vec3_t origin, int entityNum, int entchannel, sfxHandle_t sfxHandle, qboolean localSound, int flags ) {
 	channel_t	*ch;
+	channel_t	*ends = NULL;			// WolfOSP: of the same sound at other places the one that
+	qboolean	endsHeard = qfalse;		// ends for a new one: one that isn't heard, or the oldest
+	int		elsewhere = 0;
 	sfx_t		*sfx;
 	int		i, oldest, chosen, time;
 	int		inplay, allowed;
@@ -709,7 +719,7 @@ static void S_Base_MainStartSound( vec3_t origin, int entityNum, int entchannel,
 	inplay = 0;
 	for ( i = 0; i < MAX_CHANNELS ; i++, ch++ ) {		
 		if (ch->entnum == entityNum && ch->thesfx == sfx) {
-			if (time - ch->allocTime < 50) {
+			if (time - ch->allocTime < 50 && !(origin && ch->fixed_origin && !ch->fullVolume && S_ElsewhereSound(origin, ch->origin))) {
 //				if (Cvar_VariableValue( "cg_showmiss" )) {
 //					Com_Printf("double sound start\n");
 //				}
@@ -779,10 +789,29 @@ static void S_Base_MainStartSound( vec3_t origin, int entityNum, int entchannel,
 	for ( i = 0 ; i < MAX_CHANNELS ; i++ ) {
 		if ( s_channels[i].entnum == entityNum && s_channels[i].entchannel == entchannel ) {
 			if ( !( s_channels[i].flags & SND_NOCUT ) && s_channels[i].thesfx == sfx ) {
+				// WolfOSP: a hit or an explosion somewhere else goes on (S_ElsewhereSound)
+				if ( origin && s_channels[i].fixed_origin && !s_channels[i].fullVolume && S_ElsewhereSound( origin, s_channels[i].origin ) ) {
+					qboolean heard = s_channels[i].leftvol || s_channels[i].rightvol;
+
+					elsewhere++;
+					if ( !ends || ( endsHeard && !heard ) || ( endsHeard == heard && s_channels[i].allocTime < ends->allocTime ) ) {
+						ends = &s_channels[i];
+						endsHeard = heard;
+					}
+					continue;
+				}
 				ch = &s_channels[i];
 				break;
 			}
 		}
+	}
+
+	if ( !ch && elsewhere >= MAX_SOUND_PLACES ) {
+		// one that isn't heard ends none that is
+		if ( endsHeard && Distance( origin, listener_origin ) >= SOUND_RANGE_DEFAULT * ( 1.0f + SOUND_RANGE_FULLVOL ) ) {
+			return;
+		}
+		ch = ends;
 	}
 
 	if ( !ch ) {
@@ -854,7 +883,7 @@ static void S_Base_MainStartSound( vec3_t origin, int entityNum, int entchannel,
 	if ( ch->fixed_origin ) {
 		S_SpatializeOrigin( ch->origin, ch->master_vol, &ch->leftvol, &ch->rightvol, SOUND_RANGE_DEFAULT );
 	} else if ( !fullVolume ) {
-		S_SpatializeOrigin( loopSounds[ ch->entnum ].origin, ch->master_vol, &ch->leftvol, &ch->rightvol, SOUND_RANGE_DEFAULT );
+		S_SpatializeOrigin( entityPositions[ ch->entnum ], ch->master_vol, &ch->leftvol, &ch->rightvol, SOUND_RANGE_DEFAULT );
 	}
 
 	ch->startSample = START_SAMPLE_IMMEDIATE;
@@ -906,7 +935,9 @@ void S_Base_ClearSoundBuffer( void ) {
 		return;
 
 	// stop looping sounds
-	Com_Memset(loopSounds, 0, MAX_GENTITIES*sizeof(loopSound_t));
+	Com_Memset(loopSounds, 0, sizeof(loopSounds));
+	Com_Memset(entityPositions, 0, sizeof(entityPositions));
+	numMoreLoops = 0;
 	Com_Memset(loop_channels, 0, MAX_CHANNELS*sizeof(channel_t));
 	numLoopChannels = 0;
 
@@ -968,6 +999,7 @@ void S_Base_ClearLoopingSounds( qboolean killall ) {
 			S_Base_StopLoopingSound(i);
 		}
 	}
+	numMoreLoops = 0;
 	numLoopChannels = 0;
 }
 
@@ -984,6 +1016,8 @@ Include velocity in case I get around to doing doppler...
 
 void S_Base_AddLoopingSound( int entityNum, const vec3_t origin, const vec3_t velocity, const int range, sfxHandle_t sfxHandle, int volume ) {
 	sfx_t *sfx;
+	loopSound_t *loop;
+	int i;
 
 	if ( !s_soundStarted || s_soundMuted || clc.state != CA_ACTIVE ) {
 		return;
@@ -998,7 +1032,8 @@ void S_Base_AddLoopingSound( int entityNum, const vec3_t origin, const vec3_t ve
 		return;
 	}
 
-	if ( entityNum < 0 || entityNum >= MAX_GENTITIES )
+	// burning parts of a body have no number
+	if ( entityNum < -1 || entityNum >= MAX_GENTITIES )
 		return;
 
 	sfx = &s_knownSfx[ sfxHandle ];
@@ -1011,42 +1046,64 @@ void S_Base_AddLoopingSound( int entityNum, const vec3_t origin, const vec3_t ve
 		return;		// WolfOSP: an empty file (it ended the game: "has length 0"); OpenAL is silent, too
 	}
 
-	VectorCopy( origin, loopSounds[entityNum].origin );
-	VectorCopy( velocity, loopSounds[entityNum].velocity );
-	loopSounds[entityNum].active = qtrue;
-	loopSounds[entityNum].kill = qtrue;
-	loopSounds[entityNum].doppler = qfalse;
-	loopSounds[entityNum].oldDopplerScale = 1.0;
-	loopSounds[entityNum].dopplerScale = 1.0;
-	loopSounds[entityNum].sfx = sfx;
-	if ( range ) {
-		loopSounds[entityNum].range = range;
+	if ( entityNum >= 0 && !loopSounds[entityNum].active ) {
+		loop = &loopSounds[entityNum];
 	} else {
-		loopSounds[entityNum].range = SOUND_RANGE_DEFAULT;
+		// each window of the multiview asks for all of them again
+		if ( entityNum >= 0 && loopSounds[entityNum].sfx == sfx && VectorCompare( origin, loopSounds[entityNum].origin ) ) {
+			return;
+		}
+		for ( i = 0 ; i < numMoreLoops ; i++ ) {
+			loop = &loopSounds[MAX_GENTITIES + i];
+			if ( loop->sfx == sfx && VectorCompare( origin, loop->origin ) ) {
+				return;
+			}
+		}
+		if ( numMoreLoops == MAX_MORE_LOOPS ) {
+			return;
+		}
+		loop = &loopSounds[MAX_GENTITIES + numMoreLoops++];
+		Com_Memset( loop, 0, sizeof( *loop ) );
+	}
+
+	VectorCopy( origin, loop->origin );
+	VectorCopy( velocity, loop->velocity );
+	loop->active = qtrue;
+	loop->kill = qtrue;
+	// one's own fire is where the server's last message has the player, behind the eyes by the ping
+	loop->own = listener_inside && entityNum == listener_number && DistanceSquared( origin, listener_origin ) < OWN_LOOP_DISTANCE_SQ;
+	loop->doppler = qfalse;
+	loop->oldDopplerScale = 1.0;
+	loop->dopplerScale = 1.0;
+	loop->sfx = sfx;
+	if ( range ) {
+		loop->range = range;
+	} else {
+		loop->range = SOUND_RANGE_DEFAULT;
 	}
 
 	if ( volume & 1 << UNDERWATER_BIT ) {
-		loopSounds[entityNum].loudUnderWater = qtrue;
+		loop->loudUnderWater = qtrue;
 	}
 
 	if (s_doppler->integer && VectorLengthSquared(velocity)>0.0) {
 		vec3_t	out;
 		float	lena, lenb;
 
-		loopSounds[entityNum].doppler = qtrue;
-		lena = DistanceSquared(loopSounds[listener_number].origin, loopSounds[entityNum].origin);
-		VectorAdd(loopSounds[entityNum].origin, loopSounds[entityNum].velocity, out);
-		lenb = DistanceSquared(loopSounds[listener_number].origin, out);
-		if ((loopSounds[entityNum].framenum+1) != cls.framecount) {
-			loopSounds[entityNum].oldDopplerScale = 1.0;
+		loop->doppler = qtrue;
+		lena = DistanceSquared(entityPositions[listener_number], loop->origin);
+		VectorAdd(loop->origin, loop->velocity, out);
+		lenb = DistanceSquared(entityPositions[listener_number], out);
+		if ((loop->framenum+1) != cls.framecount) {
+			loop->oldDopplerScale = 1.0;
 		} else {
-			loopSounds[entityNum].oldDopplerScale = loopSounds[entityNum].dopplerScale;
+			loop->oldDopplerScale = loop->dopplerScale;
 		}
-		loopSounds[entityNum].dopplerScale = lenb/(lena*100);
-		if (loopSounds[entityNum].dopplerScale<=1.0) {
-			loopSounds[entityNum].doppler = qfalse;			// don't bother doing the math
-		} else if (loopSounds[entityNum].dopplerScale>MAX_DOPPLER_SCALE) {
-			loopSounds[entityNum].dopplerScale = MAX_DOPPLER_SCALE;
+		loop->dopplerScale = lenb/(lena*100);
+		if (loop->dopplerScale<=1.0) {
+			loop->doppler = qfalse;			// don't bother doing the math
+		} else if (loop->dopplerScale>MAX_DOPPLER_SCALE) {
+			loop->dopplerScale = MAX_DOPPLER_SCALE;
 		}
 	}
 
@@ -1055,9 +1112,9 @@ void S_Base_AddLoopingSound( int entityNum, const vec3_t origin, const vec3_t ve
 	} else if ( volume < 0 ) {
 		volume = 0;
 	}
-	loopSounds[entityNum].vol = volume;
+	loop->vol = volume;
 
-	loopSounds[entityNum].framenum = cls.framecount;
+	loop->framenum = cls.framecount;
 }
 
 /*
@@ -1102,6 +1159,7 @@ void S_Base_AddRealLoopingSound( int entityNum, const vec3_t origin, const vec3_
 	loopSounds[entityNum].sfx = sfx;
 	loopSounds[entityNum].active = qtrue;
 	loopSounds[entityNum].kill = qfalse;
+	loopSounds[entityNum].own = qfalse;
 	loopSounds[entityNum].doppler = qfalse;
 }
 
@@ -1129,7 +1187,7 @@ void S_AddLoopSounds (void) {
 	time = Com_Milliseconds();
 
 	loopFrame++;
-	for ( i = 0 ; i < MAX_GENTITIES ; i++) {
+	for ( i = 0 ; i < MAX_GENTITIES + numMoreLoops ; i++) {
 		loop = &loopSounds[i];
 		if ( !loop->active || loop->mergeFrame == loopFrame ) {
 			continue;	// already merged into an earlier sound
@@ -1138,7 +1196,7 @@ void S_AddLoopSounds (void) {
 		//if (loop->kill) {
 		//	S_SpatializeOrigin( loop->origin, 127, &left_total, &right_total, loop->range );			// 3d
 		//} else {
-			S_SpatializeOrigin( loop->origin, 90,  &left_total, &right_total, loop->range );			// sphere
+			S_SpatializeOrigin( loop->own ? listener_origin : loop->origin, 90,  &left_total, &right_total, loop->range );			// sphere
 		//}
 
 		// adjust according to volume
@@ -1147,7 +1205,7 @@ void S_AddLoopSounds (void) {
 
 		loop->sfx->lastTimeUsed = time;
 
-		for (j=(i+1); j< MAX_GENTITIES ; j++) {
+		for (j=(i+1); j< MAX_GENTITIES + numMoreLoops ; j++) {
 			loop2 = &loopSounds[j];
 			if ( !loop2->active || loop2->doppler || loop2->sfx != loop->sfx) {
 				continue;
@@ -1157,7 +1215,7 @@ void S_AddLoopSounds (void) {
 			//if (loop2->kill) {
 			//	S_SpatializeOrigin( loop2->origin, 127, &left, &right, loop2->range );				// 3d
 			//} else {
-				S_SpatializeOrigin( loop2->origin, 90,  &left, &right, loop2->range );				// sphere
+				S_SpatializeOrigin( loop2->own ? listener_origin : loop2->origin, 90,  &left, &right, loop2->range );				// sphere
 			//}
 
 			// adjust according to volume
@@ -1257,7 +1315,7 @@ void S_Base_RawSamples( int stream, int samples, int rate, int width, int s_chan
 
 		if ( entityNum >= 0 && entityNum < MAX_GENTITIES ) {
 			// support spatialized raw streams, e.g. for VoIP
-			S_SpatializeOrigin( loopSounds[ entityNum ].origin, 256, &leftvol, &rightvol, SOUND_RANGE_DEFAULT );
+			S_SpatializeOrigin( entityPositions[ entityNum ], 256, &leftvol, &rightvol, SOUND_RANGE_DEFAULT );
 		} else {
 			leftvol = rightvol = 256;
 		}
@@ -1365,7 +1423,7 @@ void S_Base_UpdateEntityPosition( int entityNum, const vec3_t origin ) {
 	if ( entityNum < 0 || entityNum >= MAX_GENTITIES ) {
 		Com_Error( ERR_DROP, "S_UpdateEntityPosition: bad entitynum %i", entityNum );
 	}
-	VectorCopy( origin, loopSounds[entityNum].origin );
+	VectorCopy( origin, entityPositions[entityNum] );
 }
 
 
@@ -1387,6 +1445,7 @@ void S_Base_Respatialize( int entityNum, const vec3_t head, vec3_t axis[3], int 
 
 	listener_number = entityNum;
 	VectorCopy(head, listener_origin);
+	listener_inside = entityNum >= 0 && entityNum < MAX_GENTITIES && S_Base_HearingThroughEntity(entityNum, NULL);
 	VectorCopy(axis[0], listener_axis[0]);
 	VectorCopy(axis[1], listener_axis[1]);
 	VectorCopy(axis[2], listener_axis[2]);
@@ -1405,7 +1464,7 @@ void S_Base_Respatialize( int entityNum, const vec3_t head, vec3_t axis[3], int 
 			if (ch->fixed_origin) {
 				VectorCopy( ch->origin, origin );
 			} else {
-				VectorCopy( loopSounds[ ch->entnum ].origin, origin );
+				VectorCopy( entityPositions[ ch->entnum ], origin );
 			}
 
 			S_SpatializeOrigin (origin, ch->master_vol, &ch->leftvol, &ch->rightvol, SOUND_RANGE_DEFAULT );
