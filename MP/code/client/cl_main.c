@@ -3976,6 +3976,9 @@ void CL_InitRef( void ) {
 
 	Com_Printf( "----- Initializing Renderer ----\n" );
 
+	// WolfOSP: a function that isn't set below is NULL, for CG_FUNCTION_TABLE
+	Com_Memset( &ri, 0, sizeof( ri ) );
+
 #ifdef USE_RENDERER_DLOPEN
 	cl_renderer = Cvar_Get("cl_renderer", "opengl1", CVAR_ARCHIVE | CVAR_LATCH);
 

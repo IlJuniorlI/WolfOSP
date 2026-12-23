@@ -29,6 +29,8 @@ If you have questions concerning this license or the applicable additional terms
 // cl_cgame.c  -- client system interaction with client game
 
 #include "client.h"
+#include "../qcommon/vm_local.h"
+#include <stddef.h>
 
 #include "../botlib/botlib.h"
 
@@ -862,6 +864,35 @@ static int  FloatAsInt( float f ) {
 
 /*
 ====================
+CL_FunctionTable
+
+WolfOSP: CG_FUNCTION_TABLE, for a cgame that is a library
+====================
+*/
+static int CL_FunctionTable( int table, void ***functions ) {
+	*functions = NULL;
+	if ( !cgvm || !cgvm->entryPoint ) {
+		return 0;
+	}
+	switch ( table ) {
+	case 0:
+		*functions = (void **)&re;
+		return offsetof( refexport_t, imports ) / sizeof( void * );
+	case 1:
+		*functions = (void **)re.imports;
+		return re.imports ? sizeof( refimport_t ) / sizeof( void * ) : 0;
+	case 2:
+		*functions = (void **)&cgvm->entryPoint;
+		return 1;
+	case 3:
+		*functions = (void **)&cgvm->systemCall;
+		return 1;
+	}
+	return 0;
+}
+
+/*
+====================
 CL_CgameSystemCalls
 
 The cgame module is making a system call
@@ -1258,6 +1289,9 @@ intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 		CL_TranslateString( VMA( 1 ), VMA( 2 ) );
 		return 0;
 		// - NERVE - SMF
+	case CG_FUNCTION_TABLE:
+		return CL_FunctionTable( args[1], VMA( 2 ) );
+
 	default:
 		Com_Error( ERR_DROP, "Bad cgame system trap: %ld", (long int) args[0] );
 	}

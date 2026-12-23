@@ -115,6 +115,10 @@ typedef struct {
 	qboolean ( *GetEntityToken )( char *buffer, int size );
 
 	void (*TakeVideoFrame)( int h, int w, byte* captureBuffer, byte *encodeBuffer, qboolean motionJpeg );
+
+	// WolfOSP: not a function: the renderer's own copy of the refimport_t it
+	// was given, for CG_FUNCTION_TABLE. The last one here
+	void *imports;
 } refexport_t;
 
 // WolfOSP: the formats ri.TexEncode makes

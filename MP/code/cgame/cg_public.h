@@ -224,8 +224,13 @@ typedef enum {
 	CG_KEY_SETBINDING,
 	CG_KEY_KEYNUMTOSTRINGBUF,
 
-	CG_TRANSLATE_STRING
+	CG_TRANSLATE_STRING,
 	// -NERVE - SMF
+
+	// WolfOSP: where a table of functions is, and how many it has, 0 if there
+	// is none: 0 the renderer's (refexport_t), 1 those the renderer was given
+	// (refimport_t), 2 the cgame's vmMain, 3 what handles the cgame's calls
+	CG_FUNCTION_TABLE = 800     // ( int table, void ***functions );
 } cgameImport_t;
 
 
