@@ -116,17 +116,15 @@ static qboolean Sys_DemoLinkSend( int number )
 	return PostMessageA( window, WM_DEMOLINK, number, 0 ) != 0;
 }
 
-// the last number given to this game since the last call, or 0
+// the last number given to this game since the last call, or 0. SDL takes the
+// message from the queue, with those of the game's window (IN_Frame). Nothing
+// else may: a PeekMessage for this window alone, every frame, let Windows think
+// that the game's window had stopped responding. Every 5 seconds it put its own
+// ("Ghost") over it: a long frame, and a blink in fullscreen (WolfOSP 1.0.5)
 static int Sys_DemoLinkReceive( void )
 {
-	MSG msg;
-	int number;
+	int number = demoLinkNumber;
 
-	while( demoLinkWindow && PeekMessageA( &msg, demoLinkWindow, 0, 0, PM_REMOVE ) )
-		DispatchMessageA( &msg );
-
-	// (or SDL took it from the queue, with the messages of the game's window)
-	number = demoLinkNumber;
 	demoLinkNumber = 0;
 	return number;
 }
