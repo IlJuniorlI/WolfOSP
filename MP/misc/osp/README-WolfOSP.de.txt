@@ -2,7 +2,7 @@ WolfOSP @WOLFOSP_VERSION@ (@WOLFOSP_DATE@)
 ==========================
 
 WolfOSP ist eine Engine für Return to Castle Wolfenstein, gemacht für
-OSP 0.9.7 und auf iortcw aufgebaut: mit Servern, die mehr als 20 Ticks pro
+OSP 0.9.8 und auf iortcw aufgebaut: mit Servern, die mehr als 20 Ticks pro
 Sekunde schaffen, mit Cvar-Regeln statt der von PunkBuster und mit
 Bewegungen, die bei jeder Framerate gleich sind. Sie ist von Haus aus für
 OSP eingerichtet, und der Uploader, der die Rundenstatistik von OSP an die
@@ -10,9 +10,10 @@ Statistik-Seite von rtcwPro schickt, ist im Server eingebaut.
 
 Mit WolfOSP spielst du den Multiplayer von RtCW (Protokoll 61 wie iortcw und
 60 für RtCW 1.41). Es trägt seine Server beim Masterserver von RtCW ein und
-braucht die Spieldaten von RtCW 1.41. Es hat seine eigene Versionsnummer:
-Ein neues OSP braucht kein neues WolfOSP, und das OSP in einem Paket behält
-seine eigene Nummer und sein eigenes Datum.
+braucht die Spieldaten von RtCW 1.41. Es hat seine eigene Versionsnummer, und
+das OSP in einem Paket behält seine eigene Nummer und sein eigenes Datum.
+OSP 0.9.8 braucht WolfOSP 1.0.6 oder neuer, so wie es von der Website unten
+kommt, auf Servern und bei Spielern.
 
 Website: https://www.wolfosp.com
 Quellcode: https://github.com/IlJuniorlI/WolfOSP
@@ -28,9 +29,10 @@ Quellcode: https://github.com/IlJuniorlI/WolfOSP
                                     Spiel benutzt
     main/                           hierhin kommen die pak-Dateien von RtCW
                                     (2.) und Schlüsseldateien (4.)
-    osp/                            OSP 0.9.7: seine Module, pk3-Dateien,
+    osp/                            OSP 0.9.8: seine Module, pk3-Dateien,
                                     Beispiel-Configs und Anleitungen
                                     (osp/README.txt)
+    osp/wolfosp-@WOLFOSP_VERSION@.dat           gehört zu dieser Version: Lass sie dort
     osp/wolfosp-server.cfg          die Server-Config, die die Startskripte
                                     ausführen
     wolfosp-server.sh / .bat        startet einen Dedicated Server
@@ -190,20 +192,46 @@ Ubuntu zum Beispiel:
                                                       24.04
                                                       libcurl4t64:i386)
 
-Zum Aktualisieren von 1.0, 1.0.1, 1.0.2, 1.0.3 oder 1.0.4 entpack dieses Zip
-über den alten Ordner (hast du WolfOSP in den Ordner von RtCW entpackt, wie
-es diese README damals sagte, kann es dort bleiben und wird genauso
-aktualisiert). Spieler behalten ihre Einstellungen, denn die liegen im
-Home-Ordner. Das Zip bringt seine eigene osp/wolfosp-server.cfg, die
-Beispiel-Configs von OSP und die Startskripte mit: Hast du sie geändert,
-sichere deine vorher oder leg deine Configs in den Home-Ordner des Servers
-(4.), wo kein Zip sie ersetzt. Mit 1.0.5 sind die Einstellungen der Engine
-(sv_fps, Rates, Pings und Timeouts, sv_pure, Downloads, die Cvar-Regeln) aus
-den Beispiel-Configs von OSP in die osp/wolfosp-server.cfg umgezogen, manche
-mit neuen Werten. Eine eigene Kopie einer dieser Dateien läuft anstelle der
-neuen: Nimm diese Einstellungen also aus deinen Kopien der OSP-Configs
-heraus, und wenn du eine eigene wolfosp-server.cfg hast, erstell sie aus
-einer Kopie der neuen noch einmal.
+Zum Aktualisieren eines früheren WolfOSP entpack dieses ganze Zip über den
+alten Ordner (hast du WolfOSP in den Ordner von RtCW entpackt, wie es diese
+README vor 1.0.5 sagte, kann es dort bleiben und wird genauso aktualisiert).
+Beende vorher den Server und das Spiel, und starte sie danach neu. Spieler
+behalten ihre Einstellungen, denn die liegen im Home-Ordner. Das Zip bringt
+seine eigene osp/wolfosp-server.cfg, die Beispiel-Configs von OSP und die
+Startskripte mit: Hast du sie geändert, sichere deine vorher oder leg deine
+Configs in den Home-Ordner des Servers (4.), wo kein Zip sie ersetzt. Mit
+1.0.5 sind die Einstellungen der Engine (sv_fps, Rates, Pings und Timeouts,
+sv_pure, Downloads, die Cvar-Regeln) aus den Beispiel-Configs von OSP in die
+osp/wolfosp-server.cfg umgezogen, manche mit neuen Werten. Eine eigene Kopie
+einer dieser Dateien läuft anstelle der neuen: Nimm diese Einstellungen also
+aus deinen Kopien der OSP-Configs heraus, und wenn du eine eigene
+wolfosp-server.cfg hast, erstell sie aus einer Kopie der neuen noch einmal.
+
+1.0.6 bringt OSP 0.9.8 mit, und die beiden gehören zusammen. Ein Server mit
+OSP 0.9.8 läuft nur mit dem offiziellen WolfOSP 1.0.6 oder neuer und nimmt nur
+Spieler, die es auch haben. Sag deinen Spielern also, dass sie WolfOSP 1.0.6
+von der Website installieren sollen: OSP und Maps kann ihnen ein Server
+schicken, WolfOSP selbst nicht. Kommen sie mit einem älteren, sagt es ihnen
+eine Meldung. Mit 1.0.6 können sie weiter auf Servern mit einem älteren OSP
+spielen.
+
+Hast du eine eigene wolfosp-server.cfg, setz darin sv_allowDownload 9, wie es
+die neue tut: Dann bleiben Spieler auf dem Server und in ihrem Team, während
+sie eine Map herunterladen (4.).
+
+Ab 1.0.6 startet WolfOSP mit dem eigenen Soundsystem des Spiels, nicht mit
+OpenAL. Hast du WolfOSP schon gespielt, bleibt es in deinen Einstellungen
+bei OpenAL. Zum Umstellen gib /s_useOpenAL 0 und /snd_restart ein, oder
+schalte OpenAL auf der Sound-Seite des Menüs aus. Mit dem HD-Sound-Pack gib
+vorher /s_khz 44 ein.
+
+Die Module von OSP 0.9.8 stecken in osp-bin14.pk3: Kopier sie auch auf deine
+Download-Seite, wenn du eine hast (sv_dlURL). WolfOSP benutzt nur das
+osp-bin der neuesten OSP-Version, ein älteres kann also liegen bleiben: Der
+Server verlangt es nicht von seinen Spielern. Seine Konsole nennt es, wenn
+eine Map startet; du kannst es löschen.
+
+Was jetzt folgt, ist für alle, die von 1.0.4 oder älter kommen.
 
 Ein Server, der Rundenstatistik sendet (5.), braucht noch einen Schritt:
 Sein API-Schlüssel und seine Runden kommen in einen eigenen Ordner (5.6).
@@ -220,12 +248,6 @@ umziehen.
 OpenAL, das Soundsystem, das mit s_useOpenAL 1 läuft, ist jetzt
 so laut wie das andere. Hast du s_alGain erhöht, weil es zu leise war, stell
 es zurück: /s_alGain 1.
-
-Die Module von OSP 0.9.7 stecken in osp-bin13.pk3: Kopier sie auch auf deine
-Download-Seite, wenn du eine hast (sv_dlURL). WolfOSP benutzt nur das
-osp-bin der neuesten OSP-Version, ein älteres kann also liegen bleiben: Der
-Server verlangt es nicht von seinen Spielern. Seine Konsole nennt es, wenn
-eine Map startet; du kannst es löschen.
 
 Mit seinem Standard-Renderer hat 1.0 r_ext_compressed_textures ignoriert,
 und in Einstellungen, die aus RtCW 1.41 stammen, ist es an. Haben dunkle
@@ -293,7 +315,7 @@ wird nicht geladen.
 
 Auf einen Server, dessen cgame nicht vertrauenswürdig ist, kommst du nicht,
 und das Spiel sagt, warum, zum Beispiel:
-    "cgame_mp_x86.dll in osp/osp-bin13.pk3 has a WolfOSP signature that
+    "cgame_mp_x86.dll in osp/osp-bin14.pk3 has a WolfOSP signature that
     doesn't match it (it was changed after it was signed, or signed with
     another key), so WolfOSP does not run it: this server can't be
     joined"
@@ -738,7 +760,7 @@ letzte Zeile von wolfosp-server.cfg führt eine der beiden aus, und was dort
 steht, gilt: Setz es also in dieser OSP-Config, nicht in wolfosp-server.cfg.
 Für einen Match-Server nimm stopwatch-comp-server.cfg; für einen
 öffentlichen Server mit API-Schlüssel (5.4) setz 1 in
-stopwatch-pub-server.cfg. Die Comp- und Pub-Einstellungen von OSP 0.9.7
+stopwatch-pub-server.cfg. Die Comp- und Pub-Einstellungen von OSP
 lassen es in Ruhe, eine Abstimmung oder ein Referee ändert es also nicht
 (die von OSP 0.9.6 setzen es bei Stopwatch: comp 1, pub 0).
 

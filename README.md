@@ -2,7 +2,7 @@
 
 ## WolfOSP
 
-**WolfOSP** is a Return to Castle Wolfenstein engine made to run OSP 0.9.7,
+**WolfOSP** is a Return to Castle Wolfenstein engine made to run OSP 0.9.8,
 built from iortcw. Its own README is
 [MP/misc/osp/README-WolfOSP.txt](MP/misc/osp/README-WolfOSP.txt)
 (also in [German](MP/misc/osp/README-WolfOSP.de.txt) and
@@ -72,6 +72,8 @@ A build folder left from a WolfOSP older than 1.0.3, whose libraries were in oth
      to. By default it will be /usr/local/games/wolf if you haven't set it.
      This is the path as used by the original Linux RTCW installer and subsequent point releases.
   2. Run 'make copyfiles'.
+
+OSP 0.9.8 and later run only on the official WolfOSP from https://www.wolfosp.com, on servers and for players. A WolfOSP you build yourself plays on servers with an older OSP, with RtCW's own game and with other mods.
 
 It is also possible to cross compile for Windows under *nix and Cygwin using MinGW. Your distribution may have mingw32 packages available. You will need to install 'mingw-w64', and 'nasm' for the 32-bit build.
 
@@ -391,7 +393,7 @@ Recommended settings for 125 Hz:
 	set sv_minRate 90000    // every snapshot with up to about 30 players in view
 	set sv_maxRate 0        // a player's own higher rate counts too, up to 250000
 
-OSP 0.9.7 leaves sv_fps to the server's config. OSP 0.9.3 to 0.9.6 set 40 in their sample configs, and in stopwatch with their comp and pub settings too, when the server starts, at a game type change, and when a vote or a referee loads them; it applied at the next map_restart or map load.
+OSP leaves sv_fps to the server's config since 0.9.7. OSP 0.9.3 to 0.9.6 set 40 in their sample configs, and in stopwatch with their comp and pub settings too, when the server starts, at a game type change, and when a vote or a referee loads them; it applied at the next map_restart or map load.
 
 Bandwidth: each player gets up to sv_fps snapshots a second, and each holds the players and objects in their view. Measured with 12 players moving in view: about 40-46 KB/s for each player at 125 Hz, 12.5 at 40 and 6.4 at 20; with 63 in view, 184 KB/s at 125 Hz, 61 at 40 and 31 at 20. In a round, not everyone is in view all the time: with OSP on mp_beach, everyone on the run and firing, a player got on average 10 KB/s at 40 Hz and 30 at 125 with 12 players, 23 and 65 with 32, and 39 and 78 with 62 (there a rate of 90000 holds most of them back, to 87 snapshots a second on average). The server's upload is the sum over its players. Each player sends up to 125 packets a second, about 7.5 KB/s.
 
