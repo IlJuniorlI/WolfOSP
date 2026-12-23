@@ -822,18 +822,29 @@ static void S_Base_MainStartSound( vec3_t origin, int entityNum, int entchannel,
 
 //	ch = S_ChannelMalloc();	// entityNum, entchannel);
 	if (!ch) {
-		ch = s_channels;
-
 		oldest = sfx->lastTimeUsed;
 		chosen = -1;
-		for ( i = 0 ; i < MAX_CHANNELS ; i++, ch++ ) {
-			if ( ch->entnum == entityNum && ch->thesfx == sfx ) {
-				chosen = i;
-				break;
-			}
-			if (ch->entnum != listener_number && ch->entnum == entityNum && ch->startTime<oldest && ch->entchannel != CHAN_ANNOUNCER) {
+
+		// WolfOSP: one that isn't heard gives way first: with many players most of them aren't
+		for ( i = 0 ; i < MAX_CHANNELS ; i++ ) {
+			ch = &s_channels[i];
+			if ( !ch->leftvol && !ch->rightvol && ch->entnum != listener_number && ( chosen == -1 || ch->startTime < oldest ) ) {
 				oldest = ch->startTime;
 				chosen = i;
+			}
+		}
+
+		if (chosen == -1) {
+			ch = s_channels;
+			for ( i = 0 ; i < MAX_CHANNELS ; i++, ch++ ) {
+				if ( ch->entnum == entityNum && ch->thesfx == sfx ) {
+					chosen = i;
+					break;
+				}
+				if (ch->entnum != listener_number && ch->entnum == entityNum && ch->startTime<oldest && ch->entchannel != CHAN_ANNOUNCER) {
+					oldest = ch->startTime;
+					chosen = i;
+				}
 			}
 		}
 		if (chosen == -1) {
