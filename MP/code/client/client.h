@@ -508,6 +508,7 @@ extern	cvar_t	*j_side_axis;
 extern	cvar_t	*j_up_axis;
 
 extern cvar_t  *cl_timedemo;
+extern cvar_t  *cl_avidemo;
 extern	cvar_t	*cl_aviFrameRate;
 extern	cvar_t	*cl_aviMotionJpeg;
 
@@ -573,6 +574,7 @@ void CL_Vid_Restart_f( void );
 void CL_Snd_Restart_f( void );
 void CL_StartDemoLoop( void );
 void CL_NextDemo( void );
+qboolean CL_ReadDemoData( msg_t *buf, byte *data, int size );
 void CL_ReadDemoMessage( void );
 void CL_StopRecord_f(void);
 
@@ -786,6 +788,20 @@ void CIN_UploadCinematic( int handle );
 void CIN_CloseAllVideos( void );
 
 //
+// cl_demo.c (WolfOSP)
+//
+void CL_DemoInit( void );
+void CL_DemoClose( void );
+void CL_DemoCGameGone( void );
+void CL_DemoFrame( void );
+qboolean CL_DemoPaused( void );
+qboolean CL_DemoReading( void );
+qboolean CL_DemoLoading( void );
+int CL_DemoFogFade( int msec );
+void CL_DemoGamestate( void );
+int CL_DemoCall( int op, void *data, int a, int b );
+
+//
 // cl_webdemo.c (WolfOSP)
 //
 void CL_WebDemo_f( void );
@@ -799,6 +815,7 @@ void CL_WebDemoDrop( void );
 void CL_InitCGame( void );
 void CL_ShutdownCGame( void );
 qboolean CL_GameCommand( void );
+qboolean CL_GetServerCommand( int serverCommandNumber );
 void CL_CGameRendering( stereoFrame_t stereo );
 void CL_SetCGameTime( void );
 void CL_FirstSnapshot( void );

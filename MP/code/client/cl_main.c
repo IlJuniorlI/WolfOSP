@@ -964,57 +964,64 @@ void CL_DemoCompleted( void )
 
 /*
 =================
-CL_ReadDemoMessage
+CL_ReadDemoData
+
+The next message of the demo, into data; qfalse at its end
 =================
 */
-void CL_ReadDemoMessage( void ) {
+qboolean CL_ReadDemoData( msg_t *buf, byte *data, int size ) {
 	int	r;
-	msg_t	buf;
-	byte	bufData[ MAX_MSGLEN ];
 	int	s;
-
-	if ( !clc.demofile ) {
-		CL_DemoCompleted();
-		return;
-	}
 
 	// get the sequence number
 	r = FS_Read( &s, 4, clc.demofile );
 	if ( r != 4 ) {
-		CL_DemoCompleted();
-		return;
+		return qfalse;
 	}
 	clc.serverMessageSequence = LittleLong( s );
 
 	// init the message
-	MSG_Init( &buf, bufData, sizeof( bufData ) );
+	MSG_Init( buf, data, size );
 
 	// get the length
-	r = FS_Read( &buf.cursize, 4, clc.demofile );
+	r = FS_Read( &buf->cursize, 4, clc.demofile );
 	if ( r != 4 ) {
-		CL_DemoCompleted();
-		return;
+		return qfalse;
 	}
-	buf.cursize = LittleLong( buf.cursize );
-	if ( buf.cursize == -1 ) {
-		CL_DemoCompleted();
-		return;
+	buf->cursize = LittleLong( buf->cursize );
+	if ( buf->cursize == -1 ) {
+		return qfalse;
 	}
-	if ( buf.cursize < 0 || buf.cursize > buf.maxsize ) {
+	if ( buf->cursize < 0 || buf->cursize > buf->maxsize ) {
 		Com_Error( ERR_DROP, "CL_ReadDemoMessage: demoMsglen < 0 or > MAX_MSGLEN" );
 	}
 	if ( (unsigned)clc.serverMessageSequence > MAX_DEMO_NUMBER ) {
 		Com_Error( ERR_DROP, "CL_ReadDemoMessage: message %i", clc.serverMessageSequence );
 	}
-	r = FS_Read( buf.data, buf.cursize, clc.demofile );
-	if ( r != buf.cursize ) {
+	r = FS_Read( buf->data, buf->cursize, clc.demofile );
+	if ( r != buf->cursize ) {
 		Com_Printf( S_COLOR_YELLOW "Demo file was truncated.\n" );
+		return qfalse;
+	}
+	buf->readcount = 0;
+	return qtrue;
+}
+
+/*
+=================
+CL_ReadDemoMessage
+=================
+*/
+void CL_ReadDemoMessage( void ) {
+	msg_t	buf;
+	byte	bufData[ MAX_MSGLEN ];
+
+	if ( !clc.demofile || !CL_ReadDemoData( &buf, bufData, sizeof( bufData ) ) ) {
 		CL_DemoCompleted();
 		return;
 	}
 
 	clc.lastPacketTime = cls.realtime;
-	buf.readcount = 0;
 	CL_ParseServerMessage( &buf );
 }
 
@@ -1601,6 +1608,7 @@ void CL_Disconnect( qboolean showMainMenu ) {
 	Cmd_RemoveCommand ("voip");
 #endif
 
+	CL_DemoClose();
 	if ( clc.demofile ) {
 		FS_FCloseFile( clc.demofile );
 		clc.demofile = 0;
@@ -4289,6 +4297,7 @@ void CL_Init( void ) {
 	cl_showSend = Cvar_Get( "cl_showSend", "0", CVAR_TEMP );
 	cl_showTimeDelta = Cvar_Get( "cl_showTimeDelta", "0", CVAR_TEMP );
 	cl_freezeDemo = Cvar_Get( "cl_freezeDemo", "0", CVAR_TEMP );
+	CL_DemoInit();
 	rcon_client_password = Cvar_Get( "rconPassword", "", CVAR_TEMP );
 	cl_activeAction = Cvar_Get( "activeAction", "", CVAR_TEMP );
 
@@ -4593,6 +4602,8 @@ void CL_Shutdown( char *finalmsg, qboolean disconnect, qboolean quit ) {
 	Cmd_RemoveCommand( "record" );
 	Cmd_RemoveCommand( "demo" );
 	Cmd_RemoveCommand( "webdemo" );
+	Cmd_RemoveCommand( "demo_seek" );
+	Cmd_RemoveCommand( "demo_pause" );
 	Cmd_RemoveCommand( "cinematic" );
 	Cmd_RemoveCommand( "stoprecord" );
 	Cmd_RemoveCommand( "connect" );

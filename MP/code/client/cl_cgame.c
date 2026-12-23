@@ -800,7 +800,7 @@ rescan:
 		// don't do it if we aren't running the server locally,
 		// otherwise malicious remote servers could overwrite
 		// the existing thumbnails
-		if ( !com_sv_running->integer ) {
+		if ( !com_sv_running->integer || clc.demoplaying ) {
 			return qfalse;
 		}
 		// close the console
@@ -851,6 +851,7 @@ void CL_ShutdownCGame( void ) {
 	if ( !cgvm ) {
 		return;
 	}
+	CL_DemoCGameGone();
 	VM_Call( cgvm, CG_SHUTDOWN );
 	VM_Free( cgvm );
 	cgvm = NULL;
@@ -1079,6 +1080,9 @@ intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 		re.AddCoronaToScene( VMA( 1 ), VMF( 2 ), VMF( 3 ), VMF( 4 ), VMF( 5 ), args[6], args[7] );
 		return 0;
 	case CG_R_SETFOG:
+		if ( clc.demoplaying && args[1] == FOG_CMD_SWITCHFOG ) {
+			args[3] = CL_DemoFogFade( args[3] );
+		}
 		re.SetFog( args[1], args[2], args[3], VMF( 4 ), VMF( 5 ), VMF( 6 ), VMF( 7 ) );
 		return 0;
 	case CG_R_RENDERSCENE:
@@ -1291,6 +1295,9 @@ intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 		// - NERVE - SMF
 	case CG_FUNCTION_TABLE:
 		return CL_FunctionTable( args[1], VMA( 2 ) );
+
+	case CG_DEMO:
+		return CL_DemoCall( args[1], VMA( 2 ), args[3], args[4] );
 
 	default:
 		Com_Error( ERR_DROP, "Bad cgame system trap: %ld", (long int) args[0] );
@@ -1519,6 +1526,11 @@ CL_CGameRendering
 void CL_CGameRendering( stereoFrame_t stereo ) {
 	VM_Call( cgvm, CG_DRAW_ACTIVE_FRAME, cl.serverTime, stereo, clc.demoplaying );
 	VM_Debug( 0 );
+
+	// WolfOSP: no fire crackles while time stands still
+	if ( clc.demoplaying && CL_DemoPaused() ) {
+		S_ClearLoopingSounds( qtrue );
+	}
 }
 
 
@@ -1745,6 +1757,14 @@ void CL_SetCGameTime( void ) {
 	if ( sv_paused->integer && CL_CheckPaused() && com_sv_running->integer ) {
 		// paused
 		return;
+	}
+
+	// WolfOSP: pause and jumps
+	if ( clc.demoplaying ) {
+		CL_DemoFrame();
+		if ( clc.state != CA_ACTIVE ) {
+			return;     // loading another map of the demo
+		}
 	}
 
 	if ( cl.snap.serverTime < cl.oldFrameServerTime ) {
