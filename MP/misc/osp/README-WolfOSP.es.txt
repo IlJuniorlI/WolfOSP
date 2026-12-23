@@ -454,6 +454,26 @@ velocidad.
 tres renderers, y /r_wolffog 1 la vuelve a poner. Un servidor puede querer
 la niebla para todos (sv_cvar); /violations muestra sus reglas.
 
+Ver demos
+
+Abre una demo desde el menú (VIEW DEMOS), con /demo y su nombre o con un clic
+en wolfosp.com (más abajo). BACKSPACE muestra las teclas. Las principales:
+
+    P                pausar y seguir
+    IZQ., DERECHA    10 segundos atrás, adelante
+    ABAJO, ARRIBA    1 minuto atrás, adelante
+    RE PÁG, AV PÁG   la baja anterior, la siguiente
+    K                de quién son las bajas: de todos o del jugador que ves
+    FIN              la línea de tiempo con el ratón: haz clic en un momento
+                     o arrastra
+    MOUSE1, MOUSE2   el jugador siguiente, el anterior
+    ENTER            volar libremente y volver al jugador
+
+En la demo de un jugador solo ves a los que el servidor le mostró; en la de
+una ronda entera, grabada por un servidor, están todos. Las teclas solo
+funcionan mientras se reproduce una demo. Después de /cl_demoPlayer 0 las
+demos se reproducen sin pausa ni saltos.
+
 Demos de wolfosp.com
 
 Una demo de https://www.wolfosp.com se puede ver en WolfOSP con un clic:

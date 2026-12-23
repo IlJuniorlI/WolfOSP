@@ -469,6 +469,28 @@ Szene ist): nützlich, wenn du etwas zur Geschwindigkeit von vulkan meldest.
 allen drei Renderern, und /r_wolffog 1 bringt ihn zurück. Ein Server kann
 den Nebel für alle verlangen (sv_cvar); /violations zeigt seine Regeln.
 
+Demos ansehen
+
+Starte eine Demo aus dem Menü (VIEW DEMOS), mit /demo und ihrem Namen oder
+mit einem Klick auf wolfosp.com (unten). BACKSPACE zeigt die Tasten. Die
+wichtigsten:
+
+    P                Pause und weiter
+    LINKS, RECHTS    10 Sekunden zurück, vor
+    RUNTER, HOCH     1 Minute zurück, vor
+    BILD AUF, AB     der letzte Kill, der nächste
+    K                wessen Kills: die von allen oder die des Spielers, dem
+                     du zusiehst
+    ENDE             die Zeitleiste mit der Maus: Klick auf einen Moment
+                     oder zieh
+    MOUSE1, MOUSE2   der nächste Spieler, der vorige
+    ENTER            frei umherfliegen und zurück zum Spieler
+
+In der Demo eines Spielers siehst du nur die, die ihm der Server gezeigt hat;
+in der einer ganzen Runde, die ein Server aufgenommen hat, sind alle. Die
+Tasten gelten nur, solange eine Demo läuft. Nach /cl_demoPlayer 0 laufen
+Demos ohne Pause und Sprünge.
+
 Demos von wolfosp.com
 
 Eine Demo auf https://www.wolfosp.com kannst du mit einem Klick in WolfOSP

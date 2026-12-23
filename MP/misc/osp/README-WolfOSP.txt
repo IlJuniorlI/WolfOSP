@@ -406,6 +406,24 @@ report about its speed.
 all three renderers, and /r_wolffog 1 brings it back. A server may want the
 fog for everyone (sv_cvar); /violations shows its rules.
 
+Playing demos
+
+Start a demo from the menu (VIEW DEMOS), with /demo and its name, or with a
+click on wolfosp.com (below). BACKSPACE shows the keys. The main ones:
+
+    P                pause, and go on
+    LEFT, RIGHT      10 seconds back, on
+    DOWN, UP         1 minute back, on
+    PGUP, PGDN       the last kill, the next one
+    K                whose kills: everybody's, or the watched player's
+    END              the timeline with the mouse: click on a moment, or drag
+    MOUSE1, MOUSE2   the next player, the one before
+    ENTER            fly around freely, and back to the player
+
+In a demo a player recorded you see only those the server showed them; one of
+a whole round, recorded by a server, has everybody. The keys work only while
+a demo plays. After /cl_demoPlayer 0 demos play without pause and jumps.
+
 Demos from wolfosp.com
 
 A demo on https://www.wolfosp.com can be played in WolfOSP with one click:
