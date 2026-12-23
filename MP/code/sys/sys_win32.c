@@ -928,6 +928,11 @@ void Sys_PlatformInit( void )
 	}
 	else
 		timerResolution = 0;
+
+	// WolfOSP: Windows puts a window of its own ("Ghost") over the window of a
+	// program that it thinks has stopped responding, also while a big map
+	// loads: in fullscreen the screen blinks. Not over the game's
+	DisableProcessWindowsGhosting( );
 #endif
 }
 
