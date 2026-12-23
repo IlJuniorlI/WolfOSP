@@ -1139,10 +1139,13 @@ Function ComponentsPre
     Return
   ${EndIf}
   StrCpy $PacksProbed 1
-  Banner::show "Asking for the HD packs' sizes..."
+  ; (in the window's heading, not with NSIS's Banner plugin: a virus scanner
+  ; flags its Banner.dll. The page sets its own heading after this. 0x180:
+  ; RDW_UPDATENOW and RDW_ALLCHILDREN, as nothing is drawn while the helper runs)
+  !insertmacro MUI_HEADER_TEXT "Choose Components" "Asking for the HD packs' sizes..."
+  System::Call 'user32::RedrawWindow(p $HWNDPARENT, p 0, p 0, i 0x180)'
   nsExec::Exec '"$Helper" probe "$PLUGINSDIR\sizes.txt" ${PACK_URL_ARGS}'
   Pop $0
-  Banner::destroy
   ClearErrors
   FileOpen $R4 "$PLUGINSDIR\sizes.txt" r
   ${If} ${Errors}
