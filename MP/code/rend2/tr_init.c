@@ -1953,7 +1953,6 @@ refexport_t *GetRefAPI( int apiVersion, refimport_t *rimp ) {
 	re.GetEntityToken   = R_GetEntityToken;
 
 	re.TakeVideoFrame = RE_TakeVideoFrame;
-	re.imports = &ri;
 
 	return &re;
 }
