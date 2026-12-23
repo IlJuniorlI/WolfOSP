@@ -25,7 +25,6 @@ Quick start for servers:
 Quick start for clients:
     - run a recent build of WolfOSP.
     - Make sure your network settings are set to broadband.
-    - +set s_useOpenAL 1
     - \bind q "+voiprecord"
     - Hook up a microphone, connect to a VoIP-supporting server.
     - hold down 'q' key and talk.
