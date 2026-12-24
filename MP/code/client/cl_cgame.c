@@ -870,6 +870,154 @@ static int  FloatAsInt( float f ) {
 }
 
 /*
+=====================
+WolfOSP: RtCW's own cgame and ui draw for a 4:3 screen and stretch that over a
+wider one. With cl_fixedAspect 1 their 2D goes into the 4:3 middle of the
+screen, and the view shows more to the sides rather than less above and below.
+This repo's modules do it themselves (cg_fixedAspect).
+=====================
+*/
+static qhandle_t cl_binocShader;
+static qboolean cl_smallView;       // the game is seen in a part of the screen only (limbo menu)
+
+/*
+=====================
+CL_WideScale
+
+The part of the screen's width a 4:3 picture of its height takes, 1 for off
+=====================
+*/
+static float CL_WideScale( void ) {
+	if ( !cl_fixedAspect->integer || cls.glconfig.vidWidth * 3 <= cls.glconfig.vidHeight * 4
+			|| Cvar_VariableIntegerValue( "cg_fixedAspect" ) ) {
+		return 1.0f;
+	}
+	return ( cls.glconfig.vidHeight * 4.0f ) / ( cls.glconfig.vidWidth * 3.0f );
+}
+
+/*
+=====================
+CL_WideAdjust
+
+With EDGES something as high as the screen that touches its side (a fade, a
+scope's black border) still does
+=====================
+*/
+void CL_WideAdjust( float *x, float y, float *w, float h, qboolean edges ) {
+	float scale = CL_WideScale();
+	float width = cls.glconfig.vidWidth;
+	float left, right;
+	qboolean high;
+
+	if ( scale == 1.0f ) {
+		return;
+	}
+
+	high = ( edges && y <= 0.5f && y + h >= cls.glconfig.vidHeight - 0.5f );
+	left = *x;
+	right = *x + *w;
+	if ( !high || left > 0.5f ) {
+		left = left * scale + width * ( 1.0f - scale ) * 0.5f;
+	}
+	if ( !high || right < width - 0.5f ) {
+		right = right * scale + width * ( 1.0f - scale ) * 0.5f;
+	}
+	*x = left;
+	*w = right - left;
+}
+
+/*
+=====================
+CL_WideStretchPic
+=====================
+*/
+void CL_WideStretchPic( float x, float y, float w, float h, float s1, float t1, float s2, float t2, qhandle_t shader, qboolean edges ) {
+	float scale = CL_WideScale();
+
+	if ( scale != 1.0f && shader && shader == cl_binocShader ) {
+		// round holes in a picture of the whole screen: keep them round
+		vec4_t black = { 0, 0, 0, 1 };
+		float side = cls.glconfig.vidWidth * ( 1.0f - scale ) * 0.5f;
+
+		re.DrawStretchPic( side, y, cls.glconfig.vidWidth * scale, h, s1, t1, s2, t2, shader );
+		re.SetColor( black );
+		re.DrawStretchPic( 0, y, side, h, 0, 0, 0, 0, cls.whiteShader );
+		re.DrawStretchPic( cls.glconfig.vidWidth - side, y, side, h, 0, 0, 0, 0, cls.whiteShader );
+		re.SetColor( NULL );
+		return;
+	}
+
+	CL_WideAdjust( &x, y, &w, h, edges );
+	re.DrawStretchPic( x, y, w, h, s1, t1, s2, t2, shader );
+}
+
+/*
+=====================
+CL_WideSides
+
+Black beside a menu that covers the screen, or the limbo menu: nothing else
+draws there, and moving backgrounds stick out
+=====================
+*/
+void CL_WideSides( qboolean menu ) {
+	float side = cls.glconfig.vidWidth * ( 1.0f - CL_WideScale() ) * 0.5f;
+
+	if ( side > 0 && ( menu || cl_smallView ) ) {
+		re.SetColor( g_color_table[0] );
+		re.DrawStretchPic( 0, 0, side, cls.glconfig.vidHeight, 0, 0, 0, 0, cls.whiteShader );
+		re.DrawStretchPic( cls.glconfig.vidWidth - side, 0, side, cls.glconfig.vidHeight, 0, 0, 0, 0, cls.whiteShader );
+		re.SetColor( NULL );
+	}
+	cl_smallView = qfalse;
+}
+
+/*
+=====================
+CL_WideFov
+=====================
+*/
+static float CL_WideFov( float fov, float scale ) {
+	return RAD2DEG( 2.0f * atan( tan( DEG2RAD( fov ) * 0.5f ) / scale ) );
+}
+
+/*
+=====================
+CL_WideRenderScene
+=====================
+*/
+void CL_WideRenderScene( const refdef_t *fd ) {
+	float scale = CL_WideScale();
+	refdef_t wide;
+
+	if ( scale == 1.0f || fd->width <= 0 || fd->height <= 0 ) {
+		re.RenderScene( fd );
+		return;
+	}
+
+	wide = *fd;
+	if ( fd->x <= 0 && fd->width >= cls.glconfig.vidWidth ) {
+		// the height they worked out for the stretched width is too low
+		wide.fov_x = CL_WideFov( fd->fov_x, scale );
+		wide.fov_y = CL_WideFov( fd->fov_y, scale );
+	} else {
+		float x = fd->x, w = fd->width;
+		float fit = tan( DEG2RAD( fd->fov_x ) * 0.5f ) * fd->height / fd->width;
+
+		CL_WideAdjust( &x, 0, &w, 0, qfalse );
+		if ( !( fd->rdflags & RDF_NOWORLDMODEL ) ) {
+			cl_smallView = qtrue;
+		}
+		wide.x = x;
+		wide.width = w;
+		// one that doesn't fit the shape was made for the 4:3 one
+		if ( fabs( tan( DEG2RAD( fd->fov_y ) * 0.5f ) - fit ) < fit * 0.05f ) {
+			wide.fov_y = CL_WideFov( fd->fov_y, scale );
+		}
+	}
+	re.RenderScene( &wide );
+}
+
+/*
 ====================
 CL_CgameSystemCalls
 
@@ -1025,7 +1173,14 @@ intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 		//----(SA)	end
 
 	case CG_R_REGISTERSHADER:
-		return re.RegisterShader( VMA( 1 ) );
+	{
+		qhandle_t shader = re.RegisterShader( VMA( 1 ) );
+
+		if ( !Q_stricmp( VMA( 1 ), "gfx/misc/binocsimple" ) ) {
+			cl_binocShader = shader;
+		}
+		return shader;
+	}
 	case CG_R_REGISTERFONT:
 		re.RegisterFont( VMA( 1 ), args[2], VMA( 3 ) );
 		return 0;
@@ -1063,20 +1218,30 @@ intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 		re.SetFog( args[1], args[2], args[3], VMF( 4 ), VMF( 5 ), VMF( 6 ), VMF( 7 ) );
 		return 0;
 	case CG_R_RENDERSCENE:
-		re.RenderScene( VMA( 1 ) );
+		CL_WideRenderScene( VMA( 1 ) );
 		return 0;
 	case CG_R_SETCOLOR:
 		re.SetColor( VMA( 1 ) );
 		return 0;
 	case CG_R_DRAWSTRETCHPIC:
-		re.DrawStretchPic( VMF( 1 ), VMF( 2 ), VMF( 3 ), VMF( 4 ), VMF( 5 ), VMF( 6 ), VMF( 7 ), VMF( 8 ), args[9] );
+		CL_WideStretchPic( VMF( 1 ), VMF( 2 ), VMF( 3 ), VMF( 4 ), VMF( 5 ), VMF( 6 ), VMF( 7 ), VMF( 8 ), args[9], qtrue );
 		return 0;
 	case CG_R_DRAWROTATEDPIC:
-		re.DrawRotatedPic( VMF( 1 ), VMF( 2 ), VMF( 3 ), VMF( 4 ), VMF( 5 ), VMF( 6 ), VMF( 7 ), VMF( 8 ), args[9], VMF( 10 ) );
+	{
+		float x = VMF( 1 ), w = VMF( 3 );
+
+		CL_WideAdjust( &x, VMF( 2 ), &w, VMF( 4 ), qtrue );
+		re.DrawRotatedPic( x, VMF( 2 ), w, VMF( 4 ), VMF( 5 ), VMF( 6 ), VMF( 7 ), VMF( 8 ), args[9], VMF( 10 ) );
 		return 0;
+	}
 	case CG_R_DRAWSTRETCHPIC_GRADIENT:
-		re.DrawStretchPicGradient( VMF( 1 ), VMF( 2 ), VMF( 3 ), VMF( 4 ), VMF( 5 ), VMF( 6 ), VMF( 7 ), VMF( 8 ), args[9], VMA( 10 ), args[11] );
+	{
+		float x = VMF( 1 ), w = VMF( 3 );
+
+		CL_WideAdjust( &x, VMF( 2 ), &w, VMF( 4 ), qtrue );
+		re.DrawStretchPicGradient( x, VMF( 2 ), w, VMF( 4 ), VMF( 5 ), VMF( 6 ), VMF( 7 ), VMF( 8 ), args[9], VMA( 10 ), args[11] );
 		return 0;
+	}
 	case CG_R_MODELBOUNDS:
 		re.ModelBounds( args[1], VMA( 2 ), VMA( 3 ) );
 		return 0;

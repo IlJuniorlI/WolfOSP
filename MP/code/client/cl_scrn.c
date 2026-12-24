@@ -573,6 +573,7 @@ void SCR_DrawScreenField( stereoFrame_t stereoFrame ) {
 	if ( Key_GetCatcher( ) & KEYCATCH_UI && uivm ) {
 		VM_Call( uivm, UI_REFRESH, cls.realtime );
 	}
+	CL_WideSides( uiFullscreen || clc.state < CA_ACTIVE );
 
 	// console draws next
 	Con_DrawConsole();
