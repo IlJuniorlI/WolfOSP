@@ -39,12 +39,38 @@ void CG_StartShakeCamera( float param );                                // NERVE
 
 /*
 =================
+CG_ParseScore
+
+One player of the list, from argument ARG on
+=================
+*/
+static void CG_ParseScore( score_t *score, int arg ) {
+	memset( score, 0, sizeof( *score ) );
+	score->client = atoi( CG_Argv( arg ) );
+	score->score = atoi( CG_Argv( arg + 1 ) );
+	score->ping = atoi( CG_Argv( arg + 2 ) );
+	score->time = atoi( CG_Argv( arg + 3 ) );
+	score->scoreFlags = atoi( CG_Argv( arg + 4 ) );
+	score->playerClass = atoi( CG_Argv( arg + 6 ) );        // NERVE - SMF
+	score->respawnsLeft = atoi( CG_Argv( arg + 7 ) );       // NERVE - SMF
+
+	if ( score->client < 0 || score->client >= MAX_CLIENTS ) {
+		score->client = 0;
+	}
+	cgs.clientinfo[ score->client ].score = score->score;
+	cgs.clientinfo[ score->client ].powerups = atoi( CG_Argv( arg + 5 ) );
+
+	score->team = cgs.clientinfo[score->client].team;
+}
+
+/*
+=================
 CG_ParseScores
 
 =================
 */
 static void CG_ParseScores( void ) {
-	int i, powerups;
+	int i;
 
 	cg.numScores = atoi( CG_Argv( 1 ) );
 	if ( cg.numScores > MAX_CLIENTS ) {
@@ -56,39 +82,34 @@ static void CG_ParseScores( void ) {
 
 	memset( cg.scores, 0, sizeof( cg.scores ) );
 	for ( i = 0 ; i < cg.numScores ; i++ ) {
-		//
-		cg.scores[i].client = atoi( CG_Argv( i * 8 + 4 ) );
-		cg.scores[i].score = atoi( CG_Argv( i * 8 + 5 ) );
-		cg.scores[i].ping = atoi( CG_Argv( i * 8 + 6 ) );
-		cg.scores[i].time = atoi( CG_Argv( i * 8 + 7 ) );
-		cg.scores[i].scoreFlags = atoi( CG_Argv( i * 8 + 8 ) );
-		powerups = atoi( CG_Argv( i * 8 + 9 ) );
-		cg.scores[i].playerClass = atoi( CG_Argv( i * 8 + 10 ) );       // NERVE - SMF
-		cg.scores[i].respawnsLeft = atoi( CG_Argv( i * 8 + 11 ) );      // NERVE - SMF
-		// DHM - Nerve :: the following parameters are not sent by server
-		/*
-		cg.scores[i].accuracy = atoi(CG_Argv(i * 14 + 10));
-		cg.scores[i].impressiveCount = atoi(CG_Argv(i * 14 + 11));
-		cg.scores[i].excellentCount = atoi(CG_Argv(i * 14 + 12));
-		cg.scores[i].guantletCount = atoi(CG_Argv(i * 14 + 13));
-		cg.scores[i].defendCount = atoi(CG_Argv(i * 14 + 14));
-		cg.scores[i].assistCount = atoi(CG_Argv(i * 14 + 15));
-		cg.scores[i].perfect = atoi(CG_Argv(i * 14 + 16));
-		cg.scores[i].captures = atoi(CG_Argv(i * 14 + 17));
-		*/
-
-		if ( cg.scores[i].client < 0 || cg.scores[i].client >= MAX_CLIENTS ) {
-			cg.scores[i].client = 0;
-		}
-		cgs.clientinfo[ cg.scores[i].client ].score = cg.scores[i].score;
-		cgs.clientinfo[ cg.scores[i].client ].powerups = powerups;
-
-		cg.scores[i].team = cgs.clientinfo[cg.scores[i].client].team;
+		CG_ParseScore( &cg.scores[i], 4 + i * 8 );
 	}
 #ifdef MISSIONPACK
 	CG_SetScoreSelection( NULL );
 #endif
 
+}
+
+/*
+=================
+CG_ParseMoreScores
+
+WolfOSP: "scores2", the players that didn't fit in "scores"
+=================
+*/
+static void CG_ParseMoreScores( void ) {
+	int i;
+	int first = atoi( CG_Argv( 1 ) );
+	int count = atoi( CG_Argv( 2 ) );
+
+	if ( first != cg.numScores || count < 0 || count > MAX_CLIENTS - first ) {
+		return;
+	}
+
+	for ( i = 0 ; i < count ; i++ ) {
+		CG_ParseScore( &cg.scores[first + i], 3 + i * 8 );
+	}
+	cg.numScores = first + count;
 }
 
 /*
@@ -724,6 +745,8 @@ static void CG_MapRestart( void ) {
 	cg.rewardTime = 0;
 	cg.intermissionStarted = qfalse;
 	cg.levelShot = qfalse;
+
+	trap_SendClientCommand( "score 2" );    // the server forgot, see CG_Init
 
 	cgs.voteTime = 0;
 
@@ -1437,6 +1460,11 @@ static void CG_ServerCommand( void ) {
 
 	if ( !strcmp( cmd, "scores" ) ) {
 		CG_ParseScores();
+		return;
+	}
+
+	if ( !strcmp( cmd, "scores2" ) ) {
+		CG_ParseMoreScores();
 		return;
 	}
 

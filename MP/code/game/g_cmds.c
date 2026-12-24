@@ -27,10 +27,24 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 #include "g_local.h"
+
+static void DeathmatchScoreboardSend( gentity_t *ent, int first, int count, const char *entries ) {
+	if ( first ) {
+		trap_SendServerCommand( ent - g_entities, va( "scores2 %i %i%s", first, count, entries ) );
+	} else {
+		trap_SendServerCommand( ent - g_entities, va( "scores %i %i %i%s", count,
+													  level.teamScores[TEAM_RED], level.teamScores[TEAM_BLUE],
+													  entries ) );
+	}
+}
+
 /*
 ==================
 DeathmatchScoreboardMessage
 
+WolfOSP: 64 players don't fit in one command. A cgame that asks with "score 2"
+gets the rest in "scores2 <first> <count> ..." commands, the others don't know
+those and get the first 32 as always.
 ==================
 */
 void DeathmatchScoreboardMessage( gentity_t *ent ) {
@@ -41,6 +55,7 @@ void DeathmatchScoreboardMessage( gentity_t *ent ) {
 	gclient_t   *cl;
 	int numSorted;
 	int scoreFlags;
+	int first;
 
 	// don't send scores to bots, they don't parse it
 	if ( ent->r.svFlags & SVF_BOT ) {
@@ -51,10 +66,10 @@ void DeathmatchScoreboardMessage( gentity_t *ent ) {
 	string[0] = 0;
 	stringlength = 0;
 	scoreFlags = 0;
+	first = 0;
 
-	// don't send more than 32 scores (FIXME?)
 	numSorted = level.numConnectedClients;
-	if ( numSorted > 32 ) {
+	if ( numSorted > 32 && !ent->client->pers.allScores ) {
 		numSorted = 32;
 	}
 
@@ -88,16 +103,19 @@ void DeathmatchScoreboardMessage( gentity_t *ent ) {
 					 cl->ps.persistant[PERS_SCORE], ping, ( level.time - cl->pers.enterTime ) / 60000,
 					 scoreFlags, g_entities[level.sortedClients[i]].s.powerups, playerClass, respawnsLeft );
 		j = strlen( entry );
-		if ( stringlength + j >= sizeof(string) ) {
-			break;
+		if ( stringlength + j >= sizeof(string) || i - first == 32 ) {
+			if ( !ent->client->pers.allScores ) {
+				break;
+			}
+			DeathmatchScoreboardSend( ent, first, i - first, string );
+			first = i;
+			stringlength = 0;
 		}
 		strcpy( string + stringlength, entry );
 		stringlength += j;
 	}
 
-	trap_SendServerCommand( ent - g_entities, va( "scores %i %i %i%s", i,
-												  level.teamScores[TEAM_RED], level.teamScores[TEAM_BLUE],
-												  string ) );
+	DeathmatchScoreboardSend( ent, first, i - first, string );
 }
 
 
@@ -2552,6 +2570,11 @@ void ClientCommand( int clientNum ) {
 		return;
 	}
 	if ( Q_stricmp( cmd, "score" ) == 0 ) {
+		// not in Cmd_Score_f, which player_die calls as well
+		trap_Argv( 1, cmd, sizeof( cmd ) );
+		if ( atoi( cmd ) >= 2 ) {
+			ent->client->pers.allScores = qtrue;
+		}
 		Cmd_Score_f( ent );
 		return;
 	}

@@ -518,6 +518,7 @@ typedef struct {
 	int lastReinforceTime;              // DHM - Nerve :: last reinforcement
 
 	qboolean teamInfo;              // send team overlay updates?
+	qboolean allScores;             // WolfOSP: its cgame knows "scores2", see DeathmatchScoreboardMessage
 
 	qboolean bAutoReloadAux; // TTimo - auxiliary storage for pmoveExt_t::bAutoReload, to achieve persistance
 } clientPersistant_t;
