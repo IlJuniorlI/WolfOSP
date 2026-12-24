@@ -261,7 +261,7 @@ Build a client snapshot structure
 
 typedef struct {
 	int numSnapshotEntities;
-	int snapshotEntities[MAX_SNAPSHOT_ENTITIES];
+	int snapshotEntities[MAX_GENTITIES];    // SV_LimitEntities
 } snapshotEntityNumbers_t;
 
 /*
@@ -298,11 +298,6 @@ static void SV_AddEntToSnapshot( svEntity_t *svEnt, sharedEntity_t *gEnt, snapsh
 		return;
 	}
 	svEnt->snapshotCounter = sv.snapshotCounter;
-
-	// if we are full, silently discard entities
-	if ( eNums->numSnapshotEntities == MAX_SNAPSHOT_ENTITIES ) {
-		return;
-	}
 
 	eNums->snapshotEntities[ eNums->numSnapshotEntities ] = gEnt->s.number;
 	eNums->numSnapshotEntities++;
@@ -537,6 +532,78 @@ notVisible:
 	}
 }
 
+// WolfOSP: for SV_LimitEntities
+typedef struct {
+	int number;
+	int rank;
+	float distance;
+} entityRank_t;
+
+static int QDECL SV_QsortEntityRanks( const void *a, const void *b ) {
+	const entityRank_t *ea = a, *eb = b;
+
+	if ( ea->rank != eb->rank ) {
+		return ea->rank - eb->rank;
+	}
+	if ( ea->distance != eb->distance ) {
+		return ea->distance < eb->distance ? -1 : 1;
+	}
+	return ea->number - eb->number;
+}
+
+/*
+=============
+SV_LimitEntities
+
+A client can't take more than MAX_SNAPSHOT_ENTITIES. What went over was left
+out by its number, so missiles and events, which come last, went first. Keep
+the players and what everybody gets, then what moves or just happened, then
+the rest, and of each the nearest.
+=============
+*/
+static void SV_LimitEntities( const vec3_t org, snapshotEntityNumbers_t *eNums ) {
+	entityRank_t ranks[MAX_GENTITIES];
+	const sharedEntity_t *ent;
+	int i, j;
+
+	if ( eNums->numSnapshotEntities <= MAX_SNAPSHOT_ENTITIES ) {
+		return;
+	}
+
+	for ( i = 0 ; i < eNums->numSnapshotEntities ; i++ ) {
+		ent = SV_GentityNum( eNums->snapshotEntities[i] );
+		ranks[i].number = eNums->snapshotEntities[i];
+
+		if ( ent->s.eType == ET_PLAYER || ( ent->r.svFlags & ( SVF_BROADCAST | SVF_PORTAL ) ) ) {
+			ranks[i].rank = 0;
+		} else if ( ent->s.eType == ET_MISSILE || ent->s.eType == ET_MOVER || ent->s.eType >= ET_EVENTS ) {
+			ranks[i].rank = 1;
+		} else {
+			ranks[i].rank = 2;
+		}
+
+		// to its box, a brush model has no origin
+		ranks[i].distance = 0;
+		for ( j = 0 ; j < 3 ; j++ ) {
+			float d = 0;
+
+			if ( org[j] < ent->r.absmin[j] ) {
+				d = ent->r.absmin[j] - org[j];
+			} else if ( org[j] > ent->r.absmax[j] ) {
+				d = org[j] - ent->r.absmax[j];
+			}
+			ranks[i].distance += d * d;
+		}
+	}
+
+	qsort( ranks, eNums->numSnapshotEntities, sizeof( ranks[0] ), SV_QsortEntityRanks );
+
+	eNums->numSnapshotEntities = MAX_SNAPSHOT_ENTITIES;
+	for ( i = 0 ; i < MAX_SNAPSHOT_ENTITIES ; i++ ) {
+		eNums->snapshotEntities[i] = ranks[i].number;
+	}
+}
+
 /*
 =============
 SV_BuildClientSnapshot
@@ -613,6 +680,8 @@ static void SV_BuildClientSnapshot( client_t *client ) {
 	// add all the entities directly visible to the eye, which
 	// may include portal entities that merge other viewpoints
 	SV_AddEntitiesVisibleFromPoint( org, frame, &entityNumbers, qfalse, client->netchan.remoteAddress.type == NA_LOOPBACK );
+
+	SV_LimitEntities( org, &entityNumbers );
 
 	// if there were portals visible, there may be out of order entities
 	// in the list which will need to be resorted for the delta compression
