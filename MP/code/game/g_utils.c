@@ -401,6 +401,43 @@ void G_InitGentity( gentity_t *e ) {
 
 /*
 =================
+G_ReuseEvent
+
+With every entity in use: frees the oldest event (a bullet hit, a sound), which
+the clients have most likely had. Big maps leave little room for 64 players.
+=================
+*/
+static gentity_t *G_ReuseEvent( void ) {
+	static int last;
+	int i;
+	gentity_t *e, *best = NULL;
+
+	// not the one given out last while there are others, its caller may still
+	// be filling it in
+	for ( i = 0 ; i < ENTITYNUM_MAX_NORMAL - MAX_CLIENTS ; i++ ) {
+		last = last + 1 < ENTITYNUM_MAX_NORMAL ? last + 1 : MAX_CLIENTS;
+		if ( last < MAX_CLIENTS ) {
+			last = MAX_CLIENTS;
+		}
+		e = &g_entities[last];
+		if ( !e->inuse || !e->freeAfterEvent || e->neverFree || e->s.eType < ET_EVENTS ) {
+			continue;
+		}
+		if ( !best || ( e->r.svFlags & SVF_BROADCAST ) < ( best->r.svFlags & SVF_BROADCAST )
+			 || ( ( e->r.svFlags & SVF_BROADCAST ) == ( best->r.svFlags & SVF_BROADCAST ) && e->eventTime < best->eventTime ) ) {
+			best = e;
+		}
+	}
+
+	if ( best ) {
+		last = best - g_entities;
+		G_FreeEntity( best );
+	}
+	return best;
+}
+
+/*
+=================
 G_Spawn
 
 Either finds a free entity, or allocates a new one.
@@ -443,6 +480,13 @@ gentity_t *G_Spawn( void ) {
 		}
 	}
 	if ( level.num_entities == ENTITYNUM_MAX_NORMAL ) {
+		// WolfOSP: rather than stop the server
+		e = G_ReuseEvent();
+		if ( e ) {
+			G_InitGentity( e );
+			return e;
+		}
+
 		for ( i = 0; i < MAX_GENTITIES; i++ ) {
 			G_Printf( "%4i: %s\n", i, g_entities[i].classname );
 		}
