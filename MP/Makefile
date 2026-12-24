@@ -751,6 +751,9 @@ ifdef MINGW
     LDFLAGS += -mwindows -static -static-libgcc -static-libstdc++
   endif
 
+  # WolfOSP: the server is used in a console, which -mwindows leaves it without
+  SERVER_LDFLAGS += -mconsole
+
   # WolfOSP: a build of the same source gives the same binaries (and
   # make-release.sh, which builds in a new folder each time, the same zip):
   # no link time in the exe and dll headers, and no dll load address taken
@@ -2778,7 +2781,7 @@ endif
 
 $(B)/$(SERVERBIN)$(FULLBINEXT): $(Q3DOBJ)
 	$(echo_cmd) "LD $@"
-	$(Q)$(CC) $(CFLAGS) $(LDFLAGS) $(NOTSHLIBLDFLAGS) -o $@ $(Q3DOBJ) $(OSPCURL_LIBS) $(LIBS)
+	$(Q)$(CC) $(CFLAGS) $(LDFLAGS) $(NOTSHLIBLDFLAGS) $(SERVER_LDFLAGS) -o $@ $(Q3DOBJ) $(OSPCURL_LIBS) $(LIBS)
 
 
 
