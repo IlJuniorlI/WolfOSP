@@ -431,7 +431,9 @@ static void SV_AddEntitiesVisibleFromPoint( vec3_t origin, clientSnapshot_t *fra
 						break;
 					}
 				}
-				if ( l == svEnt->lastCluster ) {
+				// past the last one: == hid what only the last one shows, and
+				// sent what none does
+				if ( l > svEnt->lastCluster ) {
 					goto notVisible;    // not visible
 				}
 			} else {
