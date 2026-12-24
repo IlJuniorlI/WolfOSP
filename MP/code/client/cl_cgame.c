@@ -900,7 +900,7 @@ static float CL_WideScale( void ) {
 CL_WideAdjust
 
 With EDGES something as high as the screen that touches its side (a fade, a
-scope's black border) still does
+scope's black border) still does. The picture of the map while it loads doesn't
 =====================
 */
 void CL_WideAdjust( float *x, float y, float *w, float h, qboolean edges ) {
@@ -913,7 +913,7 @@ void CL_WideAdjust( float *x, float y, float *w, float h, qboolean edges ) {
 		return;
 	}
 
-	high = ( edges && y <= 0.5f && y + h >= cls.glconfig.vidHeight - 0.5f );
+	high = ( edges && clc.state >= CA_ACTIVE && y <= 0.5f && y + h >= cls.glconfig.vidHeight - 0.5f );
 	left = *x;
 	right = *x + *w;
 	if ( !high || left > 0.5f ) {
@@ -995,7 +995,7 @@ void CL_WideRenderScene( const refdef_t *fd ) {
 	}
 
 	wide = *fd;
-	if ( fd->x <= 0 && fd->width >= cls.glconfig.vidWidth ) {
+	if ( !( fd->rdflags & RDF_NOWORLDMODEL ) && fd->x <= 0 && fd->width >= cls.glconfig.vidWidth ) {
 		// the height they worked out for the stretched width is too low
 		wide.fov_x = CL_WideFov( fd->fov_x, scale );
 		wide.fov_y = CL_WideFov( fd->fov_y, scale );
