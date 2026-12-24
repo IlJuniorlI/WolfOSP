@@ -186,6 +186,29 @@ void Com_EndRedirect( void ) {
 
 /*
 =============
+Com_CleanPrint
+
+Makes text safe for a terminal and for the log: it may hold what a player or
+an unauthenticated packet sent (a bad rcon's text), and an escape sequence in
+it could clear lines, forge others or change the terminal's title. Newlines
+and tabs stay, a '\r' is left out and other control characters become '.'
+=============
+*/
+void Com_CleanPrint( char *text ) {
+	char *out = text;
+	unsigned char c;
+
+	for ( ; ( c = (unsigned char)*text ) != 0; text++ ) {
+		if ( c == '\r' ) {
+			continue;
+		}
+		*out++ = ( ( c < ' ' && c != '\n' && c != '\t' ) || c == 127 ) ? '.' : *text;
+	}
+	*out = 0;
+}
+
+/*
+=============
 Com_Printf
 
 Both client and server can use this, and it will output
@@ -218,6 +241,9 @@ void QDECL Com_Printf( const char *fmt, ... ) {
 #ifndef DEDICATED
 	CL_ConsolePrint( msg );
 #endif
+
+	// (the game's own console, above, has characters of its own below ' ')
+	Com_CleanPrint( msg );
 
 	// echo to dedicated console and early console
 	Sys_Print( msg );

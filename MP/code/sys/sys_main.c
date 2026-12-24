@@ -453,6 +453,7 @@ void Sys_Error( const char *error, ... )
 	va_start (argptr,error);
 	Q_vsnprintf (string, sizeof(string), error, argptr);
 	va_end (argptr);
+	Com_CleanPrint( string );
 
 #ifndef DEDICATED
 	Sys_DemoLinkEnd( );
