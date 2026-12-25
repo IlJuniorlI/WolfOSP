@@ -634,6 +634,11 @@ void S_Base_StartSoundEx( vec3_t origin, int entityNum, int entchannel, sfxHandl
 	if ( !s_soundStarted || s_soundMuted || ( clc.state != CA_ACTIVE && clc.state != CA_DISCONNECTED ) ) {
 		return;
 	}
+	if ( sfxHandle < 0 || sfxHandle >= s_numSfx ) {
+		Com_Printf( S_COLOR_YELLOW "S_StartSoundEx: handle %i out of range\n", sfxHandle );
+		return;
+	}
+
 	if ( tart < MAX_PUSHSTACK ) {
 		sfx_t       *sfx;
 		if ( origin ) {
@@ -1733,6 +1738,14 @@ static void S_OpenBackgroundStream( const char *filename ) {
 		return;
 	}
 
+	// WolfOSP: mixing takes longer with the rate
+	if(s_backgroundStream->info.rate < 1 || s_backgroundStream->info.rate > 192000) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: music file %s has a bad sample rate\n", filename );
+		S_CodecCloseStream(s_backgroundStream);
+		s_backgroundStream = NULL;
+		return;
+	}
+
 	if(s_backgroundStream->info.channels != 2 || s_backgroundStream->info.rate != 22050) {
 		Com_Printf(S_COLOR_YELLOW "WARNING: music file %s is not 22k stereo\n", filename );
 	}
@@ -1795,7 +1808,8 @@ void S_UpdateBackgroundTrack( void ) {
 		end = s_rawend[0];
 
 		// decide how much data needs to be read from the file
-		fileSamples = bufferSamples * s_backgroundStream->info.rate / dma.speed;
+		// (WolfOSP: as a double, it overflowed above 131 kHz)
+		fileSamples = (double)bufferSamples * s_backgroundStream->info.rate / dma.speed;
 
 		if (!fileSamples)
 			return;

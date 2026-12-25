@@ -47,6 +47,12 @@ snd_codec_t opus_codec =
 	NULL
 };
 
+// WolfOSP: a seek in a pk3 unpacks the file from its start again, and a file
+// without a page at its end is searched backwards in small steps. That took
+// minutes. Opening a good one needs a few, and nothing seeks after that
+#define MAX_OPEN_SEEKS 20
+static int openSeeks;
+
 // callbacks for opusfile
 
 // fread() replacement
@@ -103,6 +109,12 @@ int S_OggOpus_Callback_seek(void *datasource, opus_int64 offset, int whence)
 	if(!datasource)
 	{
 		errno = EBADF; 
+		return -1;
+	}
+
+	if(++openSeeks > MAX_OPEN_SEEKS)
+	{
+		errno = EIO;
 		return -1;
 	}
 
@@ -238,6 +250,8 @@ snd_stream_t *S_OggOpus_CodecOpenStream(const char *filename)
 		return NULL;
 	}
 
+	openSeeks = 0;
+
 	// open the codec with our callbacks and stream as the generic pointer
 	of = op_open_callbacks(stream, &S_OggOpus_Callbacks, NULL, 0, NULL );
 	if (!of)
@@ -254,6 +268,17 @@ snd_stream_t *S_OggOpus_CodecOpenStream(const char *filename)
 
 		S_CodecUtilClose(&stream);
 
+		return NULL;
+	}
+
+	// WolfOSP: another one can have other channels, and more than the reader has room for
+	if(op_link_count(of) != 1)
+	{
+		op_free(of);
+
+		S_CodecUtilClose(&stream);
+
+		Com_Printf("Only Ogg Opus files with one link are supported\n");
 		return NULL;
 	}
 
