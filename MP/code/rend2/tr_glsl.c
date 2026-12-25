@@ -234,7 +234,8 @@ static void GLSL_PrintLog(GLuint programOrShader, glslPrintLog_t type, qboolean 
 			break;
 	}
 
-	if (maxLength < 1023)
+	// WolfOSP: the length is without the zero now, and may have gone below 1023
+	if (msg == msgPart)
 	{
 		msgPart[maxLength + 1] = '\0';
 

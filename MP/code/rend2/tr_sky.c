@@ -1129,6 +1129,12 @@ void RB_StageIteratorSky( void ) {
 	// to be drawn
 	RB_ClipSkyPolygons( &tess );
 
+	// WolfOSP: they aren't needed any more, and the sky box is put into the
+	// same arrays: with much sky in view there was no room left for it, which
+	// stopped the map
+	tess.numVertexes = 0;
+	tess.numIndexes = 0;
+
 	// r_showsky will let all the sky blocks be drawn in
 	// front of everything to allow developers to see how
 	// much sky is getting sucked in

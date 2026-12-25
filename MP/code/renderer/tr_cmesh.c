@@ -397,7 +397,7 @@ void R_AddMDCSurfaces( trRefEntity_t *ent ) {
 			shader = tr.defaultShader;
 		} else {
 			md3Shader = ( md3Shader_t * )( (byte *)surface + surface->ofsShaders );
-			md3Shader += ent->e.skinNum % surface->numShaders;
+			md3Shader += (unsigned)ent->e.skinNum % surface->numShaders;	// WolfOSP: it can be negative
 			shader = tr.shaders[ md3Shader->shaderIndex ];
 		}
 

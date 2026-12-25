@@ -1982,6 +1982,10 @@ static void FixRenderCommandList( int newShader ) {
 	if ( cmdList ) {
 		const void *curCmd = cmdList->cmds;
 
+		// WolfOSP: the list has no end yet while the frame is being built, and what
+		// comes after it is the last frame's, read as commands with pointers in them
+		*(int *)( cmdList->cmds + cmdList->used ) = RC_END_OF_LIST;
+
 		while ( 1 ) {
 			curCmd = PADP(curCmd, sizeof(void *));
 

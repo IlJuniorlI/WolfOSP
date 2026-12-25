@@ -113,7 +113,8 @@ R_BindAnimatedImageToTMU
 =================
 */
 static void R_BindAnimatedImageToTMU( textureBundle_t *bundle, int tmu ) {
-	int64_t index;
+	double	frame;
+	int		index;
 
 	if ( bundle->isVideoMap ) {
 		ri.CIN_RunCinematic(bundle->videoMapHandle);
@@ -133,17 +134,16 @@ static void R_BindAnimatedImageToTMU( textureBundle_t *bundle, int tmu ) {
 
 	// it is necessary to do this messy calc to make sure animations line up
 	// exactly with waveforms of the same frequency
-	index = tess.shaderTime * bundle->imageAnimationSpeed * FUNCTABLE_SIZE;
-	index >>= FUNCTABLE_SIZE2;
-
-	if ( index < 0 ) {
-		index = 0;	// may happen with shader time offsets
-	}
+	frame = tess.shaderTime * bundle->imageAnimationSpeed * FUNCTABLE_SIZE;
+	frame /= FUNCTABLE_SIZE;
 
 	// Windows x86 doesn't load renderer DLL with 64 bit modulus
-	//index %= bundle->numImageAnimations;
-	while ( index >= bundle->numImageAnimations ) {
-		index -= bundle->numImageAnimations;
+	// WolfOSP: subtracting until it fits took forever with a high speed.
+	// Less than 0 may happen with shader time offsets, the rest are bad speeds
+	if ( frame > 0 && frame < 1e15 ) {
+		index = (int)fmod( frame, bundle->numImageAnimations );
+	} else {
+		index = 0;
 	}
 
 	if ( bundle->isLightmap && ( backEnd.refdef.rdflags & RDF_SNOOPERVIEW ) ) {

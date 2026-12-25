@@ -615,7 +615,8 @@ static void R_RecursiveWorldNode( mnode_t *node, uint32_t planeBits, uint32_t dl
 		int surf, *view;
 
 		// RF, hack, dlight elimination above is unreliable
-		dlightBits = 0xffffffff;
+		// WolfOSP: only the lights there are, or every surface counts as lit
+		dlightBits = ( 1ULL << tr.refdef.num_dlights ) - 1;
 
 		tr.pc.c_leafs++;
 
@@ -824,7 +825,7 @@ static void R_MarkLeaves( void ) {
 		}
 
 		// check for door connection
-		if ( ( tr.refdef.areamask[leaf->area >> 3] & ( 1 << ( leaf->area & 7 ) ) ) ) {
+		if ( leaf->area >= 0 && ( tr.refdef.areamask[leaf->area >> 3] & ( 1 << ( leaf->area & 7 ) ) ) ) {
 			continue;       // not visible
 		}
 

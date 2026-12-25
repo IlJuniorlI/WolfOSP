@@ -498,7 +498,7 @@ void FBO_Shutdown(void)
 	{
 		fbo = tr.fbos[i];
 
-		for(j = 0; j < glRefConfig.maxColorAttachments; j++)
+		for(j = 0; j < ARRAY_LEN(fbo->colorBuffers); j++)	// WolfOSP: the card may have more
 		{
 			if(fbo->colorBuffers[j])
 				qglDeleteRenderbuffers(1, &fbo->colorBuffers[j]);
