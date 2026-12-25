@@ -931,7 +931,7 @@ Works out a bone, after those it hangs on, unless that has been done
 ==============
 */
 static void R_NeedBone( mdsHeader_t *header, const refEntity_t *refent, int boneNum ) {
-	if ( boneNum < 0 || boneNum >= MDS_MAX_BONES || validBones[boneNum] ) {
+	if ( boneNum < 0 || boneNum >= header->numBones || validBones[boneNum] ) {
 		return;
 	}
 	validBones[boneNum] = 1;
@@ -1019,7 +1019,7 @@ void R_CalcBones( mdsHeader_t *header, const refEntity_t *refent, int *boneList,
 	}
 
 	// adjust them for torso rotations
-	if ( header->torsoParent >= 0 && header->torsoParent < MDS_MAX_BONES ) {
+	if ( header->torsoParent >= 0 && header->torsoParent < header->numBones ) {
 		R_NeedBone( header, refent, header->torsoParent );
 		VectorCopy( boneSet->offsets[header->torsoParent], boneSet->torsoParentOffset );
 	}
@@ -1128,6 +1128,10 @@ void RB_SurfaceAnim( mdsSurface_t *surface ) {
 //----(SA)	end
 
 
+	// WolfOSP: a model's scale can be anything, not even a number
+	if ( render_count < 1 ) {
+		render_count = 1;
+	}
 	if ( render_count > surface->numVerts ) {
 		render_count = surface->numVerts;
 	}
@@ -1358,6 +1362,10 @@ int R_GetBoneTag( orientation_t *outTag, mdsHeader_t *mds, int startTagIndex, co
 	if ( startTagIndex > mds->numTags ) {
 		memset( outTag, 0, sizeof( *outTag ) );
 		return -1;
+	}
+
+	if ( startTagIndex < 0 ) {
+		startTagIndex = 0;
 	}
 
 	// find the correct tag

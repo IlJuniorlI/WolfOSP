@@ -37,11 +37,11 @@ static qboolean IQM_CheckRange( iqmHeader_t *header, int offset,
 				int count, int size ) {
 	// return true if the range specified by offset, count and size
 	// doesn't fit into the file
+	// (WolfOSP: the size of the range could wrap around)
 	return ( count <= 0 ||
 		 offset <= 0 ||
 		 offset > header->filesize ||
-		 offset + count * size < 0 ||
-		 offset + count * size > header->filesize );
+		 count > ( header->filesize - offset ) / size );
 }
 // "multiply" 3x4 matrices, these are assumed to be the top 3 rows
 // of a 4x4 matrix with the last row = (0 0 0 1)
@@ -188,6 +188,8 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	char			meshName[MAX_QPATH];
 	int				vertexArrayFormat[IQM_COLOR+1];
 	int				allocateInfluences;
+	unsigned int	meshVertexes = 0;
+	int				numChannels;
 	byte *blendIndexes;
 	union {
 		byte *b;
@@ -240,6 +242,23 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	LL( header->ofs_comment );
 	LL( header->num_extensions );
 	LL( header->ofs_extensions );
+
+	// WolfOSP: end the last text, which others may go on into. Before all
+	// else: in a damaged file, that may be anywhere
+	if ( header->num_text ) {
+		if ( IQM_CheckRange( header, header->ofs_text, header->num_text, 1 ) ) {
+			return qfalse;
+		}
+		*( (char *)header + header->ofs_text + header->num_text - 1 ) = 0;
+	}
+
+	// these are multiplied before they are checked
+	if ( header->num_vertexes > header->filesize || header->num_frames > INT_MAX ) {
+		return qfalse;
+	}
+	if ( !header->num_frames ) {
+		header->num_poses = 0;	// there are none to draw
+	}
 
 	// check ioq3 joint limit
 	if ( header->num_joints > IQM_MAX_JOINTS ) {
@@ -305,6 +324,10 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 			}
 
 			if( vertexarray->type < ARRAY_LEN( vertexArrayFormat ) ) {
+				// WolfOSP: the second one's format would go for the first
+				if( vertexArrayFormat[vertexarray->type] != -1 ) {
+					return qfalse;
+				}
 				vertexArrayFormat[vertexarray->type] = vertexarray->format;
 			}
 
@@ -388,9 +411,9 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 			LL( triangle->vertex[1] );
 			LL( triangle->vertex[2] );
 
-			if( triangle->vertex[0] > header->num_vertexes ||
-			    triangle->vertex[1] > header->num_vertexes ||
-			    triangle->vertex[2] > header->num_vertexes ) {
+			if( triangle->vertex[0] >= header->num_vertexes ||
+			    triangle->vertex[1] >= header->num_vertexes ||
+			    triangle->vertex[2] >= header->num_vertexes ) {
 				return qfalse;
 			}
 		}
@@ -438,10 +461,37 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 				return qfalse;
 			}
 
+			// WolfOSP: a mesh is drawn with its own vertexes only
+			triangle = (iqmTriangle_t *)((byte *)header + header->ofs_triangles) + mesh->first_triangle;
+			for( j = 0; j < mesh->num_triangles; j++, triangle++ ) {
+				for( k = 0; k < 3; k++ ) {
+					if( triangle->vertex[k] < mesh->first_vertex ||
+					    triangle->vertex[k] - mesh->first_vertex >= mesh->num_vertexes ) {
+						return qfalse;
+					}
+				}
+			}
+
 			// find number of unique blend influences per mesh
 			if( header->num_joints ) {
+				// WolfOSP: the meshes don't share any (checked below), so
+				// more than there are is a damaged file, which could take
+				// hours here
+				meshVertexes += mesh->num_vertexes;
+				if( meshVertexes > header->num_vertexes ) {
+					return qfalse;
+				}
+
 				for( j = 0; j < mesh->num_vertexes; j++ ) {
 					int vtx = mesh->first_vertex + j;
+
+					// WolfOSP: the joints it hangs on. One without a weight isn't used
+					for( k = 0; k < 4; k++ ) {
+						if( blendIndexes[4*vtx+k] >= header->num_joints &&
+						    ( vertexArrayFormat[IQM_BLENDWEIGHTS] == IQM_FLOAT ? !( blendWeights.f[4*vtx+k] <= 0 ) : blendWeights.b[4*vtx+k] != 0 ) ) {
+							return qfalse;
+						}
+					}
 
 					for( k = 0; k < j; k++ ) {
 						int influence = mesh->first_vertex + k;
@@ -502,9 +552,10 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 			LL( joint->scale[1] );
 			LL( joint->scale[2] );
 
+			// (WolfOSP: the parents are used first, so they must come first)
 			if( joint->parent < -1 ||
-				joint->parent >= (int)header->num_joints ||
-				joint->name >= (int)header->num_text ) {
+				joint->parent >= i ||
+				joint->name >= header->num_text ) {
 				return qfalse;
 			}
 			joint_names += strlen( (char *)header + header->ofs_text +
@@ -520,6 +571,7 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 			return qfalse;
 		}
 		pose = (iqmPose_t *)((byte *)header + header->ofs_poses);
+		numChannels = 0;
 		for( i = 0; i < header->num_poses; i++, pose++ ) {
 			LL( pose->parent );
 			LL( pose->mask );
@@ -543,6 +595,19 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 			LL( pose->channelscale[7] );
 			LL( pose->channelscale[8] );
 			LL( pose->channelscale[9] );
+
+			for( j = 0; j < 10; j++ ) {
+				if( pose->mask & ( 1 << j ) ) {
+					numChannels++;
+				}
+			}
+		}
+
+		// WolfOSP: the frames' data, and what is made of it
+		if( header->num_frames > INT_MAX / 4 / sizeof(iqmTransform_t) / header->num_poses ||
+		    ( numChannels && IQM_CheckRange( header, header->ofs_frames, header->num_frames,
+						     numChannels * sizeof(unsigned short) ) ) ) {
+			return qfalse;
 		}
 	}
 
@@ -566,6 +631,11 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 
 			bounds++;
 		}
+	}
+
+	// WolfOSP: every joint can have the same, long one
+	if( joint_names > INT_MAX / 4 ) {
+		return qfalse;
 	}
 
 	// allocate the model and copy the data
@@ -826,6 +896,18 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 					}
 				}
 			}
+
+			// WolfOSP: a vertex that two meshes have got the last one's
+			surface = iqmData->surfaces;
+			for( i = 0; i < header->num_meshes; i++, surface++ ) {
+				for( j = 0; j < surface->num_vertexes; j++ ) {
+					influence = iqmData->influences[surface->first_vertex + j] - surface->first_influence;
+					if( influence < 0 || influence >= surface->num_influences ) {
+						ri.Printf( PRINT_WARNING, "R_LoadIQM: %s has meshes with the same vertexes.\n", mod_name );
+						return qfalse;
+					}
+				}
+			}
 		}
 	}
 
@@ -854,10 +936,11 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 		joint = (iqmJoint_t *)((byte *)header + header->ofs_joints);
 		for( i = 0; i < header->num_joints; i++, joint++ ) {
 			float baseFrame[12], invBaseFrame[12];
+			quat_t rotate;
 
-			QuatNormalize2( joint->rotate, joint->rotate );
+			QuatNormalize2( joint->rotate, rotate );
 
-			JointToMatrix( joint->rotate, joint->scale, joint->translate, baseFrame );
+			JointToMatrix( rotate, joint->scale, joint->translate, baseFrame );
 			Matrix34Invert( baseFrame, invBaseFrame );
 
 			if ( joint->parent >= 0 )
@@ -1071,7 +1154,7 @@ void R_AddIQMSurfaces( trRefEntity_t *ent ) {
 	// don't add third_person objects if not in a portal
 	personalModel = (ent->e.renderfx & RF_THIRD_PERSON) && !tr.viewParms.isPortal;
 
-	if ( ent->e.renderfx & RF_WRAP_FRAMES ) {
+	if ( ( ent->e.renderfx & RF_WRAP_FRAMES ) && data->num_frames ) {
 		ent->e.frame %= data->num_frames;
 		ent->e.oldframe %= data->num_frames;
 	}
@@ -1463,6 +1546,20 @@ int R_IQMLerpTag( orientation_t *tag, iqmData_t *data,
 	float	jointMats[IQM_MAX_JOINTS * 12];
 	int	joint;
 	char	*names = data->jointNames;
+
+	// WolfOSP: it is possible to have a bad frame while changing models
+	if ( startFrame >= data->num_frames ) {
+		startFrame = data->num_frames - 1;
+	}
+	if ( endFrame >= data->num_frames ) {
+		endFrame = data->num_frames - 1;
+	}
+	if ( startFrame < 0 ) {
+		startFrame = 0;
+	}
+	if ( endFrame < 0 ) {
+		endFrame = 0;
+	}
 
 	// get joint number by reading the joint names
 	for( joint = 0; joint < data->num_joints; joint++ ) {
