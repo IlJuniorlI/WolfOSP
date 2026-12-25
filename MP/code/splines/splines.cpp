@@ -36,7 +36,6 @@ void FS_FreeFile( void *buffer );
 fileHandle_t FS_FOpenFileWrite( const char *filename );
 void FS_FCloseFile( fileHandle_t f );
 void Cbuf_AddText( const char *text );
-void Cbuf_Execute( void );
 }
 
 float Q_fabs( float f ) {
@@ -51,6 +50,13 @@ float Q_fabs( float f ) {
 //		me get underway quickly with ents that need spline
 //		targets.
 #define MAX_CAMERAS 64
+
+// WolfOSP: camera files can come from a downloaded pack. These are far more
+// than a camera needs, what goes over is left out
+#define MAX_CONTROL_POINTS  1024
+#define MAX_SPLINE_POINTS   65536
+#define MAX_CAMERA_EVENTS   1024
+#define MAX_CAMERA_TARGETS  64
 
 idCameraDef camera[MAX_CAMERAS];
 
@@ -240,6 +246,10 @@ void idSplineList::addToRenderer() {
 void idSplineList::buildSpline() {
 	//int start = Sys_Milliseconds();
 	clearSpline();
+	// WolfOSP: larger steps when there would be too many points
+	if ( ( controlPoints.Num() - 3 ) / granularity > MAX_SPLINE_POINTS ) {
+		granularity = (float)( controlPoints.Num() - 3 ) / MAX_SPLINE_POINTS;
+	}
 	for ( int i = 3; i < controlPoints.Num(); i++ ) {
 		for ( float tension = 0.0f; tension < 1.001f; tension += granularity ) {
 			float x = 0;
@@ -465,6 +475,10 @@ void idSplineList::parse( const char *( *text )  ) {
 			const char *token = Com_Parse( text );
 			if ( Q_stricmp( key.c_str(), "granularity" ) == 0 ) {
 				granularity = atof( token );
+				// WolfOSP: buildSpline steps by this, and must get to the end
+				if ( !( granularity >= 0.001f ) ) {
+					granularity = 0.025f;
+				}
 			} else if ( Q_stricmp( key.c_str(), "name" ) == 0 ) {
 				name = token;
 			}
@@ -480,7 +494,9 @@ void idSplineList::parse( const char *( *text )  ) {
 		// read the control point
 		idVec3 point;
 		Com_Parse1DMatrix( text, 3, point );
-		addPoint( point.x, point.y, point.z );
+		if ( controlPoints.Num() < MAX_CONTROL_POINTS ) {
+			addPoint( point.x, point.y, point.z );
+		}
 	} while ( 1 );
 
 	//Com_UngetToken();
@@ -545,6 +561,11 @@ bool idCameraDef::getCameraInfo( long time, idVec3 &origin, idVec3 &direction, f
 
 	char buff[1024];
 
+	// WolfOSP: not loaded, or the file couldn't be read
+	if ( !cameraPosition ) {
+		return false;
+	}
+
 	if ( ( time - startTime ) / 1000 > totalTime ) {
 		return false;
 	}
@@ -561,7 +582,7 @@ bool idCameraDef::getCameraInfo( long time, idVec3 &origin, idVec3 &direction, f
 				// empty!
 			} else if ( events[i]->getType() == idCameraEvent::EVENT_FOV ) {
 				memset( buff, 0, sizeof( buff ) );
-				strcpy( buff, events[i]->getParam() );
+				Q_strncpyz( buff, events[i]->getParam(), sizeof( buff ) );
 				const char *param1 = strtok( buff, " \t,\0" );
 				const char *param2 = strtok( NULL, " \t,\0" );
 				float len = ( param2 ) ? atof( param2 ) : 0;
@@ -570,15 +591,15 @@ bool idCameraDef::getCameraInfo( long time, idVec3 &origin, idVec3 &direction, f
 				//*fv = fov = atof(events[i]->getParam());
 			} else if ( events[i]->getType() == idCameraEvent::EVENT_FADEIN ) {
 				float time = atof( events[i]->getParam() );
-				Cbuf_AddText( va( (char *)"fade 0 0 0 0 %f", time ) );
-				Cbuf_Execute();
+				// WolfOSP: this is called by cgame, a command that was still
+				// waiting (vid_restart) would free it. Runs with the next frame
+				Cbuf_AddText( va( (char *)"fade 0 0 0 0 %f\n", time ) );
 			} else if ( events[i]->getType() == idCameraEvent::EVENT_FADEOUT ) {
 				float time = atof( events[i]->getParam() );
-				Cbuf_AddText( va( (char *)"fade 0 0 0 255 %f", time ) );
-				Cbuf_Execute();
+				Cbuf_AddText( va( (char *)"fade 0 0 0 255 %f\n", time ) );
 			} else if ( events[i]->getType() == idCameraEvent::EVENT_CAMERA ) {
 				memset( buff, 0, sizeof( buff ) );
-				strcpy( buff, events[i]->getParam() );
+				Q_strncpyz( buff, events[i]->getParam(), sizeof( buff ) );
 				const char *param1 = strtok( buff, " \t,\0" );
 				const char *param2 = strtok( NULL, " \t,\0" );
 
@@ -669,7 +690,9 @@ void idCameraDef::buildCamera() {
 			startTime = ( long int )( totalTime * 1000 - 1000 );
 			long endTime = startTime + 1000;
 			speed = cameraPosition->getBaseVelocity();
-			while ( startTime < endTime ) {
+			// WolfOSP: the count ends these when a time in the file is so large
+			// that the sums go over the end of a long, they went on for good
+			for ( int n = 0; n <= 100 && startTime < endTime; n++ ) {
 				speed -= stepGoal;
 				if ( speed < 0 ) {
 					speed = 0;
@@ -692,7 +715,7 @@ void idCameraDef::buildCamera() {
 			float speed = cameraPosition->getBaseVelocity();
 			long loopTime = 10;
 			float steps = speed / ( ( events[i]->getTime() - startTime ) / loopTime );
-			while ( startTime <= events[i]->getTime() - loopTime ) {
+			for ( int n = 0; n <= 100 && startTime <= events[i]->getTime() - loopTime; n++ ) {
 				cameraPosition->addVelocity( startTime, loopTime, speed );
 				speed -= steps;
 				startTime += loopTime;
@@ -702,7 +725,7 @@ void idCameraDef::buildCamera() {
 			startTime = ( long int )( events[i]->getTime() + atof( events[i]->getParam() ) * 1000 );
 			long endTime = startTime + 1000;
 			speed = 0;
-			while ( startTime <= endTime ) {
+			for ( int n = 0; n <= 100 && startTime <= endTime; n++ ) {
 				cameraPosition->addVelocity( startTime, loopTime, speed );
 				speed += steps;
 				startTime += loopTime;
@@ -776,6 +799,9 @@ void idCameraDef::buildCamera() {
 }
 
 void idCameraDef::startCamera( long t ) {
+	if ( !cameraPosition ) {
+		return;
+	}
 	cameraPosition->clearVelocities();
 	cameraPosition->start( t );
 	buildCamera();
@@ -804,26 +830,29 @@ void idCameraDef::parse( const char *( *text )  ) {
 		if ( Q_stricmp( token, "time" ) == 0 ) {
 			baseTime = Com_ParseFloat( text );
 		} else if ( Q_stricmp( token, "camera_fixed" ) == 0 )        {
+			delete cameraPosition;
 			cameraPosition = new idFixedPosition();
 			cameraPosition->parse( text );
 		} else if ( Q_stricmp( token, "camera_interpolated" ) == 0 )        {
+			delete cameraPosition;
 			cameraPosition = new idInterpolatedPosition();
 			cameraPosition->parse( text );
 		} else if ( Q_stricmp( token, "camera_spline" ) == 0 )        {
+			delete cameraPosition;
 			cameraPosition = new idSplinePosition();
 			cameraPosition->parse( text );
 		} else if ( Q_stricmp( token, "target_fixed" ) == 0 )        {
 			idFixedPosition *pos = new idFixedPosition();
 			pos->parse( text );
-			targetPositions.Append( pos );
+			addTargetPosition( pos );
 		} else if ( Q_stricmp( token, "target_interpolated" ) == 0 )        {
 			idInterpolatedPosition *pos = new idInterpolatedPosition();
 			pos->parse( text );
-			targetPositions.Append( pos );
+			addTargetPosition( pos );
 		} else if ( Q_stricmp( token, "target_spline" ) == 0 )        {
 			idSplinePosition *pos = new idSplinePosition();
 			pos->parse( text );
-			targetPositions.Append( pos );
+			addTargetPosition( pos );
 		} else if ( Q_stricmp( token, "fov" ) == 0 )        {
 			fov.parse( text );
 		} else if ( Q_stricmp( token, "event" ) == 0 )        {
@@ -905,7 +934,19 @@ int idCameraDef::sortEvents( const void *p1, const void *p2 ) {
 	return 0;
 }
 
+void idCameraDef::addTargetPosition( idCameraPosition *pos ) {
+	if ( targetPositions.Num() >= MAX_CAMERA_TARGETS ) {
+		delete pos;
+		return;
+	}
+	targetPositions.Append( pos );
+}
+
 void idCameraDef::addEvent( idCameraEvent *event ) {
+	if ( events.Num() >= MAX_CAMERA_EVENTS ) {
+		delete event;
+		return;
+	}
 	events.Append( event );
 	//events.Sort(&sortEvents);
 
@@ -1362,6 +1403,14 @@ const idVec3 *idSplinePosition::getPosition( long t ) {
 	float distToTravel = timePassed * velocity;
 
 	distSoFar += distToTravel;
+
+	int count = target.numSegments();
+	// WolfOSP: it takes four control points to make a spline
+	if ( count == 0 ) {
+		interpolatedPos.Zero();
+		return &interpolatedPos;
+	}
+
 	double tempDistance = target.totalDistance();
 
 	double percent = (double)( distSoFar ) / tempDistance;
@@ -1373,7 +1422,6 @@ const idVec3 *idSplinePosition::getPosition( long t ) {
 	lastDistance1 = lastDistance2 = 0;
 	//FIXME: calc distances on spline build
 	idVec3 temp;
-	int count = target.numSegments();
 	// TTimo fixed MSVCism
 	int i;
 	for ( i = 1; i < count; i++ ) {

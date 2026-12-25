@@ -907,6 +907,8 @@ void addEvent( idCameraEvent::eventType t, const char *param, long time );
 
 void addEvent( idCameraEvent *event );
 
+void addTargetPosition( idCameraPosition *pos );
+
 static int sortEvents( const void *p1, const void *p2 );
 
 int numEvents() {
