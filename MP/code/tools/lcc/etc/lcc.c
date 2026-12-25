@@ -437,7 +437,8 @@ static char *exists(char *name) {
 			b = b->link;
 			if (b->str[0]) {
 				char buf[1024];
-				sprintf(buf, "%s/%s", b->str, name);
+				if (snprintf(buf, sizeof buf, "%s/%s", b->str, name) >= (int)sizeof buf)
+					continue;
 				if (access(buf, 4) == 0)
 					return strsave(buf);
 			} else if (access(name, 4) == 0)
@@ -820,7 +821,7 @@ char *stringf(const char *fmt, ...) {
 	va_list ap;
 
 	va_start(ap, fmt);
-	vsprintf(buf, fmt, ap);
+	vsnprintf(buf, sizeof buf, fmt, ap);
 	va_end(ap);
 	return strsave(buf);
 }

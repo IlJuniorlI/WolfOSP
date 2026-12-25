@@ -52,4 +52,4 @@ fi
 
 export PLATFORM=mingw32
 
-exec make $*
+exec make "$@"

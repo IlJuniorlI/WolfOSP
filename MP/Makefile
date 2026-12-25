@@ -433,6 +433,16 @@ ifneq (,$(findstring "$(PLATFORM)", "linux" "gnu_kfreebsd" "kfreebsd-gnu" "gnu")
   # in the path of the object files written in assembler
   LDFLAGS += -Wl,--build-id=none
 
+  # WolfOSP: a fault in the code is harder to make use of: a function that
+  # overran its stack ends the game, and the table of the libraries' functions
+  # is read only
+  BASE_CFLAGS += -fstack-protector-strong
+  LDFLAGS += -Wl,-z,relro -Wl,-z,now
+
+  # WolfOSP: and glibc checks the size of a buffer it knows. Only with
+  # optimization, so not in debug builds; -U: some compilers set it already
+  OPTIMIZEVM += -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2
+
   THREAD_LIBS=-lpthread
   LIBS=-ldl -lm
 
@@ -757,6 +767,15 @@ ifdef MINGW
   # from a hash of the output path (a dll keeps its relocations, so Windows
   # loads it anywhere)
   LDFLAGS += -Wl,--no-insert-timestamp -Wl,--disable-auto-image-base
+
+  # WolfOSP: a fault in the code is harder to make use of: data isn't run as
+  # code, and Windows may load the files at any address (an exe only from
+  # binutils 2.36 on, which keeps its relocations)
+  LDFLAGS += -Wl,--nxcompat -Wl,--dynamicbase
+
+  # WolfOSP: and a function that overran its stack ends the game, as on Linux.
+  # The linker gets BASE_CFLAGS too, for MinGWs that keep this in libssp
+  BASE_CFLAGS += -fstack-protector-strong
 
   BINEXT=.exe
 

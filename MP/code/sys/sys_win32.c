@@ -911,6 +911,10 @@ void Sys_PlatformInit( void )
 	TIMECAPS ptc;
 #endif
 
+	// WolfOSP: don't look for libraries (OpenAL, those that others load) in
+	// the folder the game was started from
+	SetDllDirectoryA( "" );
+
 	Sys_SetFloatEnv();
 
 #ifndef DEDICATED
