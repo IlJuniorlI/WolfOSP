@@ -224,7 +224,7 @@ static unsigned hashForString(const char *str) {
 	hash = 0;
 	i = 0;
 	while ( str[i] != '\0' ) {
-		letter = tolower( str[i] );
+		letter = tolower( (unsigned char)str[i] );
 		hash += (unsigned)( letter ) * ( i + 119 );
 		i++;
 	}
@@ -247,7 +247,7 @@ static stringDef_t *strHandle[HASH_TABLE_SIZE];
 const char *String_Alloc( const char *p ) {
 	int len;
 	unsigned hash;
-	stringDef_t *str, *last;
+	stringDef_t *str;
 	static const char *staticNULL = "";
 
 	if ( p == NULL ) {
@@ -271,27 +271,20 @@ const char *String_Alloc( const char *p ) {
 	len = strlen( p );
 	if ( len + strPoolIndex + 1 < STRING_POOL_SIZE ) {
 		int ph = strPoolIndex;
-		strcpy( &strPool[strPoolIndex], p );
-		strPoolIndex += len + 1;
-
-		str = strHandle[hash];
-		last = str;
-		while ( str && str->next ) {
-			last = str;
-			str = str->next;
-		}
 
 		str  = UI_Alloc( sizeof( stringDef_t ) );
 		if ( !str ) {
 			return NULL;
 		}
-		str->next = NULL;
+		strcpy( &strPool[strPoolIndex], p );
+		strPoolIndex += len + 1;
+
+		// WolfOSP: this used to drop the last string of a chain of two or
+		// more, so the same strings were stored again every frame until the
+		// pool was full
 		str->str = &strPool[ph];
-		if ( last ) {
-			last->next = str;
-		} else {
-			strHandle[hash] = str;
-		}
+		str->next = strHandle[hash];
+		strHandle[hash] = str;
 		return &strPool[ph];
 	}
 	return NULL;
@@ -311,6 +304,11 @@ void String_Report(void) {
 	Com_Printf( "Memory Pool is %.1f%% full, %i bytes out of %i used.\n", f, allocPoint, MEM_POOL_SIZE );
 }
 
+#define MAX_SCRIPT_DEPTH    32
+#define MAX_SCRIPT_COMMANDS 4096
+static int scriptDepth;     // see Item_RunScript
+static int scriptCommands;
+
 /*
 =================
 String_Init
@@ -325,6 +323,15 @@ void String_Init(void) {
 	strPoolIndex = 0;
 	menuCount = 0;
 	modalMenuCount = 0;
+	// WolfOSP: these point at items that are gone after a reload
+	itemCapture = NULL;
+	captureFunc = 0;
+	captureData = NULL;
+	g_waitingForKey = qfalse;
+	g_editingField = qfalse;
+	g_bindItem = NULL;
+	g_editItem = NULL;
+	scriptDepth = 0;
 	UI_InitMemory();
 	Item_SetupKeywordHash();
 	Menu_SetupKeywordHash();
@@ -571,10 +578,15 @@ String_Parse
 */
 qboolean String_Parse( char **p, const char **out ) {
 	char *token;
+	const char *s;
 
 	token = COM_ParseExt( p, qfalse );
 	if ( token && token[0] != 0 ) {
-		*( out ) = String_Alloc( token );
+		s = String_Alloc( token );
+		if ( !s ) {     // WolfOSP: the pool is full
+			return qfalse;
+		}
+		*( out ) = s;
 		return qtrue;
 	}
 	return qfalse;
@@ -1017,12 +1029,25 @@ qboolean Rect_ContainsPoint( rectDef_t *rect, float x, float y ) {
 	return qfalse;
 }
 
+// WolfOSP: items need not have a name
+static qboolean Item_MatchesName( const itemDef_t *item, const char *name, int wildcard ) {
+	if ( wildcard != -1 ) {
+		return ( item->window.name && Q_strncmp( item->window.name, name, wildcard ) == 0 ) ||
+			   ( item->window.group && Q_strncmp( item->window.group, name, wildcard ) == 0 );
+	}
+	return ( item->window.name && Q_stricmp( item->window.name, name ) == 0 ) ||
+		   ( item->window.group && Q_stricmp( item->window.group, name ) == 0 );
+}
+
 int Menu_ItemsMatchingGroup( menuDef_t *menu, const char *name ) {
 	int i;
 	int count = 0;
 	char *pdest;
 	int wildcard = -1;  // if wildcard is set, it's value is the number of characters to compare
 
+	if ( !menu || !name ) {
+		return 0;
+	}
 
 	pdest = strstr( name, "*" ); // allow wildcard strings (ex.  "hide nb_*" would translate to "hide nb_pg1; hide nb_extra" etc)
 	if ( pdest ) {
@@ -1030,14 +1055,8 @@ int Menu_ItemsMatchingGroup( menuDef_t *menu, const char *name ) {
 	}
 
 	for ( i = 0; i < menu->itemCount; i++ ) {
-		if ( wildcard != -1 ) {
-			if ( Q_strncmp( menu->items[i]->window.name, name, wildcard ) == 0 || ( menu->items[i]->window.group && Q_strncmp( menu->items[i]->window.group, name, wildcard ) == 0 ) ) {
-				count++;
-			}
-		} else {
-			if ( Q_stricmp( menu->items[i]->window.name, name ) == 0 || ( menu->items[i]->window.group && Q_stricmp( menu->items[i]->window.group, name ) == 0 ) ) {
-				count++;
-			}
+		if ( Item_MatchesName( menu->items[i], name, wildcard ) ) {
+			count++;
 		}
 	}
 
@@ -1050,26 +1069,21 @@ itemDef_t *Menu_GetMatchingItemByNumber( menuDef_t *menu, int index, const char 
 	char *pdest;
 	int wildcard = -1;  // if wildcard is set, it's value is the number of characters to compare
 
+	if ( !menu || !name ) {
+		return NULL;
+	}
+
 	pdest = strstr( name, "*" ); // allow wildcard strings (ex.  "hide nb_*" would translate to "hide nb_pg1; hide nb_extra" etc)
 	if ( pdest ) {
 		wildcard = pdest - name;
 	}
 
 	for ( i = 0; i < menu->itemCount; i++ ) {
-		if ( wildcard != -1 ) {
-			if ( Q_strncmp( menu->items[i]->window.name, name, wildcard ) == 0 || ( menu->items[i]->window.group && Q_strncmp( menu->items[i]->window.group, name, wildcard ) == 0 ) ) {
-				if ( count == index ) {
-					return menu->items[i];
-				}
-				count++;
+		if ( Item_MatchesName( menu->items[i], name, wildcard ) ) {
+			if ( count == index ) {
+				return menu->items[i];
 			}
-		} else {
-			if ( Q_stricmp( menu->items[i]->window.name, name ) == 0 || ( menu->items[i]->window.group && Q_stricmp( menu->items[i]->window.group, name ) == 0 ) ) {
-				if ( count == index ) {
-					return menu->items[i];
-				}
-				count++;
-			}
+			count++;
 		}
 	}
 	return NULL;
@@ -1683,7 +1697,7 @@ commandDef_t commandList[] =
 int scriptCommandCount = ARRAY_LEN(commandList);
 
 
-void Item_RunScript( itemDef_t *item, const char *s ) {
+static void Item_RunCommands( itemDef_t *item, const char *s ) {
 	char script[1024], *p;
 	int i;
 	qboolean bRan;
@@ -1702,6 +1716,10 @@ void Item_RunScript( itemDef_t *item, const char *s ) {
 				continue;
 			}
 
+			if ( ++scriptCommands > MAX_SCRIPT_COMMANDS ) {
+				return;
+			}
+
 			bRan = qfalse;
 			for ( i = 0; i < scriptCommandCount; i++ ) {
 				if ( Q_stricmp( command, commandList[i].name ) == 0 ) {
@@ -1716,6 +1734,27 @@ void Item_RunScript( itemDef_t *item, const char *s ) {
 			}
 		}
 	}
+}
+
+/*
+=================
+Item_RunScript
+
+WolfOSP: a menu script can set off others (a menu that opens itself in its
+onOpen, two items that hand each other the focus), so there is a limit to how
+deep that goes and to how many commands one script can cause in all
+=================
+*/
+void Item_RunScript( itemDef_t *item, const char *s ) {
+	if ( scriptDepth >= MAX_SCRIPT_DEPTH ) {
+		return;
+	}
+	if ( !scriptDepth ) {
+		scriptCommands = 0;
+	}
+	scriptDepth++;
+	Item_RunCommands( item, s );
+	scriptDepth--;
 }
 
 
@@ -2436,7 +2475,7 @@ int Item_Multi_FindCvarByValue( itemDef_t *item ) {
 	char buff[1024];
 	int i;
 	multiDef_t *multiPtr = (multiDef_t*)item->typeData;
-	if ( multiPtr ) {
+	if ( multiPtr && item->cvar ) {
 		if ( multiPtr->strDef ) {
 			DC->getCVarString( item->cvar, buff, sizeof( buff ) );
 			for ( i = 0; i < multiPtr->count; i++ ) {
@@ -2458,7 +2497,7 @@ const char *Item_Multi_Setting( itemDef_t *item ) {
 	char buff[1024];
 	int i;
 	multiDef_t *multiPtr = (multiDef_t*)item->typeData;
-	if ( multiPtr ) {
+	if ( multiPtr && item->cvar ) {
 		if ( multiPtr->strDef ) {
 			DC->getCVarString( item->cvar, buff, sizeof( buff ) );
 			for ( i = 0; i < multiPtr->count; i++ ) {
@@ -2491,6 +2530,9 @@ qboolean Item_Multi_HandleKey( itemDef_t *item, int key ) {
 			if (select != 0) {
 				int current = Item_Multi_FindCvarByValue(item) + select;
 				int max = Item_Multi_CountSettings( item );
+				if ( max <= 0 ) {
+					return qfalse;
+				}
 				if ( current < 0 ) {
 					current = max-1;
 				} else if ( current >= max ) {
@@ -2526,6 +2568,18 @@ qboolean Item_TextField_HandleKey( itemDef_t *item, int key ) {
 		len = strlen( buff );
 		if ( editPtr->maxChars && len > editPtr->maxChars ) {
 			len = editPtr->maxChars;
+			buff[len] = '\0';
+		}
+		// WolfOSP: the cvar can have become shorter since the last key
+		if ( item->cursorPos < 0 ) {
+			item->cursorPos = 0;
+		} else if ( item->cursorPos > len ) {
+			item->cursorPos = len;
+		}
+		if ( editPtr->paintOffset < 0 ) {
+			editPtr->paintOffset = 0;
+		} else if ( editPtr->paintOffset > len ) {
+			editPtr->paintOffset = len;
 		}
 		if ( key & K_CHAR_FLAG ) {
 			key &= ~K_CHAR_FLAG;
@@ -2558,12 +2612,12 @@ qboolean Item_TextField_HandleKey( itemDef_t *item, int key ) {
 			}
 
 			if ( !DC->getOverstrikeMode() ) {
-				if ( ( len == MAX_EDITFIELD - 1 ) || ( editPtr->maxChars && len >= editPtr->maxChars ) ) {
+				if ( ( len >= MAX_EDITFIELD - 1 ) || ( editPtr->maxChars && len >= editPtr->maxChars ) ) {
 					return qtrue;
 				}
 				memmove( &buff[item->cursorPos + 1], &buff[item->cursorPos], len + 1 - item->cursorPos );
 			} else {
-				if ( editPtr->maxChars && item->cursorPos >= editPtr->maxChars ) {
+				if ( item->cursorPos >= MAX_EDITFIELD - 1 || ( editPtr->maxChars && item->cursorPos >= editPtr->maxChars ) ) {
 					return qtrue;
 				}
 			}
@@ -2619,7 +2673,7 @@ qboolean Item_TextField_HandleKey( itemDef_t *item, int key ) {
 
 			if ( key == K_END || key == K_KP_END ) { // ( tolower(key) == 'e' && trap_Key_IsDown( K_CTRL ) ) ) {
 				item->cursorPos = len;
-				if ( item->cursorPos > editPtr->maxPaintChars ) {
+				if ( editPtr->maxPaintChars && item->cursorPos > editPtr->maxPaintChars ) {
 					editPtr->paintOffset = len - editPtr->maxPaintChars;
 				}
 				return qtrue;
@@ -2743,6 +2797,10 @@ static void Scroll_Slider_ThumbFunc( void *p ) {
 	float x, value, cursorx;
 	scrollInfo_t *si = (scrollInfo_t*)p;
 	editFieldDef_t *editDef = si->item->typeData;
+
+	if ( !editDef || !si->item->cvar ) {
+		return;
+	}
 
 	if ( si->item->text ) {
 		x = si->item->textRect.x + si->item->textRect.w + 8;
@@ -2995,7 +3053,9 @@ itemDef_t *Menu_SetNextCursorItem( menuDef_t *menu ) {
 				wrapped = qtrue;
 				menu->cursorItem = 0;
 			} else {
-				return menu->items[oldCursor];
+				// WolfOSP: there may have been no item with the cursor
+				menu->cursorItem = oldCursor;
+				return oldCursor >= 0 ? menu->items[oldCursor] : NULL;
 			}
 		}
 
@@ -3450,6 +3510,11 @@ void Item_Text_AutoWrapped_Paint( itemDef_t *item ) {
 			newLineWidth = 0;
 			continue;
 		}
+		// WolfOSP: a translated text can be longer than this
+		if ( len >= sizeof( buff ) - 1 ) {
+			p++;
+			continue;
+		}
 		buff[len++] = *p++;
 
 		if ( buff[len - 1] == 13 ) {
@@ -3493,8 +3558,7 @@ void Item_Text_Wrapped_Paint( itemDef_t *item ) {
 	start = textPtr;
 	p = strchr( textPtr, '\r' );
 	while ( p && *p ) {
-		strncpy( buff, start, p - start + 1 );
-		buff[p - start] = '\0';
+		Q_strncpyz( buff, start, MIN( p - start + 1, (int)sizeof( buff ) ) );
 		DC->drawText( x, y, item->textscale, color, buff, 0, 0, item->textStyle );
 		y += height + 5;
 		start += p - start + 1;
@@ -3611,15 +3675,19 @@ void Item_TextField_Paint( itemDef_t *item ) {
 	// FIXME: this won't handle going back into the line of the editfield to the hidden area
 	// start of text painting: item->textRect.x + item->textRect.w + offset
 	// our window limit: item->window.rect.x + item->window.rect.w
+	// WolfOSP: stop at the end of the text, the field can be narrower than its label
+	field_offset = strlen( buff );
+	if ( editPtr->paintOffset < 0 ) {
+		editPtr->paintOffset = 0;
+	} else if ( editPtr->paintOffset > field_offset ) {
+		editPtr->paintOffset = field_offset;
+	}
 	field_offset = -1;
 	do
 	{
 		field_offset++;
-		if ( buff + editPtr->paintOffset + field_offset == NULL ) {
-			break;                                                   // keep it safe
-		}
 		text_len = DC->textWidth( buff + editPtr->paintOffset + field_offset, item->textscale, 0 );
-	} while ( text_len + item->textRect.x + item->textRect.w + offset > item->window.rect.x + item->window.rect.w );
+	} while ( buff[editPtr->paintOffset + field_offset] && text_len + item->textRect.x + item->textRect.w + offset > item->window.rect.x + item->window.rect.w );
 	if ( field_offset ) {
 		// we had to take out some chars to make it fit in, there is an additional screen offset to compute
 		screen_offset = item->window.rect.x + item->window.rect.w - ( text_len + item->textRect.x + item->textRect.w + offset );
@@ -3999,8 +4067,8 @@ char* BindingFromName( const char *cvar ) {
 			if ( b2 != -1 ) {
 				DC->keynumToStringBuf( b2, g_nameBind2, 32 );
 				Q_strupr( g_nameBind2 );
-				strcat( g_nameBind1, DC->translateString( " or " ) );
-				strcat( g_nameBind1, g_nameBind2 );
+				Q_strcat( g_nameBind1, sizeof( g_nameBind1 ), DC->translateString( " or " ) );
+				Q_strcat( g_nameBind1, sizeof( g_nameBind1 ), g_nameBind2 );
 			}
 			return g_nameBind1;         // NERVE - SMF
 		}
@@ -4283,12 +4351,12 @@ void Item_Model_Paint( itemDef_t *item ) {
 		backLerpWhole = floor( modelPtr->backlerp );
 
 		modelPtr->frame += ( backLerpWhole );
-		if ( ( modelPtr->frame - modelPtr->startframe ) > modelPtr->numframes ) {
+		if ( modelPtr->numframes && ( modelPtr->frame - modelPtr->startframe ) > modelPtr->numframes ) {
 			modelPtr->frame = modelPtr->startframe + modelPtr->frame % modelPtr->numframes; // todo: ignoring loopframes
 
 		}
 		modelPtr->oldframe += ( backLerpWhole );
-		if ( ( modelPtr->oldframe - modelPtr->startframe ) > modelPtr->numframes ) {
+		if ( modelPtr->numframes && ( modelPtr->oldframe - modelPtr->startframe ) > modelPtr->numframes ) {
 			modelPtr->oldframe = modelPtr->startframe + modelPtr->oldframe % modelPtr->numframes;   // todo: ignoring loopframes
 
 		}
@@ -4331,6 +4399,9 @@ void Item_ListBox_Paint( itemDef_t *item ) {
 	// textscale is used to size the text, textalignx and textaligny are used to size image elements
 	// there is no clipping available so only the last completely visible item is painted
 	count = DC->feederCount( item->special );
+	if ( listPtr->startPos < 0 ) {
+		listPtr->startPos = 0;
+	}
 	// default is vertical if horizontal flag is not here
 	if ( item->window.flags & WINDOW_HORIZONTAL ) {
 		// draw scrollbar in bottom of the window
@@ -4773,7 +4844,7 @@ void Menu_ScrollFeeder( menuDef_t *menu, int feeder, qboolean down ) {
 	if ( menu ) {
 		int i;
 		for ( i = 0; i < menu->itemCount; i++ ) {
-			if ( menu->items[i]->special == feeder ) {
+			if ( menu->items[i]->special == feeder && menu->items[i]->type == ITEM_TYPE_LISTBOX ) {
 				Item_ListBox_HandleKey( menu->items[i], ( down ) ? K_DOWNARROW : K_UPARROW, qtrue, qtrue );
 				return;
 			}
@@ -4796,7 +4867,7 @@ void Menu_SetFeederSelection( menuDef_t *menu, int feeder, int index, const char
 		int i;
 		for ( i = 0; i < menu->itemCount; i++ ) {
 			if ( menu->items[i]->special == feeder ) {
-				if ( index == 0 ) {
+				if ( index == 0 && menu->items[i]->type == ITEM_TYPE_LISTBOX ) {
 					listBoxDef_t *listPtr = (listBoxDef_t*)menu->items[i]->typeData;
 					listPtr->cursorPos = 0;
 					listPtr->startPos = 0;
@@ -4981,32 +5052,83 @@ void Menu_Paint( menuDef_t *menu, qboolean forcePaint ) {
 
 /*
 ===============
+Item_TypeDataSize
+
+The size of what typeData points to for an item type, 0 if it has none. No two
+of the four structures have the same size.
+===============
+*/
+static int Item_TypeDataSize( int type ) {
+	switch ( type ) {
+	case ITEM_TYPE_LISTBOX:
+		return sizeof( listBoxDef_t );
+	case ITEM_TYPE_EDITFIELD:
+	case ITEM_TYPE_NUMERICFIELD:
+	case ITEM_TYPE_YESNO:
+	case ITEM_TYPE_BIND:
+	case ITEM_TYPE_SLIDER:
+	case ITEM_TYPE_TEXT:
+		return sizeof( editFieldDef_t );
+	case ITEM_TYPE_MULTI:
+		return sizeof( multiDef_t );
+	case ITEM_TYPE_MODEL:
+	case ITEM_TYPE_MENUMODEL:
+		return sizeof( modelDef_t );
+	default:
+		return 0;
+	}
+}
+
+/*
+===============
 Item_ValidateTypeData
 ===============
 */
 void Item_ValidateTypeData( itemDef_t *item ) {
+	int size;
+
 	if ( item->typeData ) {
 		return;
 	}
 
-	if ( item->type == ITEM_TYPE_LISTBOX ) {
-		item->typeData = UI_Alloc( sizeof( listBoxDef_t ) );
-		memset( item->typeData, 0, sizeof( listBoxDef_t ) );
-	} else if ( item->type == ITEM_TYPE_EDITFIELD || item->type == ITEM_TYPE_NUMERICFIELD || item->type == ITEM_TYPE_YESNO || item->type == ITEM_TYPE_BIND || item->type == ITEM_TYPE_SLIDER || item->type == ITEM_TYPE_TEXT ) {
-		item->typeData = UI_Alloc( sizeof( editFieldDef_t ) );
-		memset( item->typeData, 0, sizeof( editFieldDef_t ) );
-		if ( item->type == ITEM_TYPE_EDITFIELD ) {
-			if ( !( (editFieldDef_t *) item->typeData )->maxPaintChars ) {
-				( (editFieldDef_t *) item->typeData )->maxPaintChars = MAX_EDITFIELD;
-			}
-		}
-	} else if ( item->type == ITEM_TYPE_MULTI ) {
-		item->typeData = UI_Alloc( sizeof( multiDef_t ) );
-	} else if ( item->type == ITEM_TYPE_MODEL ) {
-		item->typeData = UI_Alloc( sizeof( modelDef_t ) );
-	} else if ( item->type == ITEM_TYPE_MENUMODEL ) {
-		item->typeData = UI_Alloc( sizeof( modelDef_t ) );
+	size = Item_TypeDataSize( item->type );
+	if ( !size ) {
+		return;
 	}
+
+	item->typeData = UI_Alloc( size );
+	if ( !item->typeData ) {
+		item->type = ITEM_TYPE_TEXT;    // WolfOSP: which works without
+		return;
+	}
+	memset( item->typeData, 0, size );
+	if ( item->type == ITEM_TYPE_EDITFIELD ) {
+		( (editFieldDef_t *) item->typeData )->maxPaintChars = MAX_EDITFIELD;
+	}
+}
+
+/*
+===============
+Item_TypeDataFor
+
+WolfOSP: typeData for a keyword of the given item type. A menu can use the
+keyword on an item of another type, whose data is another structure: then the
+values are read, but not kept.
+===============
+*/
+static void *Item_TypeDataFor( itemDef_t *item, int type ) {
+	static union {
+		listBoxDef_t listBox;
+		editFieldDef_t editField;
+		multiDef_t multi;
+		modelDef_t model;
+	} unused;
+
+	if ( item->typeData && Item_TypeDataSize( item->type ) == Item_TypeDataSize( type ) ) {
+		return item->typeData;
+	}
+	memset( &unused, 0, sizeof( unused ) );
+	return &unused;
 }
 
 /*
@@ -5155,7 +5277,7 @@ qboolean ItemParse_asset_shader( itemDef_t *item, int handle ) {
 qboolean ItemParse_model_origin( itemDef_t *item, int handle ) {
 	modelDef_t *modelPtr;
 	Item_ValidateTypeData( item );
-	modelPtr = (modelDef_t*)item->typeData;
+	modelPtr = Item_TypeDataFor( item, ITEM_TYPE_MODEL );
 
 	if ( PC_Float_Parse( handle, &modelPtr->origin[0] ) ) {
 		if ( PC_Float_Parse( handle, &modelPtr->origin[1] ) ) {
@@ -5171,7 +5293,7 @@ qboolean ItemParse_model_origin( itemDef_t *item, int handle ) {
 qboolean ItemParse_model_fovx( itemDef_t *item, int handle ) {
 	modelDef_t *modelPtr;
 	Item_ValidateTypeData( item );
-	modelPtr = (modelDef_t*)item->typeData;
+	modelPtr = Item_TypeDataFor( item, ITEM_TYPE_MODEL );
 
 	if ( !PC_Float_Parse( handle, &modelPtr->fov_x ) ) {
 		return qfalse;
@@ -5183,7 +5305,7 @@ qboolean ItemParse_model_fovx( itemDef_t *item, int handle ) {
 qboolean ItemParse_model_fovy( itemDef_t *item, int handle ) {
 	modelDef_t *modelPtr;
 	Item_ValidateTypeData( item );
-	modelPtr = (modelDef_t*)item->typeData;
+	modelPtr = Item_TypeDataFor( item, ITEM_TYPE_MODEL );
 
 	if ( !PC_Float_Parse( handle, &modelPtr->fov_y ) ) {
 		return qfalse;
@@ -5195,7 +5317,7 @@ qboolean ItemParse_model_fovy( itemDef_t *item, int handle ) {
 qboolean ItemParse_model_rotation( itemDef_t *item, int handle ) {
 	modelDef_t *modelPtr;
 	Item_ValidateTypeData( item );
-	modelPtr = (modelDef_t*)item->typeData;
+	modelPtr = Item_TypeDataFor( item, ITEM_TYPE_MODEL );
 
 	if ( !PC_Int_Parse( handle, &modelPtr->rotationSpeed ) ) {
 		return qfalse;
@@ -5207,7 +5329,7 @@ qboolean ItemParse_model_rotation( itemDef_t *item, int handle ) {
 qboolean ItemParse_model_angle( itemDef_t *item, int handle ) {
 	modelDef_t *modelPtr;
 	Item_ValidateTypeData( item );
-	modelPtr = (modelDef_t*)item->typeData;
+	modelPtr = Item_TypeDataFor( item, ITEM_TYPE_MODEL );
 
 	if ( !PC_Int_Parse( handle, &modelPtr->angle ) ) {
 		return qfalse;
@@ -5219,7 +5341,7 @@ qboolean ItemParse_model_angle( itemDef_t *item, int handle ) {
 qboolean ItemParse_model_animplay( itemDef_t *item, int handle ) {
 	modelDef_t *modelPtr;
 	Item_ValidateTypeData( item );
-	modelPtr = (modelDef_t*)item->typeData;
+	modelPtr = Item_TypeDataFor( item, ITEM_TYPE_MODEL );
 
 	modelPtr->animated = 1;
 
@@ -5289,7 +5411,7 @@ qboolean ItemParse_decoration( itemDef_t *item, int handle ) {
 qboolean ItemParse_notselectable( itemDef_t *item, int handle ) {
 	listBoxDef_t *listPtr;
 	Item_ValidateTypeData( item );
-	listPtr = (listBoxDef_t*)item->typeData;
+	listPtr = Item_TypeDataFor( item, ITEM_TYPE_LISTBOX );
 	if ( item->type == ITEM_TYPE_LISTBOX && listPtr ) {
 		listPtr->notselectable = qtrue;
 	}
@@ -5317,8 +5439,14 @@ qboolean ItemParse_horizontalscroll( itemDef_t *item, int handle ) {
 
 // type <integer>
 qboolean ItemParse_type( itemDef_t *item, int handle ) {
+	int size = Item_TypeDataSize( item->type );
+
 	if ( !PC_Int_Parse( handle, &item->type ) ) {
 		return qfalse;
+	}
+	// WolfOSP: another type needs its own data
+	if ( Item_TypeDataSize( item->type ) != size ) {
+		item->typeData = NULL;
 	}
 	Item_ValidateTypeData( item );
 	return qtrue;
@@ -5330,7 +5458,7 @@ qboolean ItemParse_elementwidth( itemDef_t *item, int handle ) {
 	listBoxDef_t *listPtr;
 
 	Item_ValidateTypeData( item );
-	listPtr = (listBoxDef_t*)item->typeData;
+	listPtr = Item_TypeDataFor( item, ITEM_TYPE_LISTBOX );
 	if ( !PC_Float_Parse( handle, &listPtr->elementWidth ) ) {
 		return qfalse;
 	}
@@ -5343,7 +5471,7 @@ qboolean ItemParse_elementheight( itemDef_t *item, int handle ) {
 	listBoxDef_t *listPtr;
 
 	Item_ValidateTypeData( item );
-	listPtr = (listBoxDef_t*)item->typeData;
+	listPtr = Item_TypeDataFor( item, ITEM_TYPE_LISTBOX );
 	if ( !PC_Float_Parse( handle, &listPtr->elementHeight ) ) {
 		return qfalse;
 	}
@@ -5367,7 +5495,7 @@ qboolean ItemParse_elementtype( itemDef_t *item, int handle ) {
 	if ( !item->typeData ) {
 		return qfalse;
 	}
-	listPtr = (listBoxDef_t*)item->typeData;
+	listPtr = Item_TypeDataFor( item, ITEM_TYPE_LISTBOX );
 	if ( !PC_Int_Parse( handle, &listPtr->elementStyle ) ) {
 		return qfalse;
 	}
@@ -5383,7 +5511,7 @@ qboolean ItemParse_columns( itemDef_t *item, int handle ) {
 	if ( !item->typeData ) {
 		return qfalse;
 	}
-	listPtr = (listBoxDef_t*)item->typeData;
+	listPtr = Item_TypeDataFor( item, ITEM_TYPE_LISTBOX );
 	if ( PC_Int_Parse( handle, &num ) ) {
 		if ( num > MAX_LB_COLUMNS ) {
 			num = MAX_LB_COLUMNS;
@@ -5563,7 +5691,7 @@ qboolean ItemParse_doubleClick( itemDef_t *item, int handle ) {
 		return qfalse;
 	}
 
-	listPtr = (listBoxDef_t*)item->typeData;
+	listPtr = Item_TypeDataFor( item, ITEM_TYPE_LISTBOX );
 
 	if ( !PC_Script_Parse( handle, &listPtr->doubleClick ) ) {
 		return qfalse;
@@ -5651,7 +5779,7 @@ qboolean ItemParse_cvar( itemDef_t *item, int handle ) {
 		return qfalse;
 	}
 	if ( item->typeData ) {
-		editPtr = (editFieldDef_t*)item->typeData;
+		editPtr = Item_TypeDataFor( item, ITEM_TYPE_EDITFIELD );
 		editPtr->minVal = -1;
 		editPtr->maxVal = -1;
 		editPtr->defVal = -1;
@@ -5671,8 +5799,8 @@ qboolean ItemParse_maxChars( itemDef_t *item, int handle ) {
 	if ( !PC_Int_Parse( handle, &maxChars ) ) {
 		return qfalse;
 	}
-	editPtr = (editFieldDef_t*)item->typeData;
-	editPtr->maxChars = maxChars;
+	editPtr = Item_TypeDataFor( item, ITEM_TYPE_EDITFIELD );
+	editPtr->maxChars = maxChars < 0 ? 0 : maxChars;
 	return qtrue;
 }
 
@@ -5688,8 +5816,8 @@ qboolean ItemParse_maxPaintChars( itemDef_t *item, int handle ) {
 	if ( !PC_Int_Parse( handle, &maxChars ) ) {
 		return qfalse;
 	}
-	editPtr = (editFieldDef_t*)item->typeData;
-	editPtr->maxPaintChars = maxChars;
+	editPtr = Item_TypeDataFor( item, ITEM_TYPE_EDITFIELD );
+	editPtr->maxPaintChars = maxChars < 0 ? 0 : maxChars;
 	return qtrue;
 }
 
@@ -5702,7 +5830,7 @@ qboolean ItemParse_cvarFloat( itemDef_t *item, int handle ) {
 	if ( !item->typeData ) {
 		return qfalse;
 	}
-	editPtr = (editFieldDef_t*)item->typeData;
+	editPtr = Item_TypeDataFor( item, ITEM_TYPE_EDITFIELD );
 	if ( PC_String_Parse( handle, &item->cvar ) &&
 		 PC_Float_Parse( handle, &editPtr->defVal ) &&
 		 PC_Float_Parse( handle, &editPtr->minVal ) &&
@@ -5721,7 +5849,7 @@ qboolean ItemParse_cvarStrList( itemDef_t *item, int handle ) {
 	if ( !item->typeData ) {
 		return qfalse;
 	}
-	multiPtr = (multiDef_t*)item->typeData;
+	multiPtr = Item_TypeDataFor( item, ITEM_TYPE_MULTI );
 	multiPtr->count = 0;
 	multiPtr->strDef = qtrue;
 
@@ -5771,7 +5899,7 @@ qboolean ItemParse_cvarFloatList( itemDef_t *item, int handle ) {
 	if ( !item->typeData ) {
 		return qfalse;
 	}
-	multiPtr = (multiDef_t*)item->typeData;
+	multiPtr = Item_TypeDataFor( item, ITEM_TYPE_MULTI );
 	multiPtr->count = 0;
 	multiPtr->strDef = qfalse;
 
@@ -6436,7 +6564,7 @@ qboolean MenuParse_execKey( itemDef_t *item, int handle ) {
 	if ( !PC_Char_Parse( handle, &keyname ) ) {
 		return qfalse;
 	}
-	keyindex = keyname;
+	keyindex = (unsigned char)keyname;
 
 	if ( !PC_Script_Parse( handle, &menu->onKey[keyindex] ) ) {
 		return qfalse;
@@ -6447,13 +6575,18 @@ qboolean MenuParse_execKey( itemDef_t *item, int handle ) {
 qboolean MenuParse_execKeyInt( itemDef_t *item, int handle ) {
 	menuDef_t *menu = ( menuDef_t* )item;
 	int keyname;
+	const char *script = NULL;
 
 	if ( !PC_Int_Parse( handle, &keyname ) ) {
 		return qfalse;
 	}
 
-	if ( !PC_Script_Parse( handle, &menu->onKey[keyname] ) ) {
+	if ( !PC_Script_Parse( handle, &script ) ) {
 		return qfalse;
+	}
+	// WolfOSP: any number can be in the file
+	if ( keyname >= 0 && keyname < ARRAY_LEN( menu->onKey ) ) {
+		menu->onKey[keyname] = script;
 	}
 	return qtrue;
 }

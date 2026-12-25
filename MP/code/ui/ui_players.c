@@ -1149,6 +1149,12 @@ static qboolean AnimParseAnimConfig( playerInfo_t *animModelInfo, const char *fi
 				break;
 			}
 
+			// WolfOSP: playerInfo_t has room for this many. RtCW's own files
+			// have more, which the menus don't use
+			if ( i >= MAX_ANIMATIONS ) {
+				break;
+			}
+
 			Q_strncpyz( animations[i].name, token, sizeof( animations[i].name ) );
 			// convert to all lower case
 			Q_strlwr( animations[i].name );
