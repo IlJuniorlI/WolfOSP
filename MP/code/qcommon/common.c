@@ -31,6 +31,14 @@ If you have questions concerning this license or the applicable additional terms
 #include "q_shared.h"
 #include "qcommon.h"
 #include <setjmp.h>
+
+#if defined( __MINGW32__ ) && defined( __SEH__ )
+// WolfOSP: Com_Error unloads the game's modules and then jumps back over their
+// functions, if one of them called it. 64-bit Windows looks each of those up on
+// the way, and ended the game as they were gone. Without a frame it only jumps
+#undef setjmp
+#define setjmp( env ) _setjmp( ( env ), NULL )
+#endif
 #ifndef _WIN32
 #include <netinet/in.h>
 #include <sys/stat.h> // umask
