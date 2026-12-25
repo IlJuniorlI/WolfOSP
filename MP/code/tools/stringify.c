@@ -33,7 +33,7 @@ int main(int argc, char **argv)
     {
         // Strip trailing whitespace from line
         char *end = buffer + strlen(buffer) - 1;
-        while(end >= buffer && isspace(*end))
+        while(end >= buffer && isspace((unsigned char)*end))
             end--;
 
         end[1] = '\0';

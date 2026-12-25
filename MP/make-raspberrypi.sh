@@ -21,5 +21,5 @@
 	PLATFORM=linux \
 	COMPILE_ARCH=arm \
 	COMPILE_PLATFORM=linux \
-	make $*
+	make "$@"
 

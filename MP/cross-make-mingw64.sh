@@ -42,4 +42,4 @@ fi
 export PLATFORM=mingw32
 export ARCH=x86_64
 
-exec make $*
+exec make "$@"

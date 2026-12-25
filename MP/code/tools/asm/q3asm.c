@@ -662,8 +662,9 @@ static char *ExtractLine( char *data ) {
 	for ( ; !((*p == 0) || (*p == '\n')); p++)  /* nop */ ;
 
 	if ((p - q) >= MAX_LINE_LENGTH) {
-		CodeError( "MAX_LINE_LENGTH" );
-		return data;
+		CodeError( "MAX_LINE_LENGTH\n" );
+		// WolfOSP: go on behind the line, not with it again for ever
+		return p + ( *p == '\n' ? 1 : 0 );
 	}
 
 	memcpy( lineBuffer, data, (p - data) );
@@ -1076,13 +1077,28 @@ STAT("EQU");
 	return 0;
 }
 
+// WolfOSP: move on in a segment, which has to stay inside its image. The zero
+// filled one has none in the file, only a size: that may be larger
+static void SkipTo( INT64 used ) {
+	INT64	max = currentSegment == &segment[BSSSEG] ? 0x10000000 : MAX_IMAGE - 4;
+
+	if ( used < currentSegment->imageUsed || used > max ) {
+		Error( "%s:%i MAX_IMAGE", currentFileName, currentFileLine );
+	}
+	currentSegment->imageUsed = (int)used;
+}
+
 ASM(ALIGN)
 {
 	int		v;
 	if ( !strcmp( token, "align" ) ) {
 STAT("ALIGN");
 		v = ParseValue();
-		currentSegment->imageUsed = (currentSegment->imageUsed + v - 1 ) & ~( v - 1 );
+		if ( v < 1 || v > 4096 || ( v & ( v - 1 ) ) ) {
+			CodeError( "Bad alignment: %i\n", v );
+			return 1;
+		}
+		SkipTo( ( (INT64)currentSegment->imageUsed + v - 1 ) & ~(INT64)( v - 1 ) );
 		return 1;
 	}
 	return 0;
@@ -1094,7 +1110,7 @@ ASM(SKIP)
 	if ( !strcmp( token, "skip" ) ) {
 STAT("SKIP");
 		v = ParseValue();
-		currentSegment->imageUsed += v;
+		SkipTo( (INT64)currentSegment->imageUsed + v );
 		return 1;
 	}
 	return 0;
@@ -1512,6 +1528,9 @@ static void ParseOptionFile( const char *filename ) {
 			continue;
 		}
 
+		if ( numAsmFiles == MAX_ASM_FILES ) {
+			Error( "More than %i files", MAX_ASM_FILES );
+		}
 		asmFileNames[ numAsmFiles ] = copystring( com_token );
 		numAsmFiles++;
 	}
@@ -1615,6 +1634,9 @@ Motivation: not wanting to scrollback for pages to find asm error.
 
 	// the rest of the command line args are asm files
 	for ( ; i < argc ; i++ ) {
+		if ( numAsmFiles == MAX_ASM_FILES ) {
+			Error( "More than %i files", MAX_ASM_FILES );
+		}
 		asmFileNames[ numAsmFiles ] = copystring( argv[ i ] );
 		numAsmFiles++;
 	}
@@ -1642,6 +1664,7 @@ Motivation: not wanting to scrollback for pages to find asm error.
 	end = I_FloatTime ();
 	report ("%5.0f seconds elapsed\n", end-start);
 
-	return errorCount;
+	// WolfOSP: an exit code is one byte: 256 errors came out as none
+	return errorCount ? 1 : 0;
 }
 

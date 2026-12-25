@@ -82,7 +82,7 @@ else
 	touch "$WORK/.make-release"
 fi
 # no zips of an earlier run under this run's names if this one fails
-rm -f "$OUT/WolfOSP-$VERSION-linux-i386.zip" "$OUT/WolfOSP-$VERSION-win32.zip" "$OUT/WolfOSP-$VERSION-win32-setup.exe"
+rm -f "$OUT/WolfOSP-$VERSION-linux-i386.zip" "$OUT/WolfOSP-$VERSION-win32.zip" "$OUT/WolfOSP-$VERSION-win32-setup.exe" "$OUT/WolfOSP-$VERSION-SHA256SUMS"
 
 # --- OSP's files, and the signatures of its client modules
 unzip -q "$OSPZIP" -d "$WORK/osp-zip"
@@ -305,3 +305,7 @@ touch -d "$DATE 12:00" "$OUT/WolfOSP-$VERSION-linux-i386.zip" "$OUT/WolfOSP-$VER
 # with MinGW, so with nothing of the environment, as the win32 build)
 build_env cross misc/osp/installer/make-installer.sh "$W" "$OUT/WolfOSP-$VERSION-win32-setup.exe" "$WORK/installer" || \
 	die "the installer could not be made: $WORK/installer has its logs"
+# checksums to publish next to them (sha256sum -c)
+( cd "$OUT" && sha256sum "WolfOSP-$VERSION-linux-i386.zip" "WolfOSP-$VERSION-win32.zip" "WolfOSP-$VERSION-win32-setup.exe" \
+	> "WolfOSP-$VERSION-SHA256SUMS" )
+echo "  $OUT/WolfOSP-$VERSION-SHA256SUMS"

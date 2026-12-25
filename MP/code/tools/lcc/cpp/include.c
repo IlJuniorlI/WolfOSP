@@ -12,7 +12,8 @@ void appendDirToIncludeList( char *dir )
 	int i;
 	char *fqdir;
 
-	fqdir = (char *)newstring( (uchar *)includelist[NINCLUDE-1].file, 256, 0 );
+	fqdir = (char *)newstring( (uchar *)includelist[NINCLUDE-1].file,
+		strlen( includelist[NINCLUDE-1].file ) + strlen( dir ) + 1, 0 );
 	strcat( fqdir, "/" );
 	strcat( fqdir, dir );
 
