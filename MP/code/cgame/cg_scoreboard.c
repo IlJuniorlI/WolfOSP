@@ -370,13 +370,72 @@ int WM_DrawObjectives( int x, int y, int width, float fade ) {
 	return y;
 }
 
+// WolfOSP: rows shrink so that a team of 32 fits
+static int rowHeight = SMALLCHAR_HEIGHT;
+static int rowCharWidth = SMALLCHAR_WIDTH;
+
+#define ROWS_BOTTOM     470
+#define ROW_MIN_HEIGHT  6
+
+static void WM_DrawRowString( int x, int y, const char *s, float alpha ) {
+	vec4_t color;
+
+	color[0] = color[1] = color[2] = 1.0;
+	color[3] = alpha;
+	CG_DrawStringExt( x, y, s, color, qfalse, qfalse, rowCharWidth, rowHeight, 0 );
+}
+
+/*
+=================
+WM_SetRowSize
+
+For the longer of the two lists, that they look the same. Y is where they start
+=================
+*/
+static void WM_SetRowSize( int y ) {
+	int i, rows[2], spectators, most;
+
+	rows[0] = rows[1] = spectators = 0;
+	for ( i = 0; i < cg.numScores; i++ ) {
+		switch ( cgs.clientinfo[ cg.scores[i].client ].team ) {
+		case TEAM_RED:
+			rows[0]++;
+			break;
+		case TEAM_BLUE:
+			rows[1]++;
+			break;
+		case TEAM_SPECTATOR:
+			spectators++;
+			break;
+		default:
+			break;
+		}
+	}
+
+	// they go below, half of them on each side
+	most = rows[0] > rows[1] ? rows[0] : rows[1];
+	if ( spectators ) {
+		most += 1 + ( spectators + 1 ) / 2;
+	}
+
+	rowHeight = SMALLCHAR_HEIGHT;
+	if ( most * SMALLCHAR_HEIGHT > ROWS_BOTTOM - y ) {
+		rowHeight = ( ROWS_BOTTOM - y ) / most;
+		if ( rowHeight < ROW_MIN_HEIGHT ) {
+			rowHeight = ROW_MIN_HEIGHT;
+		}
+	}
+	rowCharWidth = rowHeight >= 14 ? SMALLCHAR_WIDTH : 4 + rowHeight / 4;
+}
+
 static void WM_DrawClientScore( int x, int y, score_t *score, float *color, float fade ) {
 	int maxchars, offset;
 	float tempx;
 	vec4_t hcolor;
+	int icon = rowHeight + 2;
 	clientInfo_t *ci;
 
-	if ( y + SMALLCHAR_HEIGHT >= 470 ) {
+	if ( y + rowHeight > ROWS_BOTTOM ) {
 		return;
 	}
 
@@ -388,22 +447,22 @@ static void WM_DrawClientScore( int x, int y, score_t *score, float *color, floa
 		hcolor[3] = fade * 0.3;
 		VectorSet( hcolor, 0.4452, 0.1172, 0.0782 );            // DARK-RED
 
-		CG_FillRect( tempx, y + 1, INFO_PLAYER_WIDTH - INFO_BORDER, SMALLCHAR_HEIGHT - 1, hcolor );
+		CG_FillRect( tempx, y + 1, INFO_PLAYER_WIDTH - INFO_BORDER, rowHeight - 1, hcolor );
 		tempx += INFO_PLAYER_WIDTH;
 
 		if ( ci->team == TEAM_SPECTATOR ) {
 			int width;
 			width = INFO_CLASS_WIDTH + INFO_SCORE_WIDTH + INFO_LATENCY_WIDTH;
 
-			CG_FillRect( tempx, y + 1, width - INFO_BORDER, SMALLCHAR_HEIGHT - 1, hcolor );
+			CG_FillRect( tempx, y + 1, width - INFO_BORDER, rowHeight - 1, hcolor );
 		} else {
-			CG_FillRect( tempx, y + 1, INFO_CLASS_WIDTH - INFO_BORDER, SMALLCHAR_HEIGHT - 1, hcolor );
+			CG_FillRect( tempx, y + 1, INFO_CLASS_WIDTH - INFO_BORDER, rowHeight - 1, hcolor );
 			tempx += INFO_CLASS_WIDTH;
 
-			CG_FillRect( tempx, y + 1, INFO_SCORE_WIDTH - INFO_BORDER, SMALLCHAR_HEIGHT - 1, hcolor );
+			CG_FillRect( tempx, y + 1, INFO_SCORE_WIDTH - INFO_BORDER, rowHeight - 1, hcolor );
 			tempx += INFO_SCORE_WIDTH;
 
-			CG_FillRect( tempx, y + 1, INFO_LATENCY_WIDTH - INFO_BORDER, SMALLCHAR_HEIGHT - 1, hcolor );
+			CG_FillRect( tempx, y + 1, INFO_LATENCY_WIDTH - INFO_BORDER, rowHeight - 1, hcolor );
 		}
 	}
 
@@ -418,7 +477,7 @@ static void WM_DrawClientScore( int x, int y, score_t *score, float *color, floa
 
 	if ( ci->team != TEAM_SPECTATOR ) {
 		if ( ci->powerups & ( ( 1 << PW_REDFLAG ) | ( 1 << PW_BLUEFLAG ) ) ) {
-			CG_DrawPic( tempx - 4, y - 4, 24, 24, trap_R_RegisterShader( "models/multiplayer/treasure/treasure" ) );
+			CG_DrawPic( tempx - 4, y - rowHeight / 4, icon + 6, icon + 6, trap_R_RegisterShader( "models/multiplayer/treasure/treasure" ) );
 			offset += 16;
 			tempx += 16;
 			maxchars -= 2;
@@ -426,15 +485,15 @@ static void WM_DrawClientScore( int x, int y, score_t *score, float *color, floa
 
 		// draw the skull icon if out of lives
 		if ( score->respawnsLeft == -2 ) {
-			CG_DrawPic( tempx, y, 18, 18, cgs.media.scoreEliminatedShader );
-			offset += 18;
-			tempx += 18;
+			CG_DrawPic( tempx, y, icon, icon, cgs.media.scoreEliminatedShader );
+			offset += icon;
+			tempx += icon;
 			maxchars -= 2;
 		}
 	}
 
 	// draw name
-	CG_DrawStringExt( tempx, y, ci->name, hcolor, qfalse, qfalse, SMALLCHAR_WIDTH, SMALLCHAR_HEIGHT, maxchars );
+	CG_DrawStringExt( tempx, y, ci->name, hcolor, qfalse, qfalse, rowCharWidth, rowHeight, maxchars );
 	tempx += INFO_PLAYER_WIDTH - offset;
 	// dhm - nerve
 
@@ -445,9 +504,9 @@ static void WM_DrawClientScore( int x, int y, score_t *score, float *color, floa
 		totalwidth = INFO_CLASS_WIDTH + INFO_SCORE_WIDTH + INFO_LATENCY_WIDTH - 8;
 
 		s = CG_TranslateString( "^3SPECTATOR" );
-		w = CG_DrawStrlen( s ) * SMALLCHAR_WIDTH;
+		w = CG_DrawStrlen( s ) * rowCharWidth;
 
-		CG_DrawSmallString( tempx + totalwidth - w, y, s, fade );
+		WM_DrawRowString( tempx + totalwidth - w, y, s, fade );
 		return;
 	} else if ( cg.snap->ps.persistant[PERS_TEAM] == ci->team )   {
 		int val = score->playerClass; // cg_entities[ ci->clientNum ].currentState.teamNum;
@@ -465,14 +524,14 @@ static void WM_DrawClientScore( int x, int y, score_t *score, float *color, floa
 			s = "";
 		}
 
-		CG_DrawSmallString( tempx, y, CG_TranslateString( s ), fade );
+		WM_DrawRowString( tempx, y, CG_TranslateString( s ), fade );
 	}
 	tempx += INFO_CLASS_WIDTH;
 
-	CG_DrawSmallString( tempx, y, va( "%4i", score->score ), fade );
+	WM_DrawRowString( tempx, y, va( "%4i", score->score ), fade );
 	tempx += INFO_SCORE_WIDTH;
 
-	CG_DrawSmallString( tempx, y, va( "%4i", score->ping ), fade );
+	WM_DrawRowString( tempx, y, va( "%4i", score->ping ), fade );
 }
 
 const char* WM_TimeToString( float msec ) {
@@ -602,6 +661,7 @@ static int WM_TeamScoreboard( int x, int y, team_t team, float fade, int maxrows
 	y += SMALLCHAR_HEIGHT;
 
 	// draw player info
+	WM_SetRowSize( y );
 	VectorSet( hcolor, 1, 1, 1 );
 	hcolor[3] = fade;
 
@@ -612,11 +672,11 @@ static int WM_TeamScoreboard( int x, int y, team_t team, float fade, int maxrows
 		}
 		cg.teamPlayers[team]++; // JPW NERVE // one frame latency, but who cares?
 		WM_DrawClientScore( x, y, &cg.scores[i], hcolor, fade );
-		y += SMALLCHAR_HEIGHT;
+		y += rowHeight;
 	}
 
 	// draw spectators
-	y += SMALLCHAR_HEIGHT;
+	y += rowHeight;
 
 	for ( i = 0; i < cg.numScores; i++ ) {
 		if ( cgs.clientinfo[ cg.scores[i].client ].team != TEAM_SPECTATOR ) {
@@ -630,7 +690,7 @@ static int WM_TeamScoreboard( int x, int y, team_t team, float fade, int maxrows
 		}
 
 		WM_DrawClientScore( x, y, &cg.scores[i], hcolor, fade );
-		y += SMALLCHAR_HEIGHT;
+		y += rowHeight;
 	}
 
 	return y;
@@ -858,7 +918,7 @@ void CG_DrawTourneyScoreboard( void ) {
 	// request more scores regularly
 	if ( cg.scoresRequestTime + 2000 < cg.time ) {
 		cg.scoresRequestTime = cg.time;
-		trap_SendClientCommand( "score" );
+		trap_SendClientCommand( "score 2" );
 	}
 
 	// draw the dialog background

@@ -2356,6 +2356,9 @@ void CG_Init( int serverMessageNum, int serverCommandSequence, int clientNum ) {
 
 	cg.lightstylesInited = qfalse;
 
+	// WolfOSP: that we know "scores2", for the table at the end of the map
+	trap_SendClientCommand( "score 2" );
+
 	CG_LoadingString( "" );
 
 	CG_ShaderStateChanged();

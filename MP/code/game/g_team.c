@@ -788,13 +788,77 @@ int FindClosestObjectiveIndex( vec3_t source ) {
 
 /*
 ================
-SelectRandomTeamSpawnPoint
+G_RoomNearSpawnPoint
 
-go to a random point that doesn't telefrag
+With every spawn point of a team taken: a free place on the floor beside this
+one, that a player could walk to from it
 ================
 */
-#define MAX_TEAM_SPAWN_POINTS   32
-gentity_t *SelectRandomTeamSpawnPoint( int teamstate, team_t team, int spawnObjective ) {
+#define SPAWN_ROOM_STEP     40      // a player is 36 wide
+#define SPAWN_ROOM_RINGS    5
+#define SPAWN_ROOM_DROP     18      // a step
+
+extern vec3_t playerMins, playerMaxs;
+
+static qboolean G_RoomNearSpawnPoint( gentity_t *spot, vec3_t origin ) {
+	trace_t tr;
+	vec3_t start, end;
+	int ring, x, y;
+
+	for ( ring = 1; ring <= SPAWN_ROOM_RINGS; ring++ ) {
+		for ( x = -ring; x <= ring; x++ ) {
+			for ( y = -ring; y <= ring; y++ ) {
+				if ( abs( x ) != ring && abs( y ) != ring ) {
+					continue;
+				}
+
+				// no wall or closed door on the way
+				VectorCopy( spot->s.origin, start );
+				start[2] += 9;
+				VectorCopy( start, end );
+				end[0] += x * SPAWN_ROOM_STEP;
+				end[1] += y * SPAWN_ROOM_STEP;
+				trap_Trace( &tr, start, playerMins, playerMaxs, end, ENTITYNUM_NONE, MASK_PLAYERSOLID & ~CONTENTS_BODY );
+				if ( tr.startsolid || tr.fraction < 1 ) {
+					continue;
+				}
+
+				// a floor, not the edge of a cliff
+				VectorCopy( end, start );
+				end[2] -= 9 + 2 * SPAWN_ROOM_DROP;
+				trap_Trace( &tr, start, playerMins, playerMaxs, end, ENTITYNUM_NONE, MASK_PLAYERSOLID & ~CONTENTS_BODY );
+				if ( tr.fraction == 1 || tr.plane.normal[2] < 0.7f
+					 || ( trap_PointContents( tr.endpos, ENTITYNUM_NONE ) & ( CONTENTS_LAVA | CONTENTS_SLIME ) ) ) {
+					continue;
+				}
+
+				// and nobody there
+				VectorCopy( tr.endpos, end );
+				end[2] += 1;
+				trap_Trace( &tr, end, playerMins, playerMaxs, end, ENTITYNUM_NONE, MASK_PLAYERSOLID );
+				if ( tr.startsolid ) {
+					continue;
+				}
+
+				VectorCopy( end, origin );
+				return qtrue;
+			}
+		}
+	}
+
+	return qfalse;
+}
+
+/*
+================
+SelectRandomTeamSpawnPoint
+
+go to a random point that doesn't telefrag, or with TRIED (by entity number) to
+any that isn't marked in there, in use or not
+================
+*/
+#define MAX_TEAM_SPAWN_POINTS   256     // WolfOSP: was 32, some maps have more
+static gentity_t *SelectRandomTeamSpawnPoint( int teamstate, team_t team, int spawnObjective, const byte *tried ) {
 	gentity_t   *spot;
 	int count;
 	int selection;
@@ -853,7 +917,7 @@ gentity_t *SelectRandomTeamSpawnPoint( int teamstate, team_t team, int spawnObje
 	spot = NULL;
 
 	while ( ( spot = G_Find( spot, FOFS( classname ), classname ) ) != NULL ) {
-		if ( SpotWouldTelefrag( spot ) ) {
+		if ( tried ? tried[spot - g_entities] : SpotWouldTelefrag( spot ) ) {
 			continue;
 		}
 // JPW NERVE
@@ -873,7 +937,7 @@ gentity_t *SelectRandomTeamSpawnPoint( int teamstate, team_t team, int spawnObje
 	}
 
 	if ( !count ) { // no spots that won't telefrag
-		return G_Find( NULL, FOFS( classname ), classname );
+		return NULL;
 	}
 
 // JPW NERVE
@@ -930,8 +994,32 @@ SelectCTFSpawnPoint
 */
 gentity_t *SelectCTFSpawnPoint( team_t team, int teamstate, vec3_t origin, vec3_t angles, int spawnObjective ) {
 	gentity_t   *spot;
+	byte tried[MAX_GENTITIES];
 
-	spot = SelectRandomTeamSpawnPoint( teamstate, team, spawnObjective );
+	spot = SelectRandomTeamSpawnPoint( teamstate, team, spawnObjective, NULL );
+
+	if ( !spot ) {
+		// WolfOSP: more players than spawn points. Beside one of them then, it
+		// was the map's first for everybody, inside each other
+		memset( tried, 0, sizeof( tried ) );
+		while ( ( spot = SelectRandomTeamSpawnPoint( teamstate, team, spawnObjective, tried ) ) != NULL ) {
+			if ( G_RoomNearSpawnPoint( spot, origin ) ) {
+				VectorCopy( spot->s.angles, angles );
+				return spot;
+			}
+			tried[spot - g_entities] = 1;
+		}
+
+		memset( tried, 0, sizeof( tried ) );
+		spot = SelectRandomTeamSpawnPoint( teamstate, team, spawnObjective, tried );
+	}
+
+	if ( !spot && ( team == TEAM_RED || team == TEAM_BLUE ) ) {
+		// none that is in use now
+		spot = G_Find( NULL, FOFS( classname ), teamstate == TEAM_BEGIN
+					   ? ( team == TEAM_RED ? "team_CTF_redplayer" : "team_CTF_blueplayer" )
+					   : ( team == TEAM_RED ? "team_CTF_redspawn" : "team_CTF_bluespawn" ) );
+	}
 
 	if ( !spot ) {
 		return SelectSpawnPoint( vec3_origin, origin, angles );
