@@ -329,9 +329,111 @@ char* UI_TranslateString( const char *string ) {
 
 	buf = staticbuf[bufcount++ % 2];
 
+	if ( !string ) {
+		buf[0] = '\0';
+		return buf;
+	}
+
 	trap_TranslateString( string, buf );
 
 	return buf;
+}
+
+/*
+=================
+UI_NextFormat
+
+The letter after the next % that is not a %%, 0 if there is none
+=================
+*/
+static char UI_NextFormat( const char **s ) {
+	const char *p = *s;
+	char c = '\0';
+
+	while ( *p ) {
+		if ( *p++ != '%' ) {
+			continue;
+		}
+		if ( *p == '%' ) {
+			p++;
+			continue;
+		}
+		c = *p ? *p++ : '%';
+		break;
+	}
+	*s = p;
+	return c;
+}
+
+/*
+=================
+UI_TranslateFormat
+
+WolfOSP: for a string used as a format. Translations come from files that any
+pack can bring, so one that asks for other values than the original is not used
+=================
+*/
+static const char *UI_TranslateFormat( const char *string ) {
+	const char *translated = UI_TranslateString( string );
+	const char *a = string, *b = translated;
+	char ca, cb;
+
+	do {
+		ca = UI_NextFormat( &a );
+		cb = UI_NextFormat( &b );
+		if ( ca != cb ) {
+			return string;
+		}
+	} while ( ca );
+
+	return translated;
+}
+
+/*
+=================
+UI_FormatOrder
+
+WolfOSP: fills in the player number in an order from a menu file
+=================
+*/
+static void UI_FormatOrder( char *out, int size, const char *order, int clientNum ) {
+	char num[2] = { 0, 0 };
+
+	out[0] = '\0';
+	while ( *order ) {
+		if ( order[0] == '%' && ( order[1] == 'i' || order[1] == 'd' ) ) {
+			Q_strcat( out, size, va( "%i", clientNum ) );
+			order += 2;
+			continue;
+		}
+		if ( order[0] == '%' && order[1] == '%' ) {
+			order++;
+		}
+		num[0] = *order++;
+		Q_strcat( out, size, num );
+	}
+}
+
+/*
+=================
+UI_CommandName
+
+WolfOSP: a player name to put into a console command. Names come from the
+server, and one with a quote or a line break in it would end the command
+=================
+*/
+static const char *UI_CommandName( const char *name ) {
+	static char clean[MAX_NAME_LENGTH];
+	int i = 0;
+
+	for ( ; *name && i < sizeof( clean ) - 1; name++ ) {
+		if ( *name == '"' || *name == ';' || ( *name > 0 && *name < ' ' ) ) {
+			continue;
+		}
+		clean[i++] = *name;
+	}
+	clean[i] = '\0';
+	return clean;
 }
 
 
@@ -719,7 +821,8 @@ char* Text_AutoWrap_Paint_Chunk( float x, float y, int width, float scale, vec4_
 						return wrap_point + 1; // the next char to be printed after line wrap
 					}
 					// we haven't found the wrap point .. cut
-					return s;
+					// WolfOSP: a letter wider than the line has to go somewhere, or the callers never end
+					return s == text ? s + 1 : s;
 				}
 
 				if ( !dummy ) {
@@ -1361,27 +1464,13 @@ qboolean Load_Menu( int handle ) {
 		// NERVE - SMF - localization crap
 		cl_language = atoi( UI_Cvar_VariableString( "cl_language" ) );
 
-		if ( cl_language ) {
-			const char *s = NULL; // TTimo: init
-			const char *filename;
-			char out[256];
-//			char filename[256];
+		if ( cl_language >= 1 && cl_language <= 4 ) {
+			static const char *folders[] = { "french/", "german/", "italian/", "spanish/" };
+			char out[sizeof( token.string )];
 
 			COM_StripFilename( token.string, out );
 
-			filename = COM_SkipPath( token.string );
-
-			if ( cl_language == 1 ) {
-				s = va( "%s%s", out, "french/" );
-			} else if ( cl_language == 2 ) {
-				s = va( "%s%s", out, "german/" );
-			} else if ( cl_language == 3 ) {
-				s = va( "%s%s", out, "italian/" );
-			} else if ( cl_language == 4 ) {
-				s = va( "%s%s", out, "spanish/" );
-			}
-
-			if ( UI_ParseMenu( va( "%s%s", s, filename ) ) ) {
+			if ( UI_ParseMenu( va( "%s%s%s", out, folders[cl_language - 1], COM_SkipPath( token.string ) ) ) ) {
 				continue;
 			}
 		}
@@ -1441,7 +1530,7 @@ void UI_LoadMenus( const char *menuFile, qboolean reset ) {
 }
 
 void UI_Load( void ) {
-	char lastName[1024];
+	char lastName[1024] = "";
 	menuDef_t *menu = Menu_GetFocused();
 	char *menuSet = UI_Cvar_VariableString( "ui_menuFiles" );
 	if ( menu && menu->window.name ) {
@@ -1477,6 +1566,47 @@ int UI_SourceForLAN(void) {
 			return AS_GLOBAL;
 		case UIAS_FAVORITES:
 			return AS_FAVORITES;
+	}
+}
+
+/*
+==================
+UI_SelectedServer
+
+The number of the server picked in the browser. WolfOSP: -1 if there is none,
+which the engine has no server for.
+==================
+*/
+static int UI_SelectedServer( void ) {
+	int i = uiInfo.serverStatus.currentServer;
+
+	if ( i < 0 || i >= MAX_DISPLAY_SERVERS ) {
+		return -1;
+	}
+	return uiInfo.serverStatus.displayServers[i];
+}
+
+/*
+==================
+UI_SetDiagnoseAddress
+
+WolfOSP: Ask the server of the last connection for its status. That address has
+no port, so take the one of the server picked in the browser if it is the same.
+==================
+*/
+static void UI_SetDiagnoseAddress( void ) {
+	char selected[MAX_ADDRESSLENGTH];
+	char *address = uiInfo.serverStatusAddress;
+	char *host;
+	int len;
+
+	trap_Cvar_VariableStringBuffer( "com_errorDiagnoseIP", address, sizeof( uiInfo.serverStatusAddress ) );
+	trap_LAN_GetServerAddressString( UI_SourceForLAN(), UI_SelectedServer(), selected, sizeof( selected ) );
+
+	host = ( selected[0] == '[' ) ? selected + 1 : selected;
+	len = strlen( address );
+	if ( !Q_strncmp( host, address, len ) && ( host[len] == ':' || host[len] == ']' ) ) {
+		Q_strncpyz( address, selected, sizeof( uiInfo.serverStatusAddress ) );
 	}
 }
 
@@ -1521,7 +1651,8 @@ static void UI_DrawGameType( rectDef_t *rect, float scale, vec4_t color, int tex
 }
 
 static void UI_DrawNetGameType( rectDef_t *rect, float scale, vec4_t color, int textStyle ) {
-	if ( ui_netGameType.integer < 0 || ui_netGameType.integer > uiInfo.numGameTypes ) {
+	if ( ui_netGameType.integer < 0 || ui_netGameType.integer >= uiInfo.numGameTypes ) {
+		ui_netGameType.integer = 0;
 		trap_Cvar_Set( "ui_netGameType", "0" );
 		trap_Cvar_Set( "ui_actualNetGameType", "0" );
 	}
@@ -1529,7 +1660,8 @@ static void UI_DrawNetGameType( rectDef_t *rect, float scale, vec4_t color, int 
 }
 
 static void UI_DrawJoinGameType( rectDef_t *rect, float scale, vec4_t color, int textStyle ) {
-	if ( ui_joinGameType.integer < 0 || ui_joinGameType.integer > uiInfo.numJoinGameTypes ) {
+	if ( ui_joinGameType.integer < 0 || ui_joinGameType.integer >= uiInfo.numJoinGameTypes ) {
+		ui_joinGameType.integer = 0;
 		trap_Cvar_Set( "ui_joinGameType", "0" );
 	}
 	Text_Paint( rect->x, rect->y, scale, color, UI_TranslateString( uiInfo.joinGameTypes[ui_joinGameType.integer].gameType ), 0, 0, textStyle );
@@ -1559,6 +1691,9 @@ UI_DrawSaveGameShot
 ==============
 */
 static void UI_DrawSaveGameShot( rectDef_t *rect, float scale, vec4_t color ) {
+	if ( uiInfo.savegameIndex < 0 || uiInfo.savegameIndex >= uiInfo.savegameCount ) {
+		return;
+	}
 	trap_R_SetColor( color );
 	UI_DrawHandlePic( rect->x, rect->y, rect->w, rect->h, uiInfo.savegameList[uiInfo.savegameIndex].sshotImage );
 	trap_R_SetColor( NULL );
@@ -1636,6 +1771,9 @@ static void UI_DrawClanCinematic( rectDef_t *rect, float scale, vec4_t color ) {
 }
 
 static void UI_DrawPreviewCinematic( rectDef_t *rect, float scale, vec4_t color ) {
+	if ( uiInfo.movieIndex < 0 || uiInfo.movieIndex >= uiInfo.movieCount ) {
+		return;
+	}
 	if ( uiInfo.previewMovie > -2 ) {
 		uiInfo.previewMovie = trap_CIN_PlayCinematic( va( "%s.roq", uiInfo.movieList[uiInfo.movieIndex] ), 0, 0, 0, 0, ( CIN_loop | CIN_silent ) );
 		if ( uiInfo.previewMovie >= 0 ) {
@@ -1724,7 +1862,7 @@ static void UI_DrawEffects( rectDef_t *rect, float scale, vec4_t color ) {
 
 static void UI_DrawMapPreview( rectDef_t *rect, float scale, vec4_t color, qboolean net ) {
 	int map = ( net ) ? ui_currentNetMap.integer : ui_currentMap.integer;
-	if ( map < 0 || map > uiInfo.mapCount ) {
+	if ( map < 0 || map >= uiInfo.mapCount ) {
 		if ( net ) {
 			ui_currentNetMap.integer = 0;
 			trap_Cvar_Set( "ui_currentNetMap", "0" );
@@ -1749,12 +1887,19 @@ static void UI_DrawMapPreview( rectDef_t *rect, float scale, vec4_t color, qbool
 
 static void UI_DrawMapTimeToBeat( rectDef_t *rect, float scale, vec4_t color, int textStyle ) {
 	int minutes, seconds, time;
-	if ( ui_currentMap.integer < 0 || ui_currentMap.integer > uiInfo.mapCount ) {
+	if ( ui_currentMap.integer < 0 || ui_currentMap.integer >= uiInfo.mapCount ) {
 		ui_currentMap.integer = 0;
 		trap_Cvar_Set( "ui_currentMap", "0" );
 	}
 
-	time = uiInfo.mapList[ui_currentMap.integer].timeToBeat[uiInfo.gameTypes[ui_gameType.integer].gtEnum];
+	time = 0;
+	if ( ui_gameType.integer >= 0 && ui_gameType.integer < uiInfo.numGameTypes ) {
+		int gametype = uiInfo.gameTypes[ui_gameType.integer].gtEnum;
+
+		if ( gametype >= 0 && gametype < MAX_GAMETYPES ) {
+			time = uiInfo.mapList[ui_currentMap.integer].timeToBeat[gametype];
+		}
+	}
 
 	minutes = time / 60;
 	seconds = time % 60;
@@ -1767,7 +1912,7 @@ static void UI_DrawMapTimeToBeat( rectDef_t *rect, float scale, vec4_t color, in
 static void UI_DrawMapCinematic( rectDef_t *rect, float scale, vec4_t color, qboolean net ) {
 
 	int map = ( net ) ? ui_currentNetMap.integer : ui_currentMap.integer;
-	if ( map < 0 || map > uiInfo.mapCount ) {
+	if ( map < 0 || map >= uiInfo.mapCount ) {
 		if ( net ) {
 			ui_currentNetMap.integer = 0;
 			trap_Cvar_Set( "ui_currentNetMap", "0" );
@@ -1922,7 +2067,7 @@ static void UI_DrawNetMapPreview( rectDef_t *rect, float scale, vec4_t color ) {
 }
 
 static void UI_DrawNetMapCinematic( rectDef_t *rect, float scale, vec4_t color ) {
-	if ( ui_currentNetMap.integer < 0 || ui_currentNetMap.integer > uiInfo.mapCount ) {
+	if ( ui_currentNetMap.integer < 0 || ui_currentNetMap.integer >= uiInfo.mapCount ) {
 		ui_currentNetMap.integer = 0;
 		trap_Cvar_Set( "ui_currentNetMap", "0" );
 	}
@@ -2153,6 +2298,9 @@ static void UI_NextOpponent( void ) {
 static void UI_PriorOpponent( void ) {
 	int i = UI_TeamIndexFromName( UI_Cvar_VariableString( "ui_opponentName" ) );
 	int j = UI_TeamIndexFromName( UI_Cvar_VariableString( "ui_teamName" ) );
+	if ( uiInfo.teamCount < 1 ) {
+		return;
+	}
 	i--;
 	if ( i < 0 ) {
 		i = uiInfo.teamCount - 1;
@@ -2425,6 +2573,9 @@ static void UI_BuildPlayerList( void ) {
 	team = atoi( Info_ValueForKey( info, "t" ) );
 	trap_GetConfigString( CS_SERVERINFO, info, sizeof( info ) );
 	count = atoi( Info_ValueForKey( info, "sv_maxclients" ) );
+	if ( count > MAX_CLIENTS ) {
+		count = MAX_CLIENTS;
+	}
 	uiInfo.playerCount = 0;
 	uiInfo.myTeamCount = 0;
 	playerTeamNumber = 0;
@@ -2483,14 +2634,14 @@ static void UI_DrawServerRefreshDate( rectDef_t *rect, float scale, vec4_t color
 		// NERVE - SMF
 		serverCount = trap_LAN_GetServerCount( UI_SourceForLAN() );
 		if ( serverCount >= 0 ) {
-			Text_Paint( rect->x, rect->y, scale, newColor, va( UI_TranslateString( "Getting info for %d servers (ESC to cancel)" ), serverCount ), 0, 0, textStyle );
+			Text_Paint( rect->x, rect->y, scale, newColor, va( UI_TranslateFormat( "Getting info for %d servers (ESC to cancel)" ), serverCount ), 0, 0, textStyle );
 		} else {
 			Text_Paint( rect->x, rect->y, scale, newColor, UI_TranslateString( "Waiting for response from Master Server" ), 0, 0, textStyle );
 		}
 	} else {
 		char buff[64];
 		Q_strncpyz( buff, UI_Cvar_VariableString( va( "ui_lastServerRefresh_%i", ui_netSource.integer ) ), 64 );
-		Text_Paint( rect->x, rect->y, scale, color, va( UI_TranslateString( "Refresh Time: %s" ), buff ), 0, 0, textStyle );
+		Text_Paint( rect->x, rect->y, scale, color, va( UI_TranslateFormat( "Refresh Time: %s" ), buff ), 0, 0, textStyle );
 	}
 //#endif	// #ifdef MISSIONPACK
 }
@@ -2973,7 +3124,7 @@ static qboolean UI_Effects_HandleKey(int flags, float *special, int key) {
 
 static qboolean UI_ClanName_HandleKey(int flags, float *special, int key) {
 	int select = UI_SelectForKey(key);
-	if (select != 0) {
+	if (select != 0 && uiInfo.teamCount > 0) {
 		int i;
 
 		i = UI_TeamIndexFromName(UI_Cvar_VariableString("ui_teamName"));
@@ -3001,7 +3152,7 @@ static qboolean UI_ClanName_HandleKey(int flags, float *special, int key) {
 static qboolean UI_GameType_HandleKey(int flags, float *special, int key, qboolean resetMap) {
 //#ifdef MISSIONPACK
 	int select = UI_SelectForKey(key);
-	if (select != 0) {
+	if (select != 0 && uiInfo.numGameTypes > 0) {
 		int oldCount = UI_MapCountByGameType(qtrue);
 
 		// hard coded mess here
@@ -3043,7 +3194,7 @@ static qboolean UI_GameType_HandleKey(int flags, float *special, int key, qboole
 static qboolean UI_NetGameType_HandleKey(int flags, float *special, int key) {
 //#ifdef MISSIONPACK
 	int select = UI_SelectForKey(key);
-	if (select != 0) {
+	if (select != 0 && uiInfo.numGameTypes > 0) {
 		ui_netGameType.integer += select;
 
 		if (ui_netGameType.integer < 0) {
@@ -3066,7 +3217,7 @@ static qboolean UI_NetGameType_HandleKey(int flags, float *special, int key) {
 static qboolean UI_JoinGameType_HandleKey(int flags, float *special, int key) {
 //#ifdef MISSIONPACK
 	int select = UI_SelectForKey(key);
-	if (select != 0) {
+	if (select != 0 && uiInfo.numJoinGameTypes > 0) {
 		ui_joinGameType.integer += select;
 
 		if (ui_joinGameType.integer < 0) {
@@ -3106,7 +3257,7 @@ static qboolean UI_Skill_HandleKey(int flags, float *special, int key) {
 
 static qboolean UI_TeamName_HandleKey(int flags, float *special, int key, qboolean blue) {
 	int select = UI_SelectForKey(key);
-	if (select != 0) {
+	if (select != 0 && uiInfo.teamCount > 0) {
 		int i;
 
 		i = UI_TeamIndexFromName(UI_Cvar_VariableString((blue) ? "ui_blueTeam" : "ui_redTeam"));
@@ -3501,6 +3652,10 @@ static void UI_DelSavegame( void ) {
 
 	int ret;
 
+	if ( uiInfo.savegameIndex < 0 || uiInfo.savegameIndex >= uiInfo.savegameCount ) {
+		return;
+	}
+
 	ret = trap_FS_Delete( va( "save/%s.svg", uiInfo.savegameList[uiInfo.savegameIndex].name ) );
 	trap_FS_Delete( va( "save/images/%s.tga", uiInfo.savegameList[uiInfo.savegameIndex].name ) );
 
@@ -3539,7 +3694,7 @@ static void UI_LoadSavegames( void ) {
 				continue;
 			}
 
-			if ( !Q_stricmp( sgname +  len - 4,".svg" ) ) {
+			if ( len >= 4 && !Q_stricmp( sgname +  len - 4,".svg" ) ) {
 				sgname[len - 4] = '\0';
 			}
 			Q_strupr( sgname );
@@ -3570,7 +3725,7 @@ static void UI_LoadMovies( void ) {
 		moviename = movielist;
 		for ( i = 0; i < uiInfo.movieCount; i++ ) {
 			len = strlen( moviename );
-			if ( !Q_stricmp( moviename +  len - 4,".roq" ) ) {
+			if ( len >= 4 && !Q_stricmp( moviename +  len - 4,".roq" ) ) {
 				moviename[len - 4] = '\0';
 			}
 			Q_strupr( moviename );
@@ -3829,7 +3984,7 @@ void WM_setWeaponPics( void ) {
 	item1Def = Menu_FindItemByName( menu, "window_item1_pic" );
 	item2Def = Menu_FindItemByName( menu, "window_item2_pic" );
 
-	if ( !knifeDef ) {
+	if ( !knifeDef || !pistolDef || !weaponDef || !grenadeDef || !item1Def || !item2Def ) {
 		return;
 	}
 
@@ -4053,6 +4208,12 @@ void WM_GetSpawnPoints( void ) {
 	Q_strncpyz( uiInfo.spawnPoints[0], UI_TranslateString( "Auto Pick" ), MAX_SPAWNDESC );
 
 	uiInfo.spawnCount = atoi( s ) + 1;
+	// WolfOSP: there are no more config strings than this
+	if ( uiInfo.spawnCount < 1 ) {
+		uiInfo.spawnCount = 1;
+	} else if ( uiInfo.spawnCount > MAX_MULTI_SPAWNTARGETS + 1 ) {
+		uiInfo.spawnCount = MAX_MULTI_SPAWNTARGETS + 1;
+	}
 
 	for ( i = 1; i < uiInfo.spawnCount; i++ ) {
 		trap_GetConfigString( CS_MULTI_SPAWNTARGETS + i - 1, cs, sizeof( cs ) );
@@ -4124,7 +4285,7 @@ void WM_SetObjective( int objectiveIndex ) {
 		}
 	}
 
-	if ( numobjectives < objectiveIndex ) {
+	if ( numobjectives < objectiveIndex || objectiveIndex < -1 ) {
 		return;
 	}
 
@@ -4164,7 +4325,8 @@ void WM_SetObjective( int objectiveIndex ) {
 		s = UI_TranslateString( s );
 
 		// NERVE - SMF - get around config strings not having \n by using '*'
-		for ( i = 0; s[i] != '\0'; i++ ) {
+		// WolfOSP: a translation can be longer than desc
+		for ( i = 0; s[i] != '\0' && i < sizeof( desc ) - 1; i++ ) {
 			if ( s[i] == '*' ) {
 				desc[i] = '\n';
 			} else {
@@ -4294,7 +4456,7 @@ void WM_PickItem( int selectionType, int itemIndex ) {
 		}
 	} else if ( selectionType == WM_SELECT_WEAPON )   {
 		if ( itemIndex == WM_START_SELECT ) {
-		} else {
+		} else if ( itemIndex >= 0 && itemIndex < ARRAY_LEN( weaponTypes ) && weaponTypes[itemIndex].name ) {
 			trap_Cvar_Set( weaponTypes[itemIndex].cvar, va( "%i", weaponTypes[itemIndex].value ) );
 			trap_Cvar_Set( "ui_weapon", UI_TranslateString( weaponTypes[itemIndex].desc ) );
 		}
@@ -4323,7 +4485,7 @@ qboolean UI_CheckExecKey( int key ) {
 		return qtrue;
 	}
 
-	if ( key > 256 ) {
+	if ( key < 0 || key >= ARRAY_LEN( menu->onKey ) ) {
 		return qfalse;
 	}
 
@@ -4718,7 +4880,10 @@ static void UI_RunMenuScript( char **args ) {
 		} else if ( Q_stricmp( name, "LoadSaveGames" ) == 0 ) {  // get the list
 			UI_LoadSavegames();
 		} else if ( Q_stricmp( name, "Loadgame" ) == 0 ) {
-			trap_Cmd_ExecuteText( EXEC_APPEND, va( "loadgame %s\n", uiInfo.savegameList[uiInfo.savegameIndex].name ) );
+			// WolfOSP: an empty list has no selection, here and below
+			if ( uiInfo.savegameIndex >= 0 && uiInfo.savegameIndex < uiInfo.savegameCount ) {
+				trap_Cmd_ExecuteText( EXEC_APPEND, va( "loadgame %s\n", uiInfo.savegameList[uiInfo.savegameIndex].name ) );
+			}
 		} else if ( Q_stricmp( name, "Savegame" ) == 0 ) {
 			trap_Cmd_ExecuteText( EXEC_APPEND, va( "savegame %s\n", UI_Cvar_VariableString( "ui_savegame" ) ) );
 		} else if ( Q_stricmp( name, "DelSavegame" ) == 0 ) {
@@ -4731,12 +4896,18 @@ static void UI_RunMenuScript( char **args ) {
 			if ( uiInfo.previewMovie >= 0 ) {
 				trap_CIN_StopCinematic( uiInfo.previewMovie );
 			}
-			trap_Cmd_ExecuteText( EXEC_APPEND, va( "cinematic %s.roq 2\n", uiInfo.movieList[uiInfo.movieIndex] ) );
+			if ( uiInfo.movieIndex >= 0 && uiInfo.movieIndex < uiInfo.movieCount ) {
+				trap_Cmd_ExecuteText( EXEC_APPEND, va( "cinematic %s.roq 2\n", uiInfo.movieList[uiInfo.movieIndex] ) );
+			}
 		} else if ( Q_stricmp( name, "RunMod" ) == 0 ) {
-			trap_Cvar_Set( "fs_game", uiInfo.modList[uiInfo.modIndex].modName );
-			trap_Cmd_ExecuteText( EXEC_APPEND, "vid_restart;" );
+			if ( uiInfo.modIndex >= 0 && uiInfo.modIndex < uiInfo.modCount ) {
+				trap_Cvar_Set( "fs_game", uiInfo.modList[uiInfo.modIndex].modName );
+				trap_Cmd_ExecuteText( EXEC_APPEND, "vid_restart;" );
+			}
 		} else if ( Q_stricmp( name, "RunDemo" ) == 0 ) {
-			trap_Cmd_ExecuteText( EXEC_APPEND, va( "demo %s\n", uiInfo.demoList[uiInfo.demoIndex] ) );
+			if ( uiInfo.demoIndex >= 0 && uiInfo.demoIndex < uiInfo.demoCount ) {
+				trap_Cmd_ExecuteText( EXEC_APPEND, va( "demo %s\n", uiInfo.demoList[uiInfo.demoIndex] ) );
+			}
 		} else if ( Q_stricmp( name, "Quake3" ) == 0 ) {
 			trap_Cvar_Set( "fs_game", "" );
 			trap_Cmd_ExecuteText( EXEC_APPEND, "vid_restart;" );
@@ -4779,14 +4950,14 @@ static void UI_RunMenuScript( char **args ) {
 			// it can be called in several situations
 			if ( trap_Cvar_VariableValue( "ui_serverBrowser" ) == 1 ) {
 				// legacy, from the server browser
-				trap_LAN_GetServerAddressString(UI_SourceForLAN(), uiInfo.serverStatus.displayServers[uiInfo.serverStatus.currentServer], uiInfo.serverStatusAddress, sizeof(uiInfo.serverStatusAddress));
+				trap_LAN_GetServerAddressString(UI_SourceForLAN(), UI_SelectedServer(), uiInfo.serverStatusAddress, sizeof(uiInfo.serverStatusAddress));
 				UI_BuildServerStatus( qtrue );
 			} else
 			{
 				// use com_errorDiagnoseIP otherwise
 				s = UI_Cvar_VariableString( "com_errorDiagnoseIP" );
 				if ( strlen( s ) && strcmp( s, "localhost" ) ) {
-					trap_Cvar_VariableStringBuffer( "com_errorDiagnoseIP", uiInfo.serverStatusAddress, sizeof( uiInfo.serverStatusAddress ) );
+					UI_SetDiagnoseAddress();
 					uiInfo.serverStatus.numDisplayServers   = 1; // this is ugly, have to force a non zero display server count to emit the query
 					UI_BuildServerStatus( qtrue );
 				} else
@@ -4800,7 +4971,7 @@ static void UI_RunMenuScript( char **args ) {
 			s = UI_Cvar_VariableString( "com_errorDiagnoseIP" );
 			menu = Menus_FindByName( "error_popmenu_diagnose" );
 			if ( strlen( s ) && strcmp( s, "localhost" ) ) {
-				trap_Cvar_VariableStringBuffer( "com_errorDiagnoseIP", uiInfo.serverStatusAddress, sizeof( uiInfo.serverStatusAddress ) );
+				UI_SetDiagnoseAddress();
 				uiInfo.serverStatus.numDisplayServers   = 1; // this is ugly, have to force a non zero display server count to emit the query
 				// toggle the "Server Info" button
 				if ( menu ) {
@@ -4815,8 +4986,10 @@ static void UI_RunMenuScript( char **args ) {
 				}
 			}
 		} else if ( Q_stricmp( name, "FoundPlayerServerStatus" ) == 0 ) {
-			Q_strncpyz( uiInfo.serverStatusAddress, uiInfo.foundPlayerServerAddresses[uiInfo.currentFoundPlayerServer], sizeof( uiInfo.serverStatusAddress ) );
-			UI_BuildServerStatus( qtrue );
+			if ( uiInfo.currentFoundPlayerServer >= 0 && uiInfo.currentFoundPlayerServer < uiInfo.numFoundPlayerServers ) {
+				Q_strncpyz( uiInfo.serverStatusAddress, uiInfo.foundPlayerServerAddresses[uiInfo.currentFoundPlayerServer], sizeof( uiInfo.serverStatusAddress ) );
+				UI_BuildServerStatus( qtrue );
+			}
 			Menu_SetFeederSelection( NULL, FEEDER_FINDPLAYER, 0, NULL );
 		} else if ( Q_stricmp( name, "FindPlayer" ) == 0 ) {
 			UI_BuildFindPlayerList( qtrue );
@@ -4828,7 +5001,7 @@ static void UI_RunMenuScript( char **args ) {
 			trap_Cvar_Set( "cg_cameraOrbit", "0" );
 			trap_Cvar_Set( "ui_singlePlayerActive", "0" );
 			if ( uiInfo.serverStatus.currentServer >= 0 && uiInfo.serverStatus.currentServer < uiInfo.serverStatus.numDisplayServers ) {
-				trap_LAN_GetServerAddressString(UI_SourceForLAN(), uiInfo.serverStatus.displayServers[uiInfo.serverStatus.currentServer], buff, 1024);
+				trap_LAN_GetServerAddressString(UI_SourceForLAN(), UI_SelectedServer(), buff, 1024);
 				trap_Cmd_ExecuteText( EXEC_APPEND, va( "connect %s\n", buff ) );
 			}
 		} else if ( Q_stricmp( name, "FoundPlayerJoinServer" ) == 0 ) {
@@ -4881,7 +5054,7 @@ static void UI_RunMenuScript( char **args ) {
 			}
 		} else if ( Q_stricmp( name, "voteKick" ) == 0 ) {
 			if ( uiInfo.playerIndex >= 0 && uiInfo.playerIndex < uiInfo.playerCount ) {
-				trap_Cmd_ExecuteText( EXEC_APPEND, va( "callvote kick \"%s\"\n",uiInfo.playerNames[uiInfo.playerIndex] ) );
+				trap_Cmd_ExecuteText( EXEC_APPEND, va( "callvote kick \"%s\"\n",UI_CommandName( uiInfo.playerNames[uiInfo.playerIndex] ) ) );
 			}
 		} else if ( Q_stricmp( name, "voteGame" ) == 0 ) {
 			if ( ui_netGameType.integer >= 0 && ui_netGameType.integer < uiInfo.numGameTypes ) {
@@ -4889,10 +5062,10 @@ static void UI_RunMenuScript( char **args ) {
 			}
 		} else if ( Q_stricmp( name, "voteLeader" ) == 0 ) {
 			if ( uiInfo.teamIndex >= 0 && uiInfo.teamIndex < uiInfo.myTeamCount ) {
-				trap_Cmd_ExecuteText( EXEC_APPEND, va( "callteamvote leader %s\n",uiInfo.teamNames[uiInfo.teamIndex] ) );
+				trap_Cmd_ExecuteText( EXEC_APPEND, va( "callteamvote leader %s\n",UI_CommandName( uiInfo.teamNames[uiInfo.teamIndex] ) ) );
 			}
 		} else if ( Q_stricmp( name, "addBot" ) == 0 ) {
-			if ( trap_Cvar_VariableValue( "g_gametype" ) >= GT_TEAM ) {
+			if ( trap_Cvar_VariableValue( "g_gametype" ) >= GT_TEAM && uiInfo.botIndex >= 0 && uiInfo.botIndex < uiInfo.characterCount ) {
 				trap_Cmd_ExecuteText( EXEC_APPEND, va( "addbot %s %i %s\n", uiInfo.characterList[uiInfo.botIndex].name, uiInfo.skillIndex + 1, ( uiInfo.redBlue == 0 ) ? "Red" : "Blue" ) );
 			} else {
 				// NERVE - SMF - no bots in wolf multiplayer
@@ -4904,7 +5077,7 @@ static void UI_RunMenuScript( char **args ) {
 				char addr[MAX_ADDRESSLENGTH];
 				int res;
 
-				trap_LAN_GetServerInfo(UI_SourceForLAN(), uiInfo.serverStatus.displayServers[uiInfo.serverStatus.currentServer], buff, MAX_STRING_CHARS);
+				trap_LAN_GetServerInfo(UI_SourceForLAN(), UI_SelectedServer(), buff, MAX_STRING_CHARS);
 				name[0] = addr[0] = '\0';
 				Q_strncpyz( name,    Info_ValueForKey( buff, "hostname" ), sizeof ( name ) );
 				Q_strncpyz( addr,    Info_ValueForKey( buff, "addr" ), sizeof ( addr ) );
@@ -4918,14 +5091,14 @@ static void UI_RunMenuScript( char **args ) {
 						Com_Printf( "%s", UI_TranslateString( "Favorite list full\n" ) );
 					} else {
 						// successfully added
-						Com_Printf( UI_TranslateString( "Added favorite server %s\n" ), addr );
+						Com_Printf( UI_TranslateFormat( "Added favorite server %s\n" ), addr );
 					}
 				}
 			}
 		} else if ( Q_stricmp( name, "deleteFavorite" ) == 0 ) {
 			if ( ui_netSource.integer == UIAS_FAVORITES ) {
 				char addr[MAX_ADDRESSLENGTH];
-				trap_LAN_GetServerInfo( AS_FAVORITES, uiInfo.serverStatus.displayServers[uiInfo.serverStatus.currentServer], buff, MAX_STRING_CHARS );
+				trap_LAN_GetServerInfo( AS_FAVORITES, UI_SelectedServer(), buff, MAX_STRING_CHARS );
 				addr[0] = '\0';
 				Q_strncpyz( addr,    Info_ValueForKey( buff, "addr" ), sizeof ( addr ) );
 				if ( strlen( addr ) > 0 ) {
@@ -4950,15 +5123,15 @@ static void UI_RunMenuScript( char **args ) {
 					Com_Printf( "%s", UI_TranslateString( "Favorite list full\n" ) );
 				} else {
 					// successfully added
-					Com_Printf( UI_TranslateString( "Added favorite server %s\n" ), addr );
+					Com_Printf( UI_TranslateFormat( "Added favorite server %s\n" ), addr );
 				}
 			}
 		} else if ( Q_stricmp( name, "orders" ) == 0 ) {
 			const char *orders;
 			if ( String_Parse( args, &orders ) ) {
 				int selectedPlayer = trap_Cvar_VariableValue( "cg_selectedPlayer" );
-				if ( selectedPlayer < uiInfo.myTeamCount ) {
-					Com_sprintf( buff, sizeof( buff ), orders, uiInfo.teamClientNums[selectedPlayer] );
+				if ( selectedPlayer >= 0 && selectedPlayer < uiInfo.myTeamCount ) {
+					UI_FormatOrder( buff, sizeof( buff ), orders, uiInfo.teamClientNums[selectedPlayer] );
 					trap_Cmd_ExecuteText( EXEC_APPEND, buff );
 					trap_Cmd_ExecuteText( EXEC_APPEND, "\n" );
 				} else {
@@ -4967,7 +5140,7 @@ static void UI_RunMenuScript( char **args ) {
 						if (uiInfo.playerNumber == uiInfo.teamClientNums[i]) {
 							continue;
 						}
-						Com_sprintf( buff, sizeof( buff ), orders, uiInfo.teamClientNums[i] );
+						UI_FormatOrder( buff, sizeof( buff ), orders, uiInfo.teamClientNums[i] );
 						trap_Cmd_ExecuteText( EXEC_APPEND, buff );
 						trap_Cmd_ExecuteText( EXEC_APPEND, "\n" );
 					}
@@ -4994,8 +5167,8 @@ static void UI_RunMenuScript( char **args ) {
 			const char *orders;
 			if ( String_Parse( args, &orders ) ) {
 				int selectedPlayer = trap_Cvar_VariableValue( "cg_selectedPlayer" );
-				if ( selectedPlayer < uiInfo.myTeamCount ) {
-					Com_sprintf( buff, sizeof( buff ), orders, uiInfo.teamClientNums[selectedPlayer] );
+				if ( selectedPlayer >= 0 && selectedPlayer < uiInfo.myTeamCount ) {
+					UI_FormatOrder( buff, sizeof( buff ), orders, uiInfo.teamClientNums[selectedPlayer] );
 					trap_Cmd_ExecuteText( EXEC_APPEND, buff );
 					trap_Cmd_ExecuteText( EXEC_APPEND, "\n" );
 				}
@@ -5270,7 +5443,7 @@ static int UI_MapCountByGameType( qboolean singlePlayer ) {
 
 	for ( i = 0; i < uiInfo.mapCount; i++ ) {
 		uiInfo.mapList[i].active = qfalse;
-		if ( uiInfo.mapList[i].typeBits & ( 1 << game ) ) {
+		if ( game >= 0 && game < 31 && uiInfo.mapList[i].typeBits & ( 1 << game ) ) {
 			if ( singlePlayer ) {
 				if ( !( uiInfo.mapList[i].typeBits & ( 1 << GT_SINGLE_PLAYER ) ) ) {
 					continue;
@@ -5292,6 +5465,10 @@ static void UI_InsertServerIntoDisplayList( int num, int position ) {
 	int i;
 
 	if ( position < 0 || position > uiInfo.serverStatus.numDisplayServers ) {
+		return;
+	}
+	// WolfOSP: the master servers can list more
+	if ( uiInfo.serverStatus.numDisplayServers >= MAX_DISPLAY_SERVERS - 1 ) {
 		return;
 	}
 	//
@@ -5633,7 +5810,6 @@ static int UI_GetServerStatusInfo( const char *serverAddress, serverStatusInfo_t
 	char *p, *score, *ping, *name, *p_val = NULL, *p_name = NULL;
 	menuDef_t *menu, *menu2; // we use the URL buttons in several menus
 	int i, len;
-	char buff[1024];
 
 	if (info) {
 		memset(info, 0, sizeof(*info));
@@ -5650,16 +5826,12 @@ static int UI_GetServerStatusInfo( const char *serverAddress, serverStatusInfo_t
 		return qfalse;
 	}
 
-	if ( uiInfo.serverStatus.currentServer >= 0 && uiInfo.serverStatus.currentServer < uiInfo.serverStatus.numDisplayServers ) {
-		trap_LAN_GetServerAddressString(UI_SourceForLAN(), uiInfo.serverStatus.displayServers[uiInfo.serverStatus.currentServer], buff, 1024);
-	}
-
-	if ( trap_LAN_ServerStatus( buff, info->text, sizeof( info->text ) ) ) {
+	if ( trap_LAN_ServerStatus( serverAddress, info->text, sizeof( info->text ) ) ) {
 
 		menu = Menus_FindByName( "serverinfo_popmenu" );
 		menu2 = Menus_FindByName( "error_popmenu_diagnose" );
 
-		Q_strncpyz( info->address, buff, sizeof( info->address ) );
+		Q_strncpyz( info->address, serverAddress, sizeof( info->address ) );
 		p = info->text;
 		info->numLines = 0;
 		info->lines[info->numLines][0] = "Address";
@@ -5750,6 +5922,10 @@ static int UI_GetServerStatusInfo( const char *serverAddress, serverStatusInfo_t
 				}
 				*p++ = '\0';
 				name = p;
+				// WolfOSP: the server says how many players there are, stop when full
+				if ( len > sizeof( info->pings ) - 4 ) {
+					break;
+				}
 				Com_sprintf( &info->pings[len], sizeof( info->pings ) - len, "%d", i );
 				info->lines[info->numLines][0] = &info->pings[len];
 				len += strlen( &info->pings[len] ) + 1;
@@ -5785,7 +5961,7 @@ static char *stristr( char *str, char *charset ) {
 
 	while ( *str ) {
 		for ( i = 0; charset[i] && str[i]; i++ ) {
-			if ( toupper( charset[i] ) != toupper( str[i] ) ) {
+			if ( toupper( (unsigned char)charset[i] ) != toupper( (unsigned char)str[i] ) ) {
 				break;
 			}
 		}
@@ -6090,6 +6266,11 @@ static const char *UI_FileText( char *fileName ) {
 	if ( !f ) {
 		return NULL;
 	}
+	if ( len >= MAX_MENUDEFFILE ) {
+		Com_Printf( S_COLOR_YELLOW "UI_FileText: %s is too big (max = %i bytes)\n", fileName, MAX_MENUDEFFILE - 1 );
+		trap_FS_FCloseFile( f );
+		return NULL;
+	}
 
 	trap_FS_Read( buf, len, f );
 	buf[len] = 0;
@@ -6221,7 +6402,9 @@ static const char *UI_FeederItemText( float feederID, int index, int column, qha
 	}
 	// NERVE - SMF
 	else if ( feederID == FEEDER_PICKSPAWN ) {
-		return uiInfo.spawnPoints[index];
+		if ( index >= 0 && index < uiInfo.spawnCount ) {
+			return uiInfo.spawnPoints[index];
+		}
 	}
 	// -NERVE - SMF
 	return "";
@@ -6302,13 +6485,13 @@ static void UI_FeederSelection( float feederID, int index ) {
 	} else if ( feederID == FEEDER_MAPS || feederID == FEEDER_ALLMAPS ) {
 		int actual, map;
 		map = ( feederID == FEEDER_ALLMAPS ) ? ui_currentNetMap.integer : ui_currentMap.integer;
-		if ( uiInfo.mapList[map].cinematic >= 0 ) {
+		if ( map >= 0 && map < uiInfo.mapCount && uiInfo.mapList[map].cinematic >= 0 ) {
 			trap_CIN_StopCinematic( uiInfo.mapList[map].cinematic );
 			uiInfo.mapList[map].cinematic = -1;
 		}
 		UI_SelectedMap( index, &actual );
 		trap_Cvar_Set( "ui_mapIndex", va( "%d", index ) );
-		ui_mapIndex.integer = index;
+		ui_mapIndex.integer = ( index >= 0 && index < ARRAY_LEN( uiInfo.mapList ) ) ? index : 0;
 
 		// NERVE - SMF - setup advanced server vars
 		if ( feederID == FEEDER_ALLMAPS ) {
@@ -6336,7 +6519,7 @@ static void UI_FeederSelection( float feederID, int index ) {
 	} else if ( feederID == FEEDER_SERVERS ) {
 		const char *mapName = NULL;
 		uiInfo.serverStatus.currentServer = index;
-		trap_LAN_GetServerInfo(UI_SourceForLAN(), uiInfo.serverStatus.displayServers[index], info, MAX_STRING_CHARS);
+		trap_LAN_GetServerInfo(UI_SourceForLAN(), UI_SelectedServer(), info, MAX_STRING_CHARS);
 		uiInfo.serverStatus.currentServerPreview = trap_R_RegisterShaderNoMip( va( "levelshots/%s", Info_ValueForKey( info, "mapname" ) ) );
 		if ( uiInfo.serverStatus.currentServerCinematic >= 0 ) {
 			trap_CIN_StopCinematic( uiInfo.serverStatus.currentServerCinematic );
@@ -6351,7 +6534,7 @@ static void UI_FeederSelection( float feederID, int index ) {
 	} else if ( feederID == FEEDER_FINDPLAYER ) {
 		uiInfo.currentFoundPlayerServer = index;
 		//
-		if ( index < uiInfo.numFoundPlayerServers - 1 ) {
+		if ( index >= 0 && index < uiInfo.numFoundPlayerServers - 1 ) {
 			// build a new server status for this server
 			Q_strncpyz( uiInfo.serverStatusAddress, uiInfo.foundPlayerServerAddresses[uiInfo.currentFoundPlayerServer], sizeof( uiInfo.serverStatusAddress ) );
 			Menu_SetFeederSelection( NULL, FEEDER_SERVERSTATUS, 0, NULL );
@@ -6658,6 +6841,15 @@ static qboolean GameType_Parse( char **p, qboolean join ) {
 		}
 
 		if ( token[0] == '{' ) {
+			// WolfOSP: before it is written, there is no room for one more
+			if ( join && uiInfo.numJoinGameTypes == MAX_GAMETYPES ) {
+				uiInfo.numJoinGameTypes--;
+				Com_Printf( "Too many net game types, last one replaced!\n" );
+			} else if ( !join && uiInfo.numGameTypes == MAX_GAMETYPES ) {
+				uiInfo.numGameTypes--;
+				Com_Printf( "Too many game types, last one replaced!\n" );
+			}
+
 			// two tokens per line, gametype name and number
 			if ( join ) {
 				if ( !String_Parse( p, &uiInfo.joinGameTypes[uiInfo.numJoinGameTypes].gameType ) || !Int_Parse( p, &uiInfo.joinGameTypes[uiInfo.numJoinGameTypes].gtEnum ) ) {
@@ -6670,17 +6862,9 @@ static qboolean GameType_Parse( char **p, qboolean join ) {
 			}
 
 			if ( join ) {
-				if ( uiInfo.numJoinGameTypes < MAX_GAMETYPES ) {
-					uiInfo.numJoinGameTypes++;
-				} else {
-					Com_Printf( "Too many net game types, last one replace!\n" );
-				}
+				uiInfo.numJoinGameTypes++;
 			} else {
-				if ( uiInfo.numGameTypes < MAX_GAMETYPES ) {
-					uiInfo.numGameTypes++;
-				} else {
-					Com_Printf( "Too many game types, last one replace!\n" );
-				}
+				uiInfo.numGameTypes++;
 			}
 
 			token = COM_ParseExt( p, qtrue );
@@ -6715,6 +6899,11 @@ static qboolean MapList_Parse( char **p ) {
 		}
 
 		if ( token[0] == '{' ) {
+			if ( uiInfo.mapCount == MAX_MAPS ) {
+				uiInfo.mapCount--;
+				Com_Printf( "Too many maps, last one replaced!\n" );
+			}
+
 			if ( !String_Parse( p, &uiInfo.mapList[uiInfo.mapCount].mapName ) || !String_Parse( p, &uiInfo.mapList[uiInfo.mapCount].mapLoadName )
 				 || !Int_Parse( p, &uiInfo.mapList[uiInfo.mapCount].teamMembers ) ) {
 				return qfalse;
@@ -6746,11 +6935,7 @@ static qboolean MapList_Parse( char **p ) {
 			uiInfo.mapList[uiInfo.mapCount].cinematic = -1;
 			uiInfo.mapList[uiInfo.mapCount].levelShot = trap_R_RegisterShaderNoMip( va( "levelshots/%s_small", uiInfo.mapList[uiInfo.mapCount].mapLoadName ) );
 
-			if ( uiInfo.mapCount < MAX_MAPS ) {
-				uiInfo.mapCount++;
-			} else {
-				Com_Printf( "Too many maps, last one replaced!\n" );
-			}
+			uiInfo.mapCount++;
 		}
 	}
 	return qfalse;
@@ -7077,7 +7262,12 @@ void _UI_Init( qboolean inGameLoad ) {
 	UI_LoadBestScores( uiInfo.mapList[0].mapLoadName, uiInfo.gameTypes[ui_gameType.integer].gtEnum );
 
 	// sets defaults for ui temp cvars
-	uiInfo.effectsColor = gamecodetoui[(int)trap_Cvar_VariableValue( "color" ) - 1];
+	// WolfOSP: the setting can be any number
+	uiInfo.effectsColor = (int)trap_Cvar_VariableValue( "color" ) - 1;
+	if ( uiInfo.effectsColor < 0 || uiInfo.effectsColor >= ARRAY_LEN( gamecodetoui ) ) {
+		uiInfo.effectsColor = 0;
+	}
+	uiInfo.effectsColor = gamecodetoui[uiInfo.effectsColor];
 	uiInfo.currentCrosshair = (int)trap_Cvar_VariableValue( "cg_drawCrosshair" );
 	trap_Cvar_Set( "ui_mousePitch", ( trap_Cvar_VariableValue( "m_pitch" ) >= 0 ) ? "0" : "1" );
 
@@ -7316,11 +7506,11 @@ static void UI_ReadableSize( char *buf, int bufsize, int value ) {
 	if ( value > 1024 * 1024 * 1024 ) { // gigs
 		Com_sprintf( buf, bufsize, "%d", value / ( 1024 * 1024 * 1024 ) );
 		Com_sprintf( buf + strlen( buf ), bufsize - strlen( buf ), ".%02d GB",
-					 ( value % ( 1024 * 1024 * 1024 ) ) * 100 / ( 1024 * 1024 * 1024 ) );
+					 (int)( ( value % ( 1024 * 1024 * 1024 ) ) * 100.0 / ( 1024 * 1024 * 1024 ) ) );
 	} else if ( value > 1024 * 1024 ) { // megs
 		Com_sprintf( buf, bufsize, "%d", value / ( 1024 * 1024 ) );
 		Com_sprintf( buf + strlen( buf ), bufsize - strlen( buf ), ".%02d MB",
-					 ( value % ( 1024 * 1024 ) ) * 100 / ( 1024 * 1024 ) );
+					 (int)( ( value % ( 1024 * 1024 ) ) * 100.0 / ( 1024 * 1024 ) ) );
 	} else if ( value > 1024 ) { // kilos
 		Com_sprintf( buf, bufsize, "%d KB", value / 1024 );
 	} else { // bytes
@@ -7404,8 +7594,8 @@ static void UI_DisplayDownloadInfo( const char *downloadName, float centerPoint,
 			int n = downloadSize / xferRate; // estimated time for entire d/l in secs
 			int timeleft = 0, i;
 
-			// We do it in K (/1024) because we'd overflow around 4MB
-			tleEstimates[ tleIndex ] = ( n - ( ( ( downloadCount / 1024 ) * n ) / ( downloadSize / 1024 ) ) );
+			// WolfOSP: this was done in K, and a file under 1024 bytes divided by zero
+			tleEstimates[ tleIndex ] = n - (int)( (double)downloadCount * n / downloadSize );
 			tleIndex++;
 			if ( tleIndex >= ESTIMATES ) {
 				tleIndex = 0;
@@ -7475,7 +7665,7 @@ void UI_DrawConnectScreen( qboolean overlay ) {
 	if ( !Q_stricmp( cstate.servername,"localhost" ) ) {
 		Text_PaintCenter(centerPoint, yStart + 48, scale, colorWhite, "Starting up...", ITEM_TEXTSTYLE_SHADOWEDMORE);
 	} else {
-		Com_sprintf(text, sizeof(text), UI_TranslateString( "Connecting to %s" ), cstate.servername );
+		Com_sprintf(text, sizeof(text), UI_TranslateFormat( "Connecting to %s" ), cstate.servername );
 		Text_PaintCenter( centerPoint, yStart + 48, scale, colorWhite,text, ITEM_TEXTSTYLE_SHADOWEDMORE );
 	}
 
@@ -7529,10 +7719,10 @@ void UI_DrawConnectScreen( qboolean overlay ) {
 
 	switch ( cstate.connState ) {
 	case CA_CONNECTING:
-		s = va( UI_TranslateString( "Awaiting connection...%i" ), cstate.connectPacketCount );
+		s = va( UI_TranslateFormat( "Awaiting connection...%i" ), cstate.connectPacketCount );
 		break;
 	case CA_CHALLENGING:
-		s = va( UI_TranslateString( "Awaiting challenge...%i" ), cstate.connectPacketCount );
+		s = va( UI_TranslateFormat( "Awaiting challenge...%i" ), cstate.connectPacketCount );
 		break;
 	case CA_CONNECTED:
 		if ( *downloadName ) {
@@ -7832,6 +8022,32 @@ static int		cvarTableSize = ARRAY_LEN( cvarTable );
 
 /*
 =================
+UI_ClampCvars
+
+WolfOSP: these are used as an index all over this file, and anyone can set
+them. The sizes of the arrays are what counts here: the lists are not loaded
+yet at the first call
+=================
+*/
+static void UI_ClampIndex( vmCvar_t *cv, int count ) {
+	if ( cv->integer < 0 || cv->integer >= count ) {
+		cv->integer = 0;
+	}
+}
+
+static void UI_ClampCvars( void ) {
+	UI_ClampIndex( &ui_gameType, ARRAY_LEN( uiInfo.gameTypes ) );
+	UI_ClampIndex( &ui_netGameType, ARRAY_LEN( uiInfo.gameTypes ) );
+	UI_ClampIndex( &ui_joinGameType, ARRAY_LEN( uiInfo.joinGameTypes ) );
+	UI_ClampIndex( &ui_currentMap, ARRAY_LEN( uiInfo.mapList ) );
+	UI_ClampIndex( &ui_currentNetMap, ARRAY_LEN( uiInfo.mapList ) );
+	UI_ClampIndex( &ui_mapIndex, ARRAY_LEN( uiInfo.mapList ) );
+	UI_ClampIndex( &ui_serverFilterType, numServerFilters );
+	UI_ClampIndex( &ui_selectedPlayer, MAX_CLIENTS + 1 );
+}
+
+/*
+=================
 UI_RegisterCvars
 =================
 */
@@ -7842,6 +8058,7 @@ void UI_RegisterCvars( void ) {
 	for ( i = 0, cv = cvarTable ; i < cvarTableSize ; i++, cv++ ) {
 		trap_Cvar_Register( cv->vmCvar, cv->cvarName, cv->defaultString, cv->cvarFlags );
 	}
+	UI_ClampCvars();
 }
 
 /*
@@ -7860,6 +8077,7 @@ void UI_UpdateCvars( void ) {
 
 		trap_Cvar_Update( cv->vmCvar );
 	}
+	UI_ClampCvars();
 }
 
 // NERVE - SMF

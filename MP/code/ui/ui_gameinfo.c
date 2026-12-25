@@ -141,7 +141,7 @@ UI_LoadArenas
 void UI_LoadArenas( void ) {
 	int numdirs;
 //	vmCvar_t	arenasFile;
-	char filename[128];
+	char filename[1024 + 16];   // WolfOSP: any name that fits in dirlist
 	char dirlist[1024];
 	char*       dirptr;
 	int i;
@@ -163,8 +163,7 @@ void UI_LoadArenas( void ) {
 	dirptr  = dirlist;
 	for ( i = 0; i < numdirs; i++, dirptr += dirlen + 1 ) {
 		dirlen = strlen( dirptr );
-		strcpy( filename, "scripts/" );
-		strcat( filename, dirptr );
+		Com_sprintf( filename, sizeof( filename ), "scripts/%s", dirptr );
 		UI_LoadArenasFromFile( filename );
 	}
 //	trap_DPrint( va( "%i arenas parsed\n", ui_numArenas ) ); // JPW NERVE pulled per atvi req
@@ -304,7 +303,7 @@ UI_LoadBots
 void UI_LoadBots( void ) {
 	vmCvar_t botsFile;
 	int numdirs;
-	char filename[128];
+	char filename[1024 + 16];   // WolfOSP: any name that fits in dirlist
 	char dirlist[1024];
 	char*       dirptr;
 	int i;
@@ -324,8 +323,7 @@ void UI_LoadBots( void ) {
 	dirptr  = dirlist;
 	for ( i = 0; i < numdirs; i++, dirptr += dirlen + 1 ) {
 		dirlen = strlen( dirptr );
-		strcpy( filename, "scripts/" );
-		strcat( filename, dirptr );
+		Com_sprintf( filename, sizeof( filename ), "scripts/%s", dirptr );
 		UI_LoadBotsFromFile( filename );
 	}
 	trap_Print( va( "%i bots parsed\n", ui_numBots ) );
