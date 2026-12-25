@@ -367,6 +367,91 @@ intptr_t QDECL VM_DllSyscall( intptr_t arg, ... ) {
 
 /*
 =================
+VM_CheckProgramStack
+
+WolfOSP: a VM can set its program stack to anything, and the engine reads and
+writes there when the VM calls out
+=================
+*/
+void VM_CheckProgramStack( const vm_t *vm, int programStack ) {
+	if ( programStack < VM_MIN_PROGRAM_STACK || programStack > vm->dataMask + 1 ) {
+		Com_Error( ERR_DROP, "VM program stack out of range" );
+	}
+}
+
+// more than any real module needs, and small enough for the sizes made from it
+#define VM_MAX_CODE		0x1000000
+#define VM_MAX_DATA		0x10000000
+
+/*
+=================
+VM_FileProblem
+
+WolfOSP: what is wrong with a qvm file, or NULL. The header comes from the
+file, and everything after this trusts it: the parts have to be in the file,
+and each instruction has to be a real one, whole, and branch to a real one.
+=================
+*/
+static const char *VM_FileProblem( const vmHeader_t *h, int length, qboolean ver2 ) {
+	const byte *code;
+	int i, pc, op, size, dest;
+	int64_t end;
+
+	if ( h->codeLength <= 0 || h->codeLength > VM_MAX_CODE || h->codeOffset < 0
+			|| (int64_t)h->codeOffset + h->codeLength > length ) {
+		return "bad code size";
+	}
+	if ( h->dataLength < 0 || h->litLength < 0 || h->bssLength < 0 || h->dataOffset < 0
+			|| (int64_t)h->dataLength + h->litLength + h->bssLength > VM_MAX_DATA ) {
+		return "bad data size";
+	}
+	end = (int64_t)h->dataOffset + h->dataLength + h->litLength;
+	if ( ver2 ) {
+		if ( h->jtrgLength < 0 ) {
+			return "bad jump table size";
+		}
+		end += h->jtrgLength;
+	}
+	if ( end > length ) {
+		return "data is not all there";
+	}
+	if ( h->instructionCount <= 0 || h->instructionCount > h->codeLength ) {
+		return "bad instruction count";
+	}
+
+	code = (const byte *)h + h->codeOffset;
+	for ( i = 0, pc = 0; i < h->instructionCount; i++ ) {
+		if ( pc >= h->codeLength ) {
+			return "code is not all there";
+		}
+		op = code[pc++];
+		if ( op > OP_CVFI ) {
+			return "unknown instruction";
+		}
+		if ( op == OP_ARG ) {
+			size = 1;
+		} else if ( op == OP_ENTER || op == OP_LEAVE || op == OP_CONST || op == OP_LOCAL
+				|| ( op >= OP_EQ && op <= OP_GEF ) || op == OP_BLOCK_COPY ) {
+			size = 4;
+		} else {
+			size = 0;
+		}
+		if ( pc + size > h->codeLength ) {
+			return "code is not all there";
+		}
+		if ( op >= OP_EQ && op <= OP_GEF ) {
+			dest = code[pc] | ( code[pc + 1] << 8 ) | ( code[pc + 2] << 16 ) | ( (unsigned)code[pc + 3] << 24 );
+			if ( dest < 0 || dest >= h->instructionCount ) {
+				return "branch to nowhere";
+			}
+		}
+		pc += size;
+	}
+	return NULL;
+}
+
+/*
+=================
 VM_LoadQVM
 
 Load a .qvm file
@@ -376,6 +461,9 @@ vmHeader_t *VM_LoadQVM( vm_t *vm, qboolean alloc, qboolean unpure)
 {
 	int					dataLength;
 	int					i;
+	int					fileLength;
+	int64_t				wanted;
+	const char			*problem;
 	char				filename[MAX_QPATH];
 	union {
 		vmHeader_t	*h;
@@ -386,7 +474,7 @@ vmHeader_t *VM_LoadQVM( vm_t *vm, qboolean alloc, qboolean unpure)
 	Com_sprintf( filename, sizeof(filename), "vm/%s.mp.qvm", vm->name );
 	Com_Printf( "Loading vm file %s...\n", filename );
 
-	FS_ReadFileDir(filename, vm->searchPath, unpure, &header.v);
+	fileLength = FS_ReadFileDir(filename, vm->searchPath, unpure, &header.v);
 
 	if ( !header.h ) {
 		Com_Printf( "Failed.\n" );
@@ -399,6 +487,15 @@ vmHeader_t *VM_LoadQVM( vm_t *vm, qboolean alloc, qboolean unpure)
 
 	// show where the qvm was loaded from
 	FS_Which(filename, vm->searchPath);
+
+	// WolfOSP: the old header is one number shorter
+	if ( fileLength < (int)sizeof( vmHeader_t ) ) {
+		VM_Free( vm );
+		FS_FreeFile( header.v );
+
+		Com_Printf( S_COLOR_YELLOW "Warning: %s is too short\n", filename );
+		return NULL;
+	}
 
 	if( LittleLong( header.h->vmMagic ) == VM_MAGIC_VER2 ) {
 		Com_Printf( "...which has vmMagic VM_MAGIC_VER2\n" );
@@ -451,12 +548,29 @@ vmHeader_t *VM_LoadQVM( vm_t *vm, qboolean alloc, qboolean unpure)
 
 	// round up to next power of 2 so all data operations can
 	// be mask protected
+	problem = VM_FileProblem( header.h, fileLength, header.h->vmMagic == VM_MAGIC_VER2 );
+	if ( problem ) {
+		VM_Free( vm );
+		FS_FreeFile( header.v );
+
+		Com_Printf( S_COLOR_YELLOW "Warning: %s is damaged: %s\n", filename, problem );
+		return NULL;
+	}
+
 	dataLength = header.h->dataLength + header.h->litLength +
 		header.h->bssLength;
 
-	vm->heapAlloc = vm->heapLength = dataLength - PROGRAM_STACK_SIZE;
+	vm->heapAlloc = vm->heapLength = MAX( dataLength - PROGRAM_STACK_SIZE, 0 );
 
-	dataLength += vm_minQvmHunkMegs->integer * 1024 * 1024;
+	wanted = (int64_t)MAX( dataLength, PROGRAM_STACK_SIZE ) + vm_minQvmHunkMegs->integer * 1024 * 1024;
+	if ( wanted > ( 1 << 30 ) ) {
+		VM_Free( vm );
+		FS_FreeFile( header.v );
+
+		Com_Printf( S_COLOR_YELLOW "Warning: %s wants too much memory\n", filename );
+		return NULL;
+	}
+	dataLength = wanted;
 
 	for ( i = 0 ; dataLength > ( 1 << i ) ; i++ ) {
 	}
@@ -466,14 +580,14 @@ vmHeader_t *VM_LoadQVM( vm_t *vm, qboolean alloc, qboolean unpure)
 	{
 		// allocate zero filled space for initialized and uninitialized data
 		// leave some space beyond data mask so we can secure all mask operations
-		vm->dataAlloc = dataLength + 4;
+		vm->dataAlloc = dataLength + VM_DATA_GUARD;
 		vm->dataBase = Hunk_Alloc(vm->dataAlloc, h_high);
 		vm->dataMask = dataLength - 1;
 	}
 	else
 	{
 		// clear the data, but make sure we're not clearing more than allocated
-		if(vm->dataAlloc != dataLength + 4)
+		if(vm->dataAlloc != dataLength + VM_DATA_GUARD)
 		{
 			VM_Free(vm);
 			FS_FreeFile(header.v);
@@ -688,13 +802,17 @@ vm_t *VM_Create( const char *module, intptr_t (*systemCalls)(intptr_t *),
 	} while(retval >= 0);
 	
 	if(retval < 0)
+	{
+		// WolfOSP: or the next VM_Create of this name takes the empty one
+		Com_Memset( vm, 0, sizeof( *vm ) );
 		return NULL;
+	}
 
 	vm->systemCall = systemCalls;
 
 	// allocate space for the jump targets, which will be filled in by the compile/prep functions
 	vm->instructionCount = header->instructionCount;
-	vm->instructionPointers = Hunk_Alloc(vm->instructionCount * sizeof(*vm->instructionPointers), h_high);
+	vm->instructionPointers = Hunk_Alloc((vm->instructionCount + 1) * sizeof(*vm->instructionPointers), h_high);
 
 	// copy or compile the instructions
 	vm->codeLength = header->codeLength;
@@ -1063,7 +1181,8 @@ void VM_BlockCopy(unsigned int dest, unsigned int src, size_t n)
 {
 	unsigned int dataMask = currentVM->dataMask;
 
-	if ((dest & dataMask) != dest
+	if (n > dataMask
+	|| (dest & dataMask) != dest
 	|| (src & dataMask) != src
 	|| ((dest + n) & dataMask) != dest + n
 	|| ((src + n) & dataMask) != src + n)

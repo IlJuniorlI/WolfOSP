@@ -227,6 +227,7 @@ static int asmcall(int call, int pstack)
 	int i, ret;
 
 	// modify VM stack pointer for recursive VM entry
+	VM_CheckProgramStack(currentVM, pstack);
 	currentVM->programStack = pstack - 4;
 
 	if (sizeof(intptr_t) == sizeof(int)) {
@@ -528,11 +529,11 @@ static unsigned short can_encode(unsigned val)
 #define CHECK_JUMP do { \
 	static int bytes_to_skip = -1; \
 	static unsigned branch = -1; \
-	emit_MOVRxi(R1, (unsigned)vm->instructionCount); \
+	emit_MOVRxi_or_NOP(R1, (unsigned)vm->instructionCount); \
 	emit(CMP(R0, R1)); \
 	if (branch == -1) \
 		branch = vm->codeLength; \
-	emit(cond(LT, Bi(j_rel(bytes_to_skip)))); \
+	emit(cond(LO, Bi(j_rel(bytes_to_skip)))); \
 	emit_MOVRxi_or_NOP(R12, (unsigned)ErrJump); \
 	emit(BLX(R12)); \
 	if (bytes_to_skip == -1) \

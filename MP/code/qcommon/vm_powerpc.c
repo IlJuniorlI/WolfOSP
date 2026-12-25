@@ -352,6 +352,7 @@ VM_AsmCall( int callSyscallInvNum, int callProgramStack )
 #endif
 
 	// save the stack to allow recursive VM entry
+	VM_CheckProgramStack( currentVM, callProgramStack );
 	currentVM->programStack = callProgramStack - 4;
 
 	// we need to convert ints to longs on 64bit powerpcs
@@ -1991,12 +1992,8 @@ VM_Compile( vm_t *vm, vmHeader_t *header )
 	i_first = PPC_Malloc( sizeof( source_instruction_t ) );
 	i_first->next = NULL;
 
-	// realloc instructionPointers with correct size
-	// use Z_Malloc so vm.c will be able to free the memory
-	if ( sizeof( void * ) != sizeof( int ) ) {
-		Z_Free( vm->instructionPointers );
-		vm->instructionPointers = Z_Malloc( header->instructionCount * sizeof( void * ) );
-	}
+	// WolfOSP: instructionPointers has the right size already, and is on the
+	// hunk, where Z_Free can't free it
 	di_pointers = (void *)vm->instructionPointers;
 	memset( di_pointers, 0, header->instructionCount * sizeof( void * ) );
 

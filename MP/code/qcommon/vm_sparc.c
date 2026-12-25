@@ -802,6 +802,7 @@ static int asmcall(int call, int pstack)
 	vm_t *savedVM = currentVM;
 	int i, ret;
 
+	VM_CheckProgramStack(currentVM, pstack);
 	currentVM->programStack = pstack - 4;
 	if (sizeof(intptr_t) == sizeof(int)) {
 		intptr_t *argPosition = (intptr_t *)((byte *)currentVM->dataBase + pstack + 4);
@@ -827,7 +828,8 @@ static void blockcopy(unsigned int dest, unsigned int src, unsigned int count)
 {
 	unsigned int dataMask = currentVM->dataMask;
 
-	if ((dest & dataMask) != dest ||
+	if (count > dataMask ||
+	    (dest & dataMask) != dest ||
 	    (src & dataMask) != src ||
 	    ((dest+count) & dataMask) != dest + count ||
 	    ((src+count) & dataMask) != src + count) {
@@ -1556,12 +1558,6 @@ void VM_Compile(vm_t *vm, vmHeader_t *header)
 
 	fi.first = Z_Malloc(sizeof(struct src_insn));
 	fi.first->next = NULL;
-
-#ifdef __arch64__
-	Z_Free(vm->instructionPointers);
-	vm->instructionPointers = Z_Malloc(header->instructionCount *
-					   sizeof(void *));
-#endif
 
 	fi.dst_by_i_count = (struct dst_insn **) vm->instructionPointers;
 	memset(fi.dst_by_i_count, 0, header->instructionCount * sizeof(void *));
