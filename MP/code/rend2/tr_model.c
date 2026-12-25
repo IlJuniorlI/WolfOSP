@@ -29,14 +29,15 @@ If you have questions concerning this license or the applicable additional terms
 // tr_models.c -- model loading
 
 #include "tr_local.h"
+#include "../renderer/tr_model_check.h"
 
 #define LL( x ) x = LittleLong( x )
 
 // Ridah
-static qboolean R_LoadMDC( model_t *mod, int lod, void *buffer, const char *modName );
+static qboolean R_LoadMDC( model_t *mod, int lod, void *buffer, int filesize, const char *modName );
 // done.
-static qboolean R_LoadMD3( model_t *mod, int lod, void *buffer, const char *modName );
-static qboolean R_LoadMDS( model_t *mod, void *buffer, const char *mod_name );
+static qboolean R_LoadMD3( model_t *mod, int lod, void *buffer, int filesize, const char *modName );
+static qboolean R_LoadMDS( model_t *mod, void *buffer, int filesize, const char *mod_name );
 static qboolean R_LoadMDR( model_t *mod, void *buffer, int filesize, const char *mod_name );
 
 extern cvar_t *r_compressModels;
@@ -56,6 +57,7 @@ qhandle_t R_RegisterMD3(const char *name, model_t *mod)
 	} buf;
 	int			lod;
 	int			ident = 0;
+	int			filesize;
 	qboolean	loaded = qfalse;
 	int			numLoaded;
 	char filename[MAX_QPATH], namebuf[MAX_QPATH+20];
@@ -88,30 +90,31 @@ qhandle_t R_RegisterMD3(const char *name, model_t *mod)
 			namebuf[strlen( namebuf ) - 1] = 'c';  // try MDC first
 		}
 
-		ri.FS_ReadFile( namebuf, &buf.v );
+		filesize = ri.FS_ReadFile( namebuf, &buf.v );
 		if ( !buf.u ) {
 			if ( r_compressModels->integer ) {
 				namebuf[strlen( namebuf ) - 1] = 'c';  // try MDC second
 			} else {
 				namebuf[strlen( namebuf ) - 1] = '3';  // try MD3 second
 			}
-			ri.FS_ReadFile( namebuf, (void **)&buf );
+			filesize = ri.FS_ReadFile( namebuf, (void **)&buf );
 			if ( !buf.u ) {
 				continue;
 			}
 		}
 		
-		ident = LittleLong(* (unsigned *) buf.u);
+		ident = filesize < 8 ? 0 : LittleLong(* (unsigned *) buf.u);
 		// Ridah, mesh compression
 		if ( ident != MD3_IDENT && ident != MDC_IDENT ) {
 			ri.Printf( PRINT_WARNING,"RE_RegisterModel: unknown fileid for %s\n", name );
+			ri.FS_FreeFile( buf.v );
 			goto fail;
 		}
 
 		if (ident == MD3_IDENT) {
-			loaded = R_LoadMD3(mod, lod, buf.u, name);
+			loaded = R_LoadMD3(mod, lod, buf.u, filesize, name);
 		} else if (ident == MDC_IDENT) {
-			loaded = R_LoadMDC( mod, lod, buf.u, name );
+			loaded = R_LoadMDC( mod, lod, buf.u, filesize, name );
 		}
 		// done.
 		
@@ -123,7 +126,10 @@ qhandle_t R_RegisterMD3(const char *name, model_t *mod)
 			numLoaded++;
 		}
 		else
+		{
+			mod->mdv[lod] = NULL;	// WolfOSP: another format's loader may get this one next
 			break;
+		}
 	}
 
 	if(numLoaded)
@@ -163,23 +169,25 @@ qhandle_t R_RegisterMDS(const char *name, model_t *mod)
 	} buf;
 	int	ident;
 	qboolean loaded = qfalse;
+	int filesize;
 
-	ri.FS_ReadFile(name, (void **) &buf.v);
+	filesize = ri.FS_ReadFile(name, (void **) &buf.v);
 	if(!buf.u)
 	{
 		mod->type = MOD_BAD;
 		return 0;
 	}
 	
-	ident = LittleLong(*(unsigned *)buf.u);
+	ident = filesize < 8 ? 0 : LittleLong(*(unsigned *)buf.u);
 	if(ident == MDS_IDENT)
-		loaded = R_LoadMDS(mod, buf.u, name);
+		loaded = R_LoadMDS(mod, buf.u, filesize, name);
 
 	ri.FS_FreeFile (buf.v);
 	
 	if(!loaded)
 	{
 		ri.Printf(PRINT_WARNING,"R_RegisterMDS: couldn't load mds file %s\n", name);
+		mod->mds = NULL;	// WolfOSP: another format's loader may get this one next
 		mod->type = MOD_BAD;
 		return 0;
 	}
@@ -209,7 +217,7 @@ qhandle_t R_RegisterMDR(const char *name, model_t *mod)
 		return 0;
 	}
 	
-	ident = LittleLong(*(unsigned *)buf.u);
+	ident = filesize < 8 ? 0 : LittleLong(*(unsigned *)buf.u);
 	if(ident == MDR_IDENT)
 		loaded = R_LoadMDR(mod, buf.u, filesize, name);
 
@@ -218,6 +226,8 @@ qhandle_t R_RegisterMDR(const char *name, model_t *mod)
 	if(!loaded)
 	{
 		ri.Printf(PRINT_WARNING,"R_RegisterMDR: couldn't load mdr file %s\n", name);
+		mod->modelData = NULL;
+		mod->numLods = 0;
 		mod->type = MOD_BAD;
 		return 0;
 	}
@@ -253,6 +263,7 @@ qhandle_t R_RegisterIQM(const char *name, model_t *mod)
 	if(!loaded)
 	{
 		ri.Printf(PRINT_WARNING,"R_RegisterIQM: couldn't load iqm file %s\n", name);
+		mod->modelData = NULL;
 		mod->type = MOD_BAD;
 		return 0;
 	}
@@ -567,7 +578,7 @@ qboolean R_MDC_EncodeXyzCompressed( const vec3_t vec, const vec3_t normal, mdcXy
 R_LoadMDC
 =================
 */
-static qboolean R_LoadMDC( model_t *mod, int lod, void *buffer, const char *modName ) 
+static qboolean R_LoadMDC( model_t *mod, int lod, void *buffer, int filesize, const char *modName )
 {
 	int             f, i, j, k;
 
@@ -605,8 +616,12 @@ static qboolean R_LoadMDC( model_t *mod, int lod, void *buffer, const char *modN
 		return qfalse;
 	}
 
+	size = R_CheckMDC( buffer, filesize, modName );
+	if ( !size ) {
+		return qfalse;
+	}
+
 	mod->type = MOD_MESH;
-	size = LittleLong(mdcModel->ofsEnd);
 	mod->dataSize += size;
 	mdvModel = mod->mdv[lod] = ri.Hunk_Alloc(sizeof(mdvModel_t), h_low);
 
@@ -622,6 +637,13 @@ static qboolean R_LoadMDC( model_t *mod, int lod, void *buffer, const char *modN
 	LL( mdcModel->ofsEnd );
 	LL( mdcModel->flags );
 	LL( mdcModel->numSkins );
+
+	// WolfOSP: all their vertexes are allocated below
+	if(mdcModel->numFrames > INT_MAX / 64 / SHADER_MAX_VERTEXES)
+	{
+		ri.Printf(PRINT_WARNING, "R_LoadMDC: %s has too many frames\n", modName);
+		return qfalse;
+	}
 
 	if( mdcModel->numFrames < 1 )
 	{
@@ -1099,7 +1121,7 @@ static qboolean R_LoadMDC( model_t *mod, int lod, void *buffer, const char *modN
 R_LoadMD3
 =================
 */
-static qboolean R_LoadMD3(model_t * mod, int lod, void *buffer, const char *modName)
+static qboolean R_LoadMD3(model_t * mod, int lod, void *buffer, int filesize, const char *modName)
 {
 	int             f, i, j; 
 
@@ -1136,16 +1158,14 @@ static qboolean R_LoadMD3(model_t * mod, int lod, void *buffer, const char *modN
 		return qfalse;
 	}
 
-	mod->type = MOD_MESH;
-	size = LittleLong(md3Model->ofsEnd);
-	mod->dataSize += size;
-	// Ridah, convert to compressed format
-	if ( !r_compressModels->integer ) {
-		mdvModel = mod->mdv[lod] = ri.Hunk_Alloc(sizeof(mdvModel_t), h_low);
-	} else {
-		mdvModel = mod->mdv[lod] = ri.Hunk_AllocateTempMemory( size );
+	size = R_CheckMD3( buffer, filesize, modName );
+	if ( !size ) {
+		return qfalse;
 	}
-	// done.
+
+	mod->type = MOD_MESH;
+	mod->dataSize += size;
+	mdvModel = mod->mdv[lod] = ri.Hunk_Alloc(sizeof(mdvModel_t), h_low);
 
 	//memcpy( mod->md3[lod], buffer, LittleLong( pinmodel->ofsEnd ) );
 
@@ -1158,6 +1178,13 @@ static qboolean R_LoadMD3(model_t * mod, int lod, void *buffer, const char *modN
 	LL(md3Model->ofsTags);
 	LL(md3Model->ofsSurfaces);
 	LL(md3Model->ofsEnd);
+
+	// WolfOSP: all their vertexes are allocated below
+	if(md3Model->numFrames > INT_MAX / 64 / SHADER_MAX_VERTEXES)
+	{
+		ri.Printf(PRINT_WARNING, "R_LoadMD3: %s has too many frames\n", modName);
+		return qfalse;
+	}
 
 	if(md3Model->numFrames < 1)
 	{
@@ -1237,7 +1264,7 @@ static qboolean R_LoadMD3(model_t * mod, int lod, void *buffer, const char *modN
 	{
 		LL(md3Surf->ident);
 		LL(md3Surf->flags);
-		LL(md3Surf->numFrames);
+		md3Surf->numFrames = md3Model->numFrames;	// WolfOSP: checked for these
 		LL(md3Surf->numShaders);
 		LL(md3Surf->numTriangles);
 		LL(md3Surf->ofsTriangles);
@@ -1594,6 +1621,12 @@ static qboolean R_LoadMDR( model_t *mod, void *buffer, int filesize, const char 
 
 	pinmodel = (mdrHeader_t *)buffer;
 
+	if (filesize < sizeof(*pinmodel))
+	{
+		ri.Printf(PRINT_WARNING, "R_LoadMDR: %s is too short\n", mod_name);
+		return qfalse;
+	}
+
 	pinmodel->version = LittleLong(pinmodel->version);
 	if (pinmodel->version != MDR_VERSION) 
 	{
@@ -1606,6 +1639,10 @@ static qboolean R_LoadMDR( model_t *mod, void *buffer, int filesize, const char 
 	if(size > filesize)
 	{
 		ri.Printf(PRINT_WARNING, "R_LoadMDR: Header of %s is broken. Wrong filesize declared!\n", mod_name);
+		return qfalse;
+	}
+
+	if ( !R_CheckMDR( buffer, filesize, mod_name ) ) {
 		return qfalse;
 	}
 	
@@ -1918,7 +1955,7 @@ static qboolean R_LoadMDR( model_t *mod, void *buffer, int filesize, const char 
 R_LoadMDS
 =================
 */
-static qboolean R_LoadMDS( model_t *mod, void *buffer, const char *mod_name ) {
+static qboolean R_LoadMDS( model_t *mod, void *buffer, int filesize, const char *mod_name ) {
 	int i, j, k;
 	mdsHeader_t         *pinmodel, *mds;
 	mdsFrame_t          *frame;
@@ -1942,12 +1979,16 @@ static qboolean R_LoadMDS( model_t *mod, void *buffer, const char *mod_name ) {
 		return qfalse;
 	}
 
+	size = R_CheckMDS( buffer, filesize, mod_name );
+	if ( !size ) {
+		return qfalse;
+	}
+
 	mod->type = MOD_MDS;
-	size = LittleLong( pinmodel->ofsEnd );
 	mod->dataSize += size;
 	mds = mod->mds = ri.Hunk_Alloc( size, h_low );
 
-	Com_Memcpy( mds, buffer, LittleLong(pinmodel->ofsEnd) );
+	Com_Memcpy( mds, buffer, size );
 
 	LL( mds->ident );
 	LL( mds->version );
@@ -2020,6 +2061,7 @@ static qboolean R_LoadMDS( model_t *mod, void *buffer, const char *mod_name ) {
 
 		// change to surface identifier
 		surf->ident = SF_MDS;
+		surf->ofsHeader = (byte *)mds - (byte *)surf;
 
 		if ( surf->numVerts >= SHADER_MAX_VERTEXES ) {
 			ri.Printf(PRINT_WARNING, "R_LoadMDS: %s has more than %i verts on %s (%i).\n",
@@ -2202,6 +2244,9 @@ static int R_GetTag(mdvModel_t * model, int frame, const char *_tagName, int sta
 		// it is possible to have a bad frame while changing models, so don't error
 		frame = model->numFrames - 1;
 	}
+	if ( frame < 0 ) {
+		frame = 0;	// WolfOSP: a weapon's animation file can ask for one
+	}
 
 	if(startTagIndex > model->numTags)
 	{
@@ -2238,6 +2283,10 @@ static int R_GetAnimTag( mdrHeader_t *mod, int framenum, const char *tagName, in
 	{
 		// it is possible to have a bad frame while changing models, so don't error
 		framenum = mod->numFrames - 1;
+	}
+	if ( framenum < 0 )
+	{
+		framenum = 0;
 	}
 
 	if ( startTagIndex > mod->numTags ) 
