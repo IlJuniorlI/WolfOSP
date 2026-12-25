@@ -142,12 +142,11 @@ void CMod_LoadSubmodels( lump_t *l ) {
 	if ( count < 1 ) {
 		Com_Error( ERR_DROP, "Map with no models" );
 	}
-	cm.cmodels = Hunk_Alloc( count * sizeof( *cm.cmodels ), h_high );
-	cm.numSubModels = count;
-
 	if ( count > MAX_SUBMODELS ) {
 		Com_Error( ERR_DROP, "MAX_SUBMODELS exceeded" );
 	}
+	cm.cmodels = Hunk_Alloc( count * sizeof( *cm.cmodels ), h_high );
+	cm.numSubModels = count;
 
 	for ( i=0 ; i<count ; i++, in++)
 	{
@@ -380,7 +379,8 @@ void CMod_LoadLeafBrushes( lump_t *l ) {
 	}
 	count = l->filelen / sizeof( *in );
 
-	cm.leafbrushes = Hunk_Alloc( count * sizeof( *cm.leafbrushes ), h_high );
+	// WolfOSP: one more, which CM_InitBoxHull fills in
+	cm.leafbrushes = Hunk_Alloc( ( count + 1 ) * sizeof( *cm.leafbrushes ), h_high );
 	cm.numLeafBrushes = count;
 
 	out = cm.leafbrushes;
@@ -458,7 +458,8 @@ CMod_LoadEntityString
 =================
 */
 void CMod_LoadEntityString( lump_t *l ) {
-	cm.entityString = Hunk_Alloc( l->filelen, h_high );
+	// WolfOSP: it is read as a string, and needn't end with a 0 in the file
+	cm.entityString = Hunk_Alloc( l->filelen + 1, h_high );
 	cm.numEntityChars = l->filelen;
 	memcpy( cm.entityString, cmod_base + l->fileofs, l->filelen );
 }
@@ -595,6 +596,242 @@ unsigned CM_Checksum( dheader_t *header ) {
 }
 
 /*
+===============================================================================
+
+WolfOSP: a map comes from any server's pack, and what it says is indexed with
+from here on. All of it is checked once, before anything is loaded.
+
+===============================================================================
+*/
+
+// deeper than any map's tree: the walks through it are recursive
+#define MAX_NODE_DEPTH  1024
+
+/*
+==================
+CM_BadMap
+==================
+*/
+static void CM_BadMap( const char *what ) {
+	Com_Error( ERR_DROP, "CM_LoadMap: the map is damaged (%s)", what );
+}
+
+/*
+==================
+CM_RangeInLump
+
+count things from the one at first on, of total. A first that isn't used may be anything
+==================
+*/
+static qboolean CM_RangeInLump( int first, int count, int total ) {
+	return count == 0 || ( count > 0 && first >= 0 && first <= total && count <= total - first );
+}
+
+/*
+==================
+CM_CheckNumbers
+
+A lump of numbers, each one of total things
+==================
+*/
+static void CM_CheckNumbers( const lump_t *l, int total, const char *what ) {
+	const int *in = (const void *)( cmod_base + l->fileofs );
+	int i, num, count = l->filelen / sizeof( *in );
+
+	for ( i = 0 ; i < count ; i++ ) {
+		num = LittleLong( in[i] );
+		if ( num < 0 || num >= total ) {
+			CM_BadMap( what );
+		}
+	}
+}
+
+/*
+==================
+CM_CheckNodes
+
+Every way down from the first node ends in a leaf
+==================
+*/
+static void CM_CheckNodes( const lump_t *l, int numLeafs, int numPlanes ) {
+	const dnode_t *nodes = (const void *)( cmod_base + l->fileofs );
+	int stack[MAX_NODE_DEPTH + 1], depths[MAX_NODE_DEPTH + 1];
+	int numNodes = l->filelen / sizeof( *nodes );
+	int i, j, child, num, depth, numStack, visited;
+
+	for ( i = 0 ; i < numNodes ; i++ ) {
+		num = LittleLong( nodes[i].planeNum );
+		if ( num < 0 || num >= numPlanes ) {
+			CM_BadMap( "node plane" );
+		}
+		for ( j = 0 ; j < 2 ; j++ ) {
+			child = LittleLong( nodes[i].children[j] );
+			if ( child >= 0 ? child >= numNodes : -1 - child >= numLeafs ) {
+				CM_BadMap( "node child" );
+			}
+		}
+	}
+
+	if ( !numNodes ) {
+		return;     // CMod_LoadNodes says so
+	}
+
+	stack[0] = 0;
+	depths[0] = 1;
+	numStack = 1;
+	visited = 0;
+	while ( numStack ) {
+		numStack--;
+		num = stack[numStack];
+		depth = depths[numStack];
+
+		// more than there are: some are met again and again
+		if ( ++visited > numNodes || depth > MAX_NODE_DEPTH ) {
+			CM_BadMap( "node tree" );
+		}
+
+		// (never more waiting than one for each level, and the last one's two)
+		for ( j = 0 ; j < 2 ; j++ ) {
+			child = LittleLong( nodes[num].children[j] );
+			if ( child >= 0 ) {
+				stack[numStack] = child;
+				depths[numStack] = depth + 1;
+				numStack++;
+			}
+		}
+	}
+}
+
+/*
+==================
+CM_CheckLeafs
+==================
+*/
+static void CM_CheckLeafs( const dheader_t *header ) {
+	const lump_t *vis = &header->lumps[LUMP_VISIBILITY];
+	const dleaf_t *leaf = (const void *)( cmod_base + header->lumps[LUMP_LEAFS].fileofs );
+	int numLeafs = header->lumps[LUMP_LEAFS].filelen / sizeof( *leaf );
+	int numLeafBrushes = header->lumps[LUMP_LEAFBRUSHES].filelen / sizeof( int );
+	int numLeafSurfaces = header->lumps[LUMP_LEAFSURFACES].filelen / sizeof( int );
+	int numClusters = numLeafs, clusterBytes;
+	int i, num;
+
+	// a row of bits for each cluster
+	if ( vis->filelen ) {
+		if ( vis->filelen < VIS_HEADER ) {
+			CM_BadMap( "visibility" );
+		}
+		numClusters = LittleLong( ( (const int *)( cmod_base + vis->fileofs ) )[0] );
+		clusterBytes = LittleLong( ( (const int *)( cmod_base + vis->fileofs ) )[1] );
+		if ( numClusters < 0 || ( numClusters && ( clusterBytes < ( numClusters - 1 ) / 8 + 1 ||
+												   clusterBytes > ( vis->filelen - VIS_HEADER ) / numClusters ) ) ) {
+			CM_BadMap( "visibility" );
+		}
+	}
+
+	for ( i = 0 ; i < numLeafs ; i++, leaf++ ) {
+		if ( !CM_RangeInLump( LittleLong( leaf->firstLeafBrush ), LittleLong( leaf->numLeafBrushes ), numLeafBrushes ) ) {
+			CM_BadMap( "leaf brushes" );
+		}
+		if ( !CM_RangeInLump( LittleLong( leaf->firstLeafSurface ), LittleLong( leaf->numLeafSurfaces ), numLeafSurfaces ) ) {
+			CM_BadMap( "leaf surfaces" );
+		}
+		// -1 is none
+		num = LittleLong( leaf->cluster );
+		if ( num < -1 || num >= numClusters ) {
+			CM_BadMap( "leaf cluster" );
+		}
+		num = LittleLong( leaf->area );
+		if ( num < -1 || num >= MAX_MAP_AREAS ) {
+			CM_BadMap( "leaf area" );
+		}
+	}
+}
+
+/*
+==================
+CM_CheckMap
+==================
+*/
+static void CM_CheckMap( dheader_t *header, int length ) {
+	const lump_t *l;
+	const dbrush_t *brush;
+	const dbrushside_t *side;
+	const dmodel_t *model;
+	const dsurface_t *surf;
+	int numShaders, numPlanes, numBrushes, numSides, numSurfaces, numVerts;
+	int i, count, num, width, height;
+
+	for ( i = 0 ; i < HEADER_LUMPS ; i++ ) {
+		l = &header->lumps[i];
+		if ( !CM_RangeInLump( l->fileofs, l->filelen, length ) ) {
+			CM_BadMap( "lump outside the file" );
+		}
+		// where an empty one is doesn't matter, but pointers are made from it
+		if ( !l->filelen ) {
+			header->lumps[i].fileofs = 0;
+		}
+	}
+
+	numShaders = header->lumps[LUMP_SHADERS].filelen / sizeof( dshader_t );
+	numPlanes = header->lumps[LUMP_PLANES].filelen / sizeof( dplane_t );
+	numBrushes = header->lumps[LUMP_BRUSHES].filelen / sizeof( dbrush_t );
+	numSides = header->lumps[LUMP_BRUSHSIDES].filelen / sizeof( dbrushside_t );
+	numSurfaces = header->lumps[LUMP_SURFACES].filelen / sizeof( dsurface_t );
+	numVerts = header->lumps[LUMP_DRAWVERTS].filelen / sizeof( drawVert_t );
+
+	// (the shaders of the brushes and their sides are checked where they are loaded)
+	side = (const void *)( cmod_base + header->lumps[LUMP_BRUSHSIDES].fileofs );
+	for ( i = 0 ; i < numSides ; i++, side++ ) {
+		num = LittleLong( side->planeNum );
+		if ( num < 0 || num >= numPlanes ) {
+			CM_BadMap( "brush side plane" );
+		}
+	}
+
+	// CM_BoundBrush reads six sides, however many there are
+	brush = (const void *)( cmod_base + header->lumps[LUMP_BRUSHES].fileofs );
+	for ( i = 0 ; i < numBrushes ; i++, brush++ ) {
+		num = LittleLong( brush->numSides );
+		if ( num < 0 || !CM_RangeInLump( LittleLong( brush->firstSide ), num < 6 ? 6 : num, numSides ) ) {
+			CM_BadMap( "brush sides" );
+		}
+	}
+
+	CM_CheckNumbers( &header->lumps[LUMP_LEAFBRUSHES], numBrushes, "leaf brush" );
+	CM_CheckNumbers( &header->lumps[LUMP_LEAFSURFACES], numSurfaces, "leaf surface" );
+	CM_CheckLeafs( header );
+	CM_CheckNodes( &header->lumps[LUMP_NODES], header->lumps[LUMP_LEAFS].filelen / sizeof( dleaf_t ), numPlanes );
+
+	model = (const void *)( cmod_base + header->lumps[LUMP_MODELS].fileofs );
+	count = header->lumps[LUMP_MODELS].filelen / sizeof( *model );
+	for ( i = 0 ; i < count ; i++, model++ ) {
+		if ( !CM_RangeInLump( LittleLong( model->firstBrush ), LittleLong( model->numBrushes ), numBrushes ) ||
+			 !CM_RangeInLump( LittleLong( model->firstSurface ), LittleLong( model->numSurfaces ), numSurfaces ) ) {
+			CM_BadMap( "model" );
+		}
+	}
+
+	// only the patches are used (their sizes are checked further where they are loaded)
+	surf = (const void *)( cmod_base + header->lumps[LUMP_SURFACES].fileofs );
+	for ( i = 0 ; i < numSurfaces ; i++, surf++ ) {
+		if ( LittleLong( surf->surfaceType ) != MST_PATCH ) {
+			continue;
+		}
+		num = LittleLong( surf->shaderNum );
+		if ( num < 0 || num >= numShaders ) {
+			CM_BadMap( "patch shader" );
+		}
+		width = LittleLong( surf->patchWidth );
+		height = LittleLong( surf->patchHeight );
+		if ( width < 0 || width > MAX_PATCH_VERTS || height < 0 || height > MAX_PATCH_VERTS ||
+			 !CM_RangeInLump( LittleLong( surf->firstVert ), width * height, numVerts ) ) {
+			CM_BadMap( "patch" );
+		}
+	}
+}
+
+/*
 ==================
 CM_LoadMap
 
@@ -653,6 +890,10 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 		Com_Error( ERR_DROP, "Couldn't load %s", name );
 	}
 
+	if ( length < sizeof( dheader_t ) ) {
+		Com_Error( ERR_DROP, "CM_LoadMap: %s is too short", name );
+	}
+
 	last_checksum = LittleLong( Com_BlockChecksum( buf.i, length ) );
 	*checksum = last_checksum;
 
@@ -667,6 +908,8 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 	}
 
 	cmod_base = (byte *)buf.i;
+
+	CM_CheckMap( &header, length );
 
 	// load into heap
 	CMod_LoadShaders( &header.lumps[LUMP_SHADERS] );

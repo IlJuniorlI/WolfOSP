@@ -28,6 +28,7 @@ If you have questions concerning this license or the applicable additional terms
 // tr_map.c
 
 #include "tr_local.h"
+#include "../renderer/tr_bsp_check.h"
 
 #define JSON_IMPLEMENTATION
 #include "../qcommon/json.h"
@@ -684,6 +685,11 @@ void *R_GetSurfMemory( int size ) {
 	// round to cacheline
 	size = ( size + 31 ) & ~31;
 
+	// WolfOSP: too big for a chunk (it was written past its end)
+	if ( size >= SURF_HUNK_MAXSIZE ) {
+		return ri.Hunk_Alloc( size, h_low );
+	}
+
 	surfHunkSize += size;
 	if ( surfHunkSize >= SURF_HUNK_MAXSIZE ) {
 		// allocate a new chunk
@@ -788,6 +794,7 @@ static void ParseFace( dsurface_t *ds, drawVert_t *verts, float *hdrVertColors, 
 	}
 
 	numIndexes = LittleLong(ds->numIndexes);
+	numIndexes -= numIndexes % 3;	// WolfOSP: whole triangles, as they are read below
 
 	//cv = ri.Hunk_Alloc(sizeof(*cv), h_low);
 	cv = (void *)surf->data;
@@ -815,10 +822,10 @@ static void ParseFace( dsurface_t *ds, drawVert_t *verts, float *hdrVertColors, 
 		{
 			tri[j] = LittleLong(indexes[i + j]);
 
+			// WolfOSP: a vertex past MAX_FACE_POINTS was left out above, which
+			// stopped the map here
 			if(tri[j] >= numVerts)
-			{
-				ri.Error(ERR_DROP, "Bad index in face surface");
-			}
+				tri[j] = 0;
 		}
 
 		if ((tri[0] == tri[1]) || (tri[1] == tri[2]) || (tri[0] == tri[2]))
@@ -838,7 +845,7 @@ static void ParseFace( dsurface_t *ds, drawVert_t *verts, float *hdrVertColors, 
 	for ( i = 0 ; i < 3 ; i++ ) {
 		cv->cullPlane.normal[i] = LittleFloat( ds->lightmapVecs[2][i] );
 	}
-	cv->cullPlane.dist = DotProduct( cv->verts[0].xyz, cv->cullPlane.normal );
+	cv->cullPlane.dist = numVerts ? DotProduct( cv->verts[0].xyz, cv->cullPlane.normal ) : 0;
 	SetPlaneSignbits( &cv->cullPlane );
 	cv->cullPlane.type = PlaneTypeForNormal( cv->cullPlane.normal );
 	surf->cullinfo.plane = cv->cullPlane;
@@ -949,6 +956,7 @@ static void ParseTriSurf( dsurface_t *ds, drawVert_t *verts, float *hdrVertColor
 
 	numVerts = LittleLong(ds->numVerts);
 	numIndexes = LittleLong(ds->numIndexes);
+	numIndexes -= numIndexes % 3;	// WolfOSP: whole triangles, as they are read below
 
 	//cv = ri.Hunk_Alloc(sizeof(*cv), h_low);
 	cv = (void *)surf->data;
@@ -2352,6 +2360,7 @@ void R_LoadLightGrid( lump_t *l ) {
 	int		i;
 	vec3_t	maxs;
 	int		numGridPoints;
+	float	size, total;
 	world_t	*w;
 	float	*wMins, *wMaxs;
 //	vec3_t wMins, wMaxs;
@@ -2368,15 +2377,23 @@ void R_LoadLightGrid( lump_t *l ) {
 	wMaxs = w->bmodels[0].bounds[1];
 //----(SA)	end
 
+	total = 1;
 	for ( i = 0 ; i < 3 ; i++ ) {
 		w->lightGridOrigin[i] = w->lightGridSize[i] * ceil( wMins[i] / w->lightGridSize[i] );
 		maxs[i] = w->lightGridSize[i] * floor( wMaxs[i] / w->lightGridSize[i] );
-		w->lightGridBounds[i] = (maxs[i] - w->lightGridOrigin[i])/w->lightGridSize[i] + 1;
+		size = (maxs[i] - w->lightGridOrigin[i])/w->lightGridSize[i] + 1;
+		// WolfOSP: also not if it isn't a number. The product of any others
+		// could wrap around to the size of the data
+		if ( !( size >= 1 && size <= MAX_MAP_LIGHTGRID ) ) {
+			size = 0;
+		}
+		w->lightGridBounds[i] = size;
+		total *= w->lightGridBounds[i];
 	}
 
-	numGridPoints = w->lightGridBounds[0] * w->lightGridBounds[1] * w->lightGridBounds[2];
+	numGridPoints = total >= 1 && total <= l->filelen ? w->lightGridBounds[0] * w->lightGridBounds[1] * w->lightGridBounds[2] : 0;
 
-	if ( l->filelen != numGridPoints * 8 ) {
+	if ( !numGridPoints || l->filelen != numGridPoints * 8 ) {
 		ri.Printf( PRINT_WARNING, "WARNING: light grid mismatch\n" );
 		w->lightGridData = NULL;
 		return;
@@ -2410,7 +2427,7 @@ void R_LoadLightGrid( lump_t *l ) {
 			if (size != sizeof(float) * 6 * numGridPoints)
 				ri.Error(ERR_DROP, "Bad size for %s (%i, expected %i)!", filename, size, (int)(sizeof(float)) * 6 * numGridPoints);
 
-			w->lightGrid16 = ri.Hunk_Alloc(sizeof(w->lightGrid16) * 6 * numGridPoints, h_low);
+			w->lightGrid16 = ri.Hunk_Alloc(sizeof(*w->lightGrid16) * 6 * numGridPoints, h_low);
 
 			for (i = 0; i < numGridPoints ; i++)
 			{
@@ -2436,7 +2453,7 @@ void R_LoadLightGrid( lump_t *l ) {
 		else if (0)
 		{
 			// promote 8-bit lightgrid to 16-bit
-			w->lightGrid16 = ri.Hunk_Alloc(sizeof(w->lightGrid16) * 6 * numGridPoints, h_low);
+			w->lightGrid16 = ri.Hunk_Alloc(sizeof(*w->lightGrid16) * 6 * numGridPoints, h_low);
 
 			for (i = 0; i < numGridPoints; i++)
 			{
@@ -2470,12 +2487,12 @@ void R_LoadEntities( lump_t *l ) {
 	w->lightGridSize[1] = 64;
 	w->lightGridSize[2] = 128;
 
-	p = (char *)(fileBase + l->fileofs);
-
 	// store for reference by the cgame
 	w->entityString = ri.Hunk_Alloc( l->filelen + 1, h_low );
-	strcpy( w->entityString, p );
+	// WolfOSP: ended here, the file's may go on after the lump
+	Q_strncpyz( w->entityString, (char *)(fileBase + l->fileofs), l->filelen + 1 );
 	w->entityParsePoint = w->entityString;
+	p = w->entityString;
 
 	token = COM_ParseExt( &p, qtrue );
 	if (!*token || *token != '{') {
@@ -2636,6 +2653,9 @@ qboolean R_ParseSpawnVars( char *spawnVarChars, int maxSpawnVarChars, int *numSp
 	return qtrue;
 }
 
+// WolfOSP: each of them is an image, of which there are MAX_DRAWIMAGES
+#define MAX_CUBEMAPS 1024
+
 void R_LoadEnvironmentJson(const char *baseName)
 {
 	char filename[MAX_QPATH];
@@ -2646,7 +2666,7 @@ void R_LoadEnvironmentJson(const char *baseName)
 	} buffer;
 	char *bufferEnd;
 
-	const char *cubemapArrayJson;
+	const char *cubemapArrayJson, *cubemapJson;
 	int filelen, i;
 
 	Com_sprintf(filename, MAX_QPATH, "cubemaps/%s/env.json", baseName);
@@ -2678,17 +2698,16 @@ void R_LoadEnvironmentJson(const char *baseName)
 		return;
 	}
 
-	tr.numCubemaps = JSON_ArrayGetIndex(cubemapArrayJson, bufferEnd, NULL, 0);
+	tr.numCubemaps = MIN(JSON_ArrayGetIndex(cubemapArrayJson, bufferEnd, NULL, 0), MAX_CUBEMAPS);
 	tr.cubemaps = ri.Hunk_Alloc(tr.numCubemaps * sizeof(*tr.cubemaps), h_low);
 	memset(tr.cubemaps, 0, tr.numCubemaps * sizeof(*tr.cubemaps));
 
-	for (i = 0; i < tr.numCubemaps; i++)
+	cubemapJson = JSON_ArrayGetFirstValue(cubemapArrayJson, bufferEnd);
+	for (i = 0; i < tr.numCubemaps; i++, cubemapJson = JSON_ArrayGetNextValue(cubemapJson, bufferEnd))
 	{
 		cubemap_t *cubemap = &tr.cubemaps[i];
-		const char *cubemapJson, *keyValueJson, *indexes[3];
+		const char *keyValueJson, *indexes[3] = { NULL };	// WolfOSP: it may have fewer
 		int j;
-
-		cubemapJson = JSON_ArrayGetValue(cubemapArrayJson, bufferEnd, i);
 
 		keyValueJson = JSON_ObjectGetNamedValue(cubemapJson, bufferEnd, "Name");
 		if (!JSON_ValueGetString(keyValueJson, bufferEnd, cubemap->name, MAX_QPATH))
@@ -2728,21 +2747,25 @@ void R_LoadCubemapEntities(char *cubemapEntityName)
 		}
 	}
 
+	// WolfOSP: from the start again, also when it stopped before the end. The
+	// second time could find more of them than there was room for
+	s_worldData.entityParsePoint = s_worldData.entityString;
+
 	if (!numCubemaps)
 		return;
 
-	tr.numCubemaps = numCubemaps;
+	tr.numCubemaps = MIN(numCubemaps, MAX_CUBEMAPS);
 	tr.cubemaps = ri.Hunk_Alloc(tr.numCubemaps * sizeof(*tr.cubemaps), h_low);
 	memset(tr.cubemaps, 0, tr.numCubemaps * sizeof(*tr.cubemaps));
 
 	numCubemaps = 0;
-	while(R_ParseSpawnVars(spawnVarChars, sizeof(spawnVarChars), &numSpawnVars, spawnVars))
+	while(numCubemaps < tr.numCubemaps && R_ParseSpawnVars(spawnVarChars, sizeof(spawnVarChars), &numSpawnVars, spawnVars))
 	{
 		int i;
 		char name[MAX_QPATH];
 		qboolean isCubemap = qfalse;
 		qboolean originSet = qfalse;
-		vec3_t origin;
+		vec3_t origin = { 0, 0, 0 };
 		float parallaxRadius = 1000.0f;
 
 		name[0] = '\0';
@@ -2774,6 +2797,9 @@ void R_LoadCubemapEntities(char *cubemapEntityName)
 			numCubemaps++;
 		}
 	}
+
+	s_worldData.entityParsePoint = s_worldData.entityString;
+	tr.numCubemaps = numCubemaps;	// WolfOSP: without those that have no origin
 }
 
 void R_AssignCubemapsToWorldSurfaces(void)
@@ -3153,7 +3179,7 @@ Called directly from cgame
 =================
 */
 void RE_LoadWorldMap( const char *name ) {
-	int			i;
+	int			i, length;
 	dheader_t	*header;
 	union {
 		byte *b;
@@ -3208,9 +3234,12 @@ void RE_LoadWorldMap( const char *name ) {
 	tr.worldMapLoaded = qtrue;
 
 	// load it
-    ri.FS_ReadFile( name, &buffer.v );
+	length = ri.FS_ReadFile( name, &buffer.v );
 	if ( !buffer.b ) {
 		ri.Error (ERR_DROP, "RE_LoadWorldMap: %s not found", name);
+	}
+	if ( length < sizeof( dheader_t ) ) {
+		ri.Error (ERR_DROP, "RE_LoadWorldMap: %s is too short", name);
 	}
 
 	// clear tr.world so if the level fails to load, the next
@@ -3239,6 +3268,9 @@ void RE_LoadWorldMap( const char *name ) {
 	for (i=0 ; i<sizeof(dheader_t)/4 ; i++) {
 		((int *)header)[i] = LittleLong ( ((int *)header)[i]);
 	}
+
+	// WolfOSP: the loaders index with what is in it
+	R_CheckWorldMap( name, header, length );
 
 	// load into heap
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );

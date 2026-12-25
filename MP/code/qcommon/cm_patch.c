@@ -355,6 +355,12 @@ static void CM_SubdivideGridColumns( cGrid_t *grid ) {
 		//
 		// we need to subdivide the curve
 		//
+
+		// WolfOSP: the points of a huge curve were written past the grid
+		if ( grid->width + 2 > MAX_GRID_SIZE ) {
+			Com_Error( ERR_DROP, "CM_SubdivideGridColumns: MAX_GRID_SIZE" );
+		}
+
 		for ( j = 0 ; j < grid->height ; j++ ) {
 			vec3_t prev, mid, next;
 
