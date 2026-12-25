@@ -164,6 +164,10 @@ qboolean G_ScriptAction_GotoMarker( gentity_t *ent, char *params ) {
 
 				for ( i = 0; i < 3; i++ ) {
 					diff[i] = AngleDifference( angles[i], ent->s.angles[i] );
+					// WolfOSP: a number this far off would never get there in steps of 360
+					if ( fabs( diff[i] ) > 100000 ) {
+						diff[i] = 0;
+					}
 					while ( diff[i] > 180 )
 						diff[i] -= 360;
 					while ( diff[i] < -180 )
@@ -199,6 +203,10 @@ qboolean G_ScriptAction_GotoMarker( gentity_t *ent, char *params ) {
 
 				for ( i = 0; i < 3; i++ ) {
 					diff[i] = AngleDifference( angles[i], ent->s.angles[i] );
+					// WolfOSP: a number this far off would never get there in steps of 360
+					if ( fabs( diff[i] ) > 100000 ) {
+						diff[i] = 0;
+					}
 					while ( diff[i] > 180 )
 						diff[i] -= 360;
 					while ( diff[i] < -180 )
@@ -301,7 +309,8 @@ qboolean G_ScriptAction_Trigger( gentity_t *ent, char *params ) {
 	}
 
 	// look for an entity
-	trent = G_Find( &g_entities[MAX_CLIENTS], FOFS( scriptName ), name );
+	// WolfOSP: G_Find starts after the one it is given
+	trent = G_Find( &g_entities[MAX_CLIENTS - 1], FOFS( scriptName ), name );
 	if ( trent ) {
 		oldId = trent->scriptStatus.scriptId;
 		G_Script_ScriptEvent( trent, "trigger", trigger );
@@ -427,7 +436,7 @@ qboolean G_ScriptAction_PlayAnim( gentity_t *ent, char *params ) {
 	}
 
 	idealframe = startframe + (int)floor( (float)( level.time - ent->scriptStatus.scriptStackChangeTime ) / ( 1000.0 / (float)rate ) );
-	if ( looping ) {
+	if ( looping && endframe != startframe && endframe != startframe - 1 ) {
 		ent->s.frame = startframe + ( idealframe - startframe ) % ( endframe - startframe );
 	} else {
 		if ( idealframe > endframe ) {
@@ -524,7 +533,7 @@ qboolean G_ScriptAction_Accum( gentity_t *ent, char *params ) {
 	}
 
 	bufferIndex = atoi( token );
-	if ( bufferIndex >= G_MAX_SCRIPT_ACCUM_BUFFERS ) {
+	if ( bufferIndex < 0 || bufferIndex >= G_MAX_SCRIPT_ACCUM_BUFFERS ) {
 		G_Error( "G_Scripting: accum buffer is outside range (0 - %i)\n", G_MAX_SCRIPT_ACCUM_BUFFERS );
 	}
 
@@ -608,7 +617,7 @@ qboolean G_ScriptAction_Accum( gentity_t *ent, char *params ) {
 		if ( !token[0] ) {
 			G_Error( "Scripting: accum %s requires a parameter\n", lastToken );
 		}
-		ent->scriptAccumBuffer[bufferIndex] = rand() % atoi( token );
+		ent->scriptAccumBuffer[bufferIndex] = atoi( token ) ? rand() % atoi( token ) : 0;
 	} else {
 		G_Error( "Scripting: accum %s: unknown command\n", params );
 	}
@@ -652,7 +661,7 @@ qboolean G_ScriptAction_MissionSuccess( gentity_t *ent, char *params ) {
 
 	player = AICast_FindEntityForName( "player" );
 	// double check that they are still alive
-	if ( player->health <= 0 ) {
+	if ( !player || player->health <= 0 ) {
 		return qfalse;  // hold the script here
 
 	}
@@ -737,6 +746,10 @@ qboolean G_ScriptAction_FaceAngles( gentity_t *ent, char *params ) {
 
 		for ( i = 0; i < 3; i++ ) {
 			diff[i] = AngleDifference( angles[i], ent->s.angles[i] );
+			// WolfOSP: a number this far off would never get there in steps of 360
+			if ( fabs( diff[i] ) > 100000 ) {
+				diff[i] = 0;
+			}
 			while ( diff[i] > 180 )
 				diff[i] -= 360;
 			while ( diff[i] < -180 )

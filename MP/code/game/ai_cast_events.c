@@ -528,6 +528,12 @@ AICast_RecordScriptSound
 void AICast_RecordScriptSound( int client ) {
 	cast_state_t *cs;
 
+	// WolfOSP: there are no cast states in multiplayer, and a player's
+	// animation script can have sounds
+	if ( !caststates ) {
+		return;
+	}
+
 	cs = AICast_GetCastState( client );
 	cs->lastScriptSound = level.time;
 }

@@ -185,7 +185,9 @@ gentity_t *SelectRandomDeathmatchSpawnPoint( void ) {
 			continue;
 		}
 		spots[ count ] = spot;
-		count++;
+		if ( ++count == MAX_SPAWN_POINTS ) {
+			break;
+		}
 	}
 
 	if ( !count ) { // no spots that won't telefrag
@@ -1122,6 +1124,10 @@ static void ClientCleanName(const char *in, char *out, int outSize)
 	
 	for(; *in && outpos < outSize - 1; in++)
 	{
+		// WolfOSP: a line break would let a name write lines of its own
+		if((unsigned char)*in < ' ')
+			continue;
+
 		out[outpos] = *in;
 
 		if(*in == ' ')
@@ -1252,6 +1258,7 @@ qboolean G_ParseAnimationFiles( char *modelname, gclient_t *cl ) {
 	}
 	if ( len >= sizeof( text ) - 1 ) {
 		G_Printf( "File %s too long\n", filename );
+		trap_FS_FCloseFile( f );
 		return qfalse;
 	}
 	trap_FS_Read( text, len, f );
@@ -1277,6 +1284,7 @@ qboolean G_ParseAnimationFiles( char *modelname, gclient_t *cl ) {
 	}
 	if ( len >= sizeof( text ) - 1 ) {
 		G_Printf( "File %s too long\n", filename );
+		trap_FS_FCloseFile( f );
 		return qfalse;
 	}
 	trap_FS_Read( text, len, f );
@@ -1332,6 +1340,12 @@ void ClientUserinfoChanged( int clientNum ) {
 		strcpy( userinfo, "\\name\\badinfo" );
 		// don't keep those clients and userinfo
 		trap_DropClient(clientNum, "Invalid userinfo");
+
+		// WolfOSP: that was its ClientDisconnect, don't give the free slot a
+		// player's configstring again
+		if ( client->pers.connected == CON_DISCONNECTED ) {
+			return;
+		}
 	}
 
 	// check the item prediction
@@ -1467,6 +1481,9 @@ void ClientUserinfoChanged( int clientNum ) {
 	// colors
 	c1 = Info_ValueForKey( userinfo, "color" );
 
+	// WolfOSP: the client's own strings are cut short below, all configstrings
+	// share MAX_GAMESTATE_CHARS
+
 	// send over a subset of the userinfo keys so other clients can
 	// print scoreboards, display models, and play custom sounds
 
@@ -1474,12 +1491,12 @@ void ClientUserinfoChanged( int clientNum ) {
 
 	if ( ent->r.svFlags & SVF_BOT ) {
 
-		s = va( "n\\%s\\t\\%i\\model\\%s\\head\\%s\\c1\\%s\\hc\\%i\\w\\%i\\l\\%i\\skill\\%s",
+		s = va( "n\\%s\\t\\%i\\model\\%s\\head\\%s\\c1\\%.32s\\hc\\%i\\w\\%i\\l\\%i\\skill\\%.32s",
 				client->pers.netname, client->sess.sessionTeam, model, head, c1,
 				client->pers.maxHealth, client->sess.wins, client->sess.losses,
 				Info_ValueForKey( userinfo, "skill" ) );
 	} else {
-		s = va( "n\\%s\\t\\%i\\model\\%s\\head\\%s\\c1\\%s\\hc\\%i\\w\\%i\\l\\%i",
+		s = va( "n\\%s\\t\\%i\\model\\%s\\head\\%s\\c1\\%.32s\\hc\\%i\\w\\%i\\l\\%i",
 				client->pers.netname, client->sess.sessionTeam, model, head, c1,
 				client->pers.maxHealth, client->sess.wins, client->sess.losses );
 	}
@@ -1600,6 +1617,11 @@ char *ClientConnect( int clientNum, qboolean firstTime, qboolean isBot ) {
 	// get and distribute relevent paramters
 	G_LogPrintf( "ClientConnect: %i\n", clientNum );
 	ClientUserinfoChanged( clientNum );
+
+	// WolfOSP: dropped there
+	if ( client->pers.connected == CON_DISCONNECTED ) {
+		return NULL;
+	}
 
 	// don't do the "xxx connected" messages if they were caried over from previous level
 	if ( firstTime ) {
@@ -2100,8 +2122,8 @@ void ClientDisconnect( int clientNum ) {
 			level.clients[i].pers.complaintClient = -1;
 			level.clients[i].pers.complaintEndTime = 0;
 
+			// WolfOSP: go on, several may have one about this player
 			trap_SendServerCommand( i, "complaint -2" );
-			break;
 		}
 	}
 

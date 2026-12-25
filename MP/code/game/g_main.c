@@ -710,6 +710,9 @@ void G_CheckForCursorHints( gentity_t *ent ) {
 								break;
 							}
 						}
+						if ( i == num ) {   // WolfOSP: none of them was one
+							hit = NULL;
+						}
 						if ( ( hit ) &&
 							 ( ( ( ent->client->sess.sessionTeam == TEAM_RED ) && ( hit->spawnflags & ALLIED_OBJECTIVE ) ) ||
 							   ( ( ent->client->sess.sessionTeam == TEAM_BLUE ) && ( hit->spawnflags & AXIS_OBJECTIVE ) ) )
@@ -1093,6 +1096,7 @@ void G_RegisterCvars( void ) {
 	if ( g_gameskill.integer < GSKILL_EASY || g_gameskill.integer > GSKILL_VERYHARD ) {
 		G_Printf( "g_gameskill %i is out of range, default to medium\n", g_gameskill.integer );
 		trap_Cvar_Set( "g_gameskill", "3" ); // default to medium
+		trap_Cvar_Update( &g_gameskill );
 	}
 
 	bg_pmove_gameskill_integer = g_gameskill.integer;
@@ -1988,6 +1992,7 @@ Print to the logfile with a time stamp if it is open
 void QDECL G_LogPrintf( const char *fmt, ... ) {
 	va_list argptr;
 	char string[1024];
+	char *p;
 	int min, tens, sec;
 
 	sec = ( level.time - level.startTime ) / 1000;
@@ -2002,6 +2007,13 @@ void QDECL G_LogPrintf( const char *fmt, ... ) {
 	va_start( argptr, fmt );
 	Q_vsnprintf( string + 7, sizeof( string ) - 7, fmt, argptr );
 	va_end( argptr );
+
+	// WolfOSP: one line for each call, whatever a client put in its strings
+	for ( p = string + 7; *p; p++ ) {
+		if ( (unsigned char)*p < ' ' && p[1] ) {
+			*p = ' ';
+		}
+	}
 
 	if ( g_dedicated.integer ) {
 		G_Printf( "%s", string + 7 );
@@ -2264,7 +2276,8 @@ void CheckExitRules( void ) {
 		return;
 	}
 
-	if ( g_timelimit.integer < 0 || g_timelimit.integer > INT_MAX / 60000 ) {
+	// WolfOSP: -0.5 has an integer value of 0
+	if ( g_timelimit.value < 0 || g_timelimit.integer < 0 || g_timelimit.integer > INT_MAX / 60000 ) {
 		G_Printf( "timelimit %i is out of range, defaulting to 0\n", g_timelimit.integer );
 		trap_Cvar_Set( "timelimit", "0" );
 		trap_Cvar_Update( &g_timelimit );
@@ -2592,6 +2605,7 @@ void CheckVote( void ) {
 				char str2[20];
 				int i;
 
+				VectorClear( placeHolder );
 				Q_strncpyz( str2,level.voteString,19 );
 				for ( i = 0; i < 20; i++ )
 					if ( str2[i] == 32 ) {
@@ -2680,7 +2694,7 @@ Runs thinking code for this frame if necessary
 =============
 */
 void G_RunThink( gentity_t *ent ) {
-	float thinktime;
+	int thinktime;     // WolfOSP: a float is too coarse for it after a few hours
 
 	// RF, run scripting
 	if ( ent->s.number >= MAX_CLIENTS ) {

@@ -1473,7 +1473,7 @@ qboolean AICast_ScriptAction_Accum( cast_state_t *cs, char *params ) {
 	}
 
 	bufferIndex = atoi( token );
-	if ( bufferIndex >= MAX_SCRIPT_ACCUM_BUFFERS ) {
+	if ( bufferIndex < 0 || bufferIndex >= MAX_SCRIPT_ACCUM_BUFFERS ) {
 		G_Error( "AI Scripting: accum buffer is outside range (0 - %i)\n", MAX_SCRIPT_ACCUM_BUFFERS );
 	}
 
@@ -1557,7 +1557,7 @@ qboolean AICast_ScriptAction_Accum( cast_state_t *cs, char *params ) {
 		if ( !token[0] ) {
 			G_Error( "AI Scripting: accum %s requires a parameter\n", lastToken );
 		}
-		cs->scriptAccumBuffer[bufferIndex] = rand() % atoi( token );
+		cs->scriptAccumBuffer[bufferIndex] = atoi( token ) ? rand() % atoi( token ) : 0;
 	} else {
 		G_Error( "AI Scripting: accum %s: unknown command\n", params );
 	}

@@ -77,6 +77,7 @@ qboolean    G_SpawnVector( const char *key, const char *defaultString, float *ou
 	qboolean present;
 
 	present = G_SpawnString( key, defaultString, &s );
+	VectorClear( out );
 	sscanf( s, "%f %f %f", &out[0], &out[1], &out[2] );
 	return present;
 }
@@ -793,6 +794,8 @@ void G_ParseField( const char *key, const char *value, gentity_t *ent ) {
 				*( char ** )( b + f->ofs ) = G_NewString( value );
 				break;
 			case F_VECTOR:
+				// WolfOSP: a number left out is 0
+				VectorClear( vec );
 				sscanf( value, "%f %f %f", &vec[0], &vec[1], &vec[2] );
 				( ( float * )( b + f->ofs ) )[0] = vec[0];
 				( ( float * )( b + f->ofs ) )[1] = vec[1];

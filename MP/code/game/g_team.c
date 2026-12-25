@@ -883,7 +883,8 @@ gentity_t *SelectRandomTeamSpawnPoint( int teamstate, team_t team, int spawnObje
 	} else {
 		// If no spawnObjective, select target as farthest point from first team spawnpoint
 		// else replace this with the target coords pulled from the UI target selection
-		if ( spawnObjective ) {
+		// WolfOSP: one kept from the last map may not exist on this one
+		if ( spawnObjective > 0 && spawnObjective <= level.numspawntargets ) {
 			i = spawnObjective - 1;
 		} else {
 			for ( j = 0; j < count; j++ ) {
@@ -1016,7 +1017,9 @@ void TeamplayInfoMessage( gentity_t *ent ) {
 	// NERVE - SMF
 	identClientNum = ent->client->ps.identifyClient;
 
-	if ( g_entities[identClientNum].team == ent->team && g_entities[identClientNum].client ) {
+	// WolfOSP: the client sends this number
+	if ( identClientNum >= 0 && identClientNum < MAX_CLIENTS &&
+		 g_entities[identClientNum].team == ent->team && g_entities[identClientNum].client ) {
 		identHealth =  g_entities[identClientNum].health;
 	} else {
 		identClientNum = -1;
@@ -1227,7 +1230,7 @@ void checkpoint_use( gentity_t *ent, gentity_t *other, gentity_t *activator ) {
 	int holderteam;
 	int time;
 
-	if ( !activator->client ) {
+	if ( !activator || !activator->client ) {
 		return;
 	}
 

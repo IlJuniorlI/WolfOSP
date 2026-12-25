@@ -1333,14 +1333,15 @@ void SpectatorClientEndFrame( gentity_t *ent ) {
 		int clientNum;
 
 		if ( ent->client->sess.sessionTeam == TEAM_RED ) {
-			testtime = level.time % g_redlimbotime.integer;
-			if ( testtime < ent->client->pers.lastReinforceTime ) {
+			// WolfOSP: a map script can set the time between waves to 0, which is no wait
+			testtime = g_redlimbotime.integer ? level.time % g_redlimbotime.integer : 0;
+			if ( testtime < ent->client->pers.lastReinforceTime || !g_redlimbotime.integer ) {
 				do_respawn = 1;
 			}
 			ent->client->pers.lastReinforceTime = testtime;
 		} else if ( ent->client->sess.sessionTeam == TEAM_BLUE )     {
-			testtime = level.time % g_bluelimbotime.integer;
-			if ( testtime < ent->client->pers.lastReinforceTime ) {
+			testtime = g_bluelimbotime.integer ? level.time % g_bluelimbotime.integer : 0;
+			if ( testtime < ent->client->pers.lastReinforceTime || !g_bluelimbotime.integer ) {
 				do_respawn = 1;
 			}
 			ent->client->pers.lastReinforceTime = testtime;

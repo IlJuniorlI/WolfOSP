@@ -52,14 +52,14 @@ void AddRemap( const char *oldShader, const char *newShader, float timeOffset ) 
 	for ( i = 0; i < remapCount; i++ ) {
 		if ( Q_stricmp( oldShader, remappedShaders[i].oldShader ) == 0 ) {
 			// found it, just update this one
-			strcpy( remappedShaders[i].newShader,newShader );
+			Q_strncpyz( remappedShaders[i].newShader, newShader, sizeof( remappedShaders[i].newShader ) );
 			remappedShaders[i].timeOffset = timeOffset;
 			return;
 		}
 	}
 	if ( remapCount < MAX_SHADER_REMAPS ) {
-		strcpy( remappedShaders[remapCount].newShader,newShader );
-		strcpy( remappedShaders[remapCount].oldShader,oldShader );
+		Q_strncpyz( remappedShaders[remapCount].newShader, newShader, sizeof( remappedShaders[remapCount].newShader ) );
+		Q_strncpyz( remappedShaders[remapCount].oldShader, oldShader, sizeof( remappedShaders[remapCount].oldShader ) );
 		remappedShaders[remapCount].timeOffset = timeOffset;
 		remapCount++;
 	}
@@ -236,6 +236,37 @@ gentity_t *G_PickTarget( char *targetname ) {
 
 /*
 ==============================
+WolfOSP: entities of a map can set each other off in a circle, by their targets
+or their scripts. Each one that sets off others goes through these two, the
+first says no once there are too many, and to all that is left of that circle
+==============================
+*/
+#define MAX_USE_DEPTH 50
+
+static int useDepth;
+static qboolean useLoop;
+
+qboolean G_EnterUse( gentity_t *ent ) {
+	if ( useLoop ) {
+		return qfalse;
+	}
+	if ( useDepth >= MAX_USE_DEPTH ) {
+		G_Printf( "WARNING: %s at %s sets itself off in a circle\n", ent->classname, vtos( ent->s.origin ) );
+		useLoop = qtrue;
+		return qfalse;
+	}
+	useDepth++;
+	return qtrue;
+}
+
+void G_LeaveUse( void ) {
+	if ( !--useDepth ) {
+		useLoop = qfalse;
+	}
+}
+
+/*
+==============================
 G_UseTargets
 
 "activator" should be set to the entity that initiated the firing.
@@ -245,12 +276,8 @@ match (string)self.target and call their .use function
 
 ==============================
 */
-void G_UseTargets( gentity_t *ent, gentity_t *activator ) {
+static void G_UseTargetsNow( gentity_t *ent, gentity_t *activator ) {
 	gentity_t       *t;
-
-	if ( !ent ) {
-		return;
-	}
 
 	if ( ent->targetShaderName && ent->targetShaderNewName ) {
 		float f = level.time * 0.001;
@@ -294,6 +321,18 @@ void G_UseTargets( gentity_t *ent, gentity_t *activator ) {
 			return;
 		}
 	}
+}
+
+void G_UseTargets( gentity_t *ent, gentity_t *activator ) {
+	if ( !ent ) {
+		return;
+	}
+
+	if ( !G_EnterUse( ent ) ) {
+		return;
+	}
+	G_UseTargetsNow( ent, activator );
+	G_LeaveUse();
 }
 
 
@@ -494,15 +533,22 @@ Marks the entity as free
 =================
 */
 void G_FreeEntity( gentity_t *ed ) {
+	int freetime;
+
 	trap_UnlinkEntity( ed );     // unlink from world
 
 	if ( ed->neverFree ) {
 		return;
 	}
 
+	// WolfOSP: no client ever saw a head made for a bullet's trace, so its slot
+	// can be used again at once. With each kept for a second, a few bullets on a
+	// full server took every entity there is
+	freetime = ed->s.eType == ET_TEMPHEAD ? ed->freetime : level.time;
+
 	memset( ed, 0, sizeof( *ed ) );
 	ed->classname = "freed";
-	ed->freetime = level.time;
+	ed->freetime = freetime;
 	ed->inuse = qfalse;
 }
 

@@ -106,6 +106,19 @@ void G_ReadSessionData( gclient_t *client ) {
 			&client->sess.latchPlayerSkin   // DHM - Nerve
 			);
 
+	// WolfOSP: the map may have fewer, SelectRandomTeamSpawnPoint checks that
+	if ( client->sess.spawnObjectiveIndex < 0 || client->sess.spawnObjectiveIndex > MAX_MULTI_SPAWNTARGETS ) {
+		client->sess.spawnObjectiveIndex = 0;
+	}
+
+	// WolfOSP: sv_maxclients may be lower than when this was written
+	if ( client->sess.spectatorClient >= level.maxclients ) {
+		client->sess.spectatorClient = 0;
+		if ( client->sess.spectatorState == SPECTATOR_FOLLOW ) {
+			client->sess.spectatorState = SPECTATOR_FREE;
+		}
+	}
+
 	// NERVE - SMF
 	if ( g_altStopwatchMode.integer ) {
 		test = qtrue;

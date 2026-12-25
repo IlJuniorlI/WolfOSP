@@ -155,7 +155,7 @@ void alarmbox_use( gentity_t *ent, gentity_t *other, gentity_t *foo ) {
 	}
 
 	alarmbox_updateparts( ent, qtrue );
-	if ( other->client ) {
+	if ( other && other->client ) {
 		G_AddEvent( ent, EV_GENERAL_SOUND, ent->soundPos3 );
 	}
 //	G_Printf("touched alarmbox\n");

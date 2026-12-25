@@ -1421,6 +1421,11 @@ void G_RunItem( gentity_t *ent ) {
 	// check think function
 	G_RunThink( ent );
 
+	// WolfOSP: its time was up, leave the free slot alone
+	if ( !ent->inuse ) {
+		return;
+	}
+
 	if ( tr.fraction == 1 ) {
 		return;
 	}

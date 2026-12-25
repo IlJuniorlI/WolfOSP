@@ -100,6 +100,12 @@ BotRecordNodeSwitch
 void BotRecordNodeSwitch( bot_state_t *bs, char *node, char *str ) {
 	char netname[MAX_NETNAME];
 
+	// WolfOSP: one node can switch more than once, and a bot can switch before
+	// the count of the bot before it is reset
+	if ( numnodeswitches < 0 || numnodeswitches > MAX_NODESWITCHES ) {
+		return;
+	}
+
 	ClientName( bs->client, netname, sizeof( netname ) );
 	Com_sprintf( nodeswitch[numnodeswitches], 144, "%s at %2.1f entered %s: %s\n", netname, trap_AAS_Time(), node, str );
 #ifdef DEBUG
@@ -632,9 +638,9 @@ int BotGetLongTermGoal( bot_state_t *bs, int tfl, int retreat, bot_goal_t *goal 
 		if ( bs->teammessage_time && bs->teammessage_time < trap_AAS_Time() ) {
 			strcpy( buf, "" );
 			for ( wp = bs->patrolpoints; wp; wp = wp->next ) {
-				strcat( buf, wp->name );
+				Q_strcat( buf, sizeof( buf ), wp->name );
 				if ( wp->next ) {
-					strcat( buf, " to " );
+					Q_strcat( buf, sizeof( buf ), " to " );
 				}
 			}
 			BotAI_BotInitialChat( bs, "patrol_start", buf, NULL );
