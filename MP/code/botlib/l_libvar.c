@@ -60,8 +60,10 @@ float LibVarStringValue( const char *string ) {
 			} //end if
 			else
 			{
+				// WolfOSP: the dot can be the last character
 				dotfound = 10;
 				string++;
+				continue;
 			} //end if
 		} //end if
 		if ( dotfound ) {

@@ -110,7 +110,7 @@ int Sys_MilliSeconds( void ) {
 // Changes Globals:		-
 //===========================================================================
 qboolean ValidClientNumber( int num, char *str ) {
-	if ( num < 0 || num > botlibglobals.maxclients ) {
+	if ( num < 0 || num >= botlibglobals.maxclients ) {
 		//weird: the disabled stuff results in a crash
 		botimport.Print( PRT_ERROR, "%s: invalid client number %d, [0, %d]\n",
 						 str, num, botlibglobals.maxclients );
@@ -125,7 +125,7 @@ qboolean ValidClientNumber( int num, char *str ) {
 // Changes Globals:		-
 //===========================================================================
 qboolean ValidEntityNumber( int num, char *str ) {
-	if ( num < 0 || num > botlibglobals.maxentities ) {
+	if ( num < 0 || num >= botlibglobals.maxentities ) {
 		botimport.Print( PRT_ERROR, "%s: invalid entity number %d, [0, %d]\n",
 						 str, num, botlibglobals.maxentities );
 		return qfalse;
@@ -260,6 +260,10 @@ int Export_BotLibVarSet( const char *var_name, const char *value ) {
 int Export_BotLibVarGet( const char *var_name, char *value, int size ) {
 	char *varvalue;
 
+	// WolfOSP: the size comes from the game
+	if ( size < 1 ) {
+		return BLERR_NOERROR;
+	}
 	varvalue = LibVarGetString( var_name );
 	strncpy( value, varvalue, size - 1 );
 	value[size - 1] = '\0';

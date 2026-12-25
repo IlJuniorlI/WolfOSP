@@ -1044,19 +1044,39 @@ void AAS_WriteRouteCache( void ) {
 // Returns:				-
 // Changes Globals:		-
 //===========================================================================
-aas_routingcache_t *AAS_ReadCache( fileHandle_t fp ) {
-	int i, size, numtraveltimes;
+// WolfOSP: returns NULL when the entry doesn't fit the loaded AAS file
+aas_routingcache_t *AAS_ReadCache( fileHandle_t fp, qboolean portal ) {
+	int i, size, numtraveltimes, cluster, areanum;
 	aas_routingcache_t *nativecache;
 	aas_routingcache_32_t *cache;
 	unsigned char *cache_reachabilities;
 
-	botimport.FS_Read( &size, sizeof( size ), fp );
+	if ( botimport.FS_Read( &size, sizeof( size ), fp ) != sizeof( size ) ) {
+		return NULL;
+	}
 	LL( size );
+	if ( size < (int) sizeof( aas_routingcache_32_t ) ) {
+		return NULL;
+	}
+	numtraveltimes = ( size - sizeof( aas_routingcache_32_t ) ) / 3;
+	if ( numtraveltimes > ( *aasworld ).numareas + ( *aasworld ).numportals ) {
+		return NULL;
+	}
 	cache = (aas_routingcache_32_t *) AAS_RoutingGetMemory( size );
 	cache->size = size;
-	botimport.FS_Read( (unsigned char *)cache + sizeof( size ), size - sizeof( size ), fp );
-
-	numtraveltimes = ( size - sizeof( aas_routingcache_32_t ) ) / 3;
+	if ( botimport.FS_Read( (unsigned char *)cache + sizeof( size ), size - sizeof( size ), fp ) != size - (int) sizeof( size ) ) {
+		AAS_RoutingFreeMemory( cache );
+		return NULL;
+	}
+	//there's a travel time for every portal, or for every reachability area of the cluster
+	cluster = LittleLong( cache->cluster );
+	areanum = LittleLong( cache->areanum );
+	if ( cluster < 0 || cluster >= ( *aasworld ).numclusters ||
+		 areanum < 0 || areanum >= ( *aasworld ).numareas ||
+		 numtraveltimes < ( portal ? ( *aasworld ).numportals : ( *aasworld ).clusters[cluster].numreachabilityareas ) ) {
+		AAS_RoutingFreeMemory( cache );
+		return NULL;
+	}
 
 	if ( sizeof (intptr_t) == 4 ) {
 		nativecache = (aas_routingcache_t *) cache;
@@ -1104,6 +1124,23 @@ aas_routingcache_t *AAS_ReadCache( fileHandle_t fp ) {
 // Returns:				-
 // Changes Globals:		-
 //===========================================================================
+// WolfOSP: drops what was read of a bad route cache, so it's made anew
+static int AAS_BadRouteCache( fileHandle_t fp, char *filename ) {
+	botimport.FS_FCloseFile( fp );
+	Com_Printf( "%s is damaged\n", filename );
+	AAS_FreeAllClusterAreaCache();
+	AAS_InitClusterAreaCache();
+	AAS_FreeAllPortalCache();
+	AAS_InitPortalCache();
+	routingcachesize = 0;
+	AAS_FreeAreaVisibility();
+	if ( ( *aasworld ).areawaypoints ) {
+		FreeMemory( ( *aasworld ).areawaypoints );
+	}
+	( *aasworld ).areawaypoints = NULL;
+	return qfalse;
+} //end of the function AAS_BadRouteCache
+
 int AAS_ReadRouteCache( void ) {
 	int i, clusterareanum, size;
 	fileHandle_t fp = 0;
@@ -1116,6 +1153,7 @@ int AAS_ReadRouteCache( void ) {
 	if ( !fp ) {
 		return qfalse;
 	} //end if
+	memset( &routecacheheader, 0, sizeof( routecacheheader ) );
 	botimport.FS_Read( &routecacheheader, sizeof( routecacheheader_t ), fp );
 	routecacheheader.areacrc = LittleLong( routecacheheader.areacrc );
 	routecacheheader.clustercrc = LittleLong( routecacheheader.clustercrc );
@@ -1172,7 +1210,10 @@ int AAS_ReadRouteCache( void ) {
 	//read all the portal cache
 	for ( i = 0; i < routecacheheader.numportalcache; i++ )
 	{
-		cache = AAS_ReadCache( fp );
+		cache = AAS_ReadCache( fp, qtrue );
+		if ( !cache ) {
+			return AAS_BadRouteCache( fp, filename );
+		}
 		cache->next = ( *aasworld ).portalcache[cache->areanum];
 		cache->prev = NULL;
 		if ( ( *aasworld ).portalcache[cache->areanum] ) {
@@ -1183,8 +1224,18 @@ int AAS_ReadRouteCache( void ) {
 	  //read all the cluster area cache
 	for ( i = 0; i < routecacheheader.numareacache; i++ )
 	{
-		cache = AAS_ReadCache( fp );
-		clusterareanum = AAS_ClusterAreaNum( cache->cluster, cache->areanum );
+		cache = AAS_ReadCache( fp, qfalse );
+		if ( !cache ) {
+			return AAS_BadRouteCache( fp, filename );
+		}
+		clusterareanum = -1;
+		if ( ( *aasworld ).areasettings[cache->areanum].cluster ) {
+			clusterareanum = AAS_ClusterAreaNum( cache->cluster, cache->areanum );
+		}
+		if ( clusterareanum < 0 || clusterareanum >= ( *aasworld ).clusters[cache->cluster].numareas ) {
+			AAS_RoutingFreeMemory( cache );
+			return AAS_BadRouteCache( fp, filename );
+		} //end if
 		cache->next = ( *aasworld ).clusterareacache[cache->cluster][clusterareanum];
 		cache->prev = NULL;
 		if ( ( *aasworld ).clusterareacache[cache->cluster][clusterareanum] ) {
@@ -1197,16 +1248,28 @@ int AAS_ReadRouteCache( void ) {
 	( *aasworld ).decompressedvis = (byte *) GetClearedMemory( ( *aasworld ).numareas * sizeof( byte ) );
 	for ( i = 0; i < ( *aasworld ).numareas; i++ )
 	{
-		botimport.FS_Read( &size, sizeof( size ), fp );
+		if ( botimport.FS_Read( &size, sizeof( size ), fp ) != sizeof( size ) ) {
+			return AAS_BadRouteCache( fp, filename );
+		}
 		LL( size );
+		//WolfOSP: pairs of bytes, no more than AAS_WriteRouteCache has room for
+		if ( size < 0 || size > ( *aasworld ).numareas * 2 ) {
+			return AAS_BadRouteCache( fp, filename );
+		}
 		if ( size ) {
-			( *aasworld ).areavisibility[i] = (byte *) GetMemory( size );
-			botimport.FS_Read( ( *aasworld ).areavisibility[i], size, fp );
+			//zeros at the end stop AAS_DecompressVis
+			( *aasworld ).areavisibility[i] = (byte *) GetClearedMemory( size + 2 );
+			if ( botimport.FS_Read( ( *aasworld ).areavisibility[i], size, fp ) != size ) {
+				return AAS_BadRouteCache( fp, filename );
+			}
 		}
 	}
 	// read the area waypoints
 	( *aasworld ).areawaypoints = (vec3_t *) GetClearedMemory( ( *aasworld ).numareas * sizeof( vec3_t ) );
-	botimport.FS_Read( ( *aasworld ).areawaypoints, ( *aasworld ).numareas * sizeof( vec3_t ), fp );
+	size = ( *aasworld ).numareas * sizeof( vec3_t );
+	if ( botimport.FS_Read( ( *aasworld ).areawaypoints, size, fp ) != size ) {
+		return AAS_BadRouteCache( fp, filename );
+	}
 	if ( 1 != LittleLong( 1 ) ) {
 		for ( i = 0; i < ( *aasworld ).numareas; i++ ) {
 			( *aasworld ).areawaypoints[i][0] = LittleFloat( ( *aasworld ).areawaypoints[i][0] );
@@ -1739,6 +1802,10 @@ int AAS_AreaRouteToGoalArea( int areanum, vec3_t origin, int goalareanum, int tr
 		if ( areacache->traveltimes[clusterareanum] != 0 ) {
 			*reachnum = ( *aasworld ).areasettings[areanum].firstreachablearea +
 						areacache->reachabilities[clusterareanum];
+			//WolfOSP: a route cache file can hold any number here
+			if ( *reachnum < 0 || *reachnum >= ( *aasworld ).reachabilitysize ) {
+				return qfalse;
+			}
 			//
 			if ( !origin ) {
 				*traveltime = areacache->traveltimes[clusterareanum];
@@ -1767,7 +1834,7 @@ int AAS_AreaRouteToGoalArea( int areanum, vec3_t origin, int goalareanum, int tr
 		*traveltime = portalcache->traveltimes[-clusternum];
 		*reachnum = ( *aasworld ).areasettings[areanum].firstreachablearea +
 					portalcache->reachabilities[-clusternum];
-		return qtrue;
+		return ( *reachnum >= 0 && *reachnum < ( *aasworld ).reachabilitysize );
 	}
 	//
 	besttime = 0;
@@ -1821,6 +1888,10 @@ int AAS_AreaRouteToGoalArea( int areanum, vec3_t origin, int goalareanum, int tr
 					areacache->reachabilities[clusterareanum];
 
 //botimport.Print(PRT_MESSAGE, "portal reachability: %i\n", (int)areacache->reachabilities[clusterareanum] );
+
+		if ( *reachnum < 0 || *reachnum >= ( *aasworld ).reachabilitysize ) {
+			continue;
+		}
 
 		if ( origin ) {
 			reach = ( *aasworld ).reachability + *reachnum;
@@ -2063,6 +2134,11 @@ void AAS_DecompressVis( byte *in, int numareas, byte *decompressed ) {
 		c = in[1];
 		if ( !c ) {
 			AAS_Error( "DecompressVis: 0 repeat" );
+			return;
+		}
+		//WolfOSP: not past the last area
+		if ( c > end - out ) {
+			c = end - out;
 		}
 		if ( *in ) { // we need to set these bits
 			memset( out, 1, c );

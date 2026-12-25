@@ -274,6 +274,10 @@ int AAS_BSPEntityInRange( int ent ) {
 int AAS_ValueForBSPEpairKey( int ent, char *key, char *value, int size ) {
 	bsp_epair_t *epair;
 
+	// WolfOSP: the size comes from the game
+	if ( size < 1 ) {
+		return qfalse;
+	}
 	value[0] = '\0';
 	if ( !AAS_BSPEntityInRange( ent ) ) {
 		return qfalse;
@@ -371,6 +375,7 @@ void AAS_FreeBSPEntities( void ) {
 	if ( bspworld.ebuffer ) {
 		FreeMemory( bspworld.ebuffer );
 	}
+	bspworld.ebuffer = NULL;
 	bspworld.numentities = 0;
 } //end of the function AAS_FreeBSPEntities
 //===========================================================================
@@ -396,6 +401,8 @@ void AAS_ParseBSPEntities( void ) {
 	SetScriptFlags( script, SCFL_NOSTRINGWHITESPACES | SCFL_NOSTRINGESCAPECHARS ); //SCFL_PRIMITIVE);
 
 	bufsize = 0;
+	// WolfOSP: count them here too, or the limit below is never reached
+	bspworld.numentities = 1;
 
 	while ( PS_ReadToken( script, &token ) )
 	{
@@ -409,6 +416,7 @@ void AAS_ParseBSPEntities( void ) {
 			botimport.Print( PRT_MESSAGE, "too many entities in BSP file\n" );
 			break;
 		} //end if
+		bspworld.numentities++;
 		while ( PS_ReadToken( script, &token ) )
 		{
 			if ( !strcmp( token.string, "}" ) ) {
@@ -454,6 +462,10 @@ void AAS_ParseBSPEntities( void ) {
 
 	while ( PS_ReadToken( script, &token ) )
 	{
+		// WolfOSP: the buffer has no room for more either
+		if ( bspworld.numentities >= MAX_BSPENTITIES ) {
+			break;
+		}
 		ent = &bspworld.entities[bspworld.numentities];
 		bspworld.numentities++;
 		ent->epairs = NULL;

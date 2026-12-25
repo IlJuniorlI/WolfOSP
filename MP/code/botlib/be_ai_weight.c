@@ -51,6 +51,8 @@ If you have questions concerning this license or the applicable additional terms
 #include "be_ai_weight.h"
 
 #define MAX_INVENTORYVALUE          999999
+#define MAX_INVENTORY               256     //MAX_ITEMS in the game
+#define MAX_SWITCHDEPTH             64
 #define EVALUATERECURSIVELY
 
 #define MAX_WEIGHT_FILES            128
@@ -137,16 +139,17 @@ int ReadFuzzyWeight( source_t *source, fuzzyseperator_t *fs ) {
 // Changes Globals:		-
 //===========================================================================
 void FreeFuzzySeperators_r( fuzzyseperator_t *fs ) {
-	if ( !fs ) {
-		return;
+	fuzzyseperator_t *next;
+
+	// WolfOSP: a call for every case used up the stack with a long switch
+	for ( ; fs; fs = next )
+	{
+		next = fs->next;
+		if ( fs->child ) {
+			FreeFuzzySeperators_r( fs->child );
+		}
+		FreeMemory( fs );
 	}
-	if ( fs->child ) {
-		FreeFuzzySeperators_r( fs->child );
-	}
-	if ( fs->next ) {
-		FreeFuzzySeperators_r( fs->next );
-	}
-	FreeMemory( fs );
 } //end of the function FreeFuzzySeperators
 //===========================================================================
 //
@@ -184,7 +187,7 @@ void FreeWeightConfig( weightconfig_t *config ) {
 // Returns:				-
 // Changes Globals:		-
 //===========================================================================
-fuzzyseperator_t *ReadFuzzySeperators_r( source_t *source ) {
+fuzzyseperator_t *ReadFuzzySeperators_r( source_t *source, int depth ) {
 	int newindent, index, def, founddefault;
 	token_t token;
 	fuzzyseperator_t *fs, *lastfs, *firstfs;
@@ -199,6 +202,15 @@ fuzzyseperator_t *ReadFuzzySeperators_r( source_t *source ) {
 		return NULL;
 	}
 	index = token.intvalue;
+	// WolfOSP: the inventory of a bot has this many entries
+	if ( index < 0 || index >= MAX_INVENTORY ) {
+		SourceError( source, "inventory index %d out of range", index );
+		return NULL;
+	} //end if
+	if ( depth >= MAX_SWITCHDEPTH ) {
+		SourceError( source, "too many switches in each other" );
+		return NULL;
+	} //end if
 	if ( !PC_ExpectTokenString( source, ")" ) ) {
 		return NULL;
 	}
@@ -254,7 +266,7 @@ fuzzyseperator_t *ReadFuzzySeperators_r( source_t *source ) {
 				} //end if
 			} //end if
 			else if ( !strcmp( token.string, "switch" ) ) {
-				fs->child = ReadFuzzySeperators_r( source );
+				fs->child = ReadFuzzySeperators_r( source, depth + 1 );
 				if ( !fs->child ) {
 					FreeFuzzySeperators_r( firstfs );
 					return NULL;
@@ -380,7 +392,7 @@ weightconfig_t *ReadWeightConfig( char *filename ) {
 				} //end if
 			} //end if
 			if ( !strcmp( token.string, "switch" ) ) {
-				fs = ReadFuzzySeperators_r( source );
+				fs = ReadFuzzySeperators_r( source, 0 );
 				if ( !fs ) {
 					FreeWeightConfig( config );
 					FreeSource( source );
@@ -805,6 +817,9 @@ void EvolveFuzzySeperator_r( fuzzyseperator_t *fs ) {
 void EvolveWeightConfig( weightconfig_t *config ) {
 	int i;
 
+	if ( !config ) {
+		return;
+	}
 	for ( i = 0; i < config->numweights; i++ )
 	{
 		EvolveFuzzySeperator_r( config->weights[i].firstseperator );
@@ -950,6 +965,9 @@ void InterbreedWeightConfigs( weightconfig_t *config1, weightconfig_t *config2,
 							  weightconfig_t *configout ) {
 	int i;
 
+	if ( !config1 || !config2 || !configout ) {
+		return;
+	}
 	if ( config1->numweights != config2->numweights ||
 		 config1->numweights != configout->numweights ) {
 		botimport.Print( PRT_ERROR, "cannot interbreed weight configs, unequal numweights\n" );

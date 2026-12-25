@@ -182,7 +182,7 @@ void AAS_DrawPermanentCross( vec3_t origin, float size, int color ) {
 // Changes Globals:		-
 //===========================================================================
 void AAS_DrawPlaneCross( vec3_t point, vec3_t normal, float dist, int type, int color ) {
-	int n0, n1, n2, j, line, lines[2];
+	int n0, n1, n2, j, line, lines[2] = {0, 0};
 	vec3_t start1, end1, start2, end2;
 
 	//make a cross in the hit plane at the hit point
@@ -236,7 +236,7 @@ void AAS_DrawPlaneCross( vec3_t point, vec3_t normal, float dist, int type, int 
 //===========================================================================
 void AAS_ShowBoundingBox( vec3_t origin, vec3_t mins, vec3_t maxs ) {
 	vec3_t bboxcorners[8];
-	int lines[3];
+	int lines[3] = {0, 0, 0};
 	int i, j, line;
 
 	//upper corners
@@ -352,7 +352,8 @@ void AAS_ShowFacePolygon( int facenum, int color, int flip ) {
 	//walk through the edges of the face
 	numpoints = 0;
 	if ( flip ) {
-		for ( i = face->numedges - 1; i >= 0; i-- )
+		// WolfOSP: a face of a navigation file can have any number of edges
+		for ( i = face->numedges - 1; i >= 0 && numpoints < ARRAY_LEN( points ); i-- )
 		{
 			//edge number
 			edgenum = ( *aasworld ).edgeindex[face->firstedge + i];
@@ -363,7 +364,7 @@ void AAS_ShowFacePolygon( int facenum, int color, int flip ) {
 	} //end if
 	else
 	{
-		for ( i = 0; i < face->numedges; i++ )
+		for ( i = 0; i < face->numedges && numpoints < ARRAY_LEN( points ); i++ )
 		{
 			//edge number
 			edgenum = ( *aasworld ).edgeindex[face->firstedge + i];

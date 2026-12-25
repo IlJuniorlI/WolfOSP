@@ -479,7 +479,10 @@ int PS_ReadString( script_t *script, token_t *token, int quote ) {
 				token->string[len] = 0;
 				return 0;
 			} //end if
-			len++;
+			//WolfOSP: a zero character would end the string before its quote
+			if ( token->string[len] ) {
+				len++;
+			}
 		} //end if
 		  //if a trailing quote
 		else if ( *script->script_p == quote ) {

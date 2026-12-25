@@ -170,7 +170,8 @@ int AAS_OptimizeFace( optimized_t *optimized, int facenum ) {
 
 	optface->numedges = 0;
 	optface->firstedge = optimized->edgeindexsize;
-	for ( i = 0; i < face->numedges; i++ )
+	// WolfOSP: faces of a damaged file can share edges, there is room for each once
+	for ( i = 0; i < face->numedges && optimized->edgeindexsize < ( *aasworld ).edgeindexsize; i++ )
 	{
 		edgenum = ( *aasworld ).edgeindex[face->firstedge + i];
 		optedgenum = AAS_OptimizeEdge( optimized, edgenum );
@@ -204,7 +205,8 @@ void AAS_OptimizeArea( optimized_t *optimized, int areanum ) {
 
 	optarea->numfaces = 0;
 	optarea->firstface = optimized->faceindexsize;
-	for ( i = 0; i < area->numfaces; i++ )
+	// WolfOSP: and areas can share faces
+	for ( i = 0; i < area->numfaces && optimized->faceindexsize < ( *aasworld ).faceindexsize; i++ )
 	{
 		facenum = ( *aasworld ).faceindex[area->firstface + i];
 		optfacenum = AAS_OptimizeFace( optimized, facenum );
@@ -222,13 +224,13 @@ void AAS_OptimizeArea( optimized_t *optimized, int areanum ) {
 // Changes Globals:		-
 //===========================================================================
 void AAS_OptimizeAlloc( optimized_t *optimized ) {
-	optimized->vertexes = (aas_vertex_t *) GetClearedMemory( ( *aasworld ).numvertexes * sizeof( aas_vertex_t ) );
-	optimized->numvertexes = 0;
-	optimized->edges = (aas_edge_t *) GetClearedMemory( ( *aasworld ).numedges * sizeof( aas_edge_t ) );
+	optimized->vertexes = (aas_vertex_t *) GetClearedMemory( ( ( *aasworld ).numvertexes + 1 ) * sizeof( aas_vertex_t ) );
+	optimized->numvertexes = 1; // WolfOSP: zero means not stored yet, the first one was stored again for every edge
+	optimized->edges = (aas_edge_t *) GetClearedMemory( ( ( *aasworld ).numedges + 1 ) * sizeof( aas_edge_t ) );
 	optimized->numedges = 1; //edge zero is a dummy
 	optimized->edgeindex = (aas_edgeindex_t *) GetClearedMemory( ( *aasworld ).edgeindexsize * sizeof( aas_edgeindex_t ) );
 	optimized->edgeindexsize = 0;
-	optimized->faces = (aas_face_t *) GetClearedMemory( ( *aasworld ).numfaces * sizeof( aas_face_t ) );
+	optimized->faces = (aas_face_t *) GetClearedMemory( ( ( *aasworld ).numfaces + 1 ) * sizeof( aas_face_t ) );
 	optimized->numfaces = 1; //face zero is a dummy
 	optimized->faceindex = (aas_faceindex_t *) GetClearedMemory( ( *aasworld ).faceindexsize * sizeof( aas_faceindex_t ) );
 	optimized->faceindexsize = 0;

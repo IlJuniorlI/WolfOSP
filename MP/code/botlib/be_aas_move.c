@@ -114,6 +114,11 @@ int AAS_AgainstLadder( vec3_t origin, int ms_areanum ) {
 	aas_face_t *face;
 	aas_area_t *area;
 
+	// WolfOSP: there are no areas without a navigation file
+	if ( !( *aasworld ).loaded ) {
+		return qfalse;
+	}
+
 	VectorCopy( origin, org );
 	areanum = AAS_PointAreaNum( org );
 	if ( !areanum ) {
@@ -179,6 +184,11 @@ int AAS_OnGround( vec3_t origin, int presencetype, int passent ) {
 	aas_trace_t trace;
 	vec3_t end, up = {0, 0, 1};
 	aas_plane_t *plane;
+
+	// WolfOSP: there are no planes without a navigation file
+	if ( !( *aasworld ).loaded ) {
+		return qfalse;
+	}
 
 	VectorCopy( origin, end );
 	end[2] -= 10;
@@ -441,6 +451,12 @@ int AAS_PredictClientMovement( struct aas_clientmove_s *move,
 	vec3_t up = {0, 0, 1};
 	aas_plane_t *plane, *plane2;
 	aas_trace_t trace, steptrace;
+
+	// WolfOSP: there are no planes without a navigation file
+	if ( !( *aasworld ).loaded ) {
+		memset( move, 0, sizeof( aas_clientmove_t ) );
+		return qfalse;
+	}
 
 	if ( frametime <= 0 ) {
 		frametime = 0.1;

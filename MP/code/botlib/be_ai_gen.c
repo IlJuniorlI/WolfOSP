@@ -83,7 +83,8 @@ int GeneticSelection( int numranks, float *rankings ) {
 		} //end for
 	} //end if
 	  //select a bot randomly
-	index = random() * numranks;
+	// WolfOSP: random() can be 1
+	index = (int)( random() * numranks ) % numranks;
 	for ( i = 0; i < numranks; i++ )
 	{
 		if ( rankings[index] >= 0 ) {

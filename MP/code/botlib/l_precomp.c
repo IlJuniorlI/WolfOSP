@@ -124,6 +124,11 @@ typedef struct directive_s
 
 #define TOKEN_HEAP_SIZE     4096
 
+//WolfOSP: defines that name each other expand for ever, and every string in a row
+//is one more call of PC_ReadToken: far more than any real file has of either
+#define MAX_EXPANDED_TOKENS 16384
+#define MAX_STRING_DEPTH    128
+
 int numtokens;
 /*
 int tokenheapinitialized;				//true when the token heap is initialized
@@ -320,6 +325,7 @@ int PC_ReadSourceToken( source_t *source, token_t *token ) {
 	{
 		//if there's a token to read from the script
 		if ( PS_ReadToken( source->scriptstack, token ) ) {
+			source->expanded = 0;
 			return qtrue;
 		}
 		//if at the end of the script
@@ -908,13 +914,19 @@ int PC_ExpandDefine( source_t *source, token_t *deftoken, define_t *define,
 // Changes Globals:		-
 //============================================================================
 int PC_ExpandDefineIntoSource( source_t *source, token_t *deftoken, define_t *define ) {
-	token_t *firsttoken, *lasttoken;
+	token_t *firsttoken, *lasttoken, *t;
+
+	if ( source->expanded > MAX_EXPANDED_TOKENS ) {
+		SourceError( source, "define %s expands without end", define->name );
+		return qfalse;
+	} //end if
 
 	if ( !PC_ExpandDefine( source, deftoken, define, &firsttoken, &lasttoken ) ) {
 		return qfalse;
 	}
 
 	if ( firsttoken && lasttoken ) {
+		for ( t = firsttoken; t; t = t->next ) source->expanded++;
 		lasttoken->next = source->tokens;
 		source->tokens = firsttoken;
 		return qtrue;
@@ -1688,7 +1700,7 @@ int PC_EvaluateTokens( source_t *source, token_t *tokens, signed long int *intva
 				break;
 			}     //end if
 			t = t->next;
-			if ( !strcmp( t->string, "(" ) ) {
+			if ( t && !strcmp( t->string, "(" ) ) {
 				brace = qtrue;
 				t = t->next;
 			}     //end if
@@ -1810,6 +1822,7 @@ int PC_EvaluateTokens( source_t *source, token_t *tokens, signed long int *intva
 			case P_DEC:
 			{
 				SourceError( source, "++ or -- used in #if/#elif" );
+				error = 1;
 				break;
 			}         //end case
 			case P_SUB:
@@ -1964,14 +1977,20 @@ int PC_EvaluateTokens( source_t *source, token_t *tokens, signed long int *intva
 				error = 1;
 				break;
 		}
-			v1->intvalue /= v2->intvalue;
+			//WolfOSP: the smallest number divided by -1 traps
+			if ( v2->intvalue == -1 ) {
+				v1->intvalue = 0 - (unsigned long int) v1->intvalue;
+			} else { v1->intvalue /= v2->intvalue;}
 			v1->floatvalue /= v2->floatvalue; break;
 		case P_MOD:             if ( !v2->intvalue ) {
 				SourceError( source, "divide by zero in #if/#elif" );
 				error = 1;
 				break;
 		}
-			v1->intvalue %= v2->intvalue; break;
+			if ( v2->intvalue == -1 ) {
+				v1->intvalue = 0;
+			} else { v1->intvalue %= v2->intvalue;}
+			break;
 		case P_ADD:             v1->intvalue += v2->intvalue;
 			v1->floatvalue += v2->floatvalue; break;
 		case P_SUB:             v1->intvalue -= v2->intvalue;
@@ -2721,7 +2740,16 @@ int PC_ReadToken( source_t *source, token_t *token ) {
 		  // recursively concatenate strings that are behind each other still resolving defines
 		if ( token->type == TT_STRING ) {
 			token_t newtoken;
-			if ( PC_ReadToken( source, &newtoken ) ) {
+			int res;
+
+			if ( source->stringdepth >= MAX_STRING_DEPTH ) {
+				SourceError( source, "more than %d strings in a row", MAX_STRING_DEPTH );
+				return qfalse;
+			} //end if
+			source->stringdepth++;
+			res = PC_ReadToken( source, &newtoken );
+			source->stringdepth--;
+			if ( res ) {
 				if ( newtoken.type == TT_STRING ) {
 					token->string[strlen( token->string ) - 1] = '\0';
 					if ( strlen( token->string ) + strlen( newtoken.string + 1 ) + 1 >= MAX_TOKEN ) {

@@ -363,16 +363,16 @@ int AAS_LoadMap( const char *mapname ) {
 	{
 		AAS_SetCurrentWorld( i );
 
+		//if no mapname is provided then the string indexes are updated
+		if ( !mapname ) {
+			return 0;
+		} //end if
+
 		Q_strncpyz( this_mapname, mapname, sizeof( this_mapname ) );
 		Q_strcat( this_mapname, sizeof( this_mapname ) - strlen( this_mapname ) - 1, "_b" );
 		Com_sprintf( intstr, sizeof( intstr ), "%i", i);
 		Q_strcat( this_mapname, sizeof( this_mapname ) - strlen( this_mapname ) - 1, intstr );
 
-		//if no mapname is provided then the string indexes are updated
-		if ( !mapname ) {
-			return 0;
-		} //end if
-		  //
 		( *aasworld ).initialized = qfalse;
 		//NOTE: free the routing caches before loading a new map because
 		// to free the caches the old number of areas, number of clusters

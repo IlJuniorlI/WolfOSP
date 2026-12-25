@@ -150,6 +150,6 @@ void CRC_ContinueProcessString( unsigned short *crc, char *data, int length ) {
 
 	for ( i = 0; i < length; i++ )
 	{
-		*crc = ( *crc << 8 ) ^ crctable[( *crc >> 8 ) ^ data[i]];
+		*crc = ( *crc << 8 ) ^ crctable[( *crc >> 8 ) ^ (byte)data[i]];
 	} //end for
 } //end of the function CRC_ProcessString

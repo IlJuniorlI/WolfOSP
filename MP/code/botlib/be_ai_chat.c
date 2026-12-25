@@ -571,7 +571,10 @@ char *StringContainsWord( char *str1, char *str2, int casesensitive ) {
 //===========================================================================
 void StringReplaceWords( char *string, char *synonym, char *replacement ) {
 	char *str, *str2;
+	int growth;
 
+	//WolfOSP: every string in here is a chat message of MAX_MESSAGE_SIZE
+	growth = (int) strlen( replacement ) - (int) strlen( synonym );
 	//find the synonym in the string
 	str = StringContainsWord( string, synonym, qfalse );
 	//if the synonym occured in the string
@@ -588,6 +591,9 @@ void StringReplaceWords( char *string, char *synonym, char *replacement ) {
 			str2 = StringContainsWord( str2 + 1, replacement, qfalse );
 		} //end while
 		if ( !str2 ) {
+			if ( growth > 0 && (int) strlen( string ) + growth >= MAX_MESSAGE_SIZE ) {
+				return;
+			}
 			memmove( str + strlen( replacement ), str + strlen( synonym ), strlen( str + strlen( synonym ) ) + 1 );
 			//append the synonum replacement
 			memcpy( str, replacement, strlen( replacement ) );
@@ -881,6 +887,11 @@ void BotReplaceReplySynonyms( char *string, unsigned long int context ) {
 				if ( str2 && str2 == str1 ) {
 					continue;
 				}
+				//WolfOSP: leave the word when the message would get too long
+				if ( strlen( replacement ) > strlen( synonym->string ) &&
+					 strlen( string ) - strlen( synonym->string ) + strlen( replacement ) >= MAX_MESSAGE_SIZE ) {
+					continue;
+				}
 				//
 				memmove( str1 + strlen( replacement ), str1 + strlen( synonym->string ),
 						 strlen( str1 + strlen( synonym->string ) ) + 1 );
@@ -909,6 +920,7 @@ void BotReplaceReplySynonyms( char *string, unsigned long int context ) {
 //===========================================================================
 int BotLoadChatMessage( source_t *source, char *chatmessagestring ) {
 	char *ptr;
+	char number[32];
 	token_t token;
 
 	ptr = chatmessagestring;
@@ -930,15 +942,17 @@ int BotLoadChatMessage( source_t *source, char *chatmessagestring ) {
 		} //end else if
 		  //variable string
 		else if ( token.type == TT_NUMBER && ( token.subtype & TT_INTEGER ) ) {
-			if ( strlen( ptr ) + 7 > MAX_MESSAGE_SIZE ) {
+			Com_sprintf( number, sizeof( number ), "%ld", token.intvalue );
+			//WolfOSP: two escape characters, the 'v' and the trailing zero
+			if ( strlen( ptr ) + strlen( number ) + 4 > MAX_MESSAGE_SIZE ) {
 				SourceError( source, "chat message too long" );
 				return qfalse;
 			} //end if
-			sprintf( &ptr[strlen( ptr )], "%cv%ld%c", ESCAPE_CHAR, token.intvalue, ESCAPE_CHAR );
+			sprintf( &ptr[strlen( ptr )], "%cv%s%c", ESCAPE_CHAR, number, ESCAPE_CHAR );
 		} //end if
 		  //random string
 		else if ( token.type == TT_NAME ) {
-			if ( strlen( ptr ) + 7 > MAX_MESSAGE_SIZE ) {
+			if ( strlen( ptr ) + strlen( token.string ) + 4 > MAX_MESSAGE_SIZE ) {
 				SourceError( source, "chat message too long" );
 				return qfalse;
 			} //end if
@@ -1833,6 +1847,13 @@ bot_replychat_t *BotLoadReplyChat( char *filename ) {
 						return NULL;
 					} //end if
 					StripDoubleQuotes( token.string );
+					//WolfOSP: the names, a separator and the trailing zero
+					if ( strlen( namebuffer ) + strlen( token.string ) + 2 > sizeof( namebuffer ) ) {
+						SourceError( source, "too many bot names" );
+						BotFreeReplyChat( replychatlist );
+						FreeSource( source );
+						return NULL;
+					} //end if
 					if ( strlen( namebuffer ) ) {
 						strcat( namebuffer, "\\" );
 					}
@@ -2206,13 +2227,14 @@ int BotExpandChatMessage( char *outmessage, char *message, unsigned long mcontex
 				if ( *msgptr ) {
 					msgptr++;
 				}
-				if ( num > MAX_MATCHVARIABLES ) {
+				if ( num < 0 || num >= MAX_MATCHVARIABLES ) {
 					botimport.Print( PRT_ERROR, "BotConstructChat: message %s variable %d out of range\n", message, num );
 					return qfalse;
 				}     //end if
 				ptr = variables[num].ptr;
 				if ( ptr ) {
-					for ( i = 0; i < variables[num].length; i++ )
+					//WolfOSP: temp holds one message
+					for ( i = 0; i < variables[num].length && i < MAX_MESSAGE_SIZE - 1 && ptr[i]; i++ )
 					{
 						temp[i] = ptr[i];
 					}     //end for
@@ -2273,11 +2295,12 @@ int BotExpandChatMessage( char *outmessage, char *message, unsigned long mcontex
 		} //end if
 		else
 		{
-			outputbuf[len++] = *msgptr++;
-			if ( len >= MAX_MESSAGE_SIZE ) {
+			//WolfOSP: leave room for the trailing zero
+			if ( len >= MAX_MESSAGE_SIZE - 1 ) {
 				botimport.Print( PRT_ERROR, "BotConstructChat: message \"%s\" too long\n", message );
 				break;
 			} //end if
+			outputbuf[len++] = *msgptr++;
 		} //end else
 	} //end while
 	outputbuf[len] = '\0';
@@ -2530,7 +2553,7 @@ int BotReplyChat( int chatstate, char *message, int mcontext, int vcontext, char
 		return qfalse;
 	}
 	memset( &match, 0, sizeof( bot_match_t ) );
-	strcpy( match.string, message );
+	Q_strncpyz( match.string, message, sizeof( match.string ) );
 	bestpriority = -1;
 	bestchatmessage = NULL;
 	bestrchat = NULL;

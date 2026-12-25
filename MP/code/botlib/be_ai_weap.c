@@ -349,6 +349,9 @@ void BotFreeWeaponWeights( int weaponstate ) {
 	if ( ws->weaponweightindex ) {
 		FreeMemory( ws->weaponweightindex );
 	}
+	// WolfOSP: freeing the weapon state comes here again
+	ws->weaponweightconfig = NULL;
+	ws->weaponweightindex = NULL;
 } //end of the function BotFreeWeaponWeights
 //===========================================================================
 //

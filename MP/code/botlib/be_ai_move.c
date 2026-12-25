@@ -340,7 +340,8 @@ int BotReachabilityArea( vec3_t origin, int client ) {
 		} //end if
 
 		modelnum = AAS_EntityModelindex( bsptrace.ent );
-		modeltype = modeltypes[modelnum];
+		// WolfOSP: an entity can have a number that isn't one of a brush model
+		modeltype = ( modelnum >= 0 && modelnum < MAX_MODELS ) ? modeltypes[modelnum] : 0;
 
 		//if standing on a func_plat or func_bobbing then the bot is assumed to be
 		//in the area the reachability points to
@@ -466,13 +467,14 @@ int BotOnMover( vec3_t origin, int entnum, aas_reachability_t *reach ) {
 	bsp_trace_t trace;
 
 	modelnum = reach->facenum & 0x0000FFFF;
-	//get some bsp model info
-	AAS_BSPModelMinsMaxsOrigin( modelnum, angles, mins, maxs, NULL );
-	//
+	// WolfOSP: first see if there is such a model, the number is from the nav
+	// file and asking for one the map doesn't have ends the game
 	if ( !AAS_OriginOfEntityWithModelNum( modelnum, modelorigin ) ) {
 		botimport.Print( PRT_MESSAGE, "no entity with model %d\n", modelnum );
 		return qfalse;
 	} //end if
+	//get some bsp model info
+	AAS_BSPModelMinsMaxsOrigin( modelnum, angles, mins, maxs, NULL );
 	  //
 	for ( i = 0; i < 2; i++ )
 	{
@@ -510,13 +512,14 @@ int MoverDown( aas_reachability_t *reach ) {
 	vec3_t angles = {0, 0, 0};
 
 	modelnum = reach->facenum & 0x0000FFFF;
-	//get some bsp model info
-	AAS_BSPModelMinsMaxsOrigin( modelnum, angles, mins, maxs, origin );
-	//
+	// WolfOSP: first see if there is such a model, the number is from the nav
+	// file and asking for one the map doesn't have ends the game
 	if ( !AAS_OriginOfEntityWithModelNum( modelnum, origin ) ) {
 		botimport.Print( PRT_MESSAGE, "no entity with model %d\n", modelnum );
 		return qfalse;
 	} //end if
+	//get some bsp model info
+	AAS_BSPModelMinsMaxsOrigin( modelnum, angles, mins, maxs, NULL );
 	  //if the top of the plat is below the reachability start point
 	if ( origin[2] + maxs[2] < reach->start[2] ) {
 		return qtrue;
@@ -746,7 +749,7 @@ int BotAddToTarget( vec3_t start, vec3_t end, float maxdist, float *dist, vec3_t
 
 int BotMovementViewTarget( int movestate, bot_goal_t *goal, int travelflags, float lookahead, vec3_t target ) {
 	aas_reachability_t reach;
-	int reachnum, lastareanum;
+	int reachnum, lastareanum, steps;
 	bot_movestate_t *ms;
 	vec3_t end;
 	float dist;
@@ -764,7 +767,9 @@ int BotMovementViewTarget( int movestate, bot_goal_t *goal, int travelflags, flo
 	VectorCopy( ms->origin, end );
 	lastareanum = ms->lastareanum;
 	dist = 0;
-	while ( reachnum && dist < lookahead )
+	// WolfOSP: with areas that lead to each other over no distance at all this
+	// never got further
+	for ( steps = 0; steps < 256 && reachnum && dist < lookahead; steps++ )
 	{
 		AAS_ReachabilityFromNum( reachnum, &reach );
 		if ( BotAddToTarget( end, reach.start, lookahead, &dist, target ) ) {
@@ -890,12 +895,15 @@ void MoverBottomCenter( aas_reachability_t *reach, vec3_t bottomcenter ) {
 	vec3_t angles = {0, 0, 0};
 
 	modelnum = reach->facenum & 0x0000FFFF;
-	//get some bsp model info
-	AAS_BSPModelMinsMaxsOrigin( modelnum, angles, mins, maxs, origin );
-	//
+	// WolfOSP: first see if there is such a model, the number is from the nav
+	// file and asking for one the map doesn't have ends the game
 	if ( !AAS_OriginOfEntityWithModelNum( modelnum, origin ) ) {
 		botimport.Print( PRT_MESSAGE, "no entity with model %d\n", modelnum );
+		VectorCopy( reach->start, bottomcenter );
+		return;
 	} //end if
+	//get some bsp model info
+	AAS_BSPModelMinsMaxsOrigin( modelnum, angles, mins, maxs, NULL );
 	  //get a point just above the plat in the bottom position
 	VectorAdd( mins, maxs, mids );
 	VectorMA( origin, 0.5, mids, bottomcenter );
@@ -2581,21 +2589,23 @@ int GrappleState(bot_movestate_t *ms, aas_reachability_t *reach)
 // Changes Globals:		-
 //===========================================================================
 int GrappleState( bot_movestate_t *ms, aas_reachability_t *reach ) {
-	static int grapplemodelindex;
-	static libvar_t *laserhook;
+	int grapplemodelindex;
 	int i;
 	vec3_t dir;
 	aas_entityinfo_t entinfo;
 
-	if ( !laserhook ) {
-		laserhook = LibVar( "laserhook", "0" );
+	// WolfOSP: these were kept, but the variable is freed and the model gets
+	// another number when the next map loads
+	if ( LibVarValue( "laserhook", "0" ) ) {
+		return 0;
 	}
-	if ( !laserhook->value && !grapplemodelindex ) {
-		grapplemodelindex = AAS_IndexFromModel( "models/weapons/grapple/hook/tris.md2" );
-	} //end if
+	grapplemodelindex = AAS_IndexFromModel( "models/weapons/grapple/hook/tris.md2" );
+	if ( !grapplemodelindex ) {
+		return 0;
+	}
 	for ( i = AAS_NextEntity( 0 ); i; i = AAS_NextEntity( i ) )
 	{
-		if ( ( !laserhook->value && AAS_EntityModelindex( i ) == grapplemodelindex )
+		if ( ( AAS_EntityModelindex( i ) == grapplemodelindex )
 //			|| (laserhook->value && (AAS_EntityRenderFX(i) & RF_BEAM))
 			 ) {
 			AAS_EntityInfo( i, &entinfo );

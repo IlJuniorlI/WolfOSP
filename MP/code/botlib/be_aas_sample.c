@@ -625,6 +625,10 @@ int AAS_TraceAreas( vec3_t start, vec3_t end, int *areas, vec3_t *points, int ma
 	aas_plane_t *plane;
 
 	numareas = 0;
+	// WolfOSP: the size comes from the game
+	if ( maxareas < 1 ) {
+		return numareas;
+	}
 	areas[0] = 0;
 	if ( !( *aasworld ).loaded ) {
 		return numareas;
@@ -878,7 +882,8 @@ qboolean AAS_PointInsideFace( int facenum, vec3_t point, float epsilon ) {
 		return qfalse;
 	}
 
-	face = &( *aasworld ).faces[facenum];
+	// WolfOSP: the number is negative for the other side
+	face = &( *aasworld ).faces[abs( facenum )];
 	plane = &( *aasworld ).planes[face->planenum];
 	//
 	for ( i = 0; i < face->numedges; i++ )

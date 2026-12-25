@@ -373,9 +373,14 @@ void InitLevelItemHeap( void ) {
 	}
 
 	max_levelitems = (int) LibVarValue( "max_levelitems", "256" );
+	if ( max_levelitems < 1 ) {
+		max_levelitems = 1;
+	}
 	levelitemheap = (levelitem_t *) GetMemory( max_levelitems * sizeof( levelitem_t ) );
 
-	for ( i = 0; i < max_levelitems - 2; i++ )
+	// WolfOSP: the last but one had no next set, a map with that many items
+	// went on with whatever was in the memory
+	for ( i = 0; i < max_levelitems - 1; i++ )
 	{
 		levelitemheap[i].next = &levelitemheap[i + 1];
 	} //end for
@@ -634,6 +639,11 @@ void BotInitLevelItems( void ) {
 void BotGoalName( int number, char *name, int size ) {
 	levelitem_t *li;
 
+	// WolfOSP: always give a name back
+	if ( size < 1 ) {
+		return;
+	}
+	name[0] = '\0';
 	if ( !itemconfig ) {
 		return;
 	}
@@ -645,7 +655,6 @@ void BotGoalName( int number, char *name, int size ) {
 			return;
 		} //end for
 	} //end for
-	strcpy( name, "" );
 } //end of the function BotGoalName
 //===========================================================================
 //
@@ -1513,6 +1522,7 @@ int BotLoadItemWeights( int goalstate, char *filename ) {
 	if ( !gs ) {
 		return BLERR_CANNOTLOADITEMWEIGHTS;
 	}
+	BotFreeItemWeights( goalstate );
 	//load the weight configuration
 	gs->itemweightconfig = ReadWeightConfig( filename );
 	if ( !gs->itemweightconfig ) {
@@ -1547,6 +1557,9 @@ void BotFreeItemWeights( int goalstate ) {
 	if ( gs->itemweightindex ) {
 		FreeMemory( gs->itemweightindex );
 	}
+	// WolfOSP: freeing the goal state comes here again
+	gs->itemweightconfig = NULL;
+	gs->itemweightindex = NULL;
 } //end of the function BotFreeItemWeights
 //===========================================================================
 //
