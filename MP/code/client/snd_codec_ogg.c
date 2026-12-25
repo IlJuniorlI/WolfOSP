@@ -53,6 +53,12 @@ snd_codec_t ogg_codec =
 	NULL
 };
 
+// WolfOSP: a seek in a pk3 unpacks the file from its start again, and a file
+// without a page at its end is searched backwards in small steps. That took
+// minutes. Opening a good one needs a few, and nothing seeks after that
+#define MAX_OPEN_SEEKS 20
+static int openSeeks;
+
 // callbacks for vobisfile
 
 // fread() replacement
@@ -118,6 +124,12 @@ int S_OGG_Callback_seek(void *datasource, ogg_int64_t offset, int whence)
 	if(!datasource)
 	{
 		errno = EBADF; 
+		return -1;
+	}
+
+	if(++openSeeks > MAX_OPEN_SEEKS)
+	{
+		errno = EIO;
 		return -1;
 	}
 
@@ -262,6 +274,8 @@ snd_stream_t *S_OGG_CodecOpenStream(const char *filename)
 		return NULL;
 	}
 
+	openSeeks = 0;
+
 	// open the codec with our callbacks and stream as the generic pointer
 	if(ov_open_callbacks(stream, vf, NULL, 0, S_OGG_Callbacks) != 0)
 	{
@@ -307,6 +321,19 @@ snd_stream_t *S_OGG_CodecOpenStream(const char *filename)
 		S_CodecUtilClose(&stream);
 
 		return NULL;  
+	}
+
+	// WolfOSP: mixing takes longer with the rate, and overflows
+	if(OGGInfo->rate < 1 || OGGInfo->rate > 192000)
+	{
+		ov_clear(vf);
+
+		Z_Free(vf);
+
+		S_CodecUtilClose(&stream);
+
+		Com_Printf(S_COLOR_YELLOW "WARNING: %s has a bad sample rate\n", filename);
+		return NULL;
 	}
 
 	// get the number of sample-frames in the OGG
