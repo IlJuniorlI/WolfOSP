@@ -536,7 +536,8 @@ static void SV_ClipMoveToEntities( moveclip_t *clip ) {
 
 	num = SV_AreaEntities( clip->boxmins, clip->boxmaxs, touchlist, MAX_GENTITIES );
 
-	if ( clip->passEntityNum != ENTITYNUM_NONE ) {
+	// WolfOSP: SV_PointContents and others take -1 for no entity too
+	if ( clip->passEntityNum >= 0 && clip->passEntityNum < ENTITYNUM_NONE ) {
 		passOwnerNum = ( SV_GentityNum( clip->passEntityNum ) )->r.ownerNum;
 		if ( passOwnerNum == ENTITYNUM_NONE ) {
 			passOwnerNum = -1;

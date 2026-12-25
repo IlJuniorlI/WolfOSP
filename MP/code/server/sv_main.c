@@ -157,6 +157,11 @@ void SV_AddServerCommand( client_t *client, const char *cmd ) {
 		return;
 	}
 
+	// WolfOSP: it is about to be dropped
+	if ( client->overflowed ) {
+		return;
+	}
+
 	client->reliableSequence++;
 	// if we would be losing an old command that hasn't been acknowledged,
 	// we must drop the connection
@@ -165,18 +170,44 @@ void SV_AddServerCommand( client_t *client, const char *cmd ) {
 	// WolfOSP: nor may it, or what the game sends then, be the one too many for
 	// a client dropped for another reason
 	if ( client->reliableSequence - client->reliableAcknowledge == MAX_RELIABLE_COMMANDS + 1 && !client->dropping ) {
-		Com_Printf( "===== pending server commands =====\n" );
+		Com_DPrintf( "===== pending server commands =====\n" );
 		for ( i = client->reliableAcknowledge + 1 ; i <= client->reliableSequence ; i++ ) {
-			Com_Printf( "cmd %5d: %s\n", i, client->reliableCommands[ i & ( MAX_RELIABLE_COMMANDS - 1 ) ] );
+			Com_DPrintf( "cmd %5d: %s\n", i, client->reliableCommands[ i & ( MAX_RELIABLE_COMMANDS - 1 ) ] );
 		}
-		Com_Printf( "cmd %5d: %s\n", i, cmd );
-		SV_DropClient( client, "Server command overflow" );
+		Com_DPrintf( "cmd %5d: %s\n", i, cmd );
+		// WolfOSP: in SV_DropOverflowed, not at once: telling everyone of the
+		// drop can be one too many for the next client, and so on, each drop
+		// inside the one before
+		client->reliableSequence--;
+		client->overflowed = qtrue;
 		return;
 	}
 	index = client->reliableSequence & ( MAX_RELIABLE_COMMANDS - 1 );
 	Q_strncpyz( client->reliableCommands[ index ], cmd, sizeof( client->reliableCommands[ index ] ) );
 }
 
+
+/*
+======================
+SV_DropOverflowed
+
+WolfOSP: drops the clients SV_AddServerCommand found too far behind. One that a
+drop here puts too far behind may have to wait for the next frame
+======================
+*/
+static void SV_DropOverflowed( void ) {
+	client_t *cl;
+	int i;
+
+	for ( i = 0, cl = svs.clients; i < sv_maxclients->integer; i++, cl++ ) {
+		if ( cl->overflowed ) {
+			cl->overflowed = qfalse;
+			if ( cl->state >= CS_CONNECTED ) {
+				SV_DropClient( cl, "Server command overflow" );
+			}
+		}
+	}
+}
 
 /*
 =================
@@ -386,7 +417,6 @@ CONNECTIONLESS COMMANDS
 
 static leakyBucket_t buckets[ MAX_BUCKETS ];
 static leakyBucket_t *bucketHashes[ MAX_HASHES ];
-leakyBucket_t outboundLeakyBucket;
 
 /*
 ================
@@ -561,6 +591,7 @@ static void SVC_Status( netadr_t from ) {
 	int statusLength;
 	int playerLength;
 	char infostring[MAX_INFO_STRING];
+	static leakyBucket_t bucket;
 
 	// ignore if we are in single player
 	if ( Cvar_VariableValue( "g_gametype" ) == GT_SINGLE_PLAYER || Cvar_VariableValue("ui_singlePlayerActive")) {
@@ -576,7 +607,9 @@ static void SVC_Status( netadr_t from ) {
 
 	// Allow getstatus to be DoSed relatively easily, but prevent
 	// excess outbound bandwidth usage when being flooded inbound
-	if ( SVC_RateLimit( &outboundLeakyBucket, 10, 100 ) ) {
+	// WolfOSP: a limit of its own, not one with getinfo and getchallenge: a
+	// flood of one kept players from the others, and so from joining
+	if ( SVC_RateLimit( &bucket, 10, 100 ) ) {
 		Com_DPrintf( "SVC_Status: rate limit exceeded, dropping request\n" );
  		return;
  	}
@@ -630,6 +663,7 @@ void SVC_Info( netadr_t from ) {
 	char    *gamedir;
 	char infostring[MAX_INFO_STRING];
 	char    *antilag;
+	static leakyBucket_t bucket;
 
 	// DHM - Nerve
 #ifdef UPDATE_SERVER
@@ -650,7 +684,7 @@ void SVC_Info( netadr_t from ) {
 
 	// Allow getinfo to be DoSed relatively easily, but prevent
 	// excess outbound bandwidth usage when being flooded inbound
-	if ( SVC_RateLimit( &outboundLeakyBucket, 10, 100 ) ) {
+	if ( SVC_RateLimit( &bucket, 10, 100 ) ) {
 		Com_DPrintf( "SVC_Info: rate limit exceeded, dropping request\n" );
 		return;
 	}
@@ -894,6 +928,13 @@ static void SV_ConnectionlessPacket( netadr_t from, msg_t *msg ) {
 	MSG_ReadLong( msg );        // skip the -1 marker
 
 	if (!Q_strncmp("connect", (char *) &msg->data[4], 7)) {
+		// WolfOSP: before the work of unpacking it. A client sends one every
+		// 3 seconds
+		if ( from.type != NA_LOOPBACK && SVC_RateLimitAddress( from, 20, 1000 ) ) {
+			Com_DPrintf( "SV_DirectConnect: rate limit from %s exceeded, dropping request\n",
+				NET_AdrToString( from ) );
+			return;
+		}
 		Huff_Decompress( msg, 12 );
 	}
 
@@ -974,18 +1015,20 @@ void SV_PacketEvent( netadr_t from, msg_t *msg ) {
 			continue;
 		}
 
-		// the IP port can't be used to differentiate them, because
-		// some address translating routers periodically change UDP
-		// port assignments
-		if ( cl->netchan.remoteAddress.port != from.port ) {
-			Com_Printf( "SV_PacketEvent: fixing up a translated port\n" );
-			cl->netchan.remoteAddress.port = from.port;
-		}
-
 		SV_NetStatsReceived( cl, msg->cursize );
 
 		// make sure it is a valid, in sequence packet
 		if ( SV_Netchan_Process( cl, msg ) ) {
+			// the IP port can't be used to differentiate them, because
+			// some address translating routers periodically change UDP
+			// port assignments
+			// WolfOSP: only after the packet proved to be the client's: a
+			// forged one could turn what the server sends it elsewhere
+			if ( cl->netchan.remoteAddress.port != from.port ) {
+				Com_Printf( "SV_PacketEvent: fixing up a translated port\n" );
+				cl->netchan.remoteAddress.port = from.port;
+			}
+
 			cl->netStats.packetsAccepted++;
 			// zombie clients still need to do the Netchan_Process
 			// to make sure they don't need to retransmit the final
@@ -1552,8 +1595,13 @@ void SV_Frame( int msec ) {
 		time_game = Sys_Milliseconds() - startTime;
 	}
 
+	// WolfOSP: the userinfos that were sent too soon
+	SV_UserinfoFrame();
+
 	// check timeouts
 	SV_CheckTimeouts();
+
+	SV_DropOverflowed();
 
 	// ask clients about the cvars the sv_cvar rules check, and warn or
 	// kick those that break them
