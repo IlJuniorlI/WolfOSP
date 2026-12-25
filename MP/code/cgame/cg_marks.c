@@ -100,7 +100,7 @@ markPoly_t  *CG_AllocMark( int endTime ) {
 		// no free entities, so free the one at the end of the chain
 		// remove the oldest active entity
 		time = cg_activeMarkPolys.prevMark->time;
-		while ( cg_activeMarkPolys.prevMark && time == cg_activeMarkPolys.prevMark->time ) {
+		while ( cg_activeMarkPolys.prevMark != &cg_activeMarkPolys && time == cg_activeMarkPolys.prevMark->time ) {
 			CG_FreeMarkPoly( cg_activeMarkPolys.prevMark );
 		}
 	}
@@ -165,8 +165,9 @@ void CG_ImpactMark( qhandle_t markShader, const vec3_t origin, const vec3_t dir,
 		return;
 	}
 
-	if ( radius <= 0 ) {
-		CG_Error( "CG_ImpactMark called with <= 0 radius" );
+	// WolfOSP: a map's spotlight can ask for one, no reason to end the game
+	if ( !( radius > 0 ) ) {
+		return;
 	}
 
 	// Ridah, if no duration, use the default
@@ -215,14 +216,15 @@ void CG_ImpactMark( qhandle_t markShader, const vec3_t origin, const vec3_t dir,
 
 		// we have an upper limit on the complexity of polygons
 		// that we store persistantly
-		if ( mf->numPoints > MAX_VERTS_ON_POLY ) {
-			mf->numPoints = MAX_VERTS_ON_POLY;
-		}
+		// WolfOSP: the limit comes after the sign, a negative count went past it
 		if ( mf->numPoints < 0 ) {
 			hasST = qtrue;
 			mf->numPoints *= -1;
 		} else {
 			hasST = qfalse;
+		}
+		if ( mf->numPoints > MAX_VERTS_ON_POLY ) {
+			mf->numPoints = MAX_VERTS_ON_POLY;
 		}
 		for ( j = 0, v = verts ; j < mf->numPoints ; j++, v++ ) {
 			vec3_t delta;

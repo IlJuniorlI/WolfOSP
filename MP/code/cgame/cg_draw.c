@@ -401,7 +401,7 @@ void CG_DrawHead( float x, float y, float w, float h, int clientNum, vec3_t head
 
 	if ( cg_draw3dIcons.integer ) {
 		cm = ci->headModel;
-		if ( !cm ) {
+		if ( !cm || !ci->modelInfo ) {
 			return;
 		}
 
@@ -1010,7 +1010,7 @@ static void CG_DrawPickupItem( void ) {
 					// FIXME: print the correct amount for multi-stage
 					Com_sprintf( pickupText, sizeof( pickupText ), "%s", bg_itemlist[ value ].pickup_name );
 				} else {
-					Com_sprintf( pickupText, sizeof( pickupText ), "%i  %s", bg_itemlist[ value ].gameskillnumber[( cg_gameSkill.integer ) - 1], bg_itemlist[ value ].pickup_name );
+					Com_sprintf( pickupText, sizeof( pickupText ), "%i  %s", bg_itemlist[ value ].gameskillnumber[(int)Com_Clamp( 1, ARRAY_LEN( bg_itemlist[0].gameskillnumber ), cg_gameSkill.integer ) - 1], bg_itemlist[ value ].pickup_name );
 				}
 			} else {
 				if ( !Q_stricmp( "Blue Flag", bg_itemlist[ value ].pickup_name ) ) {
@@ -1198,6 +1198,10 @@ void CG_AddLagometerSnapshotInfo( snapshot_t *snap ) {
 	// spread the dropped ones evenly between the last snapshot and this
 	// one; at 20 snapshots/s each gets a column of its own
 	if ( lagometer.droppedSnapshots ) {
+		// WolfOSP: more than it can show are no use
+		if ( lagometer.droppedSnapshots > LAG_SAMPLES ) {
+			lagometer.droppedSnapshots = LAG_SAMPLES;
+		}
 		step = ( snap->serverTime - lagometer.snapshotTime ) / ( lagometer.droppedSnapshots + 1 );
 		for ( i = 1 ; i <= lagometer.droppedSnapshots ; i++ ) {
 			CG_AddLagometerSample( lagometer.snapshotTime + step * i, -1, 0 );
@@ -2352,7 +2356,7 @@ static void CG_DrawCrosshairNames( void ) {
 	}
 
 	// NERVE - SMF
-	if ( cg.crosshairClientNum > MAX_CLIENTS ) {
+	if ( cg.crosshairClientNum >= MAX_CLIENTS ) {
 		return;
 	}
 
@@ -2653,6 +2657,21 @@ static void CG_DrawSpectatorMessage( void ) {
 
 /*
 =================
+CG_ReinforcementTime
+
+WolfOSP: milliseconds until the next wave. The server can set the time between
+two of them to 0.
+=================
+*/
+int CG_ReinforcementTime( int limbotime ) {
+	if ( !limbotime ) {
+		return 0;
+	}
+	return limbotime - ( cg.time % limbotime );
+}
+
+/*
+=================
 CG_DrawLimboMessage
 =================
 */
@@ -2694,10 +2713,10 @@ static void CG_DrawLimboMessage( void ) {
 		str = CG_TranslateString( "No more reinforcements this round." );
 	} else if ( cgs.clientinfo[cg.snap->ps.clientNum].team == TEAM_RED ) {
 		str = va( CG_TranslateString( "Reinforcements deploy in %d seconds." ),
-				  (int)( 1 + (float)( cg_redlimbotime.integer - ( cg.time % cg_redlimbotime.integer ) ) * 0.001f ) );
+				  (int)( 1 + (float)CG_ReinforcementTime( cg_redlimbotime.integer ) * 0.001f ) );
 	} else {
 		str = va( CG_TranslateString( "Reinforcements deploy in %d seconds." ),
-				  (int)( 1 + (float)( cg_bluelimbotime.integer - ( cg.time % cg_bluelimbotime.integer ) ) * 0.001f ) );
+				  (int)( 1 + (float)CG_ReinforcementTime( cg_bluelimbotime.integer ) * 0.001f ) );
 	}
 
 	CG_DrawSmallStringColor( INFOTEXT_STARTX, 104, str, color );
@@ -2739,10 +2758,10 @@ static qboolean CG_DrawFollow( void ) {
 			Q_strncpyz( deploytime, CG_TranslateString( "No more deployments this round" ), sizeof(deploytime) );
 		} else if ( cgs.clientinfo[cg.snap->ps.clientNum].team == TEAM_RED ) {
 			Com_sprintf( deploytime, sizeof(deploytime), CG_TranslateString( "Deploying in %d seconds" ),
-					 (int)( 1 + (float)( cg_redlimbotime.integer - ( cg.time % cg_redlimbotime.integer ) ) * 0.001f ) );
+					 (int)( 1 + (float)CG_ReinforcementTime( cg_redlimbotime.integer ) * 0.001f ) );
 		} else {
 			Com_sprintf( deploytime, sizeof(deploytime), CG_TranslateString( "Deploying in %d seconds" ),
-					 (int)( 1 + (float)( cg_bluelimbotime.integer - ( cg.time % cg_bluelimbotime.integer ) ) * 0.001f ) );
+					 (int)( 1 + (float)CG_ReinforcementTime( cg_bluelimbotime.integer ) * 0.001f ) );
 		}
 
 		CG_DrawStringExt( INFOTEXT_STARTX, 68, deploytime, color, qtrue, qfalse, SMALLCHAR_WIDTH, SMALLCHAR_HEIGHT, 80 );
@@ -3087,10 +3106,10 @@ static void CG_DrawFlashFire( void ) {
 		trap_R_SetColor( col );
 		if ( cg_fixedAspect.integer ) {
 			CG_SetScreenPlacement(PLACE_STRETCH, PLACE_STRETCH);
-			CG_DrawPic( -10, -10, 650, 490, cgs.media.viewFlashFire[( cg.time / 50 ) % 16] );
+			CG_DrawPic( -10, -10, 650, 490, cgs.media.viewFlashFire[( cg.time / 50 ) & 15] );
 			CG_SetScreenPlacement(PLACE_CENTER, PLACE_CENTER);
 		} else {
-			CG_DrawPic( -10, -10, 650, 490, cgs.media.viewFlashFire[( cg.time / 50 ) % 16] );
+			CG_DrawPic( -10, -10, 650, 490, cgs.media.viewFlashFire[( cg.time / 50 ) & 15] );
 		}
 		trap_R_SetColor( NULL );
 
@@ -3398,8 +3417,8 @@ void CG_DrawObjectiveIcons( void ) {
 	s = CG_ConfigString( CS_MULTI_INFO );
 	buf = Info_ValueForKey( s, "numobjectives" );
 
-	if ( buf && atoi( buf ) ) {
-		num = atoi( buf );
+	if ( buf && atoi( buf ) > 0 ) {
+		num = (int)Com_Clamp( 0, MAX_OBJECTIVES, atoi( buf ) );
 
 		VectorSet( hcolor, 0.3f, 0.3f, 0.3f );
 		hcolor[3] = 0.7f * cg_hudAlpha.value; // JPW NERVE
@@ -3899,6 +3918,12 @@ static void CG_Draw2D(stereoFrame_t stereoFrame) {
 
 // NERVE - SMF
 void CG_StartShakeCamera( float p ) {
+	// WolfOSP: from the server; one that takes no time divided by zero, and the
+	// view was gone for a frame ("nan" is no number to compare with either)
+	if ( !( fabs( p ) >= 0.04f && fabs( p ) <= 100 ) ) {
+		return;
+	}
+
 	cg.cameraShakeScale = p;
 
 	cg.cameraShakeLength = 1000 * ( p * p );

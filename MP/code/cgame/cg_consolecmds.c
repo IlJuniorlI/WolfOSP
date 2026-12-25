@@ -251,6 +251,7 @@ int CG_LoadCamera( const char *name ) {
 				cameraInuse[i] = qtrue;
 				return i;
 			}
+			return -1;	// WolfOSP: no other slot will find it
 		}
 	}
 	return -1;
@@ -498,7 +499,7 @@ static void CG_DumpLocation_f( void ) {
 		}
 	}
 	// Kill any trailing space as well
-	if ( *( buffptr - 1 ) == ' ' ) {
+	if ( buffptr > locname && *( buffptr - 1 ) == ' ' ) {
 		*( buffptr - 1 ) = 0;
 	}
 

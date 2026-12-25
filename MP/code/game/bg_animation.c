@@ -64,13 +64,13 @@ static int parseClient;
 static int numDefines[NUM_ANIM_CONDITIONS];
 static char defineStrings[10000];       // stores the actual strings
 static int defineStringsOffset;
-static animStringItem_t defineStr[NUM_ANIM_CONDITIONS][MAX_ANIM_DEFINES];
+static animStringItem_t defineStr[NUM_ANIM_CONDITIONS][MAX_ANIM_DEFINES + 1];  // WolfOSP: and the terminator of a full list
 static int defineBits[NUM_ANIM_CONDITIONS][MAX_ANIM_DEFINES][2];
 
 static scriptAnimMoveTypes_t parseMovetype;
 static int parseEvent;
 
-animStringItem_t weaponStrings[WP_NUM_WEAPONS];
+animStringItem_t weaponStrings[WP_NUM_WEAPONS + 1];     // WolfOSP: the search needs an empty one at the end
 qboolean weaponStringsInited = qfalse;
 
 animStringItem_t animStateStr[] =
@@ -204,7 +204,9 @@ static animStringItem_t animEnemyTeamsStr[] =
 	{"SPARE2", -1},
 	{"SPARE3", -1},
 	{"SPARE4", -1},
-	{"NEUTRAL", -1}
+	{"NEUTRAL", -1},
+
+	{NULL, -1},
 };
 
 static animStringItem_t animHealthLevelStr[] =
@@ -212,6 +214,8 @@ static animStringItem_t animHealthLevelStr[] =
 	{"1", -1},
 	{"2", -1},
 	{"3", -1},
+
+	{NULL, -1},
 };
 
 typedef enum
@@ -616,6 +620,10 @@ qboolean BG_AnimParseAnimConfig( animModelInfo_t *animModelInfo, const char *fil
 				break;
 			}
 
+			if ( i >= MAX_MODEL_ANIMATIONS ) {
+				BG_AnimParseError( "exceeded maximum number of animations (%i)", MAX_MODEL_ANIMATIONS );
+			}
+
 			Q_strncpyz( animations[i].name, token, sizeof( animations[i].name ) );
 			// convert to all lower case
 			Q_strlwr( animations[i].name );
@@ -651,7 +659,13 @@ qboolean BG_AnimParseAnimConfig( animModelInfo_t *animModelInfo, const char *fil
 			BG_AnimParseError( "end of file without ENDANIMS" );
 			break;
 		}
+		// WolfOSP: every frame is looked at, so no negative or endless counts
 		animations[i].numFrames = atoi( token );
+		if ( animations[i].numFrames < 0 ) {
+			animations[i].numFrames = 0;
+		} else if ( animations[i].numFrames > MAX_ANIM_FRAMES ) {
+			animations[i].numFrames = MAX_ANIM_FRAMES;
+		}
 
 		token = COM_ParseExt( &text_p, qfalse );
 		if ( !token[0] ) {
@@ -659,6 +673,11 @@ qboolean BG_AnimParseAnimConfig( animModelInfo_t *animModelInfo, const char *fil
 			break;
 		}
 		animations[i].loopFrames = atoi( token );
+		if ( animations[i].loopFrames < 0 ) {
+			animations[i].loopFrames = 0;
+		} else if ( animations[i].loopFrames > animations[i].numFrames ) {
+			animations[i].loopFrames = animations[i].numFrames;
+		}
 
 		token = COM_ParseExt( &text_p, qfalse );
 		if ( !token[0] ) {
@@ -853,6 +872,10 @@ void BG_ParseConditionBits( char **text_pp, animStringItem_t *stringTable, int c
 					tempBits[0] = defineBits[condIndex][indexFound][0];
 					tempBits[1] = defineBits[condIndex][indexFound][1];
 				} else {
+					// WolfOSP: some conditions have no names of their own
+					if ( !stringTable ) {
+						BG_AnimParseError( "BG_ParseConditionBits: unknown token '%s'", currentString );
+					}
 					// convert the string into an index
 					indexFound = BG_IndexForString( currentString, stringTable, qfalse );
 					// convert the index into a bitflag
@@ -928,6 +951,10 @@ qboolean BG_ParseConditions( char **text_pp, animScriptItem_t *scriptItem ) {
 			break;
 		default: // TTimo gcc: NUM_ANIM_CONDTYPES not handled in switch
 			break;
+		}
+
+		if ( scriptItem->numConditions >= NUM_ANIM_CONDITIONS ) {
+			BG_AnimParseError( "BG_ParseConditions: exceeded maximum number of conditions (%i)", NUM_ANIM_CONDITIONS );
 		}
 
 		// now append this condition to the item
@@ -1138,6 +1165,10 @@ void BG_AnimParseAnimScript( animModelInfo_t *modelInfo, animScriptData_t *scrip
 			}
 
 			parseMode = newParseMode;
+			// WolfOSP: an index from the last section is out of range in this one
+			for ( i = 0; i < MAX_INDENT_LEVELS; i++ )
+				indexes[i] = -1;
+			currentScript = NULL;
 			parseMovetype = ANIM_MT_UNUSED;
 			parseEvent = -1;
 			continue;
@@ -1160,6 +1191,10 @@ void BG_AnimParseAnimScript( animModelInfo_t *modelInfo, animScriptData_t *scrip
 				token = COM_ParseExt( &text_p, qfalse );
 				if ( !token[0] ) {
 					BG_AnimParseError( "BG_AnimParseAnimScript: expected condition define string" ); // RF mod
+				}
+
+				if ( numDefines[defineType] >= MAX_ANIM_DEFINES ) {
+					BG_AnimParseError( "BG_AnimParseAnimScript: exceeded maximum number of defines (%i)", MAX_ANIM_DEFINES );
 				}
 
 				// copy the define to the strings list
@@ -1482,7 +1517,8 @@ animScriptItem_t *BG_FirstValidItem( int client, animScript_t *script ) {
 
 	for ( i = 0, ppScriptItem = script->items; i < script->numItems; i++, ppScriptItem++ )
 	{
-		if ( BG_EvaluateConditions( client, *ppScriptItem ) ) {
+		// WolfOSP: a script can leave out an item's animations, the callers pick one of them
+		if ( ( *ppScriptItem )->numCommands && BG_EvaluateConditions( client, *ppScriptItem ) ) {
 			return *ppScriptItem;
 		}
 	}
@@ -1873,8 +1909,13 @@ BG_GetConditionValue
 int BG_GetConditionValue( int client, int condition, qboolean checkConversion ) {
 	int value, i;
 
-	// TTimo gcc: assignment makes integer from pointer without a cast
-	value = (intptr_t)globalScriptData->clientConditions[client][condition];
+	// WolfOSP: corpses are drawn as players, but their entity has no conditions
+	if ( client < 0 || client >= MAX_CLIENTS ) {
+		return 0;
+	}
+
+	// WolfOSP: the value, not its address
+	value = globalScriptData->clientConditions[client][condition][0];
 
 	if ( checkConversion ) {
 		// we may need to convert to a value

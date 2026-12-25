@@ -425,6 +425,28 @@ void CG_GetWindVector( vec3_t dir ) {
 // JPW NERVE -- LT pyro for marking air strikes
 /*
 ==========================
+CG_TrailSteps
+
+WolfOSP: number of puffs since startTime, and the time of the first one.
+Only the last second counts, the server can make time jump
+==========================
+*/
+#define MAX_TRAIL_MSEC  1000
+
+static int CG_TrailSteps( int startTime, int step, int *first ) {
+	if ( startTime > cg.time || cg.time < 0 || cg.time > INT_MAX - step ) {
+		*first = cg.time;
+		return 0;
+	}
+	if ( startTime < cg.time - MAX_TRAIL_MSEC ) {
+		startTime = cg.time - MAX_TRAIL_MSEC;
+	}
+	*first = step * ( ( startTime + step ) / step );
+	return *first > cg.time ? 0 : ( cg.time - *first ) / step + 1;
+}
+
+/*
+==========================
 CG_PyroSmokeTrail
 ==========================
 */
@@ -433,13 +455,13 @@ void CG_PyroSmokeTrail( centity_t *ent, const weaponInfo_t *wi ) {
 	vec3_t origin, lastPos, dir;
 	int startTime;
 	entityState_t   *es;
-	int t;
+	int t, steps;
 	float rnd;
 
 	step = 30;
 	es = &ent->currentState;
 	startTime = ent->trailTime;
-	t = step * ( ( startTime + step ) / step );
+	steps = CG_TrailSteps( startTime, step, &t );
 
 	BG_EvaluateTrajectory( &es->pos, cg.time, origin );
 	CG_PointContents( origin, -1 );
@@ -455,7 +477,7 @@ void CG_PyroSmokeTrail( centity_t *ent, const weaponInfo_t *wi ) {
 */
 
 	// drop fire trail sprites
-	for ( ; t <= ent->trailTime ; t += step ) {
+	for ( ; steps > 0 ; steps--, t += step ) {
 
 		BG_EvaluateTrajectory( &es->pos, t, lastPos );
 		rnd = random();
@@ -513,7 +535,7 @@ void CG_RocketTrail( centity_t *ent, const weaponInfo_t *wi ) {
 	int contents;
 	int lastContents, startTime;
 	entityState_t   *es;
-	int t;
+	int t, steps;
 //	localEntity_t	*le;
 
 	if ( ent->currentState.eType == ET_FLAMEBARREL ) {
@@ -528,7 +550,7 @@ void CG_RocketTrail( centity_t *ent, const weaponInfo_t *wi ) {
 
 	es = &ent->currentState;
 	startTime = ent->trailTime;
-	t = step * ( ( startTime + step ) / step );
+	steps = CG_TrailSteps( startTime, step, &t );
 
 	BG_EvaluateTrajectory( &es->pos, cg.time, origin );
 	contents = CG_PointContents( origin, -1 );
@@ -552,7 +574,7 @@ void CG_RocketTrail( centity_t *ent, const weaponInfo_t *wi ) {
 	}
 
 	// drop fire trail sprites
-	for ( ; t <= ent->trailTime ; t += step ) {
+	for ( ; steps > 0 ; steps--, t += step ) {
 		float rnd;
 
 		BG_EvaluateTrajectory( &es->pos, t, lastPos );
@@ -678,13 +700,13 @@ static void CG_GrenadeTrail( centity_t *ent, const weaponInfo_t *wi ) {
 	int contents;
 	int lastContents, startTime;
 	entityState_t   *es;
-	int t;
+	int t, steps;
 
 	step = 15;  // nice and smooth curves
 
 	es = &ent->currentState;
 	startTime = ent->trailTime;
-	t = step * ( ( startTime + step ) / step );
+	steps = CG_TrailSteps( startTime, step, &t );
 
 	BG_EvaluateTrajectory( &es->pos, cg.time, origin );
 	contents = CG_PointContents( origin, -1 );
@@ -710,7 +732,7 @@ static void CG_GrenadeTrail( centity_t *ent, const weaponInfo_t *wi ) {
 //----(SA)	trying this back on for DM
 
 	// spawn smoke junctions
-	for ( ; t <= ent->trailTime ; t += step ) {
+	for ( ; steps > 0 ; steps--, t += step ) {
 		BG_EvaluateTrajectory( &es->pos, t, origin );
 		ent->headJuncIndex = CG_AddSmokeJunc( ent->headJuncIndex,
 											  cgs.media.smokeTrailShader,
@@ -934,6 +956,7 @@ static qboolean CG_ParseWeaponConfig( const char *filename, weaponInfo_t *wi, in
 
 	if ( len >= sizeof( text ) - 1 ) {
 		CG_Printf( "File %s too long\n", filename );
+		trap_FS_FCloseFile( f );    // WolfOSP: was left open
 		return qfalse;
 	}
 
@@ -998,7 +1021,7 @@ static qboolean CG_ParseWeaponConfig( const char *filename, weaponInfo_t *wi, in
 			break;
 		}
 		fps = atof( token );
-		if ( fps == 0 ) {
+		if ( fps < 0.01 ) {     // WolfOSP: was only 0
 			fps = 1;
 		}
 
@@ -1466,6 +1489,11 @@ void CG_RegisterItemVisuals( int itemNum ) {
 	gitem_t         *item;
 	int i;
 
+	// WolfOSP: some numbers come from the server
+	if ( itemNum < 0 || itemNum >= bg_numItems ) {
+		return;
+	}
+
 	itemInfo = &cg_items[ itemNum ];
 	if ( itemInfo->registered ) {
 		return;
@@ -1555,13 +1583,18 @@ qboolean CG_GetPartFramesFromWeap( centity_t *cent, refEntity_t *part, refEntity
 		return qtrue;   // primary weap model drawn for all frames right now
 	}
 
+	if ( !anim ) {  // WolfOSP: none yet with cg_noPlayerAnims or cg_gun_frame
+		return qtrue;
+	}
+
 	// check draw bit
 	if ( anim->moveSpeed & ( 1 << ( partid + 8 ) ) ) {    // hide bits are in high byte
 		return qfalse;  // not drawn for current sequence
 	}
 
 	// find part's start frame for this animation sequence
-	for ( i = 0; i < cent->pe.weap.animationNumber; i++ ) {
+	// WolfOSP: without the toggle bit, which is far above the last sequence
+	for ( i = 0; i < ( cent->pe.weap.animationNumber & ~ANIM_TOGGLEBIT ); i++ ) {
 		if ( wi->weapAnimations[i].moveSpeed & ( 1 << partid ) ) {     // this part has animation for this sequence
 			frameoffset += wi->weapAnimations[i].numFrames;
 		}
@@ -2454,6 +2487,8 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 
 	if ( isPlayer ) {
 		refEntity_t brass;
+
+		memset( &brass, 0, sizeof( brass ) );
 
 		CG_PositionRotatedEntityOnTag( &brass, &gun, "tag_brass" );
 		VectorCopy( brass.origin, ejectBrassCasingOrigin );
@@ -3701,7 +3736,8 @@ void CG_NextWeap( qboolean switchBanks ) {
 			if ( cg_cycleAllWeaps.integer ) {
 				num = getNextBankWeap( bank + i, cycle, qfalse );   // cycling all weaps always starts the next bank at the bottom
 			} else {
-				if ( cg.lastWeapSelInBank[bank + i + 1] ) {
+				// WolfOSP: can run past the last bank
+				if ( bank + i + 1 < MAX_WEAP_BANKS && cg.lastWeapSelInBank[bank + i + 1] ) {
 					num = cg.lastWeapSelInBank[bank + i + 1];
 				} else {
 					num = getNextBankWeap( bank + i, cycle, qtrue );
@@ -3847,6 +3883,10 @@ CG_LastWeaponUsed_f
 */
 void CG_LastWeaponUsed_f( void ) {
 
+	if ( !cg.snap ) {   // WolfOSP: typed before we are in the game
+		return;
+	}
+
 	if ( cg.time - cg.weaponSelectTime < cg_weaponCycleDelay.integer ) {
 		return; // force pause so holding it down won't go too fast
 
@@ -3878,6 +3918,10 @@ CG_NextWeaponInBank_f
 */
 void CG_NextWeaponInBank_f( void ) {
 
+	if ( !cg.snap ) {   // WolfOSP: typed before we are in the game
+		return;
+	}
+
 	if ( cg.time - cg.weaponSelectTime < cg_weaponCycleDelay.integer ) {
 		return; // force pause so holding it down won't go too fast
 
@@ -3905,6 +3949,10 @@ CG_PrevWeaponInBank_f
 ==============
 */
 void CG_PrevWeaponInBank_f( void ) {
+
+	if ( !cg.snap ) {   // WolfOSP: typed before we are in the game
+		return;
+	}
 
 	if ( cg.time - cg.weaponSelectTime < cg_weaponCycleDelay.integer ) {
 		return; // force pause so holding it down won't go too fast
@@ -4048,7 +4096,7 @@ void CG_WeaponBank_f( void ) {
 
 	bank = atoi( CG_Argv( 1 ) );
 
-	if ( bank <= 0 || bank > maxWeapBanks ) {
+	if ( bank <= 0 || bank >= maxWeapBanks ) {
 		return;
 	}
 
@@ -4128,7 +4176,7 @@ void CG_Weapon_f( void ) {
 	}
 
 
-	if ( num <= WP_NONE || num > WP_NUM_WEAPONS ) {
+	if ( num <= WP_NONE || num >= WP_NUM_WEAPONS ) {
 		return;
 	}
 
@@ -5167,7 +5215,7 @@ void CG_Shard(centity_t *cent, vec3_t origin, vec3_t dir)
 			VectorMA( origin, 24, dir, sprOrg );
 			VectorScale( dir, 64, sprVel );
 			// RF, I like this new animation, feel free to revert
-			CG_ParticleExplosion( "expblue", sprOrg, sprVel, 1000, 20, 300 );
+			CG_ParticleExplosion( "explode1", sprOrg, sprVel, 1000, 20, 300 );
 			//CG_ParticleExplosion( "explode1", sprOrg, sprVel, 1200, 9, 300 );
 		}
 // JPW NERVE
@@ -5315,7 +5363,7 @@ void CG_Shard(centity_t *cent, vec3_t origin, vec3_t dir)
 
 		if ( cg_gameType.integer == GT_SINGLE_PLAYER ) { // JPW NERVE
 			// RF, testing new explosion animation
-			CG_ParticleExplosion( "expblue", sprOrg, sprVel, 700, 20, 160 );
+			CG_ParticleExplosion( "explode1", sprOrg, sprVel, 700, 20, 160 );
 			//CG_ParticleExplosion( "twiltb", sprOrg, sprVel, 600, 9, 100 );
 			//CG_ParticleExplosion( 3, sprOrg, sprVel, 900, 9, 250 );
 			/*

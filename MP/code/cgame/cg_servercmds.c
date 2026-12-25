@@ -159,6 +159,12 @@ void CG_ParseServerinfo( void ) {
 	cgs.capturelimit = 0; //atoi( Info_ValueForKey( info, "capturelimit" ) );	// NERVE - SMF - no longer serverinfo
 	cgs.timelimit = atof( Info_ValueForKey( info, "timelimit" ) );
 	cgs.maxclients = atoi( Info_ValueForKey( info, "sv_maxclients" ) );
+	// WolfOSP: loops over clientinfo and the player config strings go up to this
+	if ( cgs.maxclients < 0 ) {
+		cgs.maxclients = 0;
+	} else if ( cgs.maxclients > MAX_CLIENTS ) {
+		cgs.maxclients = MAX_CLIENTS;
+	}
 	mapname = Info_ValueForKey( info, "mapname" );
 	Com_sprintf( cgs.mapname, sizeof( cgs.mapname ), "maps/%s.bsp", mapname );
 
@@ -322,21 +328,19 @@ void CG_ShaderStateChanged( void ) {
 	while ( o && *o ) {
 		n = strstr( o, "=" );
 		if ( n && *n ) {
-			strncpy( originalShader, o, n - o );
-			originalShader[n - o] = 0;
+			// WolfOSP: up to the separator, or what fits
+			Q_strncpyz( originalShader, o, MIN( n - o + 1, (int)sizeof( originalShader ) ) );
 			n++;
 			t = strstr( n, ":" );
 			if ( t && *t ) {
-				strncpy( newShader, n, t - n );
-				newShader[t - n] = 0;
+				Q_strncpyz( newShader, n, MIN( t - n + 1, (int)sizeof( newShader ) ) );
 			} else {
 				break;
 			}
 			t++;
 			o = strstr( t, "@" );
 			if ( o ) {
-				strncpy( timeOffset, t, o - t );
-				timeOffset[o - t] = 0;
+				Q_strncpyz( timeOffset, t, MIN( o - t + 1, (int)sizeof( timeOffset ) ) );
 				o++;
 				trap_R_RemapShader( originalShader, newShader, timeOffset );
 			}
@@ -529,6 +533,7 @@ void CG_AddToNotify( const char *str ) {
 	int chatHeight;
 	float notifytime;
 	char var[MAX_TOKEN_CHARS];
+	char *end;
 
 	trap_Cvar_VariableStringBuffer( "con_notifytime", var, sizeof( var ) );
 	notifytime = atof( var ) * 1000;
@@ -545,12 +550,15 @@ void CG_AddToNotify( const char *str ) {
 
 	p = cgs.notifyMsgs[cgs.notifyPos % chatHeight];
 	*p = 0;
+	// WolfOSP: colors don't count for the width, but do take room. One more color
+	// and the terminator have to fit.
+	end = p + sizeof( cgs.notifyMsgs[0] ) - 3;
 
 	lastcolor = '7';
 
 	ls = NULL;
 	while ( *str ) {
-		if ( len > NOTIFY_WIDTH - 1 || ( *str == '\n' && ( *( str + 1 ) != 0 ) ) ) {
+		if ( len > NOTIFY_WIDTH - 1 || p > end || ( *str == '\n' && ( *( str + 1 ) != 0 ) ) ) {
 			if ( ls ) {
 				str -= ( p - ls );
 				str++;
@@ -562,6 +570,7 @@ void CG_AddToNotify( const char *str ) {
 
 			cgs.notifyPos++;
 			p = cgs.notifyMsgs[cgs.notifyPos % chatHeight];
+			end = p + sizeof( cgs.notifyMsgs[0] ) - 3;
 			*p = 0;
 			*p++ = Q_COLOR_ESCAPE;
 			*p++ = lastcolor;
@@ -1372,9 +1381,10 @@ const char* CG_LocalizeServerCommand( const char *buf ) {
 			if ( togloc ) {
 				memset( temp, 0, sizeof( temp ) );
 				strncpy( temp, buf + prev, i - prev );
-				strcat( token, CG_TranslateString( temp ) );
+				// WolfOSP: a translation can be longer
+				Q_strcat( token, sizeof( token ), CG_TranslateString( temp ) );
 			} else {
-				strncat( token, buf + prev, i - prev );
+				strncat( token, buf + prev, MIN( i - prev, (int)( sizeof( token ) - strlen( token ) - 1 ) ) );
 			}
 
 			if ( s[3] == 'n' ) {
@@ -1386,15 +1396,19 @@ const char* CG_LocalizeServerCommand( const char *buf ) {
 			i += 5;
 			s += 5;
 			prev = i;
+			// WolfOSP: the tag was the end of the string
+			if ( !*s ) {
+				break;
+			}
 		}
 	}
 
 	if ( togloc ) {
 		memset( temp, 0, sizeof( temp ) );
 		strncpy( temp, buf + prev, i - prev );
-		strcat( token, CG_TranslateString( temp ) );
+		Q_strcat( token, sizeof( token ), CG_TranslateString( temp ) );
 	} else {
-		strncat( token, buf + prev, i - prev );
+		strncat( token, buf + prev, MIN( i - prev, (int)( sizeof( token ) - strlen( token ) - 1 ) ) );
 	}
 
 	return token;
@@ -1572,6 +1586,13 @@ static void CG_ServerCommand( void ) {
 	if ( !Q_stricmp( cmd, "complaint" ) ) {
 		cgs.complaintEndTime = cg.time + 20000;
 		cgs.complaintClient = atoi( CG_Argv( 1 ) );
+
+		// WolfOSP: a client, or one of the messages of CG_DrawVote
+		if ( cgs.complaintClient < -4 || cgs.complaintClient >= MAX_CLIENTS ) {
+			cgs.complaintClient = 0;
+			cgs.complaintEndTime = 0;
+			return;
+		}
 
 		if ( cgs.complaintClient < 0 ) {
 			cgs.complaintEndTime = cg.time + 10000;

@@ -1494,6 +1494,7 @@ typedef enum {
 
 #define MAX_ANIMSCRIPT_MODELS               32
 #define MAX_ANIMSCRIPT_ITEMS_PER_MODEL      2048
+#define MAX_ANIM_FRAMES                     8192    // WolfOSP: per animation
 #define MAX_MODEL_ANIMATIONS                512     // animations per model
 #define MAX_ANIMSCRIPT_ANIMCOMMANDS         8
 #define MAX_ANIMSCRIPT_ITEMS                128
@@ -1732,6 +1733,7 @@ int BG_GetAnimScriptAnimation( int client, aistateEnum_t state, scriptAnimMoveTy
 void BG_AnimUpdatePlayerStateConditions( pmove_t *pmove );
 int BG_AnimationIndexForString( char *string, int client );
 animation_t *BG_AnimationForString( char *string, animModelInfo_t *modelInfo );
+animModelInfo_t *BG_ModelInfoForClient( int client );
 animation_t *BG_GetAnimationForIndex( int client, int index );
 int BG_GetAnimScriptEvent( playerState_t *ps, scriptAnimEventTypes_t event );
 void QDECL BG_AnimParseError( const char *msg, ... ) __attribute__ ((format (printf, 1, 2)));

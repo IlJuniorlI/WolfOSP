@@ -660,7 +660,7 @@ void CG_SetupDlightstyles( void ) {
 	int i, j;
 	char        *str;
 	char        *token;
-	int entnum;
+	int entnum, len;
 	centity_t   *cent;
 
 	cg.lightstylesInited = qtrue;
@@ -674,20 +674,32 @@ void CG_SetupDlightstyles( void ) {
 
 		token = COM_Parse( &str );   // ent num
 		entnum = atoi( token );
+		if ( entnum < 0 || entnum >= MAX_GENTITIES ) {
+			continue;
+		}
 		cent = &cg_entities[entnum];
 
 		token = COM_Parse( &str );   // stylestring
-		Q_strncpyz( cent->dl_stylestring, token, strlen( token ) );
+		// WolfOSP: the size of the destination, not of the source
+		Q_strncpyz( cent->dl_stylestring, token, sizeof( cent->dl_stylestring ) );
+		len = strlen( cent->dl_stylestring );
 
 		token = COM_Parse( &str );   // offset
 		cent->dl_frame      = atoi( token );
+		// CG_AddLightstyle reads the string at these
+		if ( cent->dl_frame < 0 || cent->dl_frame >= len ) {
+			cent->dl_frame = 0;
+		}
 		cent->dl_oldframe   = cent->dl_frame - 1;
 		if ( cent->dl_oldframe < 0 ) {
-			cent->dl_oldframe = strlen( cent->dl_stylestring );
+			cent->dl_oldframe = len;
 		}
 
 		token = COM_Parse( &str );   // sound id
 		cent->dl_sound = atoi( token );
+		if ( cent->dl_sound < 0 || cent->dl_sound >= MAX_SOUNDS ) {
+			cent->dl_sound = 0;
+		}
 
 		token = COM_Parse( &str );   // attenuation
 		cent->dl_atten = atoi( token );
@@ -1444,13 +1456,21 @@ static void CG_RegisterGraphics( void ) {
 
 	// register the inline models
 	cgs.numInlineModels = trap_CM_NumInlineModels();
-	for ( i = 1 ; i < cgs.numInlineModels ; i++ ) {
+	for ( i = 1 ; i < MAX_INLINE_MODELS ; i++ ) {
 		char name[10];
 		vec3_t mins, maxs;
 		int j;
 
+		// WolfOSP: the engine never says more than MAX_MODELS, ask on if it does
+		if ( i >= cgs.numInlineModels && cgs.numInlineModels < MAX_MODELS ) {
+			break;
+		}
+
 		Com_sprintf( name, sizeof( name ), "*%i", i );
 		cgs.inlineDrawModel[i] = trap_R_RegisterModel( name );
+		if ( !cgs.inlineDrawModel[i] && i >= cgs.numInlineModels ) {
+			break;
+		}
 		trap_R_ModelBounds( cgs.inlineDrawModel[i], mins, maxs );
 		for ( j = 0 ; j < 3 ; j++ ) {
 			cgs.inlineModelMidpoints[i][j] = mins[j] + 0.5 * ( maxs[j] - mins[j] );
@@ -1956,6 +1976,10 @@ static const char *CG_FeederItemText( float feederID, int index, int column, qha
 		team = TEAM_BLUE;
 	}
 
+	if ( index < 0 || index >= MAX_CLIENTS ) {
+		return "";
+	}
+
 	info = CG_InfoFromScoreIndex( index, team, &scoreIndex );
 	sp = &cg.scores[scoreIndex];
 
@@ -2044,7 +2068,7 @@ static void CG_FeederSelection( float feederID, int index ) {
 				count++;
 			}
 		}
-	} else {
+	} else if ( index >= 0 && index < MAX_CLIENTS ) {
 		cg.selectedScore = index;
 	}
 }

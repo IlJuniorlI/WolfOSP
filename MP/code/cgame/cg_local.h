@@ -156,6 +156,7 @@ typedef struct {
 
 #define MAX_LOPER_LIGHTNING_POINTS  1 // JPW NERVE was 24
 
+#define MAX_INLINE_MODELS           512 // WolfOSP: MAX_SUBMODELS, and all that a 9 bit modelindex can say
 #define MAX_TESLA_BOLTS             1 // JPW NERVE was 4
 
 #define MAX_EFFECT_ENTS             20
@@ -326,6 +327,7 @@ typedef struct centity_s {
 	int dl_oldframe;
 	float dl_backlerp;
 	int dl_time;
+	int tagFrame;               // WolfOSP: last frame we were attached to our parent's tag
 	char dl_stylestring[64];
 	int dl_sound;
 	int dl_atten;
@@ -1546,8 +1548,9 @@ typedef struct {
 	sfxHandle_t gameSounds[MAX_SOUNDS];
 
 	int numInlineModels;
-	qhandle_t inlineDrawModel[MAX_MODELS];
-	vec3_t inlineModelMidpoints[MAX_MODELS];
+	// WolfOSP: a map can have more brush models than MAX_MODELS
+	qhandle_t inlineDrawModel[MAX_INLINE_MODELS];
+	vec3_t inlineModelMidpoints[MAX_INLINE_MODELS];
 
 	clientInfo_t clientinfo[MAX_CLIENTS];
 
@@ -1901,6 +1904,7 @@ void CG_PriorityCenterPrint( const char *str, int y, int charWidth, int priority
 void CG_ObjectivePrint( const char *str, int charWidth );                       // NERVE - SMF
 void CG_DrawHead( float x, float y, float w, float h, int clientNum, vec3_t headAngles );
 void CG_DrawActive( stereoFrame_t stereoView );
+int CG_ReinforcementTime( int limbotime );
 void CG_DrawFlagModel( float x, float y, float w, float h, int team );
 
 void CG_DrawTeamBackground( int x, int y, int w, int h, float alpha, int team );
@@ -1969,6 +1973,7 @@ void CG_PainEvent( centity_t *cent, int health, qboolean crouching );
 // cg_ents.c
 //
 void CG_SetEntitySoundPosition( centity_t *cent );
+qhandle_t CG_GameModel( int index );
 void CG_AddPacketEntities( void );
 void CG_Beam( centity_t *cent );
 void CG_AdjustPositionForMover(const vec3_t in, int moverNum, int fromTime, int toTime, vec3_t out, vec3_t angles_in, vec3_t angles_out);

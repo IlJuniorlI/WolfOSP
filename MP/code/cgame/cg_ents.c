@@ -137,6 +137,20 @@ FUNCTIONS CALLED EACH FRAME
 
 /*
 ======================
+CG_GameModel
+
+WolfOSP: modelindex is sent with 9 bits, which is more than the table holds
+======================
+*/
+qhandle_t CG_GameModel( int index ) {
+	if ( index < 0 || index >= MAX_MODELS ) {
+		return 0;
+	}
+	return cgs.gameModels[index];
+}
+
+/*
+======================
 CG_SetEntitySoundPosition
 
 Also called by event processing code
@@ -399,7 +413,7 @@ static void CG_General( centity_t *cent ) {
 	VectorCopy( cent->lerpOrigin, ent.origin );
 	VectorCopy( cent->lerpOrigin, ent.oldorigin );
 
-	ent.hModel = cgs.gameModels[s1->modelindex];
+	ent.hModel = CG_GameModel( s1->modelindex );
 
 	// player model
 	if ( s1->number == cg.snap->ps.clientNum ) {
@@ -888,12 +902,12 @@ static void CG_Item( centity_t *cent ) {
 
 	if ( es->modelindex2 ) {   // modelindex2 was specified for the ent, meaning it probably has an alternate model (as opposed to the one in the itemlist)
 							   // try to load it first, and if it fails, default to the itemlist model
-		ent.hModel = cgs.gameModels[ es->modelindex2 ];
+		ent.hModel = CG_GameModel( es->modelindex2 );
 	} else {
 		if ( item->giType == IT_WEAPON && cg_items[es->modelindex].models[2] ) {	// check if there's a specific model for weapon pickup placement
 			ent.hModel = cg_items[es->modelindex].models[2];
 		} else if ( item->giType == IT_HEALTH || item->giType == IT_AMMO || item->giType == IT_POWERUP ) {
-			if ( es->density < ( 1 << 9 ) ) {  // (10 bits of data transmission for density)
+			if ( es->density >= 0 && es->density < MAX_ITEM_MODELS ) {  // WolfOSP: was 1 << 9 (10 bits of data transmission for density)
 				ent.hModel = cg_items[es->modelindex].models[es->density];  // multi-state powerups store their state in 'density'
 			} else {
 				ent.hModel = cg_items[es->modelindex].models[0];
@@ -1084,9 +1098,9 @@ static void CG_Missile( centity_t *cent ) {
 	ent.skinNum = cg.clientFrame & 1;
 
 	if ( cent->currentState.eType == ET_FP_PARTS ) {
-		ent.hModel = cgs.gameModels[cent->currentState.modelindex];
+		ent.hModel = CG_GameModel( cent->currentState.modelindex );
 	} else if ( cent->currentState.eType == ET_EXPLO_PART )     {
-		ent.hModel = cgs.gameModels[cent->currentState.modelindex];
+		ent.hModel = CG_GameModel( cent->currentState.modelindex );
 	} else if ( cent->currentState.eType == ET_FLAMEBARREL ) {
 		ent.hModel = cgs.media.flamebarrel;
 	} else if ( cent->currentState.eType == ET_FIRE_COLUMN || cent->currentState.eType == ET_FIRE_COLUMN_SMOKE ) {
@@ -1296,7 +1310,7 @@ static void CG_Trap( centity_t *cent ) {
 	VectorCopy( cent->lerpOrigin, ent.origin );
 	VectorCopy( cent->lerpOrigin, ent.oldorigin );
 
-	ent.hModel = cgs.gameModels[cs->modelindex];
+	ent.hModel = CG_GameModel( cs->modelindex );
 
 	AnglesToAxis( cent->lerpAngles, ent.axis );
 
@@ -1382,6 +1396,9 @@ static void CG_Efx( centity_t *cent ) {
 
 	if ( cent->currentState.eType == ET_EF_TESLA ) {
 		rnd = cent->currentState.angles2[0];
+		if ( !cent->currentState.time2 ) {
+			cent->currentState.time2 = 1;   // WolfOSP: the divisor of some below
+		}
 
 		for ( i = 0; i < MAX_TESLA_BOLTS; i++ ) {
 			if ( cent->boltTimes[i] < cg.time ) {
@@ -1389,7 +1406,8 @@ static void CG_Efx( centity_t *cent ) {
 				VectorNormalize2( cent->boltLocs[i], cent->boltLocs[i] );
 				VectorMA( cent->currentState.origin2, rnd, cent->boltLocs[i], cent->boltLocs[i] );
 
-				cent->boltTimes[i] = cg.time + rand() % cent->currentState.time2;     // hold this position for ~1 second ('stickytime' value is stored in .time2)
+				// WolfOSP: at least 1, we divide by what is left
+				cent->boltTimes[i] = cg.time + 1 + rand() % cent->currentState.time2;     // hold this position for ~1 second ('stickytime' value is stored in .time2)
 
 				// cut the bolt short if it collides w/ something
 				CG_Trace( &trace, cent->currentState.origin, NULL, NULL, cent->boltLocs[i], -1, MASK_SOLID | CONTENTS_BODY );
@@ -1432,7 +1450,7 @@ static void CG_Efx( centity_t *cent ) {
 			CG_DynamicLightningBolt(    cgs.media.lightningBoltShader,  // shader
 										cent->currentState.origin,      // start
 										perpvec,                // end
-										cent->currentState.density,     // numBolts
+										min( cent->currentState.density, 32 ),     // numBolts (WolfOSP: limited)
 										cent->currentState.frame,       // maxWidth
 										qtrue,      // fade
 										1.0,        // startAlpha
@@ -1530,7 +1548,7 @@ static void CG_Explosive( centity_t *cent ) {
 	if ( s1->solid == SOLID_BMODEL ) {
 		ent.hModel = cgs.inlineDrawModel[s1->modelindex];
 	} else {
-		ent.hModel = cgs.gameModels[s1->modelindex];
+		ent.hModel = CG_GameModel( s1->modelindex );
 	}
 
 	// add to refresh list
@@ -1539,7 +1557,7 @@ static void CG_Explosive( centity_t *cent ) {
 	// add the secondary model
 	if ( s1->modelindex2 ) {
 		ent.skinNum = 0;
-		ent.hModel = cgs.gameModels[s1->modelindex2];
+		ent.hModel = CG_GameModel( s1->modelindex2 );
 		trap_R_AddRefEntityToScene( &ent );
 	} else {
 		trap_R_AddRefEntityToScene( &ent );
@@ -1580,7 +1598,7 @@ static void CG_Mover( centity_t *cent ) {
 	if ( s1->solid == SOLID_BMODEL ) {
 		ent.hModel = cgs.inlineDrawModel[s1->modelindex];
 	} else {
-		ent.hModel = cgs.gameModels[s1->modelindex];
+		ent.hModel = CG_GameModel( s1->modelindex );
 	}
 
 	// Rafael
@@ -1603,7 +1621,7 @@ static void CG_Mover( centity_t *cent ) {
 	// add the secondary model
 	if ( s1->modelindex2 ) {
 		ent.skinNum = 0;
-		ent.hModel = cgs.gameModels[s1->modelindex2];
+		ent.hModel = CG_GameModel( s1->modelindex2 );
 		ent.frame = s1->frame;
 		trap_R_AddRefEntityToScene( &ent );
 		memcpy( &cent->refEnt, &ent, sizeof( refEntity_t ) );
@@ -1623,6 +1641,7 @@ static void CG_Mover( centity_t *cent ) {
 
 		propeller.hModel = propellerModel;
 
+		VectorClear( angles );
 		angles[PITCH] = cg.time % 16;
 
 		AnglesToAxis( angles, propeller.axis );
@@ -1635,6 +1654,7 @@ static void CG_Mover( centity_t *cent ) {
 			refEntity_t flash;
 			vec3_t angles;
 
+			angles[PITCH] = 0;
 			angles[YAW] = 90;
 			angles[ROLL] = random() * 90;
 
@@ -1808,13 +1828,13 @@ static void CG_Prop( centity_t *cent ) {
 	if ( s1->solid == SOLID_BMODEL ) {
 		ent.hModel = cgs.inlineDrawModel[s1->modelindex];
 	} else {
-		ent.hModel = cgs.gameModels[s1->modelindex];
+		ent.hModel = CG_GameModel( s1->modelindex );
 	}
 
 	// add the secondary model
 	if ( s1->modelindex2 ) {
 		ent.skinNum = 0;
-		ent.hModel = cgs.gameModels[s1->modelindex2];
+		ent.hModel = CG_GameModel( s1->modelindex2 );
 		ent.frame = s1->frame;
 		trap_R_AddRefEntityToScene( &ent );
 		memcpy( &cent->refEnt, &ent, sizeof( refEntity_t ) );
@@ -2113,6 +2133,7 @@ static void CG_AddEntityToTag( centity_t *cent ) {
 	entityState_t       *sParent;
 	refEntity_t ent;
 	char *cs, *token = NULL;
+	char tagName[MAX_QPATH];
 	int i, pi;
 	vec3_t ang;
 
@@ -2132,6 +2153,12 @@ static void CG_AddEntityToTag( centity_t *cent ) {
 	CG_CalcEntityLerpPositions( cent );
 
 	s1 = &cent->currentState;
+
+	// WolfOSP: once a frame, so entities attached to each other don't recurse for ever
+	if ( cent->tagFrame == cg.clientFrame ) {
+		return;
+	}
+	cent->tagFrame = cg.clientFrame;
 
 	// find us in the list of tagged entities
 	sParent = NULL;
@@ -2158,7 +2185,8 @@ static void CG_AddEntityToTag( centity_t *cent ) {
 				CG_Error( "CG_EntityTagConnected: missing parameter in configstring" );
 			}
 
-			// NOTE: token is now the tag name to attach to
+			// WolfOSP: keep the tag name, adding our parent parses again
+			Q_strncpyz( tagName, token, sizeof( tagName ) );
 
 			break;
 		}
@@ -2191,7 +2219,7 @@ static void CG_AddEntityToTag( centity_t *cent ) {
 	AnglesToAxis( vec3_origin, ent.axis );
 
 	// get the tag position from parent
-	CG_PositionEntityOnTag( &ent, &centParent->refEnt, token, 0, NULL );
+	CG_PositionEntityOnTag( &ent, &centParent->refEnt, tagName, 0, NULL );
 
 	VectorCopy( ent.origin, cent->lerpOrigin );
 	// we need to add the child's angles to the tag angles

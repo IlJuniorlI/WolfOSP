@@ -391,7 +391,9 @@ void CG_KickAngles( void ) {
 	// this code is frametime-dependant, so split it up into small chunks
 	//cg.kickAngles[PITCH] = 0;
 	cg.recoilPitchAngle = 0;
-	for ( t = cg.frametime; t > 0; t -= STEP ) {
+	// WolfOSP: a second is enough for it all to come to rest; the first frame of
+	// a game is as long as the server has been up
+	for ( t = cg.frametime > 1000 ? 1000 : cg.frametime; t > 0; t -= STEP ) {
 		if ( t > STEP ) {
 			frametime = STEP;
 		} else {
