@@ -1827,6 +1827,35 @@ qboolean FS_RefuseUnloadedDll( void *startSearch, const char *name, const char *
 #endif
 }
 
+#ifndef DEDICATED
+/*
+=================
+FS_PakMayHoldModule
+
+WolfOSP: whether a module no one checked may be run from a pk3. One in the home
+folder may be a server's download. A normal client runs none at all: its cgame
+and ui are checked (FS_CL_ExtractTrustedFromPakFile), and a qagame comes as a
+file of its own.
+=================
+*/
+static qboolean FS_PakMayHoldModule( const pack_t *pack ) {
+#ifdef STANDALONE
+	int len = strlen( fs_homepath->string );
+
+	while ( len > 0 && ( fs_homepath->string[len - 1] == '/' || fs_homepath->string[len - 1] == '\\' ) ) {
+		len--;
+	}
+	if ( len > 0 && !Q_stricmpn( pack->pakFilename, fs_homepath->string, len )
+			&& ( pack->pakFilename[len] == '/' || pack->pakFilename[len] == '\\' ) ) {
+		return qfalse;
+	}
+	return qtrue;
+#else
+	return qfalse;
+#endif
+}
+#endif
+
 int FS_FindVM(void **startSearch, char *found, int foundlen, const char *name, qboolean unpure, int enableQvm)
 {
 	searchpath_t *search, *lastSearch;
@@ -1903,6 +1932,9 @@ int FS_FindVM(void **startSearch, char *found, int foundlen, const char *name, q
 		        }
 
 			if(enableQvm && FS_UncheckedModuleAllowed(name)
+#ifndef DEDICATED
+					&& FS_PakMayHoldModule(pack)
+#endif
 					&& FS_FOpenFileReadDir(qvmName, search, NULL, qfalse, unpure) > 0)
 			{
 				*startSearch = search;
@@ -1984,7 +2016,8 @@ int FS_FindVM(void **startSearch, char *found, int foundlen, const char *name, q
 
 				if (trusted)
 #else
-				if (FS_FOpenFileReadDir(dllName, search, NULL, qfalse, unpure) > 0
+				if (FS_PakMayHoldModule(pack)
+						&& FS_FOpenFileReadDir(dllName, search, NULL, qfalse, unpure) > 0
 						&& FS_CL_ExtractFromPakFile(search, netpath, dllName, NULL))
 #endif
 				{

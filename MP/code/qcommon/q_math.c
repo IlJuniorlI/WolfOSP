@@ -568,6 +568,14 @@ float	AngleSubtract( float a1, float a2 ) {
 	float	a;
 
 	a = a1 - a2;
+	// WolfOSP: 360 less can be the same number for a huge one, and the loops
+	// below would never end
+	if ( a > 1e7 || a < -1e7 ) {
+		return 0;
+	}
+	if ( a > 36000 || a < -36000 ) {
+		return AngleNormalize180( a );
+	}
 	while ( a > 180 ) {
 		a -= 360;
 	}

@@ -172,7 +172,6 @@ static int CIN_HandleForVideo( void ) {
 			return i;
 		}
 	}
-	Com_Error( ERR_DROP, "CIN_HandleForVideo: none free" );
 	return -1;
 }
 
@@ -1656,8 +1655,16 @@ int CIN_PlayCinematic( const char *arg, int x, int y, int w, int h, int systemBi
 
 	Com_DPrintf( "CIN_PlayCinematic( %s )\n", arg );
 
+	// WolfOSP: a map or menu with one video too many goes without it, as one
+	// whose file is missing does; it ended the game
+	i = CIN_HandleForVideo();
+	if ( i < 0 ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: %s isn't played: %d videos are open already\n", name, MAX_VIDEO_HANDLES );
+		return -1;
+	}
+
 	Com_Memset( &cin, 0, sizeof( cinematics_t ) );
-	currentHandle = CIN_HandleForVideo();
+	currentHandle = i;
 	// WolfOSP: a slot starts empty: an earlier video's frame (buf), VQ0/VQ1
 	// and counts stayed in it, and a chunk out of order used them
 	Com_Memset( &cinTable[currentHandle], 0, sizeof( cinTable[0] ) );

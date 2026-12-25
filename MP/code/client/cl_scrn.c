@@ -448,6 +448,11 @@ void SCR_DrawDebugGraph( void ) {
 	int a, x, y, w, i, h;
 	float v;
 
+	// WolfOSP: it is divided by
+	if ( cl_graphheight->integer < 1 ) {
+		return;
+	}
+
 	//
 	// draw the graph
 	//

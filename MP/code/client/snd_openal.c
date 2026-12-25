@@ -2926,6 +2926,13 @@ qboolean S_AL_Init( soundInterface_t *si )
 	s_alHrtf = Cvar_Get("s_alHrtf", "0", CVAR_ARCHIVE | CVAR_LATCH);
 	s_alStereo = Cvar_Get("s_alStereo", "1", CVAR_ARCHIVE | CVAR_LATCH);
 
+	// WolfOSP: a file in the system's or the game's folders only, as cl_renderer:
+	// a menu from a server's pk3 can set it with a console command
+	if ( strpbrk( s_alDriver->string, "/\\:" ) ) {
+		Com_Printf( S_COLOR_YELLOW "s_alDriver has a path in its name: using \"%s\"\n", ALDRIVER_DEFAULT );
+		Cvar_Set( "s_alDriver", ALDRIVER_DEFAULT );
+	}
+
 	// Load QAL
 	if( !QAL_Init( s_alDriver->string ) )
  	{

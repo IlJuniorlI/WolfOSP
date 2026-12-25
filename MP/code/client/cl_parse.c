@@ -424,6 +424,7 @@ void CL_ParseSnapshot( msg_t *msg ) {
 	if ( !newSnap.valid ) {
 		return;
 	}
+	CL_CheckSnapshot( &newSnap );
 
 	// clear the valid flags of any snapshots between the last
 	// received and this one, so if there was a dropped packet
@@ -764,6 +765,7 @@ static void CL_ReadGamestate( msg_t *msg ) {
 				Com_Error( ERR_DROP, "configstring > MAX_CONFIGSTRINGS" );
 			}
 			s = MSG_ReadBigString( msg );
+			CL_CheckConfigstring( i, s );
 			len = strlen( s );
 
 			if ( len + 1 + cl.gameState.dataCount > MAX_GAMESTATE_CHARS ) {
@@ -961,6 +963,15 @@ void CL_ParseDownload( msg_t *msg ) {
 		CL_OpenDownload();
 	}
 
+	// WolfOSP: no more than the server said, or it could fill the disk
+	if ( size > clc.downloadSize - clc.downloadCount ) {
+		FS_FCloseFile( clc.download );
+		clc.download = 0;
+		CL_RemoveDownload();
+		Com_Error( ERR_DROP, "The server sent more of %s than its size", clc.downloadName );
+		return;
+	}
+
 	if ( size && FS_Write( data, size, clc.download ) != size ) {
 		CL_DownloadNotWritten();
 		return;
@@ -978,6 +989,14 @@ void CL_ParseDownload( msg_t *msg ) {
 		if ( clc.download ) {
 			FS_FCloseFile( clc.download );
 			clc.download = 0;
+
+			// WolfOSP: not a wrong one, which would stay and be loaded from
+			// then on
+			if ( !CL_DownloadIsGood( clc.downloadTempName ) ) {
+				CL_RemoveDownload();
+				Com_Error( ERR_DROP, "Incorrect checksum for file: %s", clc.downloadName );
+				return;
+			}
 
 			// rename the file
 			FS_SV_Rename( clc.downloadTempName, clc.downloadName, qfalse );
