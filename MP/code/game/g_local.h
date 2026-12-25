@@ -856,6 +856,8 @@ void    G_KillBox( gentity_t *ent );
 gentity_t *G_Find( gentity_t *from, int fieldofs, const char *match );
 gentity_t *G_PickTarget( char *targetname );
 void    G_UseTargets( gentity_t *ent, gentity_t *activator );
+qboolean G_EnterUse( gentity_t *ent );
+void    G_LeaveUse( void );
 void    G_SetMovedir( vec3_t angles, vec3_t movedir );
 
 void    G_InitGentity( gentity_t *e );

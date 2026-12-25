@@ -236,6 +236,12 @@ char    *modNames[] = {
 	"MOD_MORTAR_SPLASH",
 	"MOD_KICKED",
 	"MOD_GRABBER",
+	"MOD_DYNAMITE",
+	"MOD_DYNAMITE_SPLASH",
+	"MOD_AIRSTRIKE",
+	"MOD_SYRINGE",
+	"MOD_AMMO",
+	"MOD_ARTY",
 	"MOD_WATER",
 	"MOD_SLIME",
 	"MOD_LAVA",
@@ -630,6 +636,7 @@ qboolean IsHeadShot( gentity_t *targ, qboolean isAICharacter, vec3_t dir, vec3_t
 
 	if ( head_shot_weapon ) {
 		head = G_Spawn();
+		head->s.eType = ET_TEMPHEAD;    // WolfOSP: see G_FreeEntity
 
 		// with g_antilag, the head where the shot hit the player, which
 		// G_HistoricalTrace has put back where it is now since

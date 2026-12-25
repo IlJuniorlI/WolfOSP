@@ -213,6 +213,9 @@ void Calc_Roll( gentity_t *ent ) {
 	vec3_t tang;
 
 	target = ent->nextTrain;
+	if ( !target || !target->nextTrain || !target->nextTrain->nextTrain ) {
+		return;     // WolfOSP: end of the track
+	}
 
 	VectorCopy( ent->r.currentAngles, tang );
 	tang[ROLL] = 0;
@@ -336,6 +339,9 @@ void Reached_Tramcar( gentity_t *ent ) {
 				Think_SetupAirplaneWaypoints( ent );
 
 				next = ent->nextTrain;
+				if ( !next ) {  // WolfOSP: that track does not exist
+					return;
+				}
 
 				G_Printf( "changed track to %s\n", next->targetname );
 			} else {
@@ -359,6 +365,10 @@ void Reached_Tramcar( gentity_t *ent ) {
 			G_UseTargets( next, NULL );
 
 			return;
+		}
+
+		if ( !ent->nextTrain || !ent->nextTrain->nextTrain ) {
+			return;     // WolfOSP: end of the track
 		}
 
 		VectorSubtract( ent->nextTrain->nextTrain->s.origin, ent->r.currentOrigin, vec );
@@ -496,6 +506,11 @@ void Reached_Tramcar( gentity_t *ent ) {
 	// fire all other targets
 	G_UseTargets( next, NULL );
 
+	// WolfOSP: they may have removed the vehicle or the corner
+	if ( !ent->inuse || !next->nextTrain ) {
+		return;
+	}
+
 	// set the new trajectory
 	ent->nextTrain = next->nextTrain;
 
@@ -623,6 +638,10 @@ void TramCarUse( gentity_t *ent, gentity_t *other, gentity_t *activator ) {
 	if ( level.time >= ent->s.pos.trTime + ent->s.pos.trDuration ) {
 
 		next = ent->nextTrain;
+
+		if ( !next ) {  // WolfOSP: no track
+			return;
+		}
 
 		if ( next->wait == -1 && next->count ) {
 			next->count = 0;
@@ -965,7 +984,7 @@ void Plane_Fire_Lead( gentity_t *self ) {
 }
 
 void Plane_Attack( gentity_t *self, qboolean in_PVS ) {
-	if ( self->nextTrain->spawnflags & 16 ) {
+	if ( self->nextTrain && self->nextTrain->spawnflags & 16 ) {
 		self->count++;
 
 		if ( self->count == 3 ) {
@@ -1089,7 +1108,8 @@ void Think_SetupAirplaneWaypoints( gentity_t *ent ) {
 	}
 
 	start = NULL;
-	for ( path = ent->nextTrain ; path != start ; path = next ) {
+	// WolfOSP: stop at any waypoint already done, the path can lead back to a later one
+	for ( path = ent->nextTrain ; !path->nextTrain ; path = next ) {
 		if ( !start ) {
 			start = path;
 		}
@@ -1120,8 +1140,9 @@ void Think_SetupAirplaneWaypoints( gentity_t *ent ) {
 		VectorCopy( ent->nextTrain->s.origin, ent->s.pos.trBase );
 		VectorCopy( ent->nextTrain->s.origin, ent->r.currentOrigin );
 		trap_LinkEntity( ent );
-	} else {
+	} else if ( G_EnterUse( ent ) ) {   // WolfOSP: a track can change to itself at its first waypoint
 		Reached_Tramcar( ent );
+		G_LeaveUse();
 	}
 }
 
@@ -1132,6 +1153,10 @@ void PlaneUse( gentity_t *ent, gentity_t *other, gentity_t *activator ) {
 	if ( level.time >= ent->s.pos.trTime + ent->s.pos.trDuration ) {
 
 		next = ent->nextTrain;
+
+		if ( !next ) {  // WolfOSP: no track
+			return;
+		}
 
 		if ( next->wait == -1 && next->count ) {
 			next->count = 0;
@@ -1247,6 +1272,10 @@ void SP_props_me109( gentity_t *ent ) {
 void truck_cam_touch( gentity_t *self, gentity_t *other, trace_t *trace ) {
 	gentity_t *player;
 
+	if ( !other->client ) {     // WolfOSP: anything can touch it
+		return;
+	}
+
 	player = AICast_FindEntityForName( "player" );
 
 	if ( player && player != other ) {
@@ -1355,7 +1384,7 @@ void SP_truck_cam( gentity_t *self ) {
 */
 
 void delayOnthink( gentity_t *ent ) {
-	if ( ent->melee ) {
+	if ( ent->melee && ent->melee->use ) {
 		ent->melee->use( ent->melee, NULL, NULL );
 	}
 }

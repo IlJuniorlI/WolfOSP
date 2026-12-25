@@ -124,7 +124,11 @@ static qboolean StringToFilter( char *s, ipFilter_t *f ) {
 		j = 0;
 		while ( *s >= '0' && *s <= '9' )
 		{
-			num[j++] = *s++;
+			// WolfOSP: as many as fit
+			if ( j < (int)sizeof( num ) - 1 ) {
+				num[j++] = *s;
+			}
+			s++;
 		}
 		num[j] = 0;
 		b[i] = atoi( num );
@@ -238,7 +242,8 @@ qboolean G_FilterMaxLivesPacket( char *from ) {
 
 	for ( i = 0 ; i < numMaxLivesFilters ; i++ )
 	{
-		if ( !Q_stricmp( ipMaxLivesFilters[i].compare, from ) ) {
+		// WolfOSP: only that much of it is kept
+		if ( !Q_stricmpn( ipMaxLivesFilters[i].compare, from, sizeof( ipMaxLivesFilters[i].compare ) - 1 ) ) {
 			return 1;
 		}
 	}
@@ -280,6 +285,11 @@ that prevents them from quitting a disconnecting
 =================
 */
 void AddMaxLivesGUID( char *str ) {
+	// WolfOSP: once for each player, not for each start of a map, and not for
+	// those without one, who would all be taken for the same player
+	if ( !str[0] || G_FilterMaxLivesPacket( str ) ) {
+		return;
+	}
 	if ( numMaxLivesFilters == MAX_IPFILTERS ) {
 		G_Printf( "MaxLives GUID filter list is full\n" );
 		return;
@@ -302,6 +312,8 @@ void G_ProcessIPBans( void ) {
 	for ( t = s = g_banIPs.string; *t; /* */ ) {
 		s = strchr( s, ' ' );
 		if ( !s ) {
+			// WolfOSP: the last one counts too when no space follows it
+			AddIP( t );
 			break;
 		}
 		while ( *s == ' ' )

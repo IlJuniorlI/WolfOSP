@@ -292,7 +292,20 @@ int NumPlayersOnSameTeam( bot_state_t *bs ) {
 
 /*
 ==================
-TeamPlayIsOn
+BotDropPatrol
+
+WolfOSP: gives the points of the old patrol back, there are only so many
+==================
+*/
+static void BotDropPatrol( bot_state_t *bs ) {
+	BotFreeWaypoints( bs->patrolpoints );
+	bs->patrolpoints = NULL;
+	bs->curpatrolpoint = NULL;
+}
+
+/*
+==================
+BotGetPatrolWaypoints
 ==================
 */
 int BotGetPatrolWaypoints( bot_state_t *bs, bot_match_t *match ) {
@@ -311,7 +324,7 @@ int BotGetPatrolWaypoints( bot_state_t *bs, bot_match_t *match ) {
 		if ( !trap_BotFindMatch( keyarea, &keyareamatch, MTCONTEXT_PATROLKEYAREA ) ) {
 			trap_EA_SayTeam( bs->client, "what do you say?" );
 			BotFreeWaypoints( newpatrolpoints );
-			bs->patrolpoints = NULL;
+			BotDropPatrol( bs );
 			return qfalse;
 		}
 		trap_BotMatchVariable( &keyareamatch, KEYAREA, keyarea, MAX_MESSAGE_SIZE );
@@ -319,11 +332,16 @@ int BotGetPatrolWaypoints( bot_state_t *bs, bot_match_t *match ) {
 			//BotAI_BotInitialChat(bs, "cannotfind", keyarea, NULL);
 			//trap_BotEnterChat(bs->cs, bs->client, CHAT_TEAM);
 			BotFreeWaypoints( newpatrolpoints );
-			bs->patrolpoints = NULL;
+			BotDropPatrol( bs );
 			return qfalse;
 		}
 		//create a new waypoint
 		newwp = BotCreateWayPoint( keyarea, goal.origin, goal.areanum );
+		if ( !newwp ) {
+			BotFreeWaypoints( newpatrolpoints );
+			BotDropPatrol( bs );
+			return qfalse;
+		}
 		//add the waypoint to the patrol points
 		newwp->next = NULL;
 		for ( wp = newpatrolpoints; wp && wp->next; wp = wp->next ) ;
@@ -964,9 +982,15 @@ void BotMatch_CheckPoint( bot_state_t *bs, bot_match_t *match ) {
 			cp->prev->next = cp->next;
 		} else { bs->checkpoints = cp->next;}
 		cp->inuse = qfalse;
+		// WolfOSP: and back to the free ones with it
+		cp->next = NULL;
+		BotFreeWaypoints( cp );
 	}
 	//create a new check point
 	cp = BotCreateWayPoint( buf, position, areanum );
+	if ( !cp ) {
+		return;
+	}
 	//add the check point to the bot's known chech points
 	cp->next = bs->checkpoints;
 	if ( bs->checkpoints ) {

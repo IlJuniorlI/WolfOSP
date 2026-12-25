@@ -178,7 +178,7 @@ qboolean StringIsInteger( const char * s ) {
 	foundDigit = qfalse;
 
 	for ( i=0 ; i < len ; i++ ) {
-		if ( !isdigit( s[i] ) ) {
+		if ( !isdigit( (unsigned char)s[i] ) ) {
 			return qfalse;
 		}
 
@@ -717,6 +717,20 @@ void SetWolfData( gentity_t *ent, char *ptype, char *weap, char *grenade, char *
 	client->sess.latchPlayerWeapon = atoi( weap );
 	client->sess.latchPlayerItem = atoi( grenade );
 	client->sess.latchPlayerSkin = atoi( skinnum );
+
+	// WolfOSP: a client can send any number
+	if ( client->sess.latchPlayerType < PC_SOLDIER || client->sess.latchPlayerType > PC_LT ) {
+		client->sess.latchPlayerType = PC_SOLDIER;
+	}
+	if ( client->sess.latchPlayerWeapon < 0 ) {
+		client->sess.latchPlayerWeapon = 0;
+	}
+	if ( client->sess.latchPlayerItem < 0 ) {
+		client->sess.latchPlayerItem = 0;
+	}
+	if ( client->sess.latchPlayerSkin < 0 ) {
+		client->sess.latchPlayerSkin = 0;
+	}
 }
 // dhm - end
 
@@ -1535,7 +1549,8 @@ void Cmd_CallVote_f( gentity_t *ent ) {
 	// special case for g_gametype, check for bad values
 	if ( !Q_stricmp( arg1, "g_gametype" ) ) {
 		i = atoi( arg2 );
-		if ( i < GT_WOLF || i >= GT_MAX_GAME_TYPE ) {
+		// WolfOSP: not every game type has a name
+		if ( i < GT_WOLF || i >= GT_MAX_GAME_TYPE || i >= ARRAY_LEN( gameNames ) ) {
 			trap_SendServerCommand( ent - g_entities, "print \"Invalid gametype.\n\"" );
 			return;
 		}
@@ -1676,7 +1691,7 @@ void Cmd_Vote_f( gentity_t *ent ) {
 
 		trap_Argv( 1, msg, sizeof( msg ) );
 
-		if ( tolower( msg[0] ) == 'y' || msg[0] == '1' ) {
+		if ( tolower( (unsigned char)msg[0] ) == 'y' || msg[0] == '1' ) {
 			// Increase their complaint counter
 			cl->pers.complaints++;
 
@@ -1721,7 +1736,7 @@ void Cmd_Vote_f( gentity_t *ent ) {
 
 	trap_Argv( 1, msg, sizeof( msg ) );
 
-	if ( tolower( msg[0] ) == 'y' || msg[0] == '1' ) {
+	if ( tolower( (unsigned char)msg[0] ) == 'y' || msg[0] == '1' ) {
 		level.voteYes++;
 		trap_SetConfigstring( CS_VOTE_YES, va( "%i", level.voteYes ) );
 	} else {
@@ -2031,11 +2046,15 @@ void Cmd_Activate_f( gentity_t *ent ) {
 			if ( walking ) {
 				traceEnt->flags |= FL_SOFTACTIVATE;     // no noise
 			}
-			traceEnt->use( traceEnt, ent, ent );
+			if ( traceEnt->use ) {
+				traceEnt->use( traceEnt, ent, ent );
+			}
 		} else if ( !Q_stricmp( traceEnt->classname, "script_mover" ) )     {
 			G_Script_ScriptEvent( traceEnt, "activate", ent->aiName );
 		} else if ( !Q_stricmp( traceEnt->classname, "props_footlocker" ) )     {
-			traceEnt->use( traceEnt, ent, ent );
+			if ( traceEnt->use ) {
+				traceEnt->use( traceEnt, ent, ent );
+			}
 		}
 	}
 
@@ -2495,15 +2514,20 @@ Cmd_SetSpawnPoint_f
 */
 void Cmd_SetSpawnPoint_f( gentity_t *clent ) {
 	char arg[MAX_TOKEN_CHARS];
-//	int		spawnIndex;
+	int spawnIndex;
 
 	if ( trap_Argc() != 2 ) {
 		return;
 	}
 
 	trap_Argv( 1, arg, sizeof( arg ) );
+	spawnIndex = atoi( arg );
+	// WolfOSP: 0 is no choice, the others are indexes into the map's spawn targets
+	if ( spawnIndex < 0 || spawnIndex > level.numspawntargets ) {
+		return;
+	}
 	if ( clent->client ) { // JPW NERVE
-		clent->client->sess.spawnObjectiveIndex = atoi( arg ); // JPW NERVE
+		clent->client->sess.spawnObjectiveIndex = spawnIndex; // JPW NERVE
 	}
 }
 // -NERVE - SMF

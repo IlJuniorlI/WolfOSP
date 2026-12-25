@@ -1574,7 +1574,7 @@ void fire_lead( gentity_t *self, vec3_t start, vec3_t dir, int damage ) {
 
 		if ( self->s.weapon == WP_SNIPER
 			 && traceEnt->s.eType == ET_MOVER
-			 && traceEnt->aiName[0] ) {
+			 && traceEnt->aiName && traceEnt->aiName[0] ) {
 			anti_tank_enable = qtrue;
 		}
 

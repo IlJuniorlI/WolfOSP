@@ -337,7 +337,10 @@ void grabber_use( gentity_t *ent, gentity_t *other, gentity_t *activator ) {
 	G_Printf( "grabber_use: %d\n", level.time );
 
 	if ( !ent->active ) {
-		grabber_wake( ent );
+		// WolfOSP: that one wants the trigger, whose parent this is
+		if ( ent->enemy ) {
+			grabber_wake( ent->enemy );
+		}
 	} else {
 		grabber_attack( ent );
 	}
@@ -457,6 +460,9 @@ void use_spotlight( gentity_t *ent, gentity_t *other, gentity_t *activator ) {
 	} else
 	{
 		tent = G_PickTarget( ent->target );
+		if ( !tent ) {
+			return;
+		}
 		VectorCopy( tent->s.origin, ent->s.origin2 );
 
 		ent->active = 0;
@@ -756,6 +762,10 @@ void Use_Shooter( gentity_t *ent, gentity_t *other, gentity_t *activator ) {
 
 	if ( ent->s.weapon == WP_MORTAR ) {
 		AimAtTarget( ent );   // store in ent->s.origin2 the direction/force needed to pass through the target
+		// WolfOSP: without a target to aim at that frees it
+		if ( !ent->inuse ) {
+			return;
+		}
 		VectorCopy( ent->s.origin2, dir );
 	}
 
@@ -885,6 +895,9 @@ void use_shooter_tesla( gentity_t *ent, gentity_t *other, gentity_t *activator )
 	} else
 	{
 		tent = G_PickTarget( ent->target );
+		if ( !tent ) {
+			return;
+		}
 		VectorCopy( tent->s.origin, ent->s.origin2 );
 
 		ent->active = 0;
@@ -1060,9 +1073,11 @@ void brush_activate_sniper( gentity_t *ent, gentity_t *other, trace_t *trace ) {
 		return;
 	}
 
-	if ( other->client ) {
-		ent->enemy = other;
+	// WolfOSP: an item or a missile can touch this as well
+	if ( !other->client ) {
+		return;
 	}
+	ent->enemy = other;
 
 	sniper = G_Find( NULL, FOFS( targetname ), ent->target );
 
@@ -1083,12 +1098,14 @@ void brush_activate_sniper( gentity_t *ent, gentity_t *other, trace_t *trace ) {
 					if ( dist < sniper->radius ) {
 						// ok the enemy is still inside the radius take a shot
 						sniper->enemy = other;
-						sniper->use( sniper, other, other );
+						if ( sniper->use ) {
+							sniper->use( sniper, other, other );
+						}
 						G_UseTargets( ent, other );
 
 						// added sniper shot
 
-						G_AddEvent( player, EV_GENERAL_SOUND, sniper_sound );
+						G_AddEvent( other, EV_GENERAL_SOUND, sniper_sound );
 
 					}
 
@@ -1346,6 +1363,9 @@ void SP_dlight( gentity_t *ent ) {
 
 	// make the initial offset a valid index into the stylestring
 	offset = offset % ( ent->count );
+	if ( offset < 0 ) {
+		offset += ent->count;
+	}
 
 	ent->health     = offset;                   // set the offset into the string
 
@@ -2233,7 +2253,9 @@ void misc_spawner_think( gentity_t *ent ) {
 
 	item = BG_FindItem( ent->spawnitem );
 
-	drop = Drop_Item( ent, item, 0, qfalse );
+	if ( item ) {
+		drop = Drop_Item( ent, item, 0, qfalse );
+	}
 
 	if ( !drop ) {
 		G_Printf( "-----> WARNING <-------\n" );
@@ -2478,6 +2500,11 @@ void miscGunnerThink( gentity_t *ent ) {
 
 void miscGunnerSpawn( gentity_t *ent ) {
 	gentity_t *sp, *veh;
+
+	// WolfOSP: once is enough, each time takes two entities and three tags
+	if ( ent->mg42BaseEnt ) {
+		return;
+	}
 
 	veh = G_Find( NULL, FOFS( targetname ), ent->target );
 	if ( !veh ) {

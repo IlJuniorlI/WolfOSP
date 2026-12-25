@@ -44,7 +44,7 @@ void Use_Target_Give( gentity_t *ent, gentity_t *other, gentity_t *activator ) {
 	gentity_t   *t;
 	trace_t trace;
 
-	if ( !activator->client ) {
+	if ( !activator || !activator->client ) {
 		return;
 	}
 
@@ -78,7 +78,7 @@ takes away all the activators powerups.
 Used to drop flight powerups into death puts.
 */
 void Use_target_remove_powerups( gentity_t *ent, gentity_t *other, gentity_t *activator ) {
-	if ( !activator->client ) {
+	if ( !activator || !activator->client ) {
 		return;
 	}
 
@@ -133,7 +133,10 @@ void SP_target_delay( gentity_t *ent ) {
 The activator is given this many points.
 */
 void Use_Target_Score( gentity_t *ent, gentity_t *other, gentity_t *activator ) {
-	AddScore( activator, ent->count );
+	// WolfOSP: a script has no activator, here and below
+	if ( activator ) {
+		AddScore( activator, ent->count );
+	}
 }
 
 void SP_target_score( gentity_t *ent ) {
@@ -152,7 +155,7 @@ void SP_target_score( gentity_t *ent ) {
 If "private", only the activator gets the message.  If no checks, all clients get the message.
 */
 void Use_Target_Print( gentity_t *ent, gentity_t *other, gentity_t *activator ) {
-	if ( activator->client && ( ent->spawnflags & 4 ) ) {
+	if ( activator && activator->client && ( ent->spawnflags & 4 ) ) {
 		trap_SendServerCommand( activator - g_entities, va( "cp \"%s\"", ent->message ) );
 		return;
 	}
@@ -200,7 +203,9 @@ void Use_Target_Speaker( gentity_t *ent, gentity_t *other, gentity_t *activator 
 		}
 	} else { // normal sound
 		if ( ent->spawnflags & 8 ) {
-			G_AddEvent( activator, EV_GENERAL_SOUND, ent->noise_index );
+			if ( activator ) {
+				G_AddEvent( activator, EV_GENERAL_SOUND, ent->noise_index );
+			}
 		} else if ( ent->spawnflags & 4 ) {
 			G_AddEvent( ent, EV_GLOBAL_SOUND, ent->noise_index );
 		} else {
@@ -397,7 +402,7 @@ void SP_target_laser( gentity_t *self ) {
 void target_teleporter_use( gentity_t *self, gentity_t *other, gentity_t *activator ) {
 	gentity_t   *dest;
 
-	if ( !activator->client ) {
+	if ( !activator || !activator->client ) {
 		return;
 	}
 	dest =  G_PickTarget( self->target );
@@ -449,8 +454,9 @@ void target_relay_use( gentity_t *self, gentity_t *other, gentity_t *activator )
 		gentity_t   *ent;
 
 		ent = G_PickTarget( self->target );
-		if ( ent && ent->use ) {
+		if ( ent && ent->use && G_EnterUse( self ) ) {
 			ent->use( ent, self, activator );
+			G_LeaveUse();
 		}
 		return;
 	}
@@ -467,6 +473,14 @@ void target_relay_use( gentity_t *self, gentity_t *other, gentity_t *activator )
 			}
 
 			item = BG_FindItemForKey( self->key, 0 );
+
+			// WolfOSP: a timer that sets this off has no keys
+			if ( item && !activator->client ) {
+				if ( !( self->spawnflags & 8 ) ) {
+					return;
+				}
+				item = NULL;
+			}
 
 			if ( item ) {
 				if ( activator->client->ps.stats[STAT_KEYS] & ( 1 << item->giTag ) ) { // user has key
@@ -535,7 +549,7 @@ If targets, they will be killed when this is fired
 void target_kill_use( gentity_t *self, gentity_t *other, gentity_t *activator ) {
 	gentity_t *targ = NULL;
 
-	if ( self->spawnflags & 1 ) {  // kill usertoo
+	if ( ( self->spawnflags & 1 ) && activator ) {  // kill usertoo
 		G_Damage( activator, NULL, NULL, NULL, NULL, 100000, DAMAGE_NO_PROTECTION, MOD_TELEFRAG );
 	}
 
@@ -598,6 +612,11 @@ void target_location_linkup( gentity_t *ent ) {
 		  i < level.num_entities;
 		  i++, ent++ ) {
 		if ( ent->classname && !Q_stricmp( ent->classname, "target_location" ) ) {
+			// WolfOSP: the configstrings after these are for other things
+			if ( n >= MAX_LOCATIONS ) {
+				G_Printf( "WARNING: more than %i target_locations\n", MAX_LOCATIONS - 1 );
+				break;
+			}
 			// lets overload some variables!
 			ent->health = n; // use for location marking
 			trap_SetConfigstring( CS_LOCATIONS + n, ent->message );

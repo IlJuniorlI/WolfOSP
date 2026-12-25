@@ -279,8 +279,8 @@ qboolean G_TryPushingEntity( gentity_t *check, gentity_t *pusher, vec3_t move, v
 	}
 
 	// save off the old position
-	if ( pushed_p > &pushed[MAX_GENTITIES * PUSH_STACK_DEPTH] ) {
-		G_Error( "pushed_p > &pushed[MAX_GENTITIES*PUSH_STACK_DEPTH]" );
+	if ( pushed_p >= &pushed[MAX_GENTITIES * PUSH_STACK_DEPTH] ) {
+		G_Error( "pushed_p >= &pushed[MAX_GENTITIES*PUSH_STACK_DEPTH]" );
 	}
 	pushed_p->ent = check;
 	VectorCopy( check->s.pos.trBase, pushed_p->origin );
@@ -708,6 +708,11 @@ Pos1 is "at rest", pos2 is "activated"
 SetMoverState
 ===============
 */
+// WolfOSP: a mover with no distance to go can have a duration of 0
+static float MoverScale( int duration ) {
+	return 1000.0 / ( duration < 1 ? 1 : duration );
+}
+
 void SetMoverState( gentity_t *ent, moverState_t moverState, int time ) {
 	vec3_t delta;
 	float f;
@@ -739,14 +744,14 @@ void SetMoverState( gentity_t *ent, moverState_t moverState, int time ) {
 	case MOVER_2TO3:
 		VectorCopy( ent->pos2, ent->s.pos.trBase );
 		VectorSubtract( ent->pos3, ent->pos2, delta );
-		f = 1000.0 / ent->s.pos.trDuration;
+		f = MoverScale( ent->s.pos.trDuration );
 		VectorScale( delta, f, ent->s.pos.trDelta );
 		ent->s.pos.trType = TR_LINEAR_STOP;
 		break;
 	case MOVER_3TO2:
 		VectorCopy( ent->pos3, ent->s.pos.trBase );
 		VectorSubtract( ent->pos2, ent->pos3, delta );
-		f = 1000.0 / ent->s.pos.trDuration;
+		f = MoverScale( ent->s.pos.trDuration );
 		VectorScale( delta, f, ent->s.pos.trDelta );
 		ent->s.pos.trType = TR_LINEAR_STOP;
 		break;
@@ -757,7 +762,7 @@ void SetMoverState( gentity_t *ent, moverState_t moverState, int time ) {
 		VectorSubtract( ent->pos2, ent->pos1, delta );
 //----(SA)	numerous changes start here
 		ent->s.pos.trDuration = ent->gDuration;
-		f = 1000.0 / ent->s.pos.trDuration;
+		f = MoverScale( ent->s.pos.trDuration );
 		VectorScale( delta, f, ent->s.pos.trDelta );
 		ent->s.pos.trType = TR_LINEAR_STOP;
 		break;
@@ -766,10 +771,10 @@ void SetMoverState( gentity_t *ent, moverState_t moverState, int time ) {
 		VectorSubtract( ent->pos1, ent->pos2, delta );
 		if ( ent->closespeed ) {                        //----(SA)	handle doors with different close speeds
 			ent->s.pos.trDuration = ent->gDurationBack;
-			f = 1000.0 / ent->gDurationBack;
+			f = MoverScale( ent->gDurationBack );
 		} else {
 			ent->s.pos.trDuration = ent->gDuration;
-			f = 1000.0 / ent->s.pos.trDuration;
+			f = MoverScale( ent->s.pos.trDuration );
 		}
 		VectorScale( delta, f, ent->s.pos.trDelta );
 		ent->s.pos.trType = TR_LINEAR_STOP;
@@ -788,13 +793,13 @@ void SetMoverState( gentity_t *ent, moverState_t moverState, int time ) {
 		VectorClear( ent->s.apos.trBase );              // set base to start position {0,0,0}
 
 		if ( kicked ) {
-			f = 2000.0 / ent->gDuration;        // double speed when kicked open
+			f = 2 * MoverScale( ent->gDuration );        // double speed when kicked open
 			ent->s.apos.trDuration = ent->gDuration / 2.0;
 		} else if ( soft ) {
-			f = 500.0 / ent->gDuration;         // 1/2 speed when soft opened
+			f = 0.5f * MoverScale( ent->gDuration );         // 1/2 speed when soft opened
 			ent->s.apos.trDuration = ent->gDuration * 2;
 		} else {
-			f = 1000.0 / ent->gDuration;
+			f = MoverScale( ent->gDuration );
 //				ent->s.apos.trDuration = ent->gDurationBack;	// (SA) durationback?
 			ent->s.apos.trDuration = ent->gDuration;
 		}
@@ -805,7 +810,7 @@ void SetMoverState( gentity_t *ent, moverState_t moverState, int time ) {
 		VectorScale( ent->rotate, ent->angle, ent->s.apos.trBase );     // set base to end position
 		// (kicked closes same as normally opened)
 		// (soft closes at 1/2 speed)
-		f = 1000.0 / ent->gDuration;
+		f = MoverScale( ent->gDuration );
 		ent->s.apos.trDuration = ent->gDuration;
 		if ( soft ) {
 			ent->s.apos.trDuration *= 2;
@@ -1112,7 +1117,7 @@ qboolean IsBinaryMoverBlocked( gentity_t *ent, gentity_t *other, gentity_t *acti
 
 		//----(SA)	only check for blockage by players
 		if ( !activator ) {
-			if ( Q_stricmp( other->classname, "target_relay" ) == 0 ) {
+			if ( other && Q_stricmp( other->classname, "target_relay" ) == 0 ) { // WolfOSP: no other from a script
 				is_relay = qtrue;
 			} else {
 				return qfalse;
@@ -1255,6 +1260,10 @@ void Use_TrinaryMover( gentity_t *ent, gentity_t *other, gentity_t *activator ) 
 
 	// only the master should be used
 	if ( ent->flags & FL_TEAMSLAVE ) {
+		// WolfOSP: a slave can be without a master, or its own
+		if ( !ent->teammaster || ent->teammaster == ent ) {
+			return;
+		}
 		Use_TrinaryMover( ent->teammaster, other, activator );
 		return;
 	}
@@ -1380,6 +1389,11 @@ void Use_BinaryMover( gentity_t *ent, gentity_t *other, gentity_t *activator ) {
 
 	// only the master should be used
 	if ( ent->flags & FL_TEAMSLAVE ) {
+
+		// WolfOSP: a slave can be without a master, or its own
+		if ( !ent->teammaster || ent->teammaster == ent ) {
+			return;
+		}
 
 		// pass along flags for how door was activated
 		if ( ent->flags & FL_KICKACTIVATE ) {
@@ -1974,6 +1988,8 @@ void Think_SpawnNewDoorTrigger( gentity_t *ent ) {
 	other->parent = ent;
 	other->r.contents = CONTENTS_TRIGGER;
 	other->touch = Touch_DoorTrigger;
+	// WolfOSP: remember the thinnest axis, Touch_DoorTriggerSpectator goes by it
+	other->count = best;
 	trap_LinkEntity( other );
 
 	MatchTeam( ent, ent->moverState, level.time );
@@ -2161,7 +2177,7 @@ void G_TryDoor( gentity_t *ent, gentity_t *other, gentity_t *activator ) {
 			if ( activator ) {
 				if ( ent->key > 0 ) {  // door requires key
 					gitem_t *item = BG_FindItemForKey( ent->key, 0 );
-					if ( !( activator->client->ps.stats[STAT_KEYS] & ( 1 << item->giTag ) ) ) {
+					if ( !activator->client || !( activator->client->ps.stats[STAT_KEYS] & ( 1 << item->giTag ) ) ) {
 						if ( !walking ) {  // only send audible event if not trying to open slowly
 							AICast_AudibleEvent( activator->s.clientNum, ent->s.origin, HEAR_RANGE_DOOR_LOCKED );   // "someone tried locked door near me!"
 						}
@@ -2751,6 +2767,11 @@ void Reached_Train( gentity_t *ent ) {
 	// fire all other targets
 	G_UseTargets( next, NULL );
 
+	// WolfOSP: they may have removed the train or the corner
+	if ( !ent->inuse || !next->nextTrain ) {
+		return;
+	}
+
 	// set the new trajectory
 	ent->nextTrain = next->nextTrain;
 
@@ -2837,7 +2858,8 @@ void Think_SetupTrainTargets( gentity_t *ent ) {
 	start = NULL;
 
 	if ( ent->s.eType == ET_BAT ) {
-		for ( path = ent->nextTrain ; path != start ; path = next ) {
+		// WolfOSP: stop at any corner already done, the path can lead back to a later one
+		for ( path = ent->nextTrain ; !path->nextTrain ; path = next ) {
 
 			if ( !start ) {
 				start = path;
@@ -3016,6 +3038,11 @@ void Func_train_particles_reached( gentity_t *self ) {
 
 	Reached_Train( self );
 
+	// WolfOSP: no path, or the train is gone
+	if ( !self->inuse || !self->nextTrain ) {
+		return;
+	}
+
 	if ( self->nextTrain->wait == -1 && self->nextTrain->count ) {
 		return;
 	}
@@ -3048,6 +3075,9 @@ void Func_train_particles_reached( gentity_t *self ) {
 
 void SP_func_train_particles( gentity_t *self ) {
 	SP_func_train( self );
+	if ( !self->inuse ) {   // WolfOSP: it had no target
+		return;
+	}
 	self->reached = Func_train_particles_reached;
 	self->blocked = 0;
 
@@ -3076,6 +3106,9 @@ void FuncBatsReached( gentity_t *self ) {
 	}
 
 	Reached_Train( self );
+	if ( !self->inuse ) {   // WolfOSP: its corner removed it
+		return;
+	}
 
 	// disable this to debug path
 	self->r.svFlags |= SVF_NOCLIENT;
@@ -3258,6 +3291,11 @@ void Reached_Train_rotating( gentity_t *ent ) {
 	// fire all other targets
 	G_UseTargets( next, NULL );
 
+	// WolfOSP: they may have removed the train or the corner
+	if ( !ent->inuse || !next->nextTrain ) {
+		return;
+	}
+
 	// set the new trajectory
 	ent->nextTrain = next->nextTrain;
 	VectorCopy( next->s.origin, ent->pos1 );
@@ -3374,7 +3412,8 @@ void Think_SetupTrainTargets_rotating( gentity_t *ent ) {
 	ent->TargetFlag = 1;
 
 	start = NULL;
-	for ( path = ent->nextTrain ; path != start ; path = next ) {
+	// WolfOSP: stop at any corner already done, the path can lead back to a later one
+	for ( path = ent->nextTrain ; !path->nextTrain ; path = next ) {
 		if ( !start ) {
 			start = path;
 		}
@@ -3752,6 +3791,9 @@ void SP_func_bobbing( gentity_t *ent ) {
 	VectorCopy( ent->s.origin, ent->r.currentOrigin );
 
 	ent->s.pos.trDuration = ent->speed * 1000;
+	if ( ent->s.pos.trDuration < 1 ) {  // WolfOSP: the wave divides by it
+		ent->s.pos.trDuration = 1;
+	}
 	ent->s.pos.trTime = ent->s.pos.trDuration * phase;
 	ent->s.pos.trType = TR_SINE;
 
@@ -3803,7 +3845,8 @@ void SP_func_pendulum( gentity_t *ent ) {
 		length = 8;
 	}
 
-	freq = 1 / ( M_PI * 2 ) * sqrt( g_gravity.value / ( 3 * length ) );
+	// WolfOSP: without gravity there is no swing to work out
+	freq = 1 / ( M_PI * 2 ) * sqrt( ( g_gravity.value > 0 ? g_gravity.value : DEFAULT_GRAVITY ) / ( 3 * length ) );
 
 	ent->s.pos.trDuration = ( 1000 / freq );
 
@@ -3815,6 +3858,9 @@ void SP_func_pendulum( gentity_t *ent ) {
 	VectorCopy( ent->s.angles, ent->s.apos.trBase );
 
 	ent->s.apos.trDuration = 1000 / freq;
+	if ( ent->s.apos.trDuration < 1 ) {
+		ent->s.apos.trDuration = 1;
+	}
 	ent->s.apos.trTime = ent->s.apos.trDuration * phase;
 	ent->s.apos.trType = TR_SINE;
 	ent->s.apos.trDelta[2] = speed;
@@ -4077,13 +4123,15 @@ void BecomeExplosion( gentity_t *self ) {
 
 
 
+void func_explosive_explode( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int damage, int mod );
+
 /*
 ==============
 func_explosive_explode
 	NOTE: the 'damage' passed in is ignored completely
 ==============
 */
-void func_explosive_explode( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int damage, int mod ) {
+static void func_explosive_explodeNow( gentity_t *self, gentity_t *attacker ) {
 	vec3_t origin;
 	vec3_t size;
 	vec3_t dir = {0, 0, 1};
@@ -4106,6 +4154,9 @@ void func_explosive_explode( gentity_t *self, gentity_t *inflictor, gentity_t *a
 	VectorCopy( origin, self->s.pos.trBase );
 
 	G_UseTargets( self, attacker );
+	if ( !self->inuse ) {   // WolfOSP: a target removed it
+		return;
+	}
 
 	self->s.density = self->count;      // pass the "mass" to the client
 	self->s.weapon = self->duration;    // pass the "force lowgrav" to client
@@ -4160,6 +4211,37 @@ void func_explosive_explode( gentity_t *self, gentity_t *inflictor, gentity_t *a
 
 	G_AddEvent( self, EV_EXPLODE, DirToByte( dir ) );
 
+}
+
+/*
+==============
+func_explosive_explode
+
+WolfOSP: one explosion can set off the next through its blast. A long row
+of them runs the stack out, so the rest waits for the next frame.
+==============
+*/
+#define MAX_EXPLODE_DEPTH 20
+
+static void func_explosive_later( gentity_t *self ) {
+	gentity_t *attacker = self->activator;
+
+	func_explosive_explode( self, self, attacker && attacker->inuse ? attacker : NULL, self->damage, 0 );
+}
+
+void func_explosive_explode( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int damage, int mod ) {
+	static int depth;
+
+	if ( depth >= MAX_EXPLODE_DEPTH ) {
+		self->takedamage = qfalse;
+		self->activator = attacker;
+		self->think = func_explosive_later;
+		self->nextthink = level.time + 1;
+		return;
+	}
+	depth++;
+	func_explosive_explodeNow( self, attacker );
+	depth--;
 }
 
 /*
@@ -4449,7 +4531,7 @@ void use_invisible_user( gentity_t *ent, gentity_t *other, gentity_t *activator 
 		return;
 	}
 
-	if ( !( other->client ) ) {
+	if ( !other || !other->client ) {   // WolfOSP: no other from a script
 		if ( ent->spawnflags & 1 ) {
 			ent->spawnflags &= ~1;
 		} else

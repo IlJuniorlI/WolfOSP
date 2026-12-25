@@ -66,7 +66,8 @@ void G_StoreClientPosition( gentity_t* ent ) {
 		top = ent->client->topMarker = ent->client->topMarker == level.numClientMarkers - 1 ? 0 : ent->client->topMarker + 1;
 	}
 
-	currentTime = level.previousTime + trap_Milliseconds() - level.frameTime;
+	// WolfOSP: in this order, as the first two together can overflow
+	currentTime = level.previousTime + ( trap_Milliseconds() - level.frameTime );
 
 	if ( currentTime > level.time ) {
 		// owwie, we just went into the next frame... let's push them back

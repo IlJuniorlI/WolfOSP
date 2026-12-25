@@ -266,8 +266,10 @@ void G_Script_ScriptLoad( void ) {
 		return;
 	}
 
-	level.scriptEntity = G_Alloc( len );
+	// WolfOSP: with room for a terminator, which the parser stops at
+	level.scriptEntity = G_Alloc( len + 1 );
 	trap_FS_Read( level.scriptEntity, len, f );
+	level.scriptEntity[len] = '\0';
 
 	trap_FS_FCloseFile( f );
 }
@@ -467,6 +469,10 @@ qboolean G_Script_ScriptRun( gentity_t *ent );
 void G_Script_ScriptChange( gentity_t *ent, int newScriptNum ) {
 	g_script_status_t scriptStatusBackup;
 
+	if ( !G_EnterUse( ent ) ) {
+		return;
+	}
+
 	// backup the current scripting
 	memcpy( &scriptStatusBackup, &ent->scriptStatus, sizeof( g_script_status_t ) );
 
@@ -481,6 +487,8 @@ void G_Script_ScriptChange( gentity_t *ent, int newScriptNum ) {
 		// completed successfully
 		memcpy( &ent->scriptStatus, &scriptStatusBackup, sizeof( g_script_status_t ) );
 	}
+
+	G_LeaveUse();
 }
 
 /*
@@ -583,6 +591,10 @@ qboolean G_Script_ScriptRun( gentity_t *ent ) {
 	while ( ent->scriptStatus.scriptStackHead < stack->numItems )
 	{
 		if ( !stack->items[ent->scriptStatus.scriptStackHead].action->actionFunc( ent, stack->items[ent->scriptStatus.scriptStackHead].params ) ) {
+			return qfalse;
+		}
+		// WolfOSP: it may have set off its own end
+		if ( !ent->inuse ) {
 			return qfalse;
 		}
 		// move to the next action in the script

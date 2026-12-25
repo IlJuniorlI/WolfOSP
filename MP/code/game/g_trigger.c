@@ -286,6 +286,10 @@ void AimAtTarget( gentity_t *self ) {
 
 	height = ent->s.origin[2] - origin[2];
 	gravity = g_gravity.value;
+	// WolfOSP: a map can ask for none, and nothing falls back to a target then
+	if ( gravity <= 0 ) {
+		gravity = DEFAULT_GRAVITY;
+	}
 	time = sqrt( fabs( height / ( 0.5f * gravity ) ) );
 	if ( !time ) {
 		G_FreeEntity( self );
@@ -342,7 +346,7 @@ void SP_trigger_push( gentity_t *self ) {
 
 
 void Use_target_push( gentity_t *self, gentity_t *other, gentity_t *activator ) {
-	if ( !activator->client ) {
+	if ( !activator || !activator->client ) {
 		return;
 	}
 

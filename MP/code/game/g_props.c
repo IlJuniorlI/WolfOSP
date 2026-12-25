@@ -1405,7 +1405,7 @@ void Spawn_Shard( gentity_t *ent, gentity_t *inflictor, int quantity, int type )
 
 	VectorCopy( ent->r.currentOrigin, start );
 
-	if ( !Q_stricmp( ent->classname, "props_radioSEVEN" ) ) {
+	if ( inflictor && !Q_stricmp( ent->classname, "props_radioSEVEN" ) ) {
 		start[0] += crandom() * 32;
 		start[1] += crandom() * 32;
 		VectorSubtract( inflictor->r.currentOrigin, ent->r.currentOrigin, dir );
@@ -1953,7 +1953,7 @@ void Props_Barrel_Animate( gentity_t *ent ) {
 
 	ent->s.frame++;
 
-	if ( !( ent->spawnflags & 1 ) ) {
+	if ( !( ent->spawnflags & 1 ) && ent->enemy ) {
 		ratio = 2.5;
 		VectorSubtract( ent->r.currentOrigin, ent->enemy->r.currentOrigin, v );
 		moveit( ent, vectoyaw( v ), ( ent->delay * ratio * FRAMETIME ) * .001 );
@@ -2541,7 +2541,7 @@ void flippy_table_use( gentity_t *ent, gentity_t *other, gentity_t *activator ) 
 
 	ent->use = 0;
 
-	is_infront = infront( ent, other );
+	is_infront = other && infront( ent, other );   // WolfOSP: no other from a script
 
 	if ( is_infront ) {
 		// need to swap the team leader with the slave
@@ -3068,8 +3068,8 @@ void propsFireColumnInit( gentity_t *ent ) {
 	vec3_t vec;
 	vec3_t angles;
 
-	if ( ent->target ) {
-		target = G_Find( NULL, FOFS( targetname ), ent->target );
+	// WolfOSP: point up when the target does not exist
+	if ( ent->target && ( target = G_Find( NULL, FOFS( targetname ), ent->target ) ) != NULL ) {
 		VectorSubtract( target->s.origin, ent->s.origin, vec );
 		vectoangles( vec, angles );
 		G_SetAngle( ent, angles );
@@ -3149,8 +3149,8 @@ void props_ExploPartInit( gentity_t *ent ) {
 	gentity_t *target;
 	vec3_t vec, angles;
 
-	if ( ent->target ) {
-		target = G_Find( NULL, FOFS( targetname ), ent->target );
+	// WolfOSP: point up when the target does not exist
+	if ( ent->target && ( target = G_Find( NULL, FOFS( targetname ), ent->target ) ) != NULL ) {
 		VectorSubtract( target->s.origin, ent->s.origin, vec );
 		vectoangles( vec, angles );
 		G_SetAngle( ent, angles );

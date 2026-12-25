@@ -269,7 +269,9 @@ char *ClientName( int client, char *name, int size ) {
 
 	if ( client < 0 || client >= MAX_CLIENTS ) {
 		BotAI_Print( PRT_ERROR, "ClientName: client out of range\n" );
-		return "[client out of range]";
+		// WolfOSP: most callers use the buffer, not the return value
+		Q_strncpyz( name, "[client out of range]", size );
+		return name;
 	}
 	trap_GetConfigstring( CS_PLAYERS + client, buf, sizeof( buf ) );
 	strncpy( name, Info_ValueForKey( buf, "n" ), size - 1 );
@@ -288,7 +290,8 @@ char *ClientSkin( int client, char *skin, int size ) {
 
 	if ( client < 0 || client >= MAX_CLIENTS ) {
 		BotAI_Print( PRT_ERROR, "ClientSkin: client out of range\n" );
-		return "[client out of range]";
+		Q_strncpyz( skin, "[client out of range]", size );
+		return skin;
 	}
 	trap_GetConfigstring( CS_PLAYERS + client, buf, sizeof( buf ) );
 	strncpy( skin, Info_ValueForKey( buf, "model" ), size - 1 );
@@ -1573,6 +1576,8 @@ void BotAimAtEnemy( bot_state_t *bs ) {
 	}
 
 	//get the weapon information
+	// WolfOSP: left as it is when the bot has no weapon it knows
+	memset( &wi, 0, sizeof( wi ) );
 	trap_BotGetWeaponInfo( bs->ws, bs->weaponnum, &wi );
 	//get the weapon specific aim accuracy and or aim skill
 //----(SA) commented out the weapons that aren't ours.
@@ -1883,6 +1888,7 @@ void BotCheckAttack( bot_state_t *bs ) {
 	}
 
 	//get the weapon info
+	memset( &wi, 0, sizeof( wi ) );
 	trap_BotGetWeaponInfo( bs->ws, bs->weaponnum, &wi );
 	//get the start point shooting from
 	VectorCopy( bs->origin, start );
@@ -1935,17 +1941,14 @@ BotMapScripts
 ==================
 */
 void BotMapScripts( bot_state_t *bs ) {
-	char info[1024];
 	char mapname[128];
 	int i, shootbutton;
 	float aim_accuracy;
 	aas_entityinfo_t entinfo;
 	vec3_t dir;
 
-	trap_GetServerinfo( info, sizeof( info ) );
-
-	strncpy( mapname, Info_ValueForKey( info, "mapname" ), sizeof( mapname ) - 1 );
-	mapname[sizeof( mapname ) - 1] = '\0';
+	// WolfOSP: every bot comes here on every think, don't build the whole serverinfo for it
+	trap_Cvar_VariableStringBuffer( "mapname", mapname, sizeof( mapname ) );
 
 	if (!Q_stricmp(mapname, "q3tourney6") || !Q_stricmp(mapname, "q3tourney6_ctf") || !Q_stricmp(mapname, "mpq3tourney6")) {
 		vec3_t mins = {694, 200, 480}, maxs = {968, 472, 680};
@@ -2311,8 +2314,9 @@ void BotAIBlocked( bot_state_t *bs, bot_moveresult_t *moveresult, int activate )
 	   } //end if*/
 		if ( !strcmp( classname, "func_button" ) ) {
 			//create a bot goal towards the button
+			// WolfOSP: a button without a model gives an empty string
 			trap_AAS_ValueForBSPEpairKey( ent, "model", model, sizeof( model ) );
-			modelindex = atoi( model + 1 );
+			modelindex = model[0] ? atoi( model + 1 ) : 0;
 			//if the model is not loaded
 			if ( !modelindex ) {
 				return;
