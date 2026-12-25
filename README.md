@@ -147,6 +147,7 @@ code/libs/win32 holds the prebuilt SDL 2.32.10 (SDL2.dll), OpenAL Soft 1.24.3 (O
 
 #### New cvars
 * cg_fixedAspect ( 0 ) - Use aspect corrected HUD/UI ( 0 = Off, 1 = 4:3 style, 2 = Widescreen style )
+* cl_fixedAspect ( 0 ) - For the game's own cgame and ui, which don't have cg_fixedAspect: on a wide screen, keep the HUD and menus in 4:3 in the middle and widen the view ( 0 = Off, 1 = On ). Leave cg_fov at 90 with it
 * cg_fixedAspectFOV ( 1 ) - Use aspect correct FOV when using cg_fixedAspect cvar ( 0 = Off - Use cg_fov, 1 = Automatic FOV based on resolution )
 * cg_smoothFixedPhysics ( 1 ) - On servers with g_decoupleFps (movement in fixed 8 ms steps), blend the view between the steps so it moves evenly at any frame rate
 

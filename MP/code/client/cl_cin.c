@@ -1836,6 +1836,9 @@ void CIN_DrawCinematic( int handle ) {
 	h = cinTable[handle].height;
 	buf = cinTable[handle].buf;
 	SCR_AdjustFrom640( &x, &y, &w, &h );
+	if ( !cinTable[handle].alterGameState ) {
+		CL_WideAdjust( &x, y, &w, h, qfalse );      // WolfOSP: one in a menu
+	}
 
 	if ( cinTable[handle].dirty && ( cinTable[handle].CIN_WIDTH != cinTable[handle].drawX || cinTable[handle].CIN_HEIGHT != cinTable[handle].drawY ) ) {
 		int *buf2;

@@ -515,6 +515,7 @@ extern	cvar_t	*cl_aviMotionJpeg;
 extern cvar_t  *cl_activeAction;
 
 extern cvar_t  *cl_allowDownload;
+extern cvar_t  *cl_fixedAspect;
 extern  cvar_t  *cl_downloadMethod;
 extern cvar_t  *cl_conXOffset;
 extern cvar_t  *cl_inGameVideo;
@@ -821,6 +822,10 @@ void CL_BoundEntity( entityState_t *es );
 void CL_CGameRendering( stereoFrame_t stereo );
 void CL_SetCGameTime( void );
 void CL_FirstSnapshot( void );
+void CL_WideStretchPic( float x, float y, float w, float h, float s1, float t1, float s2, float t2, qhandle_t shader, qboolean edges );
+void CL_WideAdjust( float *x, float y, float *w, float h, qboolean edges );
+void CL_WideSides( qboolean menu );
+void CL_WideRenderScene( const refdef_t *fd );
 void CL_ShaderStateChanged( void );
 void CL_CvarCheck( const char *args );
 void CL_CvarCheckFrame( void );

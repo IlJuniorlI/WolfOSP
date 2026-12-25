@@ -129,6 +129,7 @@ cvar_t  *cl_activeAction;
 cvar_t  *cl_motdString;
 
 cvar_t  *cl_allowDownload;
+cvar_t  *cl_fixedAspect;
 cvar_t  *cl_conXOffset;
 cvar_t  *cl_inGameVideo;
 
@@ -4335,6 +4336,7 @@ void CL_Init( void ) {
 
 	cl_showMouseRate = Cvar_Get( "cl_showmouserate", "0", 0 );
 
+	cl_fixedAspect = Cvar_Get( "cl_fixedAspect", "0", CVAR_ARCHIVE );
 	cl_allowDownload = Cvar_Get( "cl_allowDownload", "1", CVAR_ARCHIVE );
 	// for the menus, also after an error that changes the game folder back
 	Cvar_Get( "com_missingFiles", "", CVAR_NORESTART );
