@@ -136,10 +136,23 @@ typedef struct aas_lreachability_s
 	struct aas_lreachability_s *next;
 } aas_lreachability_t;
 //temporary reachabilities
-aas_lreachability_t *reachabilityheap;  //heap with reachabilities
-aas_lreachability_t *nextreachability;  //next free reachability from the heap
-aas_lreachability_t **areareachability; //reachability links for every area
-int numlreachabilities;
+// WolfOSP: every world has its own. They are worked out at the same time, so
+// one of them used the lists made for the other
+typedef struct
+{
+	aas_lreachability_t *heap;      //heap with reachabilities
+	aas_lreachability_t *next;      //next free reachability from the heap
+	aas_lreachability_t **areas;    //reachability links for every area
+	int num;
+} reachinit_t;
+
+extern aas_t aasworlds[MAX_AAS_WORLDS];
+static reachinit_t reachinit[MAX_AAS_WORLDS];
+
+#define reachabilityheap	( reachinit[aasworld - aasworlds].heap )
+#define nextreachability	( reachinit[aasworld - aasworlds].next )
+#define areareachability	( reachinit[aasworld - aasworlds].areas )
+#define numlreachabilities	( reachinit[aasworld - aasworlds].num )
 
 //===========================================================================
 //
@@ -356,6 +369,10 @@ float AAS_FaceArea( aas_face_t *face ) {
 	vec3_t d1, d2, cross;
 	aas_edge_t *edge;
 
+	// WolfOSP: the first edge of a face without edges can be anything
+	if ( face->numedges < 1 ) {
+		return 0;
+	}
 	edgenum = ( *aasworld ).edgeindex[face->firstedge];
 	side = edgenum < 0;
 	edge = &( *aasworld ).edges[abs( edgenum )];
@@ -391,8 +408,14 @@ float AAS_AreaVolume( int areanum ) {
 	aas_area_t *area;
 
 	area = &( *aasworld ).areas[areanum];
+	if ( area->numfaces < 1 ) {
+		return 0;
+	}
 	facenum = ( *aasworld ).faceindex[area->firstface];
 	face = &( *aasworld ).faces[abs( facenum )];
+	if ( face->numedges < 1 ) {
+		return 0;
+	}
 	edgenum = ( *aasworld ).edgeindex[face->firstedge];
 	edge = &( *aasworld ).edges[abs( edgenum )];
 	//
@@ -452,7 +475,8 @@ void AAS_FaceCenter( int facenum, vec3_t center ) {
 	aas_face_t *face;
 	aas_edge_t *edge;
 
-	face = &( *aasworld ).faces[facenum];
+	// WolfOSP: the number is negative for the other side
+	face = &( *aasworld ).faces[abs( facenum )];
 
 	VectorClear( center );
 	for ( i = 0; i < face->numedges; i++ )
@@ -2618,7 +2642,7 @@ void AAS_Reachability_Teleport( void ) {
 //#ifdef REACHDEBUG
 			botimport.Print( PRT_MESSAGE, "trigger_multiple model = \"%s\"\n", model );
 //#endif REACHDEBUG
-			AAS_BSPModelMinsMaxsOrigin( atoi( model + 1 ), angles, mins, maxs, origin );
+			AAS_BSPModelMinsMaxsOrigin( model[0] ? atoi( model + 1 ) : 0, angles, mins, maxs, origin );
 			//
 			if ( !AAS_ValueForBSPEpairKey( ent, "target", target, MAX_EPAIRKEY ) ) {
 				botimport.Print( PRT_ERROR, "trigger_multiple at %1.0f %1.0f %1.0f without target\n",
@@ -2652,7 +2676,7 @@ void AAS_Reachability_Teleport( void ) {
 //#ifdef REACHDEBUG
 			botimport.Print( PRT_MESSAGE, "trigger_teleport model = \"%s\"\n", model );
 //#endif REACHDEBUG
-			AAS_BSPModelMinsMaxsOrigin( atoi( model + 1 ), angles, mins, maxs, origin );
+			AAS_BSPModelMinsMaxsOrigin( model[0] ? atoi( model + 1 ) : 0, angles, mins, maxs, origin );
 			//
 			if ( !AAS_ValueForBSPEpairKey( ent, "target", target, MAX_EPAIRKEY ) ) {
 				botimport.Print( PRT_ERROR, "trigger_teleport at %1.0f %1.0f %1.0f without target\n",
@@ -3311,6 +3335,9 @@ void AAS_Reachability_FuncBobbing( void ) {
 					}
 					//
 					lreach = AAS_AllocReachability();
+					if ( !lreach ) {
+						continue;
+					}
 					lreach->areanum = endreach->areanum;
 					if ( i == 0 ) {
 						lreach->edgenum = ( (int)move_start[axis] << 16 ) | ( (int) move_end[axis] & 0x0000ffff );

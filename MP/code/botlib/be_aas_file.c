@@ -348,11 +348,194 @@ char *AAS_LoadAASLump( fileHandle_t fp, int offset, int length, int *lastoffset 
 	buf = (char *) GetClearedHunkMemory( length + 1 );
 	//read the data
 	if ( length ) {
-		botimport.FS_Read( buf, length, fp );
+		if ( botimport.FS_Read( buf, length, fp ) != length ) {
+			AAS_Error( "can't read aas lump\n" );
+			FreeMemory( buf );
+			AAS_DumpAASData();
+			botimport.FS_FCloseFile( fp );
+			return NULL;
+		} //end if
 		*lastoffset += length;
 	} //end if
 	return buf;
 } //end of the function AAS_LoadAASLump
+//===========================================================================
+// WolfOSP: the lumps name entries of each other by number, and nothing
+// checks those numbers later on
+//
+// Parameter:				-
+// Returns:					qfalse when one of them is out of range
+// Changes Globals:		-
+//===========================================================================
+static qboolean AAS_InRange( int num, int size ) {
+	return ( num >= 0 && num < size );
+} //end of the function AAS_InRange
+
+//the planes come in pairs, the other side of one is used too
+static qboolean AAS_PlaneInRange( int num ) {
+	return AAS_InRange( num, ( *aasworld ).numplanes & ~1 );
+} //end of the function AAS_PlaneInRange
+
+static qboolean AAS_ListInRange( int first, int num, int size ) {
+	return ( !num || ( first >= 0 && num > 0 && num <= size && first <= size - num ) );
+} //end of the function AAS_ListInRange
+
+//===========================================================================
+// WolfOSP: the walks down the node tree end only when it is a tree: a node
+// that is its own ancestor kept them going for good. With no parent for the
+// first node (1) and one at most for the others, no walk can come back
+//
+// Parameter:				-
+// Returns:					qfalse when it isn't a tree
+// Changes Globals:		-
+//===========================================================================
+static qboolean AAS_CheckNodeTree( void ) {
+	aas_t *w = aasworld;
+	byte *hasparent;
+	int i, j, child;
+	qboolean tree = qtrue;
+
+	//node 0 is a dummy, for solid leafs
+	if ( w->numnodes < 2 ) {
+		return qfalse;
+	}
+	hasparent = (byte *) GetClearedMemory( w->numnodes );
+	hasparent[1] = 1;
+	for ( i = 0; i < w->numnodes && tree; i++ )
+	{
+		for ( j = 0; j < 2; j++ )
+		{
+			child = w->nodes[i].children[j];
+			//an area or a solid leaf
+			if ( child <= 0 ) {
+				continue;
+			}
+			if ( hasparent[child] ) {
+				tree = qfalse;
+				break;
+			}
+			hasparent[child] = 1;
+		} //end for
+	} //end for
+	FreeMemory( hasparent );
+	return tree;
+} //end of the function AAS_CheckNodeTree
+
+static qboolean AAS_CheckAASData( void ) {
+	aas_t *w = aasworld;
+	int i, j, num, clusterareas;
+
+	for ( i = 0; i < w->numedges; i++ )
+	{
+		if ( !AAS_InRange( w->edges[i].v[0], w->numvertexes ) || !AAS_InRange( w->edges[i].v[1], w->numvertexes ) ) {
+			return qfalse;
+		}
+	} //end for
+	  //the edge and face numbers are negative for the other side
+	for ( i = 0; i < w->edgeindexsize; i++ )
+	{
+		if ( w->edgeindex[i] <= -w->numedges || w->edgeindex[i] >= w->numedges ) {
+			return qfalse;
+		}
+	} //end for
+	for ( i = 0; i < w->faceindexsize; i++ )
+	{
+		if ( w->faceindex[i] <= -w->numfaces || w->faceindex[i] >= w->numfaces ) {
+			return qfalse;
+		}
+	} //end for
+	for ( i = 0; i < w->numfaces; i++ )
+	{
+		if ( !AAS_PlaneInRange( w->faces[i].planenum ) ||
+			 !AAS_ListInRange( w->faces[i].firstedge, w->faces[i].numedges, w->edgeindexsize ) ||
+			 !AAS_InRange( w->faces[i].frontarea, w->numareas ) || !AAS_InRange( w->faces[i].backarea, w->numareas ) ) {
+			return qfalse;
+		}
+	} //end for
+	for ( i = 0; i < w->numareas; i++ )
+	{
+		if ( !AAS_ListInRange( w->areas[i].firstface, w->areas[i].numfaces, w->faceindexsize ) ) {
+			return qfalse;
+		}
+	} //end for
+	for ( i = 0; i < w->numnodes; i++ )
+	{
+		if ( !AAS_PlaneInRange( w->nodes[i].planenum ) ) {
+			return qfalse;
+		}
+		for ( j = 0; j < 2; j++ )
+		{
+			//an area when negative
+			if ( w->nodes[i].children[j] <= -w->numareas || w->nodes[i].children[j] >= w->numnodes ) {
+				//zero is a solid leaf
+				if ( w->nodes[i].children[j] ) {
+					return qfalse;
+				}
+			}
+		} //end for
+	} //end for
+	if ( !AAS_CheckNodeTree() ) {
+		return qfalse;
+	}
+	for ( i = 0; i < w->reachabilitysize; i++ )
+	{
+		if ( !AAS_InRange( w->reachability[i].areanum, w->numareas ) ||
+			 !AAS_InRange( w->reachability[i].traveltype, MAX_TRAVELTYPES ) ) {
+			return qfalse;
+		}
+	} //end for
+	  //clusters, every area is in one of them and a portal in two
+	for ( i = 0, clusterareas = 0; i < w->numclusters; i++ )
+	{
+		if ( w->clusters[i].numareas < 0 || w->clusters[i].numareas > w->numareas + w->numportals - clusterareas ||
+			 w->clusters[i].numreachabilityareas < 0 || w->clusters[i].numreachabilityareas > w->clusters[i].numareas ||
+			 !AAS_ListInRange( w->clusters[i].firstportal, w->clusters[i].numportals, w->portalindexsize ) ) {
+			return qfalse;
+		}
+		clusterareas += w->clusters[i].numareas;
+	} //end for
+	for ( i = 0; i < w->portalindexsize; i++ )
+	{
+		if ( !AAS_InRange( w->portalindex[i], w->numportals ) ) {
+			return qfalse;
+		}
+	} //end for
+	for ( i = 0; i < w->numportals; i++ )
+	{
+		if ( !AAS_InRange( w->portals[i].areanum, w->numareas ) ) {
+			return qfalse;
+		}
+		for ( j = 0; j < 2; j++ )
+		{
+			num = j ? w->portals[i].backcluster : w->portals[i].frontcluster;
+			//zero when there is no cluster
+			if ( num && ( !AAS_InRange( num, w->numclusters ) ||
+						  !AAS_InRange( w->portals[i].clusterareanum[j], w->clusters[num].numareas ) ) ) {
+				return qfalse;
+			}
+		} //end for
+	} //end for
+	if ( w->numareasettings < w->numareas ) {
+		return qfalse;
+	}
+	for ( i = 0; i < w->numareasettings; i++ )
+	{
+		if ( !AAS_ListInRange( w->areasettings[i].firstreachablearea, w->areasettings[i].numreachableareas, w->reachabilitysize ) ) {
+			return qfalse;
+		}
+		//a cluster, or a portal when negative
+		num = w->areasettings[i].cluster;
+		if ( num > 0 ) {
+			if ( num >= w->numclusters || !AAS_InRange( w->areasettings[i].clusterareanum, w->clusters[num].numareas ) ) {
+				return qfalse;
+			}
+		} //end if
+		else if ( num < 0 && num <= -w->numportals ) {
+			return qfalse;
+		} //end else if
+	} //end for
+	return qtrue;
+} //end of the function AAS_CheckAASData
 //===========================================================================
 //
 // Parameter:			-
@@ -377,18 +560,19 @@ void AAS_DData( unsigned char *data, int size ) {
 int AAS_LoadAASFile( char *filename ) {
 	fileHandle_t fp;
 	aas_header_t header;
-	int offset, length, lastoffset;
+	int i, offset, length, lastoffset, filelength;
 
 	botimport.Print( PRT_MESSAGE, "trying to load %s\n", filename );
 	//dump current loaded aas file
 	AAS_DumpAASData();
 	//open the file
-	botimport.FS_FOpenFile( filename, &fp, FS_READ );
+	filelength = botimport.FS_FOpenFile( filename, &fp, FS_READ );
 	if ( !fp ) {
 		AAS_Error( "can't open %s\n", filename );
 		return BLERR_CANNOTOPENAASFILE;
 	} //end if
 	  //read the header
+	memset( &header, 0, sizeof( header ) );
 	botimport.FS_Read( &header, sizeof( aas_header_t ), fp );
 	lastoffset = sizeof( aas_header_t );
 	//check header identification
@@ -417,6 +601,17 @@ int AAS_LoadAASFile( char *filename ) {
 		botimport.FS_FCloseFile( fp );
 		return BLERR_WRONGAASFILEVERSION;
 	} //end if
+	  //WolfOSP: every lump must lie within the file
+	for ( i = 0; i < AAS_LUMPS; i++ )
+	{
+		offset = LittleLong( header.lumps[i].fileofs );
+		length = LittleLong( header.lumps[i].filelen );
+		if ( length < 0 || length > filelength || ( length && ( offset < 0 || offset > filelength - length ) ) ) {
+			AAS_Error( "aas file %s has a bad lump %d\n", filename, i );
+			botimport.FS_FCloseFile( fp );
+			return BLERR_CANNOTREADAASLUMP;
+		} //end if
+	} //end for
 	  //load the lumps:
 	  //bounding boxes
 	offset = LittleLong( header.lumps[AASLUMP_BBOXES].fileofs );
@@ -532,6 +727,12 @@ int AAS_LoadAASFile( char *filename ) {
 	}
 	//swap everything
 	AAS_SwapAASData();
+	if ( !AAS_CheckAASData() ) {
+		AAS_Error( "aas file %s has a number out of range\n", filename );
+		AAS_DumpAASData();
+		botimport.FS_FCloseFile( fp );
+		return BLERR_CANNOTREADAASLUMP;
+	} //end if
 	//aas file is loaded
 	( *aasworld ).loaded = qtrue;
 	//close the file

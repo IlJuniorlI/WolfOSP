@@ -176,11 +176,11 @@ int AAS_UpdatePortal( int areanum, int clusternum ) {
 // Returns:					-
 // Changes Globals:		-
 //===========================================================================
-int AAS_FloodClusterAreas_r( int areanum, int clusternum ) {
-	aas_area_t *area;
-	aas_face_t *face;
-	int facenum, i;
-
+// WolfOSP: this called itself for every next area, and a long row of them
+// used up the stack. AAS_EnterClusterArea takes one area, *flood tells
+// whether the areas next to it follow
+static int AAS_EnterClusterArea( int areanum, int clusternum, qboolean *flood ) {
+	*flood = qfalse;
 	//
 	if ( areanum <= 0 || areanum >= ( *aasworld ).numareas ) {
 		AAS_Error( "AAS_FloodClusterAreas_r: areanum out of range\n" );
@@ -208,45 +208,69 @@ int AAS_FloodClusterAreas_r( int areanum, int clusternum ) {
 		( *aasworld ).clusters[clusternum].numareas;
 	//the cluster has an extra area
 	( *aasworld ).clusters[clusternum].numareas++;
-
-	area = &( *aasworld ).areas[areanum];
-	//use area faces to flood into adjacent areas
-	if ( !nofaceflood ) {
-		for ( i = 0; i < area->numfaces; i++ )
-		{
-			facenum = abs( ( *aasworld ).faceindex[area->firstface + i] );
-			face = &( *aasworld ).faces[facenum];
-			if ( face->frontarea == areanum ) {
-				if ( face->backarea ) {
-					if ( !AAS_FloodClusterAreas_r( face->backarea, clusternum ) ) {
-						return qfalse;
-					}
-				}
-			} //end if
-			else
-			{
-				if ( face->frontarea ) {
-					if ( !AAS_FloodClusterAreas_r( face->frontarea, clusternum ) ) {
-						return qfalse;
-					}
-				}
-			} //end else
-		} //end for
-	}
-	//use the reachabilities to flood into other areas
-	for ( i = 0; i < ( *aasworld ).areasettings[areanum].numreachableareas; i++ )
-	{
-		if ( !( *aasworld ).reachability[
-				 ( *aasworld ).areasettings[areanum].firstreachablearea + i].areanum ) {
-			continue;
-		} //end if
-		if ( !AAS_FloodClusterAreas_r( ( *aasworld ).reachability[
-										   ( *aasworld ).areasettings[areanum].firstreachablearea + i].areanum, clusternum ) ) {
-			return qfalse;
-		}
-	} //end for
+	*flood = qtrue;
 	return qtrue;
-} //end of the function AAS_FloodClusterAreas_r
+} //end of the function AAS_EnterClusterArea
+
+typedef struct {
+	int areanum;
+	int next;           //the next face or reachability to look at
+} floodarea_t;
+
+static int AAS_FloodClusterAreas( int areanum, int clusternum ) {
+	aas_area_t *area;
+	aas_face_t *face;
+	floodarea_t *stack, *top;
+	int numfaces, depth, i;
+	int ok;
+	qboolean flood;
+
+	ok = AAS_EnterClusterArea( areanum, clusternum, &flood );
+	if ( !ok || !flood ) {
+		return ok;
+	}
+	//an area gets on the stack once, when it is put in the cluster
+	stack = (floodarea_t *) GetMemory( ( *aasworld ).numareas * sizeof( floodarea_t ) );
+	stack[0].areanum = areanum;
+	stack[0].next = 0;
+	depth = 1;
+	while ( depth > 0 )
+	{
+		top = &stack[depth - 1];
+		area = &( *aasworld ).areas[top->areanum];
+		//use area faces to flood into adjacent areas
+		numfaces = nofaceflood ? 0 : area->numfaces;
+		i = top->next++;
+		if ( i < numfaces ) {
+			face = &( *aasworld ).faces[abs( ( *aasworld ).faceindex[area->firstface + i] )];
+			areanum = ( face->frontarea == top->areanum ) ? face->backarea : face->frontarea;
+		} //end if
+		  //use the reachabilities to flood into other areas
+		else if ( i - numfaces < ( *aasworld ).areasettings[top->areanum].numreachableareas ) {
+			areanum = ( *aasworld ).reachability[
+				( *aasworld ).areasettings[top->areanum].firstreachablearea + i - numfaces].areanum;
+		} //end else if
+		else
+		{
+			depth--;
+			continue;
+		} //end else
+		if ( !areanum ) {
+			continue;
+		}
+		ok = AAS_EnterClusterArea( areanum, clusternum, &flood );
+		if ( !ok ) {
+			break;
+		}
+		if ( flood ) {
+			stack[depth].areanum = areanum;
+			stack[depth].next = 0;
+			depth++;
+		}
+	} //end while
+	FreeMemory( stack );
+	return ok;
+} //end of the function AAS_FloodClusterAreas
 //===========================================================================
 // try to flood from all areas without cluster into areas with a cluster set
 //
@@ -278,7 +302,7 @@ int AAS_FloodClusterAreasUsingReachabilities( int clusternum ) {
 			}
 			//if this area has a cluster set
 			if ( ( *aasworld ).areasettings[areanum].cluster ) {
-				if ( !AAS_FloodClusterAreas_r( i, clusternum ) ) {
+				if ( !AAS_FloodClusterAreas( i, clusternum ) ) {
 					return qfalse;
 				}
 				i = 0;
@@ -434,7 +458,7 @@ int AAS_FindClusters( void ) {
 		cluster->firstportal = ( *aasworld ).portalindexsize;
 		cluster->numportals = 0;
 		//flood the areas in this cluster
-		if ( !AAS_FloodClusterAreas_r( i, ( *aasworld ).numclusters ) ) {
+		if ( !AAS_FloodClusterAreas( i, ( *aasworld ).numclusters ) ) {
 			return qfalse;
 		}
 		if ( !AAS_FloodClusterAreasUsingReachabilities( ( *aasworld ).numclusters ) ) {
@@ -886,6 +910,10 @@ int AAS_CheckAreaForPossiblePortals( int areanum ) {
 			faceplanenum = face->planenum & ~1;
 			//
 			if ( frontplanenum < 0 || faceplanenum == frontplanenum ) {
+				// WolfOSP: there can be more faces than this
+				if ( numfrontfaces >= MAX_PORTALAREAS ) {
+					return 0;
+				}
 				frontplanenum = faceplanenum;
 				frontfacenums[numfrontfaces++] = facenum;
 				for ( k = 0; k < numfrontareas; k++ )
@@ -900,6 +928,9 @@ int AAS_CheckAreaForPossiblePortals( int areanum ) {
 				numareafrontfaces[i]++;
 			} //end if
 			else if ( backplanenum < 0 || faceplanenum == backplanenum ) {
+				if ( numbackfaces >= MAX_PORTALAREAS ) {
+					return 0;
+				}
 				backplanenum = faceplanenum;
 				backfacenums[numbackfaces++] = facenum;
 				for ( k = 0; k < numbackareas; k++ )
@@ -1538,6 +1569,7 @@ void AAS_SetViewPortalsAsClusterPortals( void ) {
 void AAS_InitClustering( void ) {
 	int i, removedPortalAreas;
 	int n, total, numreachabilityareas;
+	int portalareas, lastportalareas;
 
 	if ( !( *aasworld ).loaded ) {
 		return;
@@ -1583,10 +1615,29 @@ void AAS_InitClustering( void ) {
 	( *aasworld ).clusters = (aas_cluster_t *) GetClearedMemory( AAS_MAX_CLUSTERS * sizeof( aas_cluster_t ) );
 	//
 	removedPortalAreas = 0;
+	lastportalareas = -1;
 	botimport.Print( PRT_MESSAGE, "\r%6d removed portal areas", removedPortalAreas );
 	while ( 1 )
 	{
 		botimport.Print( PRT_MESSAGE, "\r%6d", removedPortalAreas );
+		// WolfOSP: another try helps only when the last one took a portal area
+		// away, with a damaged file this went on for good
+		portalareas = 0;
+		for ( i = 1; i < ( *aasworld ).numareas; i++ )
+		{
+			if ( ( *aasworld ).areasettings[i].contents & AREACONTENTS_CLUSTERPORTAL ) {
+				portalareas++;
+			}
+		} //end for
+		if ( portalareas == lastportalareas ) {
+			AAS_Error( "can't make clusters of this AAS file\n" );
+			AAS_RemoveClusterAreas();
+			( *aasworld ).numportals = 1;
+			( *aasworld ).portalindexsize = 0;
+			( *aasworld ).numclusters = 1;
+			return;
+		}
+		lastportalareas = portalareas;
 		//initialize the number of portals and clusters
 		( *aasworld ).numportals = 1;     //portal 0 is a dummy
 		( *aasworld ).portalindexsize = 0;

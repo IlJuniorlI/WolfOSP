@@ -102,6 +102,8 @@ typedef struct source_s
 	indent_t *indentstack;                  //stack with indents
 	int skip;                               // > 0 if skipping conditional code
 	token_t token;                          //last read token
+	int expanded;                           //tokens from defines since the last one read from a script
+	int stringdepth;                        //strings in a row being concatenated
 } source_t;
 
 

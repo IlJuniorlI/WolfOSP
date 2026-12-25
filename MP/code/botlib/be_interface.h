@@ -89,5 +89,6 @@ extern botlib_import_t botimport;
 extern int botDeveloper;					//true if developer is on
 
 //
+qboolean ValidClientNumber( int num, char *str );
 int Sys_MilliSeconds( void );
 

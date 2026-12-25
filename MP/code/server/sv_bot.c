@@ -385,7 +385,8 @@ int BotImport_DebugPolygonCreate( int color, int numPoints, vec3_t *points ) {
 	poly = &debugpolygons[i];
 	poly->inuse = qtrue;
 	poly->color = color;
-	poly->numPoints = numPoints;
+	// WolfOSP: a face of a navigation file can have any number of edges
+	poly->numPoints = numPoints = Com_Clamp( 0, ARRAY_LEN( poly->points ), numPoints );
 	memcpy( poly->points, points, numPoints * sizeof( vec3_t ) );
 	//
 	return i;
@@ -399,10 +400,14 @@ BotImport_DebugPolygonShow
 static void BotImport_DebugPolygonShow( int id, int color, int numPoints, vec3_t *points ) {
 	bot_debugpoly_t *poly;
 
+	if ( id < 0 || id >= MAX_DEBUGPOLYS ) {
+		return;
+	}
 	poly = &debugpolygons[id];
 	poly->inuse = qtrue;
 	poly->color = color;
-	poly->numPoints = numPoints;
+	// WolfOSP: a face of a navigation file can have any number of edges
+	poly->numPoints = numPoints = Com_Clamp( 0, ARRAY_LEN( poly->points ), numPoints );
 	memcpy( poly->points, points, numPoints * sizeof( vec3_t ) );
 }
 
@@ -412,6 +417,9 @@ BotImport_DebugPolygonDelete
 ==================
 */
 void BotImport_DebugPolygonDelete( int id ) {
+	if ( id < 0 || id >= MAX_DEBUGPOLYS ) {
+		return;
+	}
 	debugpolygons[id].inuse = qfalse;
 }
 
@@ -474,6 +482,10 @@ SV_BotClientCommand
 ==================
 */
 static void BotClientCommand( int client, char *command ) {
+	// WolfOSP: the number comes from the game
+	if ( client < 0 || client >= sv_maxclients->integer ) {
+		return;
+	}
 	SV_ExecuteClientCommand( &svs.clients[client], command, qtrue );
 }
 
