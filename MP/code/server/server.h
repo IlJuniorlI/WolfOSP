@@ -232,10 +232,31 @@ typedef struct {
 	int nextAnnounceTime;               // svs.time they may be told again
 } cvarCheck_t;
 
+// limits how often something is done (SVC_RateLimit)
+typedef struct leakyBucket_s leakyBucket_t;
+struct leakyBucket_s {
+	netadrtype_t	type;
+
+	union {
+		byte	_4[4];
+		byte	_6[16];
+	} ipv;
+
+	int						lastTime;
+	signed char		burst;
+
+	long					hash;
+
+	leakyBucket_t *prev, *next;
+};
+
 typedef struct client_s {
 	clientState_t state;
 	qboolean dropping;      // WolfOSP: SV_DropClient is at work on it
+	qboolean overflowed;    // WolfOSP: too many server commands wait for it: dropped in the next frame
 	char userinfo[MAX_INFO_STRING];                 // name, etc
+	char newUserinfo[MAX_INFO_STRING];              // WolfOSP: the last one sent too soon after another, "" if none
+	int nextUserinfoTime;                           // svs.time from when on a new one is taken at once
 
 	char reliableCommands[MAX_RELIABLE_COMMANDS][MAX_STRING_CHARS];
 	int reliableSequence;                   // last added reliable message, not necesarily sent or acknowledged yet
@@ -305,6 +326,7 @@ typedef struct client_s {
 
 #ifdef USE_VOIP
 	qboolean hasVoip;
+	struct leakyBucket_s voipBucket;    // WolfOSP: the voice packets it sends
 	qboolean muteAllVoip;
 	qboolean ignoreVoipFromClient[MAX_CLIENTS];
 	voipServerPacket_t *voipPacket[VOIP_QUEUE_LENGTH];
@@ -501,25 +523,6 @@ extern cvar_t *sv_dl_maxRate;
 //
 // sv_main.c
 //
-typedef struct leakyBucket_s leakyBucket_t;
-struct leakyBucket_s {
-	netadrtype_t	type;
-
-	union {
-		byte	_4[4];
-		byte	_6[16];
-	} ipv;
-
-	int						lastTime;
-	signed char		burst;
-
-	long					hash;
-
-	leakyBucket_t *prev, *next;
-};
-
-extern leakyBucket_t outboundLeakyBucket;
-
 qboolean SVC_RateLimit( leakyBucket_t *bucket, int burst, int period );
 qboolean SVC_RateLimitAddress( netadr_t from, int burst, int period );
 
@@ -668,6 +671,7 @@ void SV_DropClient( client_t *drop, const char *reason );
 
 void SV_ExecuteClientCommand( client_t *cl, const char *s, qboolean clientOK );
 void SV_ClientThink( client_t *cl, usercmd_t *cmd );
+void SV_UserinfoFrame( void );
 
 int SV_WriteDownloadToClient(client_t *cl , msg_t *msg);
 int SV_SendDownloadMessages(void);

@@ -164,7 +164,8 @@ qboolean SV_inPVS( const vec3_t p1, const vec3_t p2 ) {
 	leafnum = CM_PointLeafnum( p2 );
 	cluster = CM_LeafCluster( leafnum );
 	area2 = CM_LeafArea( leafnum );
-	if ( mask && ( !( mask[cluster >> 3] & ( 1 << ( cluster & 7 ) ) ) ) ) {
+	// WolfOSP: a point in a wall is in no cluster (-1), which was read from before the row
+	if ( mask && ( cluster < 0 || !( mask[cluster >> 3] & ( 1 << ( cluster & 7 ) ) ) ) ) {
 		return qfalse;
 	}
 	if ( !CM_AreasConnected( area1, area2 ) ) {
@@ -193,7 +194,8 @@ qboolean SV_inPVSIgnorePortals( const vec3_t p1, const vec3_t p2 ) {
 	leafnum = CM_PointLeafnum( p2 );
 	cluster = CM_LeafCluster( leafnum );
 
-	if ( mask && ( !( mask[cluster >> 3] & ( 1 << ( cluster & 7 ) ) ) ) ) {
+	// WolfOSP: a point in a wall is in no cluster (-1), which was read from before the row
+	if ( mask && ( cluster < 0 || !( mask[cluster >> 3] & ( 1 << ( cluster & 7 ) ) ) ) ) {
 		return qfalse;
 	}
 

@@ -68,6 +68,7 @@ void SV_GetChallenge( netadr_t from )
 	qboolean wasfound = qfalse;
 	char *gameName;
 	qboolean gameMismatch;
+	static leakyBucket_t bucket;
 
 	// ignore if we are in single player
 	if ( Cvar_VariableValue( "g_gametype" ) == GT_SINGLE_PLAYER || Cvar_VariableValue("ui_singlePlayerActive")) {
@@ -83,7 +84,9 @@ void SV_GetChallenge( netadr_t from )
 
 	// Allow getchallenge to be DoSed relatively easily, but prevent
 	// excess outbound bandwidth usage when being flooded inbound
-	if ( SVC_RateLimit( &outboundLeakyBucket, 10, 100 ) ) {
+	// WolfOSP: more often than getstatus and getinfo: the answer is no longer
+	// than the question, and without it nobody can join
+	if ( SVC_RateLimit( &bucket, 100, 10 ) ) {
 		Com_DPrintf( "SV_GetChallenge: rate limit exceeded, dropping request\n" );
 		return;
 	}
@@ -146,7 +149,8 @@ void SV_GetChallenge( netadr_t from )
 	}
 
 	// always generate a new challenge number, so the client cannot circumvent sv_maxping
-	challenge->challenge = ( ( (unsigned int)rand() << 16 ) ^ (unsigned int)rand() ) ^ svs.time;
+	// WolfOSP: not from rand(), whose numbers can be told from earlier ones
+	Com_RandomBytes( (byte *)&challenge->challenge, sizeof( challenge->challenge ) );
 	challenge->wasrefused = qfalse;
 	challenge->time = svs.time;
 
@@ -1806,11 +1810,14 @@ void SV_UserinfoChanged( client_t *cl ) {
 
 /*
 ==================
-SV_UpdateUserinfo_f
+SV_TakeUserinfo
+
+WolfOSP: a new userinfo of a client's is in place
 ==================
 */
-static void SV_UpdateUserinfo_f( client_t *cl ) {
-	SV_CopyUserinfo( cl->userinfo, sizeof( cl->userinfo ) );
+static void SV_TakeUserinfo( client_t *cl ) {
+	cl->newUserinfo[0] = '\0';
+	cl->nextUserinfoTime = svs.time + 1000;
 
 	SV_UserinfoChanged( cl );
 
@@ -1822,6 +1829,43 @@ static void SV_UpdateUserinfo_f( client_t *cl ) {
 
 	// call prog code to allow overrides
 	VM_Call( gvm, GAME_CLIENT_USERINFO_CHANGED, cl - svs.clients );
+}
+
+/*
+==================
+SV_UpdateUserinfo_f
+==================
+*/
+static void SV_UpdateUserinfo_f( client_t *cl ) {
+	// WolfOSP: one a second, and of those in between the last (SV_UserinfoFrame):
+	// the game tells everyone of a new name, so a burst of them had everyone
+	// dropped, with too many server commands waiting
+	if ( svs.time < cl->nextUserinfoTime ) {
+		SV_CopyUserinfo( cl->newUserinfo, sizeof( cl->newUserinfo ) );
+		return;
+	}
+
+	SV_CopyUserinfo( cl->userinfo, sizeof( cl->userinfo ) );
+	SV_TakeUserinfo( cl );
+}
+
+/*
+==================
+SV_UserinfoFrame
+
+WolfOSP: takes the userinfos SV_UpdateUserinfo_f kept for later
+==================
+*/
+void SV_UserinfoFrame( void ) {
+	client_t *cl;
+	int i;
+
+	for ( i = 0, cl = svs.clients; i < sv_maxclients->integer; i++, cl++ ) {
+		if ( cl->newUserinfo[0] && cl->state >= CS_CONNECTED && svs.time >= cl->nextUserinfoTime ) {
+			Q_strncpyz( cl->userinfo, cl->newUserinfo, sizeof( cl->userinfo ) );
+			SV_TakeUserinfo( cl );
+		}
+	}
 }
 
 #ifdef USE_VOIP
@@ -2214,6 +2258,11 @@ void SV_UserVoip(client_t *cl, msg_t *msg, qboolean ignoreData)
 	if (ignoreData || SV_ShouldIgnoreVoipSender(cl))
 		return;   // Blacklisted, disabled, etc.
 
+	// WolfOSP: a client sends at most 50 a second, of 20 ms each. More would
+	// fill the listeners' queues and connections
+	if (SVC_RateLimit(&cl->voipBucket, 100, 10))
+		return;
+
 	// !!! FIXME: see if we read past end of msg...
 
 	// !!! FIXME: reject if not opus data.
@@ -2244,7 +2293,7 @@ void SV_UserVoip(client_t *cl, msg_t *msg, qboolean ignoreData)
 
 		// Transmit this packet to the client.
 		if (client->queuedVoipPackets >= ARRAY_LEN(client->voipPacket)) {
-			Com_Printf("Too many VoIP packets queued for client #%d\n", i);
+			Com_DPrintf("Too many VoIP packets queued for client #%d\n", i);
 			continue;  // no room for another packet right now.
 		}
 
