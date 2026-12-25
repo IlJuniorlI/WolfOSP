@@ -205,3 +205,13 @@ const char *VM_ValueToSymbol( vm_t *vm, int value );
 void VM_LogSyscalls( int *args );
 
 void VM_BlockCopy(unsigned int dest, unsigned int src, size_t n);
+
+// WolfOSP: the lowest program stack a call out of the VM may have: what the
+// engine puts there when it calls the VM again still fits below it
+#define VM_MIN_PROGRAM_STACK	( 2 * ( 8 + 4 * MAX_VMMAIN_ARGS ) )
+
+// WolfOSP: room behind the VM's memory, for the last masked store and for the
+// arguments of a call out of the VM from the top of the stack
+#define VM_DATA_GUARD			( 4 * ( MAX_VMSYSCALL_ARGS + 4 ) )
+
+void VM_CheckProgramStack( const vm_t *vm, int programStack );

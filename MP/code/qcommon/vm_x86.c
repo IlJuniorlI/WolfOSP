@@ -58,7 +58,7 @@ x86_64:
 
 */
 
-#define VMFREE_BUFFERS() do {Z_Free(buf); Z_Free(jused);} while(0)
+#define VMFREE_BUFFERS() do {Z_Free(buf); Z_Free(jused); Z_Free(code);} while(0)
 static	byte	*buf = NULL;
 static	byte	*jused = NULL;
 static	int		jusedSize = 0;
@@ -72,6 +72,12 @@ static	int	instruction, pass;
 static	int	lastConst = 0;
 static	int	oc0, oc1, pop0, pop1;
 static	int jlabel;
+
+// WolfOSP: where the last plain OP_CONST ended (-1 for none). The bytes before
+// compiledOfs don't tell, a number in the VM's code can look the same.
+static	int	constEnd;
+// where the VM lands that jumps to an instruction made one with others
+static	int	badJumpOfs;
 
 typedef enum 
 {
@@ -252,6 +258,8 @@ static void EmitPushStack(vm_t *vm)
 		{	// sub bl, 1
 			compiledOfs -= 3;
 			vm->instructionPointers[instruction - 1] = compiledOfs;
+			// WolfOSP: or the next one takes it back again
+			LastCommand = LAST_COMMAND_NONE;
 			return;
 		}
 		if(LastCommand == LAST_COMMAND_SUB_BL_2)
@@ -275,7 +283,7 @@ static void EmitMovEAXStack(vm_t *vm, int andit)
 			compiledOfs -= 3;
 			vm->instructionPointers[instruction - 1] = compiledOfs;
 		}
-		else if(pop1 == OP_CONST && buf[compiledOfs-7] == 0xC7 && buf[compiledOfs-6] == 0x04 && buf[compiledOfs - 5] == 0x9F)
+		else if(pop1 == OP_CONST && compiledOfs == constEnd)
 		{	// mov [edi + ebx * 4], 0x12345678
 			compiledOfs -= 7;
 			vm->instructionPointers[instruction - 1] = compiledOfs;
@@ -343,19 +351,6 @@ void EmitMovEDXStack(vm_t *vm, int andit)
 		{	
 			EmitString("8B D0");	// mov edx, eax
 		}
-		else if(pop1 == OP_CONST && buf[compiledOfs-7] == 0xC7 && buf[compiledOfs-6] == 0x07 && buf[compiledOfs - 5] == 0x9F)
-		{	// mov dword ptr [edi + ebx * 4], 0x12345678
-			compiledOfs -= 7;
-			vm->instructionPointers[instruction - 1] = compiledOfs;
-			EmitString("BA");		// mov edx, 0x12345678
-
-			if(andit)
-				Emit4(lastConst & andit);
-			else
-				Emit4(lastConst);
-			
-			return;
-		}
 		else
 			EmitString("8B 14 9F");	// mov edx, dword ptr [edi + ebx * 4]
 		
@@ -365,6 +360,42 @@ void EmitMovEDXStack(vm_t *vm, int andit)
 	
 	if(andit)
 		MASK_REG("E2", andit);		// and edx, 0x12345678
+}
+
+/*
+=================
+NoLabels
+WolfOSP: whether nothing jumps to the next instructions
+=================
+*/
+static qboolean NoLabels(int count)
+{
+	int i;
+
+	for(i = 0; i < count; i++)
+	{
+		if(instruction + i >= jusedSize || jused[instruction + i])
+			return qfalse;
+	}
+	return qtrue;
+}
+
+/*
+=================
+SkipInstructions
+WolfOSP: the next instructions are part of this one now. A jump to one of
+them has no place to go, what an earlier pass left there may be the middle of
+an x86 instruction.
+=================
+*/
+static void SkipInstructions(vm_t *vm, int count)
+{
+	while(count-- > 0)
+	{
+		if(instruction < vm->instructionCount)
+			vm->instructionPointers[instruction] = badJumpOfs;
+		instruction++;
+	}
 }
 
 #define JUSED(x) \
@@ -413,6 +444,7 @@ static void DoSyscall(void)
 
 	// save currentVM so as to allow for recursive VM entry
 	savedVM = currentVM;
+	VM_CheckProgramStack(savedVM, vm_programStack);
 	// modify VM stack pointer for recursive VM entry
 	currentVM->programStack = vm_programStack - 4;
 
@@ -598,6 +630,7 @@ int EmitCallProcedure(vm_t *vm, int sysCallOfs)
 		
 	// badAddr:
 	SET_JMPOFS(jmpBadAddr);
+	badJumpOfs = compiledOfs;
 	EmitCallErrJump(vm, sysCallOfs);
 
 	/************ System Call ************/
@@ -754,7 +787,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 		EmitCommand(LAST_COMMAND_MOV_STACK_EAX);	// mov dword ptr [edi + ebx * 4], eax
 
 		pc++;						// OP_LOAD4
-		instruction += 1;
+		SkipInstructions(vm, 1);
 		return qtrue;
 
 	case OP_LOAD2:
@@ -770,7 +803,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 		EmitCommand(LAST_COMMAND_MOV_STACK_EAX);	// mov dword ptr [edi + ebx * 4], eax
 
 		pc++;						// OP_LOAD2
-		instruction += 1;
+		SkipInstructions(vm, 1);
 		return qtrue;
 
 	case OP_LOAD1:
@@ -786,7 +819,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 		EmitCommand(LAST_COMMAND_MOV_STACK_EAX);	// mov dword ptr [edi + ebx * 4], eax
 
 		pc++;						// OP_LOAD1
-		instruction += 1;
+		SkipInstructions(vm, 1);
 		return qtrue;
 
 	case OP_STORE4:
@@ -801,7 +834,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 #endif
 		EmitCommand(LAST_COMMAND_SUB_BL_1);		// sub bl, 1
 		pc++;						// OP_STORE4
-		instruction += 1;
+		SkipInstructions(vm, 1);
 		return qtrue;
 
 	case OP_STORE2:
@@ -818,7 +851,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 		EmitCommand(LAST_COMMAND_SUB_BL_1);		// sub bl, 1
 
 		pc++;						// OP_STORE2
-		instruction += 1;
+		SkipInstructions(vm, 1);
 		return qtrue;
 
 	case OP_STORE1:
@@ -834,7 +867,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 		EmitCommand(LAST_COMMAND_SUB_BL_1);		// sub bl, 1
 
 		pc++;						// OP_STORE1
-		instruction += 1;
+		SkipInstructions(vm, 1);
 		return qtrue;
 
 	case OP_ADD:
@@ -854,7 +887,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 		EmitCommand(LAST_COMMAND_MOV_STACK_EAX);
 
 		pc++;						// OP_ADD
-		instruction += 1;
+		SkipInstructions(vm, 1);
 		return qtrue;
 
 	case OP_SUB:
@@ -874,7 +907,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 		EmitCommand(LAST_COMMAND_MOV_STACK_EAX);
 
 		pc++;						// OP_SUB
-		instruction += 1;
+		SkipInstructions(vm, 1);
 		return qtrue;
 
 	case OP_MULI:
@@ -893,7 +926,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 		}
 		EmitCommand(LAST_COMMAND_MOV_STACK_EAX);
 		pc++;						// OP_MULI
-		instruction += 1;
+		SkipInstructions(vm, 1);
 
 		return qtrue;
 
@@ -908,7 +941,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 		EmitCommand(LAST_COMMAND_MOV_STACK_EAX);
 
 		pc += 5;					// CONST + OP_LSH
-		instruction += 1;
+		SkipInstructions(vm, 1);
 		return qtrue;
 
 	case OP_RSHI:
@@ -922,7 +955,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 		EmitCommand(LAST_COMMAND_MOV_STACK_EAX);
 
 		pc += 5;					// CONST + OP_RSHI
-		instruction += 1;
+		SkipInstructions(vm, 1);
 		return qtrue;
 
 	case OP_RSHU:
@@ -936,7 +969,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 		EmitCommand(LAST_COMMAND_MOV_STACK_EAX);
 
 		pc += 5;					// CONST + OP_RSHU
-		instruction += 1;
+		SkipInstructions(vm, 1);
 		return qtrue;
 	
 	case OP_BAND:
@@ -956,7 +989,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 		EmitCommand(LAST_COMMAND_MOV_STACK_EAX);
 		
 		pc += 1;					// OP_BAND
-		instruction += 1;
+		SkipInstructions(vm, 1);
 		return qtrue;
 
 	case OP_BOR:
@@ -976,7 +1009,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 		EmitCommand(LAST_COMMAND_MOV_STACK_EAX);
 		
 		pc += 1;				 	// OP_BOR
-		instruction += 1;
+		SkipInstructions(vm, 1);
 		return qtrue;
 
 	case OP_BXOR:
@@ -996,7 +1029,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 		EmitCommand(LAST_COMMAND_MOV_STACK_EAX);
 		
 		pc += 1;					// OP_BXOR
-		instruction += 1;
+		SkipInstructions(vm, 1);
 		return qtrue;
 
 	case OP_EQ:
@@ -1016,7 +1049,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 
 		pc++;						// OP_*
 		EmitBranchConditions(vm, op1);
-		instruction++;
+		SkipInstructions(vm, 1);
 
 		return qtrue;
 
@@ -1036,7 +1069,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 		else
 			EmitJumpIns(vm, "0F 85", Constant4());	// jnz 0x12345678
 		
-		instruction += 1;
+		SkipInstructions(vm, 1);
 		return qtrue;
 
 
@@ -1044,7 +1077,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 		EmitJumpIns(vm, "E9", Constant4());		// jmp 0x12345678
 
 		pc += 1;                  // OP_JUMP
-		instruction += 1;
+		SkipInstructions(vm, 1);
 		return qtrue;
 
 	case OP_CALL:
@@ -1052,7 +1085,7 @@ qboolean ConstOptimize(vm_t *vm, int callProcOfsSyscall)
 		EmitCallConst(vm, v, callProcOfsSyscall);
 
 		pc += 1;                  // OP_CALL
-		instruction += 1;
+		SkipInstructions(vm, 1);
 		return qtrue;
 
 	default:
@@ -1071,14 +1104,15 @@ void VM_Compile(vm_t *vm, vmHeader_t *header)
 {
 	int		op;
 	int		maxLength;
+	int		lastLength = 0;
 	int		v;
 	int		i;
         int		callProcOfsSyscall, callProcOfs, callDoSyscallOfs;
 
-	jusedSize = header->instructionCount + 2;
+	jusedSize = header->instructionCount + 4;
 
 	// allocate a very large temp buffer, we will shrink it later
-	maxLength = header->codeLength * 8 + 64;
+	maxLength = header->codeLength * 8 + 1024;
 	buf = Z_Malloc(maxLength);
 	jused = Z_Malloc(jusedSize);
 	code = Z_Malloc(header->codeLength+32);
@@ -1120,10 +1154,11 @@ void VM_Compile(vm_t *vm, vmHeader_t *header)
 	compiledOfs = vm->entryOfs;
 
 	LastCommand = LAST_COMMAND_NONE;
+	constEnd = -1;
 
 	while(instruction < header->instructionCount)
 	{
-		if(compiledOfs > maxLength - 16)
+		if(compiledOfs > maxLength - 128)
 		{
 	        	VMFREE_BUFFERS();
 			Com_Error(ERR_DROP, "VM_CompileX86: maxLength exceeded");
@@ -1157,6 +1192,7 @@ void VM_Compile(vm_t *vm, vmHeader_t *header)
 			Emit4(Constant4());
 			break;
 		case OP_CONST:
+			constEnd = -1;
 			if(ConstOptimize(vm, callProcOfsSyscall))
 				break;
 
@@ -1165,6 +1201,7 @@ void VM_Compile(vm_t *vm, vmHeader_t *header)
 			lastConst = Constant4();
 
 			Emit4(lastConst);
+			constEnd = compiledOfs;
 			if(code[pc] == OP_JUMP)
 				JUSED(lastConst);
 
@@ -1207,7 +1244,7 @@ void VM_Compile(vm_t *vm, vmHeader_t *header)
 			EmitString("C3");				// ret
 			break;
 		case OP_LOAD4:
-			if (code[pc] == OP_CONST && code[pc+5] == OP_ADD && code[pc+6] == OP_STORE4)
+			if (NoLabels(3) && code[pc] == OP_CONST && code[pc+5] == OP_ADD && code[pc+6] == OP_STORE4)
 			{
 				if(oc0 == oc1 && pop0 == OP_LOCAL && pop1 == OP_LOCAL)
 				{
@@ -1265,11 +1302,11 @@ void VM_Compile(vm_t *vm, vmHeader_t *header)
 				EmitCommand(LAST_COMMAND_SUB_BL_1);		// sub bl, 1
 				pc++;						// OP_ADD
 				pc++;						// OP_STORE
-				instruction += 3;
+				SkipInstructions(vm, 3);
 				break;
 			}
 
-			if(code[pc] == OP_CONST && code[pc+5] == OP_SUB && code[pc+6] == OP_STORE4)
+			if(NoLabels(3) && code[pc] == OP_CONST && code[pc+5] == OP_SUB && code[pc+6] == OP_STORE4)
 			{
 				if(oc0 == oc1 && pop0 == OP_LOCAL && pop1 == OP_LOCAL)
 				{
@@ -1326,25 +1363,10 @@ void VM_Compile(vm_t *vm, vmHeader_t *header)
 				EmitCommand(LAST_COMMAND_SUB_BL_1);		// sub bl, 1
 				pc++;						// OP_SUB
 				pc++;						// OP_STORE
-				instruction += 3;
+				SkipInstructions(vm, 3);
 				break;
 			}
 
-			if(buf[compiledOfs - 3] == 0x89 && buf[compiledOfs - 2] == 0x04 && buf[compiledOfs - 1] == 0x9F)
-			{
-				compiledOfs -= 3;
-				vm->instructionPointers[instruction - 1] = compiledOfs;
-				MASK_REG("E0", vm->dataMask);			// and eax, 0x12345678
-#if idx64
-				EmitRexString(0x41, "8B 04 01");		// mov eax, dword ptr [r9 + eax]
-#else
-				EmitString("8B 80");				// mov eax, dword ptr [eax + 0x1234567]
-				Emit4((intptr_t) vm->dataBase);
-#endif
-				EmitCommand(LAST_COMMAND_MOV_STACK_EAX);	// mov dword ptr [edi + ebx * 4], eax
-				break;
-			}
-			
 			EmitMovEAXStack(vm, vm->dataMask);
 #if idx64
 			EmitRexString(0x41, "8B 04 01");		// mov eax, dword ptr [r9 + eax]
@@ -1643,6 +1665,17 @@ void VM_Compile(vm_t *vm, vmHeader_t *header)
 		pop0 = pop1;
 		pop1 = op;
 	}
+
+	// WolfOSP: don't run on past the last instruction
+	EmitCallErrJump(vm, callDoSyscallOfs);
+
+	// the jumps written in the last pass count on the places of the one before
+	if(pass == 2 && compiledOfs != lastLength)
+	{
+		VMFREE_BUFFERS();
+		Com_Error(ERR_DROP, "VM_CompileX86: code changed between passes");
+	}
+	lastLength = compiledOfs;
 	}
 
 	// copy to an exact sized buffer with the appropriate permission bits
@@ -1652,8 +1685,8 @@ void VM_Compile(vm_t *vm, vmHeader_t *header)
 	if(vm->codeBase == MAP_FAILED)
 		Com_Error(ERR_FATAL, "VM_CompileX86: can't mmap memory");
 #elif _WIN32
-	// allocate memory with EXECUTE permissions under windows.
-	vm->codeBase = VirtualAlloc(NULL, compiledOfs, MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+	// WolfOSP: never writable and executable at once
+	vm->codeBase = VirtualAlloc(NULL, compiledOfs, MEM_COMMIT, PAGE_READWRITE);
 	if(!vm->codeBase)
 		Com_Error(ERR_FATAL, "VM_CompileX86: VirtualAlloc failed");
 #else
@@ -1715,7 +1748,8 @@ extern uint8_t qvmcall64(int *programStack, int *opStack, intptr_t *instructionP
 
 int VM_CallCompiled(vm_t *vm, int *args)
 {
-	byte	stack[OPSTACK_SIZE + 15];
+	// WolfOSP: the compiled code can reach 1 int below and 2 past the opStack
+	byte	stack[OPSTACK_SIZE + 48];
 	void	*entryPoint;
 	int		programStack, stackOnEntry;
 	byte	*image;
@@ -1744,7 +1778,7 @@ int VM_CallCompiled(vm_t *vm, int *args)
 
 	// off we go into generated code...
 	entryPoint = vm->codeBase + vm->entryOfs;
-	opStack = PADP(stack, 16);
+	opStack = PADP(stack + 16, 16);
 	*opStack = 0xDEADBEEF;
 	opStackOfs = 0;
 

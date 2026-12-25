@@ -162,6 +162,8 @@ void VM_StackTrace( vm_t *vm, int programCounter, int programStack ) {
 }
 
 
+#define INVALID_OP	( OP_CVFI + 1 )
+
 /*
 ====================
 VM_PrepareInterpreter
@@ -174,8 +176,13 @@ void VM_PrepareInterpreter( vm_t *vm, vmHeader_t *header ) {
 	byte	*code;
 	int		instruction;
 	int		*codeBase;
+	int		numInts;
 
-	vm->codeBase = Hunk_Alloc( vm->codeLength*4, h_high );			// we're now int aligned
+	// WolfOSP: the rest is filled with an instruction that doesn't exist. An
+	// instruction read in the wrong place (OP_LEAVE takes its address from the
+	// VM's memory) branches at the most to the number of another instruction.
+	numInts = vm->codeLength + INVALID_OP + 3;
+	vm->codeBase = Hunk_Alloc( numInts*4, h_high );			// we're now int aligned
 //	memcpy( vm->codeBase, (byte *)header + header->codeOffset, vm->codeLength );
 
 	// we don't need to translate the instructions, but we still need
@@ -190,10 +197,9 @@ void VM_PrepareInterpreter( vm_t *vm, vmHeader_t *header ) {
 		vm->instructionPointers[ instruction ] = int_pc;
 		instruction++;
 
+		// VM_LoadQVM made sure that all of it is there
 		op = (int)code[ byte_pc ];
 		codeBase[int_pc] = op;
-		if(byte_pc > header->codeLength)
-			Com_Error(ERR_DROP, "VM_PrepareInterpreter: pc > header->codeLength");
 
 		byte_pc++;
 		int_pc++;
@@ -235,6 +241,9 @@ void VM_PrepareInterpreter( vm_t *vm, vmHeader_t *header ) {
 		}
 
 	}
+	while ( int_pc < numInts ) {
+		codeBase[int_pc++] = INVALID_OP;
+	}
 	int_pc = 0;
 	instruction = 0;
 	
@@ -263,7 +272,7 @@ void VM_PrepareInterpreter( vm_t *vm, vmHeader_t *header ) {
 		case OP_LEF:
 		case OP_GTF:
 		case OP_GEF:
-			if(codeBase[int_pc] < 0 || codeBase[int_pc] > vm->instructionCount)
+			if(codeBase[int_pc] < 0 || codeBase[int_pc] >= vm->instructionCount)
 				Com_Error(ERR_DROP, "VM_PrepareInterpreter: Jump to invalid instruction number");
 
 			// codeBase[pc] is the instruction index. Convert that into an offset into
@@ -405,11 +414,12 @@ nextInstruction2:
 		opcode = codeImage[ programCounter++ ];
 
 		switch ( opcode ) {
-#ifdef DEBUG_VM
 		default:
-			Com_Error( ERR_DROP, "Bad VM instruction" );  // this should be scanned on load!
+			Com_Error( ERR_DROP, "Bad VM instruction" );
 			return 0;
-#endif
+		case OP_UNDEF:
+		case OP_IGNORE:
+			goto nextInstruction2;
 		case OP_BREAK:
 			vm->breakCount++;
 			goto nextInstruction2;
@@ -555,7 +565,8 @@ nextInstruction2:
 			v1 = r2;
 
 			programCounter += 1;
-			programStack -= v1;
+			programStack = (int)( (unsigned)programStack - v1 );
+			VM_CheckProgramStack( vm, programStack );
 #ifdef DEBUG_VM
 			// save old stack frame for debugging traces
 			*(int *)&image[programStack+4] = programStack + v1;
@@ -575,7 +586,8 @@ nextInstruction2:
 			// remove our stack frame
 			v1 = r2;
 
-			programStack += v1;
+			programStack = (int)( (unsigned)programStack + v1 );
+			VM_CheckProgramStack( vm, programStack );
 
 			// grab the saved program counter
 			programCounter = *(int *)&image[ programStack ];
