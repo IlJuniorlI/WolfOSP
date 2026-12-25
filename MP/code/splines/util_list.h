@@ -246,7 +246,8 @@ inline int idList<type>::Append( type const & obj ) {
 	}
 
 	if ( m_num == m_size ) {
-		Resize( m_size + m_granularity );
+		// WolfOSP: 16 more every time copied a long list over and over
+		Resize( m_size + ( m_size / 2 > m_granularity ? m_size / 2 : m_granularity ) );
 	}
 
 	m_list[ m_num ] = obj;

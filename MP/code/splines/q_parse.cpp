@@ -70,6 +70,7 @@ void Com_BeginParseSession( const char *filename ) {
 	pi = &parseInfo[parseInfoNum];
 
 	pi->lines = 1;
+	pi->ungetToken = qfalse;
 	Q_strncpyz( pi->parseFile, filename, sizeof( pi->parseFile ) );
 }
 
@@ -110,7 +111,13 @@ void Com_ScriptError( const char *msg, ... ) {
 	Q_vsnprintf (string, sizeof( string ), msg, argptr);
 	va_end( argptr );
 
-	Com_Error( ERR_DROP, "File %s, line %i: %s", pi->parseFile, pi->lines, string );
+	// WolfOSP: Com_Error doesn't return, so nobody ends this session, and
+	// Com_BeginParseSession would run out of them after a few bad files
+	parseInfo_t *info = pi;
+	parseInfoNum = 0;
+	pi = &parseInfo[0];
+
+	Com_Error( ERR_DROP, "File %s, line %i: %s", info->parseFile, info->lines, string );
 }
 
 void Com_ScriptWarning( const char *msg, ... ) {
@@ -241,6 +248,9 @@ static char *Com_ParseExt( const char *( *data_p ), qboolean allowLineBreaks ) {
 				// allow quoted strings to use \" to indicate the " character
 				data++;
 			} else if ( c == '\"' || !c ) {
+				if ( !c ) {
+					data--;     // WolfOSP: stay at the end of the file
+				}
 				pi->token[len] = 0;
 				*data_p = ( char * ) data;
 				return pi->token;
@@ -287,7 +297,8 @@ static char *Com_ParseExt( const char *( *data_p ), qboolean allowLineBreaks ) {
 				c = *data;
 			}
 
-			do  {
+			// WolfOSP: there may be no digit, or the end of the file
+			while ( c >= '0' && c <= '9' ) {
 				if ( len < MAX_TOKEN_CHARS - 1 ) {
 					pi->token[len] = c;
 					len++;
@@ -295,7 +306,7 @@ static char *Com_ParseExt( const char *( *data_p ), qboolean allowLineBreaks ) {
 				data++;
 
 				c = *data;
-			} while ( c >= '0' && c <= '9' );
+			}
 		}
 
 		if ( len == MAX_TOKEN_CHARS ) {
@@ -444,7 +455,8 @@ void Com_SkipRestOfLine( const char *( *data ) ) {
 	int c;
 
 	p = *data;
-	while ( ( c = *p++ ) != 0 ) {
+	while ( ( c = *p ) != 0 ) {
+		p++;
 		if ( c == '\n' ) {
 			pi->lines++;
 			break;
