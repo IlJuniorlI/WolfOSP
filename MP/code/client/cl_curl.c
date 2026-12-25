@@ -99,6 +99,13 @@ qboolean CL_cURL_Init()
 		return qtrue;
 
 
+	// WolfOSP: no path, as in s_alDriver (S_AL_Init)
+	if(strpbrk(cl_cURLLib->string, "/\\:"))
+	{
+		Com_Printf(S_COLOR_YELLOW "cl_cURLLib has a path in its name: using \"%s\"\n", DEFAULT_CURL_LIB);
+		Cvar_Set("cl_cURLLib", DEFAULT_CURL_LIB);
+	}
+
 	Com_Printf("Loading \"%s\"...", cl_cURLLib->string);
 	if(!(cURLLib = Sys_LoadDll(cl_cURLLib->string, qtrue)))
 	{
@@ -232,6 +239,12 @@ void CL_cURL_Cleanup(void)
 static int CL_cURL_CallbackProgress( void *dummy, double dltotal, double dlnow,
 	double ultotal, double ulnow )
 {
+	// WolfOSP: more than these numbers hold is no pk3: end it, or a site could
+	// fill the disk
+	if ( dltotal > 0x7fffffff || dlnow > 0x7fffffff ) {
+		return 1;
+	}
+
 	clc.downloadSize = (int)dltotal;
 	Cvar_SetValue( "cl_downloadSize", clc.downloadSize );
 	clc.downloadCount = (int)dlnow;

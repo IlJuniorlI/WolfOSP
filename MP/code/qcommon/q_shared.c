@@ -147,6 +147,11 @@ COM_StripFilename
 */
 void COM_StripFilename( char *in, char *out ) {
 	char *end;
+	// WolfOSP: an empty name was a fatal error
+	if ( !*in ) {
+		*out = 0;
+		return;
+	}
 	Q_strncpyz( out, in, strlen( in ) );
 	end = COM_SkipPath( out );
 	*end = 0;
@@ -664,15 +669,16 @@ SkipRestOfLine
 */
 void SkipRestOfLine( char **data ) {
 	char    *p;
-	int c;
 
 	p = *data;
 
-	if ( !*p )
+	// WolfOSP: NULL once COM_Parse reached the end
+	if ( !p || !*p )
 		return;
 
-	while ( ( c = *p++ ) != 0 ) {
-		if ( c == '\n' ) {
+	// WolfOSP: the last line can end without a \n, stay on the 0 then
+	while ( *p ) {
+		if ( *p++ == '\n' ) {
 			com_lines++;
 			break;
 		}
@@ -1553,7 +1559,8 @@ char *Com_SkipTokens( char *s, int numTokens, char *sep )
 	int		sepCount = 0;
 	char	*p = s;
 
-	while( sepCount < numTokens )
+	// WolfOSP: stop at the end of the string
+	while( sepCount < numTokens && *p )
 	{
 		if( Com_CharIsOneOfCharset( *p++, sep ) )
 		{
@@ -1561,8 +1568,6 @@ char *Com_SkipTokens( char *s, int numTokens, char *sep )
 			while( Com_CharIsOneOfCharset( *p, sep ) )
 				p++;
 		}
-		else if( *p == '\0' )
-			break;
 	}
 
 	if( sepCount == numTokens )

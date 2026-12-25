@@ -60,6 +60,9 @@ If you have questions concerning this license or the applicable additional terms
 // a second). The cgame goes through all that are left out, so a made-up demo
 // could stop the game for minutes
 #define	MAX_DEMO_NUMBER	100000000
+// WolfOSP: and how many messages in a row can be lost from a server. The cgame
+// goes through these too, and at 125 a second this is over two hours
+#define	MAX_LOST_MESSAGES	1000000
 // and the highest server time: a server starts again at 0x70000000. At the
 // end of an int the cgame's smoke trails would go on forever
 #define	MAX_DEMO_TIME	0x71000000
@@ -583,6 +586,9 @@ void CL_NextDownload( void );
 qboolean CL_DownloadIsGood( const char *localName );
 void CL_OpenDownload( void );
 void CL_DownloadNotWritten( void );
+void CL_RemoveDownload( void );
+void CL_CheckConfigstring( int index, const char *s );
+void CL_CheckSnapshot( const clSnapshot_t *snap );
 #ifdef USE_CURL
 qboolean CL_WebDownloadFailed( const char *reason, qboolean siteDown );
 #endif

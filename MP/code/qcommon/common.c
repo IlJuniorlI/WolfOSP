@@ -708,6 +708,10 @@ int Com_Filter( char *filter, char *name, int casesensitive ) {
 				if ( *filter == '*' || *filter == '?' ) {
 					break;
 				}
+				// WolfOSP: longer than any name
+				if ( i >= sizeof( buf ) - 1 ) {
+					return qfalse;
+				}
 				buf[i] = *filter;
 				filter++;
 			}
@@ -720,6 +724,10 @@ int Com_Filter( char *filter, char *name, int casesensitive ) {
 				name = ptr + strlen( buf );
 			}
 		} else if ( *filter == '?' )      {
+			// WolfOSP: don't walk past the end of the name
+			if ( !*name ) {
+				return qfalse;
+			}
 			filter++;
 			name++;
 		} else if ( *filter == '[' && *( filter + 1 ) == '[' )           {
@@ -756,7 +764,7 @@ int Com_Filter( char *filter, char *name, int casesensitive ) {
 					filter++;
 				}
 			}
-			if ( !found ) {
+			if ( !found || !*name ) {
 				return qfalse;
 			}
 			while ( *filter ) {
@@ -765,7 +773,10 @@ int Com_Filter( char *filter, char *name, int casesensitive ) {
 				}
 				filter++;
 			}
-			filter++;
+			// WolfOSP: the ] can be missing
+			if ( *filter ) {
+				filter++;
+			}
 			name++;
 		} else {
 			if ( casesensitive ) {
@@ -1038,6 +1049,11 @@ void *Z_TagMalloc( int size, int tag ) {
 		zone = smallzone;
 	} else {
 		zone = mainzone;
+	}
+
+	// WolfOSP: a negative size would pass for a tiny one below
+	if ( size < 0 || size > zone->size ) {
+		Com_Error( ERR_DROP, "Z_TagMalloc: bad size %i", size );
 	}
 
 #ifdef ZONE_DEBUG
@@ -1641,7 +1657,8 @@ void Com_InitZoneMemory( void ) {
 	if ( cv->integer < DEF_COMZONEMEGS ) {
 		s_zoneTotal = 1024 * 1024 * DEF_COMZONEMEGS;
  	} else {
-		s_zoneTotal = cv->integer * 1024 * 1024;
+		// WolfOSP: 2048 and up don't fit in an int
+		s_zoneTotal = ( cv->integer > 2047 ? 2047 : cv->integer ) * 1024 * 1024;
 	}
 
 	mainzone = calloc( s_zoneTotal, 1 );
@@ -1766,7 +1783,8 @@ void Com_InitHunkMemory( void ) {
 		s_hunkTotal = 1024 * 1024 * nMinAlloc;
 		Com_Printf( pMsg, nMinAlloc, s_hunkTotal / ( 1024 * 1024 ) );
 	} else {
-		s_hunkTotal = cv->integer * 1024 * 1024;
+		// WolfOSP: 2048 and up don't fit in an int
+		s_hunkTotal = ( cv->integer > 2047 ? 2047 : cv->integer ) * 1024 * 1024;
 	}
 
 
@@ -1916,6 +1934,11 @@ void *Hunk_Alloc( int size, ha_pref preference ) {
 		Com_Error( ERR_FATAL, "Hunk_Alloc: Hunk memory system not initialized" );
 	}
 
+	// WolfOSP: before the rounding and the sum below can overflow
+	if ( size < 0 || size > s_hunkTotal ) {
+		Com_Error( ERR_DROP, "Hunk_Alloc: bad size %i", size );
+	}
+
 	Hunk_SwapBanks();
 
 #ifdef HUNK_DEBUG
@@ -1925,7 +1948,7 @@ void *Hunk_Alloc( int size, ha_pref preference ) {
 	// round to cacheline
 	size = ( size + 31 ) & ~31;
 
-	if ( hunk_low.temp + hunk_high.temp + size > s_hunkTotal ) {
+	if ( size > s_hunkTotal - hunk_low.temp - hunk_high.temp ) {
 #ifdef HUNK_DEBUG
 		Hunk_Log();
 		Hunk_SmallLog();
@@ -2532,8 +2555,14 @@ void Com_Setenv_f(void)
 	if(argc > 2)
 	{
 		char *arg2 = Cmd_ArgsFrom(2);
-		
+
+#ifndef DEDICATED
+		// WolfOSP: libraries read these to find others to load, and a menu
+		// or config from a server's pk3 can run commands
+		Com_Printf("setenv doesn't change %s: do it before the game starts\n", arg1);
+#else
 		Sys_SetEnv(arg1, arg2);
+#endif
 	}
 	else if(argc == 2)
 	{

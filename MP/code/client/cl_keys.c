@@ -1525,7 +1525,10 @@ void Field_CharEvent( field_t *edit, int ch ) {
 	//
 	// ignore any other non printable chars
 	//
-	if ( ch < 32 ) {
+	// WolfOSP: nor what doesn't fit a byte. The low byte of a letter such as
+	// U+0100 is 0, which ended the text before the cursor, and the next letters
+	// then moved a negative length
+	if ( ch < 32 || ch > 255 ) {
 		return;
 	}
 
@@ -1994,7 +1997,7 @@ Key_Bind_f
 */
 void Key_Bind_f( void ) {
 	int i, c, b;
-	char cmd[1024];
+	char cmd[MAX_STRING_CHARS];
 
 	c = Cmd_Argc();
 
@@ -2021,9 +2024,10 @@ void Key_Bind_f( void ) {
 	cmd[0] = 0;     // start out with a null string
 	for ( i = 2 ; i < c ; i++ )
 	{
-		strcat( cmd, Cmd_Argv( i ) );
+		// WolfOSP: a module can send a longer line than the console takes
+		Q_strcat( cmd, sizeof( cmd ), Cmd_Argv( i ) );
 		if ( i != ( c - 1 ) ) {
-			strcat( cmd, " " );
+			Q_strcat( cmd, sizeof( cmd ), " " );
 		}
 	}
 
@@ -2184,7 +2188,7 @@ void CL_ParseBinding( int key, qboolean down, unsigned time, qboolean forceAll )
 
 	while( 1 )
 	{
-		while( isspace( *p ) )
+		while( isspace( (unsigned char)*p ) )
 			p++;
 		end = strchr( p, ';' );
 		if( end )
@@ -2442,6 +2446,12 @@ void CL_CharEvent( int key ) {
 	// delete is not a printable character and is
 	// otherwise handled by Field_KeyDownEvent
 	if ( key == 127 ) {
+		return;
+	}
+
+	// WolfOSP: the menus keep a byte for each letter as well, and their
+	// K_CHAR_FLAG is a bit of the higher ones (see Field_CharEvent)
+	if ( key > 255 ) {
 		return;
 	}
 

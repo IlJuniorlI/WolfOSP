@@ -205,6 +205,9 @@ void CL_BoundEntity( entityState_t *es ) {
 	if ( es->otherEntityNum >= MAX_CLIENTS && CL_HasEvent( es, EV_MISSILE_HIT ) ) {
 		es->otherEntityNum = 0;
 	}
+	if ( es->otherEntityNum2 >= MAX_CLIENTS && CL_HasEvent( es, EV_RAILTRAIL ) ) {
+		es->otherEntityNum2 = 0;
+	}
 	if ( (unsigned)es->dl_intensity >= MAX_SOUNDS && CL_HasEvent( es, EV_EXPLODE ) ) {
 		es->dl_intensity = 0;	// its sound
 	}
@@ -341,6 +344,182 @@ void CL_AddCgameCommand( const char *cmdName ) {
 
 /*
 =====================
+WolfOSP: RtCW 1.41's cgame and ui are closed, and copy some of what the server
+sends into places of a fixed size, or use it as an index, without a look. This
+repo's own modules check it. What the others can't hold stops here.
+=====================
+*/
+
+/*
+=====================
+CL_StockModules
+
+Whether the game is RtCW's own: a mod's cgame may lay these out in another way
+=====================
+*/
+static qboolean CL_StockModules( void ) {
+	const char *game = Cvar_VariableString( "fs_game" );
+
+	return !game[0] || !Q_stricmp( game, BASEGAME );
+}
+
+/*
+=====================
+CL_CheckShaderState
+
+"old=new:time@old=new:time@..."
+=====================
+*/
+static void CL_CheckShaderState( const char *s ) {
+	const char *n, *t, *o = s;
+
+	while ( *o ) {
+		if ( !( n = strchr( o, '=' ) ) ) {
+			return;
+		}
+		if ( n - o >= MAX_QPATH ) {
+			break;
+		}
+		n++;
+		if ( !( t = strchr( n, ':' ) ) ) {
+			return;
+		}
+		if ( t - n >= MAX_QPATH ) {
+			break;
+		}
+		t++;
+		if ( !( o = strchr( t, '@' ) ) ) {
+			return;
+		}
+		if ( o - t >= 16 ) {
+			break;
+		}
+		o++;
+	}
+
+	if ( *o ) {
+		Com_Error( ERR_DROP, "The server sent a shader name that is too long" );
+	}
+}
+
+/*
+=====================
+CL_CheckConfigstring
+=====================
+*/
+void CL_CheckConfigstring( int index, const char *s ) {
+	if ( index == CS_SERVERINFO ) {
+		if ( atoi( Info_ValueForKey( s, "sv_maxclients" ) ) > MAX_CLIENTS ) {
+			Com_Error( ERR_DROP, "The server has more than %i player slots", MAX_CLIENTS );
+		}
+	} else if ( index == CS_MULTI_INFO ) {
+		if ( atoi( Info_ValueForKey( s, "numspawntargets" ) ) > MAX_MULTI_SPAWNTARGETS ) {
+			Com_Error( ERR_DROP, "The server sent more than %i spawn points", MAX_MULTI_SPAWNTARGETS );
+		}
+	} else if ( index == CS_SHADERSTATE ) {
+		CL_CheckShaderState( s );
+	} else if ( index > CS_DLIGHTS && index < CS_DLIGHTS + MAX_DLIGHT_CONFIGSTRINGS && s[0] ) {
+		// entity number, light style (64 bytes in the entity), ...
+		char *p = (char *)s;
+		int num = atoi( COM_Parse( &p ) );
+		int len = strlen( COM_Parse( &p ) );
+
+		if ( num < 0 || num >= MAX_GENTITIES || len >= 64 ) {
+			Com_Error( ERR_DROP, "The server sent a bad light style" );
+		}
+	}
+}
+
+/*
+=====================
+CL_CheckSnapshot
+=====================
+*/
+void CL_CheckSnapshot( const clSnapshot_t *snap ) {
+	const entityState_t *es;
+	int i;
+
+	if ( snap->ps.clientNum < 0 || snap->ps.clientNum >= MAX_CLIENTS ) {
+		Com_Error( ERR_DROP, "The server sent the view of client number %i", snap->ps.clientNum );
+	}
+	if ( snap->ps.weapon < 0 || snap->ps.weapon >= MAX_WEAPONS ) {
+		Com_Error( ERR_DROP, "The server sent weapon number %i", snap->ps.weapon );
+	}
+
+	if ( !CL_StockModules() ) {
+		return;
+	}
+	for ( i = 0 ; i < snap->numEntities ; i++ ) {
+		es = &cl.parseEntities[( snap->parseEntitiesNum + i ) & ( MAX_PARSE_ENTITIES - 1 )];
+		if ( es->eType == ET_PLAYER && ( es->clientNum < 0 || es->clientNum >= MAX_CLIENTS ) ) {
+			Com_Error( ERR_DROP, "The server sent a player with client number %i", es->clientNum );
+		}
+		if ( es->weapon < 0 || es->weapon >= MAX_WEAPONS ) {
+			Com_Error( ERR_DROP, "The server sent an entity with weapon number %i", es->weapon );
+		}
+	}
+}
+
+/*
+=====================
+CL_CheckTeamInfo
+
+"tinfo <looked at> <its health> <count> {<client> <location> <health> <powerups> <class>}"
+=====================
+*/
+static void CL_CheckTeamInfo( void ) {
+	int i, count, client;
+
+	if ( !CL_StockModules() ) {
+		return;
+	}
+
+	count = atoi( Cmd_Argv( 3 ) );
+	if ( count < 0 || count > TEAM_MAXOVERLAY ) {
+		Com_Error( ERR_DROP, "The server sent team info for %i players", count );
+	}
+	for ( i = 0 ; i < count ; i++ ) {
+		client = atoi( Cmd_Argv( i * 5 + 4 ) );
+		if ( client < 0 || client >= MAX_CLIENTS ) {
+			Com_Error( ERR_DROP, "The server sent team info for client %i", client );
+		}
+	}
+}
+
+/*
+=====================
+CL_LimitColors
+
+The cgame's chat lines are 80 characters, with room for one color each. Takes
+out a color right before another, which doesn't show, and those above 38 per
+40 characters. Returns whether the text changed.
+=====================
+*/
+static qboolean CL_LimitColors( char *s ) {
+	char *out = s;
+	int chars = 0, colors = 0;
+	qboolean changed = qfalse;
+
+	while ( *s ) {
+		if ( Q_IsColorString( s ) ) {
+			if ( Q_IsColorString( s + 2 ) || colors >= 38 ) {
+				s += 2;
+				changed = qtrue;
+				continue;
+			}
+			*out++ = *s++;
+			colors++;
+		} else if ( ++chars == 40 ) {
+			chars = colors = 0;
+		}
+		*out++ = *s++;
+	}
+	*out = '\0';
+	return changed;
+}
+
+/*
+=====================
 CL_ConfigstringModified
 =====================
 */
@@ -358,6 +537,8 @@ void CL_ConfigstringModified( void ) {
 //	s = Cmd_Argv(2);
 	// get everything after "cs <num>"
 	s = Cmd_ArgsFrom( 2 );
+
+	CL_CheckConfigstring( index, s );
 
 	old = cl.gameState.stringData + cl.gameState.stringOffsets[ index ];
 	if ( !strcmp( old, s ) ) {
@@ -818,6 +999,15 @@ rescan:
 
 	// we may want to put a "connect to other server" command here
 
+	if ( !strcmp( cmd, "tinfo" ) ) {
+		CL_CheckTeamInfo();
+	} else if ( !strcmp( cmd, "print" ) || !strcmp( cmd, "chat" ) || !strcmp( cmd, "tchat" )
+				|| !strcmp( cmd, "limbochat" ) || !strcmp( cmd, "cp" ) || !strcmp( cmd, "cpm" ) ) {
+		if ( CL_LimitColors( s ) ) {
+			Cmd_TokenizeString( s );
+		}
+	}
+
 	// cgame can now act on the command
 	return qtrue;
 }
@@ -940,7 +1130,8 @@ intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 		CL_CM_LoadMap( VMA( 1 ) );
 		return 0;
 	case CG_CM_NUMINLINEMODELS:
-		return CM_NumInlineModels();
+		// WolfOSP: the retail module writes this many into arrays of MAX_MODELS
+		return min( CM_NumInlineModels(), MAX_MODELS );
 	case CG_CM_INLINEMODEL:
 		return CM_InlineModel( args[1] );
 	case CG_CM_TEMPBOXMODEL:

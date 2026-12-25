@@ -697,6 +697,11 @@ void Sys_SendPacket( int length, const void *data, netadr_t to ) {
 	NetadrToSockadr( &to, (struct sockaddr *) &addr );
 
 	if( usingSocks && to.type == NA_IP ) {
+		// WolfOSP: a long answer doesn't fit in the buffer
+		if( length < 0 || length > (int)sizeof( socksBuf ) - 10 ) {
+			Com_Printf( "Sys_SendPacket: %i bytes are too many for the SOCKS server\n", length );
+			return;
+		}
 		socksBuf[0] = 0;	// reserved
 		socksBuf[1] = 0;
 		socksBuf[2] = 0;	// fragment (not fragmented)
@@ -1103,7 +1108,7 @@ void NET_OpenSocks( int port ) {
 	struct hostent		*h;
 	int					len;
 	qboolean			rfc1929;
-	unsigned char		buf[64];
+	unsigned char		buf[3 + 255 + 255];	// WolfOSP: room for the longest name and password
 
 	usingSocks = qfalse;
 
@@ -1187,6 +1192,10 @@ void NET_OpenSocks( int port ) {
 		// build the request
 		ulen = strlen( net_socksUsername->string );
 		plen = strlen( net_socksPassword->string );
+		if ( ulen > 255 || plen > 255 ) {
+			Com_Printf( "NET_OpenSocks: net_socksUsername and net_socksPassword can be 255 characters long\n" );
+			return;
+		}
 
 		buf[0] = 1;		// username/password authentication version
 		buf[1] = ulen;
@@ -1245,6 +1254,10 @@ void NET_OpenSocks( int port ) {
 	// check completion code
 	if( buf[1] != 0 ) {
 		Com_Printf( "NET_OpenSocks: request denied: %i\n", buf[1] );
+		return;
+	}
+	if( len < 10 ) {	// WolfOSP: the address is read below
+		Com_Printf( "NET_OpenSocks: bad response\n" );
 		return;
 	}
 	if( buf[3] != 1 ) {

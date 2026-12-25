@@ -200,7 +200,9 @@ static void CON_Show( void )
 	CHAR_INFO line[ MAX_EDIT_LINE ];
 	WORD attrib;
 
-	GetConsoleScreenBufferInfo( qconsole_hout, &binfo );
+	// WolfOSP: without a console there is no size to draw in
+	if( !GetConsoleScreenBufferInfo( qconsole_hout, &binfo ) )
+		return;
 
 	// if we're in the middle of printf, don't bother writing the buffer
 	if( !qconsole_drawinput )
@@ -232,6 +234,8 @@ static void CON_Show( void )
 
 	if( qconsole_linelen > binfo.srWindow.Right )
 	{
+		// WolfOSP: a buffer wider than the window read past the end of the line
+		writeSize.X = MAX_EDIT_LINE - ( qconsole_linelen - binfo.srWindow.Right );
 		WriteConsoleOutput( qconsole_hout, 
 			line + (qconsole_linelen - binfo.srWindow.Right ),
 			writeSize, writePos, &writeArea );
@@ -428,7 +432,8 @@ char *CON_Input( void )
 			break;
 		}
 
-		if( qconsole_linelen < sizeof( qconsole_line ) - 1 )
+		// WolfOSP: a full line can still be shortened
+		if( key == VK_BACK || qconsole_linelen < sizeof( qconsole_line ) - 1 )
 		{
 			char c = buff[ i ].Event.KeyEvent.uChar.AsciiChar;
 

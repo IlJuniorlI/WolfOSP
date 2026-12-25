@@ -2453,6 +2453,17 @@ void CL_OpenDownload( void ) {
 
 /*
 =================
+CL_RemoveDownload
+
+What there is of a download that can't be used
+=================
+*/
+void CL_RemoveDownload( void ) {
+	FS_Remove( CL_DownloadPath( clc.downloadTempName ) );
+}
+
+/*
+=================
 CL_DownloadNotWritten
 
 Ends a download that fills the disk. What there is of the file goes, or the
@@ -2464,7 +2475,7 @@ void CL_DownloadNotWritten( void ) {
 		FS_FCloseFile( clc.download );
 		clc.download = 0;
 	}
-	FS_Remove( CL_DownloadPath( clc.downloadTempName ) );
+	CL_RemoveDownload();
 
 	Com_Error( ERR_DROP, "Can't write %s: is the disk full?", clc.downloadTempName );
 }
@@ -2938,6 +2949,29 @@ void CL_InitServerInfo( serverInfo_t *server, netadr_t *address ) {
 
 #define MAX_SERVERSPERPACKET    256
 
+// WolfOSP: the masters asked for their servers (CL_GlobalServers_f)
+static netadr_t	mastersAsked[MAX_MASTER_SERVERS];
+
+/*
+===================
+CL_IsMasterAsked
+
+WolfOSP: whether a list of servers comes from a master that was asked for one:
+anyone else could put servers in the browser. Not its port, which can differ
+===================
+*/
+static qboolean CL_IsMasterAsked( netadr_t from ) {
+	int i;
+
+	for ( i = 0; i < MAX_MASTER_SERVERS; i++ ) {
+		if ( mastersAsked[i].type != NA_BAD && NET_CompareBaseAdr( from, mastersAsked[i] ) ) {
+			return qtrue;
+		}
+	}
+	Com_DPrintf( "List of servers from %s, which wasn't asked for one\n", NET_AdrToString( from ) );
+	return qfalse;
+}
+
 /*
 ===================
 CL_ServersResponsePacket
@@ -3279,13 +3313,17 @@ void CL_ConnectionlessPacket( netadr_t from, msg_t *msg ) {
 
 	// list of servers sent back by a master server (classic)
 	if ( !Q_strncmp( c, "getserversResponse", 18 ) ) {
-		CL_ServersResponsePacket( &from, msg, qfalse );
+		if ( CL_IsMasterAsked( from ) ) {
+			CL_ServersResponsePacket( &from, msg, qfalse );
+		}
 		return;
 	}
 
 	// list of servers sent back by a master server (extended)
 	if ( !Q_strncmp(c, "getserversExtResponse", 21) ) {
-		CL_ServersResponsePacket( &from, msg, qtrue );
+		if ( CL_IsMasterAsked( from ) ) {
+			CL_ServersResponsePacket( &from, msg, qtrue );
+		}
 		return;
 	}
 
@@ -3301,6 +3339,7 @@ A packet has arrived from the main event loop
 */
 void CL_PacketEvent( netadr_t from, msg_t *msg ) {
 	int	headerBytes;
+	int	number;
 
 	clc.lastPacketTime = cls.realtime;
 
@@ -3338,7 +3377,12 @@ void CL_PacketEvent( netadr_t from, msg_t *msg ) {
 	// track the last message received so it can be returned in
 	// client messages, allowing the server to detect a dropped
 	// gamestate
-	clc.serverMessageSequence = LittleLong( *(int *)msg->data );
+	number = LittleLong( *(int *)msg->data );
+	// WolfOSP: a number far ahead would keep the cgame busy for minutes
+	if ( clc.state >= CA_LOADING && number - clc.serverMessageSequence > MAX_LOST_MESSAGES ) {
+		Com_Error( ERR_DROP, "CL_PacketEvent: message %i after %i", number, clc.serverMessageSequence );
+	}
+	clc.serverMessageSequence = number;
 
 	clc.lastPacketTime = cls.realtime;
 	CL_ParseServerMessage( msg );
@@ -5110,6 +5154,8 @@ void CL_GlobalServers_f( void ) {
 
 	Com_Printf("Requesting servers from %s (%s)...\n", masteraddress, NET_AdrToStringwPort(to));
 
+	mastersAsked[masterNum - 1] = to;
+
 	cls.numglobalservers = -1;
 	cls.pingUpdateSource = AS_GLOBAL;
 
@@ -5619,7 +5665,9 @@ void CL_AddToLimboChat( const char *str ) {
 	*p = 0;
 
 	while ( *str ) {
-		if ( len > LIMBOCHAT_WIDTH - 1 ) {
+		// WolfOSP: len is without the colours, which take room too
+		if ( len > LIMBOCHAT_WIDTH - 1 ||
+			p - cl.limboChatMsgs[0] > (int)sizeof( cl.limboChatMsgs[0] ) - 3 ) {
 			break;
 		}
 
@@ -5641,11 +5689,11 @@ CL_GetLimboString
 =======================
 */
 qboolean CL_GetLimboString( int index, char *buf ) {
-	if ( index >= LIMBOCHAT_HEIGHT ) {
+	if ( index < 0 || index >= LIMBOCHAT_HEIGHT ) {
 		return qfalse;
 	}
 
-	strncpy( buf, cl.limboChatMsgs[index], 140 );
+	Q_strncpyz( buf, cl.limboChatMsgs[index], 140 );
 	return qtrue;
 }
 // -NERVE - SMF
