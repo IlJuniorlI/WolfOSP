@@ -3692,6 +3692,10 @@ void BG_GetMarkDir( const vec3_t dir, const vec3_t normal, vec3_t out ) {
 	if ( normal[2] > 0.8 ) {
 		minDot = 0.7;
 	}
+	// WolfOSP: straight away from the surface, the steps below would never turn it
+	if ( DotProduct( ndir, lnormal ) < -0.999f ) {
+		VectorCopy( lnormal, ndir );
+	}
 	// make sure it makrs the impact surface
 	while ( DotProduct( ndir, lnormal ) < minDot ) {
 		VectorMA( ndir, 0.5, lnormal, ndir );

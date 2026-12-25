@@ -343,12 +343,12 @@ static void CG_SoundParseSounds( char *filename, char *buffer ) {
 			continue;
 		}
 		if ( !Q_strcasecmp( token, "sound" ) ) {
-			// grab a free scriptSound
-			scriptSound = &soundScriptSounds[numSoundScriptSounds++];
-
-			if ( numSoundScripts == MAX_SOUND_SCRIPT_SOUNDS ) {
+			if ( numSoundScriptSounds >= MAX_SOUND_SCRIPT_SOUNDS ) {
 				CG_Error( "MAX_SOUND_SCRIPT_SOUNDS exceeded.\nReduce number of sound scripts.\n" );
 			}
+
+			// grab a free scriptSound
+			scriptSound = &soundScriptSounds[numSoundScriptSounds++];
 
 			token = COM_ParseExt( text, qtrue );
 			Q_strncpyz( scriptSound->filename, token, sizeof( scriptSound->filename ) );
@@ -385,7 +385,7 @@ static void CG_SoundLoadSoundFiles( void ) {
 		CG_Printf( S_COLOR_RED "WARNING: no sound files found (filelist.txt not found in sound/scripts)\n" );
 		return;
 	}
-	if ( len > MAX_BUFFER ) {
+	if ( len >= MAX_BUFFER ) {
 		CG_Error( "%s is too big, make it smaller (max = %i bytes)\n", filename, MAX_BUFFER );
 	}
 	// load the file into memory
@@ -399,6 +399,9 @@ static void CG_SoundLoadSoundFiles( void ) {
 		token = COM_ParseExt( &text, qtrue );
 		if ( !token[0] ) {
 			break;
+		}
+		if ( numSounds >= MAX_SOUND_FILES ) {
+			CG_Error( "%s has too many files (max = %i)\n", filename, MAX_SOUND_FILES );
 		}
 		Com_sprintf( soundFiles[numSounds++], MAX_QPATH, "%s", token );
 	}
@@ -417,7 +420,7 @@ static void CG_SoundLoadSoundFiles( void ) {
 		if ( len <= 0 ) {
 			CG_Error( "Couldn't load %s", filename );
 		}
-		if ( len > MAX_BUFFER ) {
+		if ( len >= MAX_BUFFER ) {
 			CG_Error( "%s is too big, make it smaller (max = %i bytes)\n", filename, MAX_BUFFER );
 		}
 		memset( buffer, 0, sizeof( buffer ) );

@@ -48,6 +48,10 @@ void CG_BubbleTrail( vec3_t start, vec3_t end, float size, float spacing ) {
 	VectorCopy( start, move );
 	VectorSubtract( end, start, vec );
 	len = VectorNormalize( vec );
+	// WolfOSP: the ends come from the server, no trail is longer than this
+	if ( !( len < 8192 ) ) {
+		len = 8192;
+	}
 
 	// advance a random amount first
 	i = rand() % (int)spacing;
@@ -619,6 +623,11 @@ int CG_GetOriginForTag( centity_t *cent, refEntity_t *parent, char *tagName, int
 	retval = trap_R_LerpTag( &lerped, parent, tagName, startIndex );
 
 	if ( retval < 0 ) {
+		// WolfOSP: not every caller checks, so give them the parent itself
+		VectorCopy( parent->origin, org );
+		if ( axis ) {
+			AxisCopy( parent->axis, axis );
+		}
 		return retval;
 	}
 
@@ -894,11 +903,11 @@ unsigned int randtable[NUMRANDTABLE] =
 #define LT_RANDMAX  ( (unsigned short)0xffff )
 
 float lt_random( int thisrandseed, int t ) {
-	return (float)randtable[abs( ( thisrandseed + t + ( cg.time / LT_MS ) * ( cg.time / LT_MS ) ) ) % NUMRANDTABLE] / (float)LT_RANDMAX;
+	return (float)randtable[( (unsigned)thisrandseed + (unsigned)t + (unsigned)( cg.time / LT_MS ) * (unsigned)( cg.time / LT_MS ) ) % NUMRANDTABLE] / (float)LT_RANDMAX;
 }
 
 float lt_crandom( int thisrandseed, int t ) {
-	return ( ( 2.0 * ( (float)randtable[abs( ( thisrandseed + t + ( cg.time / LT_MS ) * ( cg.time / LT_MS ) ) ) % NUMRANDTABLE] / (float)LT_RANDMAX ) ) - 1.0 );
+	return ( ( 2.0 * ( (float)randtable[( (unsigned)thisrandseed + (unsigned)t + (unsigned)( cg.time / LT_MS ) * (unsigned)( cg.time / LT_MS ) ) % NUMRANDTABLE] / (float)LT_RANDMAX ) ) - 1.0 );
 }
 
 /*
@@ -1190,8 +1199,8 @@ void CG_Spotlight( centity_t *cent, float *color, vec3_t realstart, vec3_t light
 		}
 	}
 
-	if ( colorNorm[3] != 1 ) {     // it needs to be boosted
-		VectorMA( color, 1.0 / colorNorm[3], color, colorNorm );    // FIXME: div by 0
+	if ( colorNorm[3] > 0 && colorNorm[3] != 1 ) {     // it needs to be boosted
+		VectorMA( color, 1.0 / colorNorm[3], color, colorNorm );
 	} else {
 		VectorCopy( color, colorNorm );
 	}
@@ -1259,7 +1268,7 @@ void CG_Spotlight( centity_t *cent, float *color, vec3_t realstart, vec3_t light
 		ent.backlerp = 0;
 		VectorCopy( cent->lerpOrigin, ent.origin );
 		VectorCopy( cent->lerpOrigin, ent.oldorigin );
-		ent.hModel = cgs.gameModels[cent->currentState.modelindex];
+		ent.hModel = CG_GameModel( cent->currentState.modelindex );
 		//AnglesToAxis( cent->lerpAngles, ent.axis );
 		vectoangles( lightDir, angles );
 		AnglesToAxis( angles, ent.axis );

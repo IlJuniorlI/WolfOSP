@@ -627,7 +627,7 @@ void CG_PainEvent( centity_t *cent, int health, qboolean crouching ) {
 	float bestDist, dist;
 
 	// Rafael
-	if ( cent->currentState.aiChar && cgs.gametype == GT_SINGLE_PLAYER ) {
+	if ( cent->currentState.aiChar && cgs.gametype == GT_SINGLE_PLAYER && cent->currentState.number < MAX_CLIENTS ) {
 
 		if ( cent->pe.painTime > cg.time - 1000 ) {
 			oldPainAnim = cent->pe.painAnimTorso;
@@ -1192,6 +1192,9 @@ void CG_Shard( centity_t *cent, vec3_t origin, vec3_t dir ) {
 
 	type = cent->currentState.density;
 	howmany = cent->currentState.frame;
+	if ( howmany > 256 ) {
+		howmany = 256;	// WolfOSP: it is sent with 16 bits
+	}
 
 	for ( i = 0; i < howmany; i++ )
 	{
@@ -1429,7 +1432,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 								   cgs.media.footsteps[ FOOTSTEP_SUPERSOLDIER_STEP ][footstepcnt] );
 			} else {
 				trap_S_StartSound( NULL, es->number, CHAN_BODY,
-								   cgs.media.footsteps[ ci->modelInfo->footsteps ][footstepcnt] );
+								   cgs.media.footsteps[ ci->modelInfo ? ci->modelInfo->footsteps : FOOTSTEP_NORMAL ][footstepcnt] );
 			}
 		}
 		break;
@@ -2049,7 +2052,8 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 
 	case EV_RAILTRAIL:
 		// ev_railtrail is now sent standalone rather than by a player entity
-		CG_RailTrail( &cgs.clientinfo[ es->otherEntityNum2 ], es->origin2, es->pos.trBase, es->dmgFlags );   //----(SA)	added 'type' field
+		// WolfOSP: the number may be no client's
+		CG_RailTrail( (unsigned)es->otherEntityNum2 < MAX_CLIENTS ? &cgs.clientinfo[ es->otherEntityNum2 ] : NULL, es->origin2, es->pos.trBase, es->dmgFlags );   //----(SA)	added 'type' field
 		break;
 		//
 		// missile impacts

@@ -371,9 +371,18 @@ CG_FreeTrailJunc
 ===========
 */
 void CG_FreeTrailJunc( trailJunc_t *junc ) {
+	// WolfOSP: twice in the free list, it made both lists endless
+	if ( junc->freed ) {
+		return;
+	}
+
 	// kill any juncs after us, so they aren't left hanging
 	if ( junc->nextJunc ) {
 		CG_KillTrail( junc );
+		// WolfOSP: a trail that comes back to this junc has freed it already
+		if ( junc->freed ) {
+			return;
+		}
 	}
 
 	// make it non-active
@@ -428,10 +437,10 @@ void CG_KillTrail( trailJunc_t *t ) {
 		next = NULL;
 	}
 	t->nextJunc = NULL;
-	if ( next->nextJunc && next->nextJunc == t ) {
-		next->nextJunc = NULL;
-	}
 	if ( next ) {
+		if ( next->nextJunc == t ) {
+			next->nextJunc = NULL;
+		}
 		CG_FreeTrailJunc( next );
 	}
 }
@@ -530,6 +539,11 @@ void CG_AddTrailToScene( trailJunc_t *trail, int iteration, int numJuncs ) {
 				CG_KillTrail( j );
 			} else if ( j->nextJunc && j->nextJunc->freed ) {
 				// not sure how this can happen, but it does, and causes infinite loops
+				j->nextJunc = NULL;
+			}
+
+			// WolfOSP: more juncs than there are means the trail loops, cut it
+			if ( numJuncs >= MAX_TRAILJUNCS ) {
 				j->nextJunc = NULL;
 			}
 

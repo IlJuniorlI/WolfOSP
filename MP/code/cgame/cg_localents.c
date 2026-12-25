@@ -169,7 +169,19 @@ void CG_BloodTrail( localEntity_t *le ) {
 	step = 10;
 #else
 	// time it takes to move 3 units
-	step = ( 1000 * 3 ) / VectorLength( le->pos.trDelta );
+	// WolfOSP: 1 ms at the least, a fast one divided by 0 below; and one
+	// that stands still doesn't bleed
+	{
+		float speed = VectorLength( le->pos.trDelta );
+
+		if ( !( speed >= 1 ) ) {
+			return;
+		}
+		step = ( 1000 * 3 ) / speed;
+		if ( step < 1 ) {
+			step = 1;
+		}
+	}
 #endif
 
 	if ( cent && cent->currentState.aiChar == AICHAR_ZOMBIE ) {
@@ -737,11 +749,11 @@ void CG_AddFuseSparkElements( localEntity_t *le ) {
 	float FUSE_SPARK_WIDTH      = 1.0;
 
 	int step = 10;
-	float time;
+	int time;       // WolfOSP: no float, after three days 10 more was the same number
 	float lifeFrac;
 	static vec3_t whiteColor = {1,1,1};
 
-	time = (float)( le->lastTrailTime );
+	time = le->lastTrailTime;
 
 	while ( time < cg.time ) {
 
@@ -773,10 +785,12 @@ void CG_AddBloodElements( localEntity_t *le ) {
 	trace_t trace;
 	float time;
 	float lifeFrac;
+	int bounces;
 
 	time = (float)( cg.time - cg.frametime );
 
-	while ( 1 ) {
+	// WolfOSP: a drop stuck in a corner bounces no more than this in a frame
+	for ( bounces = 0; bounces < 16; bounces++ ) {
 		// calculate new position
 		BG_EvaluateTrajectory( &le->pos, cg.time, newOrigin );
 

@@ -328,6 +328,12 @@ static snapshot_t *CG_ReadNextSnapshot( void ) {
 				   cg.latestSnapshotNum, cgs.processedSnapshotNum );
 	}
 
+	// WolfOSP: the engine keeps the last 32, so there is no point in asking for
+	// each one of a million before them
+	if ( cg.latestSnapshotNum > cgs.processedSnapshotNum + 1000 ) {
+		cgs.processedSnapshotNum = cg.latestSnapshotNum - 1000;
+	}
+
 	while ( cgs.processedSnapshotNum < cg.latestSnapshotNum ) {
 		// decide which of the two slots to load it into
 		if ( cg.snap == &cg.activeSnapshots[0] ) {

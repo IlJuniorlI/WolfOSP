@@ -219,9 +219,12 @@ void CG_AddParticleToScene( cparticle_t *p, vec3_t org, float alpha ) {
 					p->time = cg.time;
 					VectorCopy( org, p->org ); // Ridah, fixes rare snow flakes that flicker on the ground
 
-					while ( p->org[2] < p->end )
-					{
-						p->org[2] += ( p->start - p->end );
+					// WolfOSP: worked out, a loop never ends if the server's top is not above its bottom
+					if ( p->start > p->end ) {
+						p->org[2] += ( p->start - p->end ) * ceil( ( p->end - p->org[2] ) / ( p->start - p->end ) );
+					}
+					if ( !( p->org[2] >= p->end ) || p->start <= p->end ) {
+						p->org[2] = p->start;
 					}
 
 
@@ -639,7 +642,7 @@ void CG_AddParticleToScene( cparticle_t *p, vec3_t org, float alpha ) {
 		verts[3].modulate[2] = 9;
 		verts[3].modulate[3] = 255 * alpha;
 
-	} else if ( p->type == P_FLAT_SCALEUP )     {
+	} else if ( p->type == P_FLAT_SCALEUP || p->type == P_FLAT_SCALEUP_FADE ) {   // WolfOSP: fading ones were drawn with unset corners
 		float sinR, cosR;
 
 		if ( p->color == BLOODRED ) {
@@ -759,6 +762,8 @@ void CG_AddParticleToScene( cparticle_t *p, vec3_t org, float alpha ) {
 		ratio = time / time2;
 		if ( ratio >= 1.0 ) {
 			ratio = 0.9999;
+		} else if ( !( ratio > 0 ) ) {  // WolfOSP: also not a number, if it lasts 0 ms
+			ratio = 0;
 		}
 
 		width = p->width + ( ratio * ( p->endwidth - p->width ) );
@@ -1559,6 +1564,10 @@ int CG_NewParticleArea( int num ) {
 
 	token = COM_Parse( &str );
 	numparticles = atoi( token );
+	// WolfOSP: there are no more than this to hand out
+	if ( numparticles > cl_numparticles ) {
+		numparticles = cl_numparticles;
+	}
 
 	token = COM_Parse( &str );
 	turb = atoi( token );

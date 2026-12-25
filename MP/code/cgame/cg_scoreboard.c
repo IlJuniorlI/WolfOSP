@@ -127,7 +127,8 @@ static void CG_DrawClientScore( int x, int y, score_t *score, float *color, floa
 	CG_DrawBigString( x, y, string, fade );
 
 	// add the "ready" marker for intermission exiting
-	if ( cg.snap->ps.stats[ STAT_CLIENTS_READY ] & ( 1 << score->client ) ) {
+	// WolfOSP: a stat has 16 bits
+	if ( score->client < 16 && ( cg.snap->ps.stats[ STAT_CLIENTS_READY ] & ( 1 << score->client ) ) ) {
 		CG_DrawBigStringColor( 0, y, "READY", color );
 	}
 }
@@ -296,9 +297,9 @@ int WM_DrawObjectives( int x, int y, int width, float fade ) {
 		CG_DrawSmallString( x,y,s,fade );
 
 		if ( cgs.clientinfo[cg.snap->ps.clientNum].team == TEAM_RED ) {
-			msec = cg_redlimbotime.integer - ( cg.time % cg_redlimbotime.integer );
+			msec = CG_ReinforcementTime( cg_redlimbotime.integer );
 		} else if ( cgs.clientinfo[cg.snap->ps.clientNum].team == TEAM_BLUE )     {
-			msec = cg_bluelimbotime.integer - ( cg.time % cg_bluelimbotime.integer );
+			msec = CG_ReinforcementTime( cg_bluelimbotime.integer );
 		} else { // no team (spectator mode)
 			msec = 0;
 		}
@@ -337,8 +338,8 @@ int WM_DrawObjectives( int x, int y, int width, float fade ) {
 	s = CG_ConfigString( CS_MULTI_INFO );
 	buf = Info_ValueForKey( s, "numobjectives" );
 
-	if ( buf && atoi( buf ) ) {
-		num = atoi( buf );
+	if ( buf && atoi( buf ) > 0 ) {
+		num = (int)Com_Clamp( 0, MAX_OBJECTIVES, atoi( buf ) );
 
 		for ( i = 0; i < num; i++ ) {
 			s = CG_ConfigString( CS_MULTI_OBJECTIVE1 + i );

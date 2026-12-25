@@ -55,10 +55,10 @@ void CG_InitTeamChat( void ) {
 
 void CG_SetPrintString( int type, const char *p ) {
 	if ( type == SYSTEM_PRINT ) {
-		strcpy( systemChat, p );
+		Q_strncpyz( systemChat, p, sizeof( systemChat ) );
 	} else {
-		strcpy( teamChat2, teamChat1 );
-		strcpy( teamChat1, p );
+		Q_strncpyz( teamChat2, teamChat1, sizeof( teamChat2 ) );
+		Q_strncpyz( teamChat1, p, sizeof( teamChat1 ) );
 	}
 }
 
@@ -997,7 +997,8 @@ static void CG_DrawPlayerItem( rectDef_t *rect, float scale, qboolean draw2D ) {
 
 	value = cg.snap->ps.stats[STAT_HOLDABLE_ITEM];
 
-	if ( value ) {
+	// WolfOSP: this is a set of bits (see Pickup_Holdable), it can be any number
+	if ( value > 0 && value < bg_numItems ) {
 		CG_RegisterItemVisuals( value );
 
 		if ( qtrue ) {
@@ -1053,7 +1054,7 @@ static void CG_DrawSelectedPlayerHead( rectDef_t *rect, qboolean draw2D, qboolea
 	if ( ci ) {
 		if ( cg_draw3dIcons.integer ) {
 			cm = ci->headModel;
-			if ( !cm ) {
+			if ( !cm || !ci->modelInfo ) {
 				return;
 			}
 

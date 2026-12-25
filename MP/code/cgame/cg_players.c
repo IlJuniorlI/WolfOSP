@@ -85,6 +85,11 @@ qboolean CG_IsCrouchingAnim( clientInfo_t *ci, int animNum ) {
 
 	// FIXME: make compatible with new scripting
 	animNum &= ~ANIM_TOGGLEBIT;
+
+	// WolfOSP: the old animation can be one of a model with more of them
+	if ( animNum < 0 || animNum >= BG_ModelInfoForClient( ci->clientNum )->numAnimations ) {
+		return qfalse;
+	}
 	//
 	anim = BG_GetAnimationForIndex( ci->clientNum, animNum );
 	//
@@ -196,6 +201,7 @@ void CG_CalcMoveSpeeds( clientInfo_t *ci ) {
 	int low;
 	orientation_t o[2];
 
+	memset( &refent, 0, sizeof( refent ) );
 	refent.hModel = ci->legsModel;
 
 	for ( i = 0, anim = ci->modelInfo->animations; i < ci->modelInfo->numAnimations; i++, anim++ ) {
@@ -246,6 +252,12 @@ void CG_CalcMoveSpeeds( clientInfo_t *ci ) {
 		}
 
 		// record the speed
+		// WolfOSP: nothing to divide by
+		if ( !numSpeed || !anim->frameLerp ) {
+			anim->moveSpeed = 0;
+			continue;
+		}
+
 		anim->moveSpeed = (int)( ( totalSpeed / numSpeed ) * 1000.0 / anim->frameLerp );
 	}
 
@@ -616,6 +628,9 @@ qboolean CG_RegisterClientModelname( clientInfo_t *ci, const char *modelName, co
 	if ( !CG_CheckForExistingModelInfo( ci, (char *)modelName, &ci->modelInfo ) ) {
 		if ( !CG_ParseAnimationFiles( modelName, ci, ci->clientNum ) ) {
 			Com_Printf( "Failed to load animation file %s\n", filename );
+			// WolfOSP: or the next player with this model finds it and gets no animations
+			memset( ci->modelInfo, 0, sizeof( *ci->modelInfo ) );
+			ci->modelInfo = NULL;
 			return qfalse;
 		}
 	}
@@ -1354,6 +1369,9 @@ void CG_RunLerpFrameRate( clientInfo_t *ci, lerpFrame_t *lf, int newAnimation, c
 
 	// Ridah, make sure the animation speed is updated when possible
 	anim = lf->animation;
+	if ( !anim ) {  // WolfOSP: player without a model
+		return;
+	}
 	if ( anim->moveSpeed && lf->oldFrameSnapshotTime ) {
 		float moveSpeed;
 
@@ -1444,8 +1462,12 @@ void CG_RunLerpFrameRate( clientInfo_t *ci, lerpFrame_t *lf, int newAnimation, c
 			lf->frameTime = lf->animationTime;      // initial lerp
 			if ( oldAnim && anim->moveSpeed ) {   // keep locomotions going continuously
 				f = ( lf->frame - oldAnim->firstFrame ) + 1;
-				while ( f < 0 ) {
+				// WolfOSP: an animation can have no frames at all
+				while ( f < 0 && anim->numFrames > 0 ) {
 					f += anim->numFrames;
+				}
+				if ( f < 0 ) {
+					f = 0;
 				}
 			} else {
 				f = 0;
@@ -1471,7 +1493,7 @@ void CG_RunLerpFrameRate( clientInfo_t *ci, lerpFrame_t *lf, int newAnimation, c
 			}
 
 			// check for skipping frames (eg. death anims play in slo-mo if low framerate)
-			if ( cg.time > lf->frameTime && !anim->moveSpeed ) {
+			if ( cg.time > lf->frameTime && !anim->moveSpeed && anim->frameLerp ) {
 				f = ( lf->frame - anim->firstFrame ) + 1 + ( cg.time - lf->frameTime ) / anim->frameLerp;
 			} else {
 				f = ( lf->frame - anim->firstFrame ) + 1;
@@ -1680,7 +1702,7 @@ static void CG_AddPainTwitch( centity_t *cent, vec3_t torsoAngles ) {
 	}
 
 	// special pain anims for AI
-	if ( cent->currentState.aiChar ) {
+	if ( cent->currentState.aiChar && cent->currentState.number < MAX_CLIENTS ) {
 		if ( cent->pe.painAnimTorso >= 0 ) {
 			animation_t *anim;
 			clientInfo_t *ci;
@@ -1769,7 +1791,7 @@ static void CG_PlayerAngles( centity_t *cent, vec3_t legs[3], vec3_t torso[3], v
 	float clampTolerance;
 	int legsSet;
 	clientInfo_t *ci;
-	ci = &cgs.clientinfo[ cent->currentState.number ];
+	ci = &cgs.clientinfo[ cent->currentState.clientNum ];
 
 	// special case (female zombie while climbing wall)
 	if ( cent->currentState.eFlags & EF_FORCED_ANGLES ) {
@@ -1950,7 +1972,7 @@ static void CG_BreathPuffs( centity_t *cent, refEntity_t *head ) {
 
 	vec3_t mang, morg, maxis[3]; //, mang;
 
-	ci = &cgs.clientinfo[ cent->currentState.number ];
+	ci = &cgs.clientinfo[ cent->currentState.clientNum ];
 
 	if ( !cg_enableBreath.integer ) {
 		return;
@@ -2600,6 +2622,8 @@ void CG_Player( centity_t *cent ) {
 	}
 
 	// Arnout: see if we're attached to a gun
+	// WolfOSP: used if the gun is not in the snapshot
+	VectorCopy( cent->lerpOrigin, playerOrigin );
 	if ( cent->currentState.eFlags & EF_MG42_ACTIVE ) {
 		centity_t *mg42;
 		int num;
@@ -2916,6 +2940,11 @@ void CG_ResetPlayerEntity( centity_t *cent ) {
 	cent->errorTime = -99999;       // guarantee no error decay added
 	cent->extrapolated = qfalse;
 
+	// WolfOSP: CG_Player checks it too
+	if ( cent->currentState.clientNum < 0 || cent->currentState.clientNum >= MAX_CLIENTS ) {
+		return;
+	}
+
 	if ( !( cent->currentState.eFlags & EF_DEAD ) ) {
 		CG_ClearLerpFrameRate( &cgs.clientinfo[ cent->currentState.clientNum ], &cent->pe.legs, cent->currentState.legsAnim, cent );
 		CG_ClearLerpFrame( &cgs.clientinfo[ cent->currentState.clientNum ], &cent->pe.torso, cent->currentState.torsoAnim );
@@ -2956,9 +2985,24 @@ void CG_GetBleedOrigin( vec3_t head_origin, vec3_t torso_origin, vec3_t legs_ori
 	refEntity_t head;
 	centity_t       *cent, backupCent;
 
+	// WolfOSP: the callers use these whatever we find
+	VectorClear( head_origin );
+	VectorClear( torso_origin );
+	VectorClear( legs_origin );
+
+	if ( fleshEntityNum < 0 || fleshEntityNum >= MAX_CLIENTS ) {
+		return;
+	}
+
 	ci = &cgs.clientinfo[ fleshEntityNum ];
 
 	cent = &cg_entities [ fleshEntityNum ];
+	VectorCopy( cent->lerpOrigin, head_origin );
+	VectorCopy( cent->lerpOrigin, torso_origin );
+	VectorCopy( cent->lerpOrigin, legs_origin );
+	if ( cent->currentState.clientNum < 0 || cent->currentState.clientNum >= MAX_CLIENTS ) {
+		return;
+	}
 	backupCent = *cent;
 
 	if ( !ci->infoValid ) {
