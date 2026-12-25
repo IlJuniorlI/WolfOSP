@@ -119,10 +119,8 @@ vao_t *R_CreateVao(const char *name, byte *vertexes, int vertexesSize, byte *ind
 			return NULL;
 	}
 
-	if(strlen(name) >= MAX_QPATH)
-	{
-		ri.Error(ERR_DROP, "R_CreateVao: \"%s\" is too long", name);
-	}
+	// WolfOSP: a longer name is cut below. It has a model's surface name in
+	// it, which is no reason to stop the map
 
 	if ( tr.numVaos == MAX_VAOS ) {
 		ri.Error( ERR_DROP, "R_CreateVao: MAX_VAOS hit");
@@ -186,11 +184,6 @@ vao_t *R_CreateVao2(const char *name, int numVertexes, srfVert_t *verts, int num
 
 	if(!numVertexes || !numIndexes)
 		return NULL;
-
-	if(strlen(name) >= MAX_QPATH)
-	{
-		ri.Error(ERR_DROP, "R_CreateVao2: \"%s\" is too long", name);
-	}
 
 	if ( tr.numVaos == MAX_VAOS ) {
 		ri.Error( ERR_DROP, "R_CreateVao2: MAX_VAOS hit");

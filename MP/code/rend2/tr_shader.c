@@ -3070,6 +3070,10 @@ static void FixRenderCommandList( int newShader ) {
 	if( cmdList ) {
 		const void *curCmd = cmdList->cmds;
 
+		// WolfOSP: the list has no end yet while the frame is being built, and what
+		// comes after it is the last frame's, read as commands with pointers in them
+		*(int *)( cmdList->cmds + cmdList->used ) = RC_END_OF_LIST;
+
 		while ( 1 ) {
 			curCmd = PADP(curCmd, sizeof(void *));
 
@@ -3123,6 +3127,20 @@ static void FixRenderCommandList( int newShader ) {
 				curCmd = (const void *)(sb_cmd + 1);
 				break;
 				}
+			// WolfOSP: a scene ends with the first of these, and the scenes after
+			// it were left with the wrong shaders
+			case RC_POSTPROCESS:
+				curCmd = (const postProcessCommand_t *)curCmd + 1;
+				break;
+			case RC_COLORMASK:
+				curCmd = (const colorMaskCommand_t *)curCmd + 1;
+				break;
+			case RC_CLEARDEPTH:
+				curCmd = (const clearDepthCommand_t *)curCmd + 1;
+				break;
+			case RC_EXPORT_CUBEMAPS:
+				curCmd = (const exportCubemapsCommand_t *)curCmd + 1;
+				break;
 			case RC_END_OF_LIST:
 			default:
 				return;

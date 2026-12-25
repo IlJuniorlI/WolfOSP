@@ -2113,7 +2113,8 @@ static char *CommaParse( char **data_p ) {
 			c = *data++;
 			if ( c == '\"' || !c ) {
 				com_token[len] = 0;
-				*data_p = ( char * ) data;
+				// WolfOSP: stay at the end of the text, if that ends it
+				*data_p = ( char * )( c ? data : data - 1 );
 				return com_token;
 			}
 			if ( len < MAX_TOKEN_CHARS - 1 ) {
@@ -2216,7 +2217,7 @@ qhandle_t RE_GetShaderFromModel( qhandle_t modelid, int surfnum, int withlightma
 
 	if ( model ) {
 		bmodel  = model->bmodel;
-		if ( bmodel && bmodel->firstSurface ) {
+		if ( bmodel && bmodel->numSurfaces > 0 ) {  // WolfOSP: without one, the first surface is not its own, or past the end
 			if ( surfnum >= bmodel->numSurfaces ) { // if it's out of range, return the first surface
 				surfnum = 0;
 			}
@@ -2308,7 +2309,7 @@ qhandle_t RE_RegisterSkin( const char *name ) {
 	R_IssuePendingRenderCommands();
 
 	// If not a .skin file, load as a single shader
-	if ( strcmp( name + strlen( name ) - 5, ".skin" ) ) {
+	if ( strlen( name ) < 5 || strcmp( name + strlen( name ) - 5, ".skin" ) ) {
 		tr.numSkins++;
 		skin = ri.Hunk_Alloc( sizeof( skin_t ), h_low );
 		tr.skins[hSkin] = skin;

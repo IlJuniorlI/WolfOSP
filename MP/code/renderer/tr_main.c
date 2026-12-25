@@ -183,6 +183,11 @@ R_SetFog
 ==============
 */
 void R_SetFog( int fogvar, int var1, int var2, float r, float g, float b, float density ) {
+	// WolfOSP: the numbers are the module's
+	if ( fogvar < 0 || fogvar >= NUM_FOGS || ( fogvar == FOG_CMD_SWITCHFOG && ( var1 < 0 || var1 >= NUM_FOGS ) ) ) {
+		return;
+	}
+
 	if ( fogvar != FOG_CMD_SWITCHFOG ) {   // just set the parameters and return
 
 		if ( var1 == 0 && var2 == 0 ) {    // clear this fog
@@ -931,6 +936,11 @@ void R_PlaneForSurface( surfaceType_t *surfType, cplane_t *plane ) {
 		return;
 	case SF_TRIANGLES:
 		tri = (srfTriangles_t *)surfType;
+		if ( tri->numIndexes < 3 ) {    // WolfOSP: a map can have one without any
+			memset( plane, 0, sizeof( *plane ) );
+			plane->normal[0] = 1;
+			return;
+		}
 		v1 = tri->verts + tri->indexes[0];
 		v2 = tri->verts + tri->indexes[1];
 		v3 = tri->verts + tri->indexes[2];
@@ -940,6 +950,11 @@ void R_PlaneForSurface( surfaceType_t *surfType, cplane_t *plane ) {
 		return;
 	case SF_POLY:
 		poly = (srfPoly_t *)surfType;
+		if ( poly->numVerts < 3 ) {
+			memset( plane, 0, sizeof( *plane ) );
+			plane->normal[0] = 1;
+			return;
+		}
 		PlaneFromPoints( plane4, poly->verts[0].xyz, poly->verts[1].xyz, poly->verts[2].xyz );
 		VectorCopy( plane4, plane->normal );
 		plane->dist = plane4[3];
@@ -1148,12 +1163,17 @@ static qboolean SurfIsOffscreen( const drawSurf_t *drawSurf, vec4_t clipDest[128
 	int i;
 	unsigned int pointOr = 0;
 	unsigned int pointAnd = (unsigned int)~0;
+	trRefEntity_t *oldEntity = backEnd.currentEntity;
 
 	R_RotateForViewer();
 
 	R_DecomposeSort( drawSurf->sort, &entityNum, &shader, &fogNum, &dlighted );
 	RB_BeginSurface( shader, fogNum );
+	// WolfOSP: the back end's is still the last frame's, and a model would be
+	// posed with a frame number that isn't its own
+	backEnd.currentEntity = entityNum == REFENTITYNUM_WORLD ? &tr.worldEntity : &tr.refdef.entities[entityNum];
 	rb_surfaceTable[ *drawSurf->surface ]( drawSurf->surface );
+	backEnd.currentEntity = oldEntity;
 
 	assert( tess.numVertexes < 128 );
 
@@ -1393,7 +1413,7 @@ void R_AddDrawSurf( surfaceType_t *surface, shader_t *shader,
 	// the sort data is packed into a single 32 bit value so it can be
 	// compared quickly during the qsorting process
 	tr.refdef.drawSurfs[index].sort = ( shader->sortedIndex << QSORT_SHADERNUM_SHIFT )
-									  | tr.shiftedEntityNum | ( fogIndex << QSORT_FOGNUM_SHIFT ) | (int)dlightMap;
+									  | tr.shiftedEntityNum | ( ( fogIndex & 31 ) << QSORT_FOGNUM_SHIFT ) | (int)dlightMap;
 	tr.refdef.drawSurfs[index].surface = surface;
 	tr.refdef.numDrawSurfs++;
 }

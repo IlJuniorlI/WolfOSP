@@ -119,13 +119,32 @@ static const char *JSON_SkipString(const char *json, const char *jsonEnd)
 	return (json + 1 > jsonEnd) ? jsonEnd : json + 1;
 }
 
+// WolfOSP: counts the levels, a call for each used up the stack on a file with many
 static const char *JSON_SkipStruct(const char *json, const char *jsonEnd)
 {
-	json = JSON_SkipSeparators(json + 1, jsonEnd);
-	while (json < jsonEnd && !IS_STRUCT_CLOSE(*json))
-		json = JSON_SkipValueAndSeparators(json, jsonEnd);
+	unsigned int depth = 1;
 
-	return (json + 1 > jsonEnd) ? jsonEnd : json + 1;
+	json = JSON_SkipSeparators(json + 1, jsonEnd);
+	while (json < jsonEnd)
+	{
+		if (IS_STRUCT_CLOSE(*json))
+		{
+			json++;
+			if (!--depth)
+				return json;
+		}
+		else if (IS_STRUCT_OPEN(*json))
+		{
+			json++;
+			depth++;
+		}
+		else
+			json = JSON_SkipValue(json, jsonEnd);
+
+		json = JSON_SkipSeparators(json, jsonEnd);
+	}
+
+	return jsonEnd;
 }
 
 static const char *JSON_SkipValue(const char *json, const char *jsonEnd)

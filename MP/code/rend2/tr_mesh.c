@@ -408,7 +408,7 @@ void R_AddMD3Surfaces( trRefEntity_t *ent ) {
 		} else if ( surface->numShaderIndexes <= 0 ) {
 			shader = tr.defaultShader;
 		} else {
-			shader = tr.shaders[ surface->shaderIndexes[ ent->e.skinNum % surface->numShaderIndexes ] ];
+			shader = tr.shaders[ surface->shaderIndexes[ (unsigned)ent->e.skinNum % surface->numShaderIndexes ] ];
 		}
 
 		// we will add shadows even if the main object isn't visible in the view
