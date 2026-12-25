@@ -347,8 +347,9 @@ void    ClipWindingEpsilon( winding_t *in, vec3_t normal, vec_t dist,
 		return;
 	}
 
-	maxpts = in->numpoints + 4;   // cant use counts[0]+2 because
-								  // of fp grouping errors
+	// WolfOSP: every edge of a bent winding can cross the plane, and the count
+	// is only checked after the points are written
+	maxpts = 2 * in->numpoints + 4;
 
 	*front = f = AllocWinding( maxpts );
 	*back = b = AllocWinding( maxpts );
@@ -456,8 +457,9 @@ void ChopWindingInPlace( winding_t **inout, vec3_t normal, vec_t dist, vec_t eps
 		return;     // inout stays the same
 
 	}
-	maxpts = in->numpoints + 4;   // cant use counts[0]+2 because
-								  // of fp grouping errors
+	// WolfOSP: every edge of a bent winding can cross the plane, and the count
+	// is only checked after the points are written
+	maxpts = 2 * in->numpoints + 4;
 
 	f = AllocWinding( maxpts );
 

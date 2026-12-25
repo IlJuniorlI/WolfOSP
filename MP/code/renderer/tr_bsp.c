@@ -29,6 +29,7 @@ If you have questions concerning this license or the applicable additional terms
 // tr_map.c
 
 #include "tr_local.h"
+#include "tr_bsp_check.h"
 
 /*
 
@@ -174,6 +175,10 @@ static void R_LoadLightmaps( lump_t *l ) {
 	for ( i = 0 ; i < tr.numLightmaps ; i++ ) {
 		// expand the 24 bit on-disk to 32 bit
 		buf_p = buf + i * LIGHTMAP_SIZE * LIGHTMAP_SIZE * 3;
+		// WolfOSP: the extra one above isn't in the file, it is the first again
+		if ( ( i + 1 ) * LIGHTMAP_SIZE * LIGHTMAP_SIZE * 3 > len ) {
+			buf_p = buf;
+		}
 
 		if ( r_lightmap->integer == 2 ) { // color code by intensity as development tool	(FIXME: check range)
 			for ( j = 0; j < LIGHTMAP_SIZE * LIGHTMAP_SIZE; j++ )
@@ -337,6 +342,11 @@ void *R_GetSurfMemory( int size ) {
 	// round to cacheline
 	size = ( size + 31 ) & ~31;
 
+	// WolfOSP: too big for a chunk (it was written past its end)
+	if ( size >= SURF_HUNK_MAXSIZE ) {
+		return ri.Hunk_Alloc( size, h_low );
+	}
+
 	surfHunkSize += size;
 	if ( surfHunkSize >= SURF_HUNK_MAXSIZE ) {
 		// allocate a new chunk
@@ -408,14 +418,16 @@ static void ParseFace( dsurface_t *ds, drawVert_t *verts, msurface_t *surf, int 
 
 	indexes += LittleLong( ds->firstIndex );
 	for ( i = 0 ; i < numIndexes ; i++ ) {
-		( ( int * )( (byte *)cv + cv->ofsIndices ) )[i] = LittleLong( indexes[ i ] );
+		// WolfOSP: a vertex past MAX_FACE_POINTS was left out above
+		j = LittleLong( indexes[ i ] );
+		( ( int * )( (byte *)cv + cv->ofsIndices ) )[i] = j < numPoints ? j : 0;
 	}
 
 	// take the plane information from the lightmap vector
 	for ( i = 0 ; i < 3 ; i++ ) {
 		cv->plane.normal[i] = LittleFloat( ds->lightmapVecs[2][i] );
 	}
-	cv->plane.dist = DotProduct( cv->points[0], cv->plane.normal );
+	cv->plane.dist = numPoints ? DotProduct( cv->points[0], cv->plane.normal ) : 0;
 	SetPlaneSignbits( &cv->plane );
 	cv->plane.type = PlaneTypeForNormal( cv->plane.normal );
 
@@ -1738,6 +1750,9 @@ static void R_LoadMarksurfaces( lump_t *l ) {
 	for ( i = 0 ; i < count ; i++ )
 	{
 		j = LittleLong( in[i] );
+		if ( j < 0 || j >= s_worldData.numsurfaces ) {
+			ri.Error( ERR_DROP, "LoadMap: bad leaf surface in %s", s_worldData.name );
+		}
 		out[i] = s_worldData.surfaces + j;
 	}
 }
@@ -2008,6 +2023,7 @@ void R_LoadLightGrid( lump_t *l ) {
 	int i;
 	vec3_t maxs;
 	int numGridPoints;
+	float size, total;
 	world_t *w;
 //	float	*wMins, *wMaxs;
 	vec3_t wMins, wMaxs;
@@ -2024,17 +2040,25 @@ void R_LoadLightGrid( lump_t *l ) {
 //	wMaxs = w->bmodels[0].bounds[1];
 //----(SA)	end
 
+	total = 1;
 	for ( i = 0 ; i < 3 ; i++ ) {
 		w->lightGridOrigin[i] = w->lightGridSize[i] * ceil( wMins[i] / w->lightGridSize[i] );
 		maxs[i] = w->lightGridSize[i] * floor( wMaxs[i] / w->lightGridSize[i] );
 		// (rounded: with -ffast-math a whole number can come out just below
 		// it, which lost the light of most of RtCW's own maps)
-		w->lightGridBounds[i] = ( maxs[i] - w->lightGridOrigin[i] ) / w->lightGridSize[i] + 1.5f;
+		size = ( maxs[i] - w->lightGridOrigin[i] ) / w->lightGridSize[i] + 1.5f;
+		// WolfOSP: also not if it isn't a number. The product of any others
+		// could wrap around to the size of the data
+		if ( !( size >= 1 && size <= MAX_MAP_LIGHTGRID ) ) {
+			size = 0;
+		}
+		w->lightGridBounds[i] = size;
+		total *= w->lightGridBounds[i];
 	}
 
-	numGridPoints = w->lightGridBounds[0] * w->lightGridBounds[1] * w->lightGridBounds[2];
+	numGridPoints = total >= 1 && total <= l->filelen ? w->lightGridBounds[0] * w->lightGridBounds[1] * w->lightGridBounds[2] : 0;
 
-	if ( l->filelen != numGridPoints * 8 ) {
+	if ( !numGridPoints || l->filelen != numGridPoints * 8 ) {
 		ri.Printf( PRINT_WARNING, "WARNING: light grid mismatch\n" );
 		w->lightGridData = NULL;
 		return;
@@ -2066,12 +2090,12 @@ void R_LoadEntities( lump_t *l ) {
 	w->lightGridSize[1] = 64;
 	w->lightGridSize[2] = 128;
 
-	p = ( char * )( fileBase + l->fileofs );
-
 	// store for reference by the cgame
+	// WolfOSP: ended here, the file's may go on after the lump
 	w->entityString = ri.Hunk_Alloc( l->filelen + 1, h_low );
-	strcpy( w->entityString, p );
+	Q_strncpyz( w->entityString, ( char * )( fileBase + l->fileofs ), l->filelen + 1 );
 	w->entityParsePoint = w->entityString;
+	p = w->entityString;
 
 	token = COM_ParseExt( &p, qtrue );
 	if ( !*token || *token != '{' ) {
@@ -2158,7 +2182,7 @@ Called directly from cgame
 =================
 */
 void RE_LoadWorldMap( const char *name ) {
-	int i;
+	int i, length;
 	dheader_t   *header;
 	union {
 		byte *b;
@@ -2198,9 +2222,12 @@ void RE_LoadWorldMap( const char *name ) {
 	tr.worldMapLoaded = qtrue;
 
 	// load it
-	ri.FS_ReadFile( name, &buffer.v );
+	length = ri.FS_ReadFile( name, &buffer.v );
 	if ( !buffer.b ) {
 		ri.Error( ERR_DROP, "RE_LoadWorldMap: %s not found", name );
+	}
+	if ( length < sizeof( dheader_t ) ) {
+		ri.Error( ERR_DROP, "RE_LoadWorldMap: %s is too short", name );
 	}
 
 	// clear tr.world so if the level fails to load, the next
@@ -2229,6 +2256,9 @@ void RE_LoadWorldMap( const char *name ) {
 	for ( i = 0 ; i < sizeof( dheader_t ) / 4 ; i++ ) {
 		( (int *)header )[i] = LittleLong( ( (int *)header )[i] );
 	}
+
+	// WolfOSP: the loaders index with what is in it
+	R_CheckWorldMap( name, header, length );
 
 	// load into heap
 	ri.Cmd_ExecuteText( EXEC_NOW, "updatescreen\n" );
